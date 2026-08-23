@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787513067.0268888,
+  "_cached_at": 1787527256.7528808,
   "icao": "KTRK",
   "data": {
     "icao": "KTRK",
@@ -14,12 +14,53 @@
     "elevation_ft": 5900,
     "tower": true,
     "ctaf_freq": 120.575,
-    "unicom_freq": 122.95,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "AWOS",
+        "description": "AWOS 3",
+        "frequency_mhz": 118.0
+      },
+      {
+        "type": "CNTR",
+        "description": "OAKLAND CNTR",
+        "frequency_mhz": 127.95
+      },
+      {
+        "type": "CTAF",
+        "description": "Truckee Traffic",
+        "frequency_mhz": 120.575
+      },
+      {
+        "type": "GND",
+        "description": "Ground (seasonal)",
+        "frequency_mhz": 118.3
+      },
+      {
+        "type": "TWR",
+        "description": "Tower (seasonal)",
+        "frequency_mhz": 120.575
+      },
+      {
+        "type": "UNIC",
+        "description": "UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
     "runways": [
       {
         "id": "11/29",
-        "length": 7000,
-        "surface": "Asphalt"
+        "length": 7001,
+        "width": 100,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "02/20",
+        "length": 4650,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": true
       }
     ],
     "fbos": [
@@ -59,38 +100,6 @@
     ],
     "last_updated": "2026-08-23",
     "source": "AirNav Local Fuel",
-    "frequencies": [
-      {
-        "type": "AWOS",
-        "description": "AWOS 3",
-        "frequency_mhz": 118.0
-      },
-      {
-        "type": "CNTR",
-        "description": "OAKLAND CNTR",
-        "frequency_mhz": 127.95
-      },
-      {
-        "type": "CTAF",
-        "description": "Truckee Traffic",
-        "frequency_mhz": 120.575
-      },
-      {
-        "type": "GND",
-        "description": "Ground (seasonal)",
-        "frequency_mhz": 118.3
-      },
-      {
-        "type": "TWR",
-        "description": "Tower (seasonal)",
-        "frequency_mhz": 120.575
-      },
-      {
-        "type": "UNIC",
-        "description": "UNICOM",
-        "frequency_mhz": 122.8
-      }
-    ],
-    "fetched_at": "2026-08-23T19:24:27Z"
+    "fetched_at": "2026-08-23T23:20:56Z"
   }
 }

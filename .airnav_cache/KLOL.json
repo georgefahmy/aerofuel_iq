@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787510426.500363,
+  "_cached_at": 1787526580.369601,
   "icao": "KLOL",
   "data": {
     "icao": "KLOL",
@@ -13,39 +13,8 @@
     "lon": -118.565,
     "elevation_ft": 3904,
     "tower": true,
-    "ctaf_freq": 122.9,
+    "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
-    "runways": [
-      {
-        "id": "14/32",
-        "length": 8980,
-        "surface": "Gravel"
-      }
-    ],
-    "fbos": [
-      {
-        "name": "Lovelock Airport",
-        "brand": "World Fuel Services",
-        "phone": "N/A",
-        "notes": "World Fuel Services \u2022 Quote: 13-Aug",
-        "quote_date": "13-Aug",
-        "fuels": {
-          "100LL_SS": {
-            "price": 6.1,
-            "type": "100LL",
-            "service": "Self-Serve",
-            "label": "100LL Avgas (Self-Serve)"
-          }
-        }
-      }
-    ],
-    "best_price": 6.1,
-    "primary_fuel": "100LL",
-    "fuels_available": [
-      "100LL"
-    ],
-    "last_updated": "2026-08-23",
-    "source": "AirNav Local Fuel",
     "frequencies": [
       {
         "type": "ASOS",
@@ -68,6 +37,46 @@
         "frequency_mhz": 122.8
       }
     ],
-    "fetched_at": "2026-08-23T18:40:26Z"
+    "runways": [
+      {
+        "id": "02/20",
+        "length": 5529,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "08/26",
+        "length": 4931,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": false
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Lovelock Airport",
+        "brand": "Titan",
+        "phone": "775-273-2408",
+        "notes": "Titan \u2022 Quote: 13-Aug-2026",
+        "quote_date": "13-Aug-2026",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.1,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.1,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Live Feed",
+    "fetched_at": "2026-08-23T23:09:38Z"
   }
 }

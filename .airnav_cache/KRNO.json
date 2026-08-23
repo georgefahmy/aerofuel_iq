@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787513067.0266829,
+  "_cached_at": 1787527256.753006,
   "icao": "KRNO",
   "data": {
     "icao": "KRNO",
@@ -15,11 +15,74 @@
     "tower": true,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.95,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "APP/DEP",
+        "frequency_mhz": 119.2
+      },
+      {
+        "type": "ATIS",
+        "description": "ATIS",
+        "frequency_mhz": 135.8
+      },
+      {
+        "type": "CLD",
+        "description": "CLNC DEL",
+        "frequency_mhz": 124.9
+      },
+      {
+        "type": "GND",
+        "description": "GND",
+        "frequency_mhz": 121.9
+      },
+      {
+        "type": "OPS",
+        "description": "ANG OPS",
+        "frequency_mhz": 38.885
+      },
+      {
+        "type": "POST",
+        "description": "ANG COMD POST",
+        "frequency_mhz": 434.1
+      },
+      {
+        "type": "RDO",
+        "description": "RDO",
+        "frequency_mhz": 122.2
+      },
+      {
+        "type": "TWR",
+        "description": "TWR",
+        "frequency_mhz": 118.7
+      },
+      {
+        "type": "UNIC",
+        "description": "UNICOM",
+        "frequency_mhz": 122.95
+      }
+    ],
     "runways": [
       {
-        "id": "10/28",
-        "length": 6990,
-        "surface": "Asphalt/Paved"
+        "id": "17R/35L",
+        "length": 11001,
+        "width": 150,
+        "surface": "Con",
+        "lighted": true
+      },
+      {
+        "id": "17L/35R",
+        "length": 9000,
+        "width": 150,
+        "surface": "Con",
+        "lighted": true
+      },
+      {
+        "id": "08/26",
+        "length": 6102,
+        "width": 150,
+        "surface": "Con",
+        "lighted": true
       }
     ],
     "fbos": [
@@ -74,53 +137,6 @@
     ],
     "last_updated": "2026-08-23",
     "source": "AirNav Local Fuel",
-    "frequencies": [
-      {
-        "type": "A/D",
-        "description": "APP/DEP",
-        "frequency_mhz": 119.2
-      },
-      {
-        "type": "ATIS",
-        "description": "ATIS",
-        "frequency_mhz": 135.8
-      },
-      {
-        "type": "CLD",
-        "description": "CLNC DEL",
-        "frequency_mhz": 124.9
-      },
-      {
-        "type": "GND",
-        "description": "GND",
-        "frequency_mhz": 121.9
-      },
-      {
-        "type": "OPS",
-        "description": "ANG OPS",
-        "frequency_mhz": 38.885
-      },
-      {
-        "type": "POST",
-        "description": "ANG COMD POST",
-        "frequency_mhz": 434.1
-      },
-      {
-        "type": "RDO",
-        "description": "RDO",
-        "frequency_mhz": 122.2
-      },
-      {
-        "type": "TWR",
-        "description": "TWR",
-        "frequency_mhz": 118.7
-      },
-      {
-        "type": "UNIC",
-        "description": "UNICOM",
-        "frequency_mhz": 122.95
-      }
-    ],
-    "fetched_at": "2026-08-23T19:24:27Z"
+    "fetched_at": "2026-08-23T23:20:56Z"
   }
 }

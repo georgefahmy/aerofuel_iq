@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787513389.336308,
+  "_cached_at": 1787526279.9454348,
   "icao": "O15",
   "data": {
     "icao": "O15",
@@ -13,13 +13,16 @@
     "lon": -120.697,
     "elevation_ft": 159,
     "tower": false,
-    "ctaf_freq": 122.725,
-    "unicom_freq": 122.95,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [],
     "runways": [
       {
-        "id": "06/24",
-        "length": 6110,
-        "surface": "Concrete"
+        "id": "12/30",
+        "length": 2985,
+        "width": 50,
+        "surface": "Asphalt",
+        "lighted": true
       }
     ],
     "fbos": [
@@ -46,7 +49,6 @@
     ],
     "last_updated": "2026-08-23",
     "source": "AirNav Local Fuel",
-    "frequencies": [],
-    "fetched_at": "2026-08-23T19:29:49Z"
+    "fetched_at": "2026-08-23T23:04:39Z"
   }
 }

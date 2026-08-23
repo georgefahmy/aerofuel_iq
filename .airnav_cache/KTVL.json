@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787513067.0269902,
+  "_cached_at": 1787527256.752264,
   "icao": "KTVL",
   "data": {
     "icao": "KTVL",
@@ -12,14 +12,43 @@
     "lat": 38.8939,
     "lon": -119.995,
     "elevation_ft": 6264,
-    "tower": false,
-    "ctaf_freq": 118.4,
-    "unicom_freq": 122.95,
+    "tower": true,
+    "ctaf_freq": 122.85,
+    "unicom_freq": 122.85,
+    "frequencies": [
+      {
+        "type": "ASOS",
+        "description": "ASOS",
+        "frequency_mhz": 124.725
+      },
+      {
+        "type": "CNTR",
+        "description": "OAKLAND CNTR",
+        "frequency_mhz": 127.95
+      },
+      {
+        "type": "CTAF",
+        "description": "CTAF",
+        "frequency_mhz": 122.85
+      },
+      {
+        "type": "RDO",
+        "description": "RENO RDO",
+        "frequency_mhz": 122.25
+      },
+      {
+        "type": "UNIC",
+        "description": "UNICOM",
+        "frequency_mhz": 122.85
+      }
+    ],
     "runways": [
       {
         "id": "18/36",
         "length": 8541,
-        "surface": "Asphalt"
+        "width": 100,
+        "surface": "Asphalt",
+        "lighted": true
       }
     ],
     "fbos": [
@@ -53,33 +82,6 @@
     ],
     "last_updated": "2026-08-23",
     "source": "AirNav Local Fuel",
-    "frequencies": [
-      {
-        "type": "ASOS",
-        "description": "ASOS",
-        "frequency_mhz": 124.725
-      },
-      {
-        "type": "CNTR",
-        "description": "OAKLAND CNTR",
-        "frequency_mhz": 127.95
-      },
-      {
-        "type": "CTAF",
-        "description": "CTAF",
-        "frequency_mhz": 122.85
-      },
-      {
-        "type": "RDO",
-        "description": "RENO RDO",
-        "frequency_mhz": 122.25
-      },
-      {
-        "type": "UNIC",
-        "description": "UNICOM",
-        "frequency_mhz": 122.85
-      }
-    ],
-    "fetched_at": "2026-08-23T19:24:27Z"
+    "fetched_at": "2026-08-23T23:20:56Z"
   }
 }

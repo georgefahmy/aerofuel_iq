@@ -71,188 +71,188 @@
       </div>
     </header>
 
-    <!-- Interactive Map Canvas -->
+    <!-- Interactive Map Canvas & Floating HUD Overlay Layer -->
     <div id="map-wrapper">
       <div id="map" class="crosshair-cursor"></div>
-    </div>
 
-    <!-- Floating Search Radius HUD (Top Left) -->
-    <aside id="radius-control-hud">
-      <div class="hud-header">
-        <span class="hud-title">📡 Search Radius Radar</span>
-        <div class="unit-toggle-group">
-          <button class="unit-btn active" data-unit="mi" title="Statute Miles">mi</button>
-          <button class="unit-btn" data-unit="NM" title="Nautical Miles">NM</button>
-          <button class="unit-btn" data-unit="km" title="Kilometers">km</button>
-        </div>
-      </div>
-
-      <!-- Origin Airport Selector -->
-      <div class="origin-airport-container">
-        <label for="origin-airport-input" class="origin-label">
-          <span>🛫 Origin Airport</span>
-        </label>
-        <div class="origin-input-wrapper">
-          <span class="origin-icon">🛫</span>
-          <input type="text" id="origin-airport-input" placeholder="Set Origin (e.g. KSQL, PAO)..." autocomplete="off" spellcheck="false" />
-          <button id="btn-clear-origin" class="btn-clear-origin" title="Clear Origin Airport" style="display: none;">&times;</button>
-        </div>
-        <div id="origin-search-dropdown" class="search-results-dropdown origin-dropdown" style="display: none;"></div>
-        <div id="origin-vector-readout" class="origin-vector-readout" style="display: none;"></div>
-      </div>
-
-      <!-- Destination Airport Selector -->
-      <div class="destination-airport-container">
-        <label for="destination-airport-input" class="origin-label">
-          <span>🛬 Destination Airport</span>
-        </label>
-        <div class="origin-input-wrapper">
-          <span class="origin-icon">🛬</span>
-          <input type="text" id="destination-airport-input" placeholder="Set Destination (e.g. KDEN, APA)..." autocomplete="off" spellcheck="false" />
-          <button id="btn-clear-destination" class="btn-clear-origin" title="Clear Destination Airport" style="display: none;">&times;</button>
-        </div>
-        <div id="destination-search-dropdown" class="search-results-dropdown origin-dropdown" style="display: none;"></div>
-      </div>
-
-      <!-- Route Planner Action & Aircraft Range -->
-      <div class="route-planner-controls" id="route-planner-controls">
-        <div class="route-range-row">
-          <span class="route-range-label">Range:</span>
-          <div class="range-input-group">
-            <input type="number" id="route-range-input" class="hud-number-input" value="400" min="50" max="3000" step="25" title="Aircraft Fuel Range in Nautical Miles" />
-            <span class="range-unit-tag">NM</span>
+      <!-- Floating Search Radius HUD (Top Left) -->
+      <aside id="radius-control-hud">
+        <div class="hud-header">
+          <span class="hud-title">📡 Search Radius Radar</span>
+          <div class="unit-toggle-group">
+            <button class="unit-btn active" data-unit="mi" title="Statute Miles">mi</button>
+            <button class="unit-btn" data-unit="NM" title="Nautical Miles">NM</button>
+            <button class="unit-btn" data-unit="km" title="Kilometers">km</button>
           </div>
-          <button id="btn-plan-route" class="btn-hud btn-hud-primary btn-plan-route" title="Calculate multi-stop fuel route using AirNav Fuel Plan">
-            <span>✈️ Plan Route</span>
+        </div>
+
+        <!-- Origin Airport Selector -->
+        <div class="origin-airport-container">
+          <label for="origin-airport-input" class="origin-label">
+            <span>🛫 Origin Airport</span>
+          </label>
+          <div class="origin-input-wrapper">
+            <span class="origin-icon">🛫</span>
+            <input type="text" id="origin-airport-input" placeholder="Set Origin (e.g. KSQL, PAO)..." autocomplete="off" spellcheck="false" />
+            <button id="btn-clear-origin" class="btn-clear-origin" title="Clear Origin Airport" style="display: none;">&times;</button>
+          </div>
+          <div id="origin-search-dropdown" class="search-results-dropdown origin-dropdown" style="display: none;"></div>
+          <div id="origin-vector-readout" class="origin-vector-readout" style="display: none;"></div>
+        </div>
+
+        <!-- Destination Airport Selector -->
+        <div class="destination-airport-container">
+          <label for="destination-airport-input" class="origin-label">
+            <span>🛬 Destination Airport</span>
+          </label>
+          <div class="origin-input-wrapper">
+            <span class="origin-icon">🛬</span>
+            <input type="text" id="destination-airport-input" placeholder="Set Destination (e.g. KDEN, APA)..." autocomplete="off" spellcheck="false" />
+            <button id="btn-clear-destination" class="btn-clear-origin" title="Clear Destination Airport" style="display: none;">&times;</button>
+          </div>
+          <div id="destination-search-dropdown" class="search-results-dropdown origin-dropdown" style="display: none;"></div>
+        </div>
+
+        <!-- Route Planner Action & Aircraft Range -->
+        <div class="route-planner-controls" id="route-planner-controls">
+          <div class="route-range-row">
+            <span class="route-range-label">Range:</span>
+            <div class="range-input-group">
+              <input type="number" id="route-range-input" class="hud-number-input" value="400" min="50" max="3000" step="25" title="Aircraft Fuel Range in Nautical Miles" />
+              <span class="range-unit-tag">NM</span>
+            </div>
+            <button id="btn-plan-route" class="btn-hud btn-hud-primary btn-plan-route" title="Calculate multi-stop fuel route using AirNav Fuel Plan">
+              <span>✈️ Plan Route</span>
+            </button>
+          </div>
+          <button id="btn-clear-route" class="btn-hud btn-clear-route" title="Clear Flight Route" style="display: none;">
+            <span>✕ Clear Route</span>
           </button>
         </div>
-        <button id="btn-clear-route" class="btn-hud btn-clear-route" title="Clear Flight Route" style="display: none;">
-          <span>✕ Clear Route</span>
-        </button>
-      </div>
 
-      <!-- Route Itinerary Card (when active) -->
-      <div id="route-itinerary-hud" class="route-itinerary-hud" style="display: none;"></div>
+        <!-- Route Itinerary Card (when active) -->
+        <div id="route-itinerary-hud" class="route-itinerary-hud" style="display: none;"></div>
 
-      <div class="radius-value-display">
-        <div>
-          <span id="radius-display-num" class="radius-num">50</span>
-          <span id="radius-display-unit" class="radius-unit-label">mi</span>
-        </div>
-        <div id="lock-status-badge" class="lock-status-badge following">
-          <span>📡 Following Mouse</span>
-        </div>
-      </div>
-
-      <!-- Variable Radius Slider (10 to 500) -->
-      <div class="slider-container">
-        <input type="range" id="radius-slider" class="hud-slider" min="10" max="500" step="5" value="50" />
-      </div>
-
-      <!-- Quick Preset Chips -->
-      <div class="radius-preset-chips">
-        <button class="chip-btn" data-val="25">25</button>
-        <button class="chip-btn active" data-val="50">50</button>
-        <button class="chip-btn" data-val="100">100</button>
-        <button class="chip-btn" data-val="250">250</button>
-        <button class="chip-btn" data-val="500">500</button>
-      </div>
-
-      <!-- Lock/Unlock Toggle Row -->
-      <div class="lock-toggle-row">
-        <button id="btn-lock-toggle" class="btn-hud btn-lock" title="Lock circle in place (Shortcut: Space)">
-          <span>📍 Lock Position</span>
-        </button>
-      </div>
-    </aside>
-
-    <!-- Floating "Best Deal in Radius" Banner (Bottom Center) -->
-    <div id="best-deal-hud" style="display: none;"></div>
-
-    <!-- Right Sidebar: Radius Inspector & Ranked List -->
-    <aside id="radar-sidebar">
-      <div class="sidebar-header">
-        <span class="hud-title">📊 Radar Airports</span>
-        <button id="sidebar-close-btn" class="modal-close-btn" style="font-size: 1.1rem;">&times;</button>
-      </div>
-
-      <!-- Stats Summary -->
-      <div class="sidebar-stats-grid">
-        <div class="stat-box">
-          <div class="stat-label">Airports</div>
-          <div id="stat-airports-count" class="stat-val">0</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-label">Lowest</div>
-          <div id="stat-min-price" class="stat-val highlight">--</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-label">Average</div>
-          <div id="stat-avg-price" class="stat-val">--</div>
-        </div>
-      </div>
-
-      <!-- Scrollable Airport List -->
-      <div id="radar-airports-list" class="sidebar-list-container"></div>
-    </aside>
-
-    <!-- Floating Fuel Price Color Legend HUD (Collapsible) -->
-    <aside id="fuel-legend-hud" class="hud-card" aria-label="Fuel Price Color Legend">
-      <div class="legend-header" id="legend-header-toggle" title="Click to Collapse / Expand Fuel Price Legend">
-        <div class="legend-header-title">
-          <span class="legend-icon">🏷️</span>
-          <span class="hud-title">Fuel Price Tiers</span>
-        </div>
-        <button id="legend-toggle-btn" class="legend-toggle-btn" title="Collapse / Expand Legend" aria-label="Toggle Legend">▼</button>
-      </div>
-      <div id="legend-body" class="legend-body">
-        <div class="legend-tier-row tier-ultra-cheap" data-tier="ultra-cheap" title="Bottom 20% lowest prices in network">
-          <div class="legend-color-dot" style="background: #10b981; border-color: #34d399; box-shadow: 0 0 8px rgba(16, 185, 129, 0.7);"></div>
-          <div class="legend-tier-info">
-            <span class="legend-tier-name">Ultra-Cheap <span class="legend-tier-sub">Best Value</span></span>
-            <span class="legend-tier-val" id="legend-range-ultra-cheap">≤ $5.20</span>
+        <div class="radius-value-display">
+          <div>
+            <span id="radius-display-num" class="radius-num">50</span>
+            <span id="radius-display-unit" class="radius-unit-label">mi</span>
+          </div>
+          <div id="lock-status-badge" class="lock-status-badge following">
+            <span>📡 Following Mouse</span>
           </div>
         </div>
-        <div class="legend-tier-row tier-budget" data-tier="budget" title="20%–40% price range">
-          <div class="legend-color-dot" style="background: #06b6d4; border-color: #22d3ee; box-shadow: 0 0 8px rgba(6, 182, 212, 0.7);"></div>
-          <div class="legend-tier-info">
-            <span class="legend-tier-name">Budget <span class="legend-tier-sub">Cheap</span></span>
-            <span class="legend-tier-val" id="legend-range-budget">$5.21 – $5.80</span>
-          </div>
-        </div>
-        <div class="legend-tier-row tier-avg" data-tier="avg" title="40%–60% median price range">
-          <div class="legend-color-dot" style="background: #38bdf8; border-color: #7dd3fc; box-shadow: 0 0 8px rgba(56, 189, 248, 0.6);"></div>
-          <div class="legend-tier-info">
-            <span class="legend-tier-name">Moderate <span class="legend-tier-sub">Average</span></span>
-            <span class="legend-tier-val" id="legend-range-avg">$5.81 – $6.40</span>
-          </div>
-        </div>
-        <div class="legend-tier-row tier-high" data-tier="high" title="60%–80% price range">
-          <div class="legend-color-dot" style="background: #f59e0b; border-color: #fbbf24; box-shadow: 0 0 8px rgba(245, 158, 11, 0.7);"></div>
-          <div class="legend-tier-info">
-            <span class="legend-tier-name">High <span class="legend-tier-sub">Above Avg</span></span>
-            <span class="legend-tier-val" id="legend-range-high">$6.41 – $7.00</span>
-          </div>
-        </div>
-        <div class="legend-tier-row tier-exp" data-tier="exp" title="Top 20% highest prices in network">
-          <div class="legend-color-dot" style="background: #ef4444; border-color: #f87171; box-shadow: 0 0 8px rgba(239, 68, 68, 0.7);"></div>
-          <div class="legend-tier-info">
-            <span class="legend-tier-name">Expensive <span class="legend-tier-sub">Premium</span></span>
-            <span class="legend-tier-val" id="legend-range-exp">> $7.00</span>
-          </div>
-        </div>
-        <div class="legend-tier-row tier-unpriced" data-tier="unpriced" title="Airports without live fuel reports">
-          <div class="legend-color-dot" style="background: #64748b; border-color: #94a3b8;"></div>
-          <div class="legend-tier-info">
-            <span class="legend-tier-name">Unpriced <span class="legend-tier-sub">Unfetched</span></span>
-            <span class="legend-tier-val legend-unpriced-val">Click to fetch</span>
-          </div>
-        </div>
-      </div>
-    </aside>
 
-    <!-- Toggle button when sidebar is closed on mobile -->
-    <button id="sidebar-toggle-btn">📋 List</button>
+        <!-- Variable Radius Slider (10 to 500) -->
+        <div class="slider-container">
+          <input type="range" id="radius-slider" class="hud-slider" min="10" max="500" step="5" value="50" />
+        </div>
+
+        <!-- Quick Preset Chips -->
+        <div class="radius-preset-chips">
+          <button class="chip-btn" data-val="25">25</button>
+          <button class="chip-btn active" data-val="50">50</button>
+          <button class="chip-btn" data-val="100">100</button>
+          <button class="chip-btn" data-val="250">250</button>
+          <button class="chip-btn" data-val="500">500</button>
+        </div>
+
+        <!-- Lock/Unlock Toggle Row -->
+        <div class="lock-toggle-row">
+          <button id="btn-lock-toggle" class="btn-hud btn-lock" title="Lock circle in place (Shortcut: Space)">
+            <span>📍 Lock Position</span>
+          </button>
+        </div>
+      </aside>
+
+      <!-- Floating "Best Deal in Radius" Banner (Bottom Center) -->
+      <div id="best-deal-hud" style="display: none;"></div>
+
+      <!-- Right Sidebar: Radius Inspector & Ranked List -->
+      <aside id="radar-sidebar">
+        <div class="sidebar-header" id="sidebar-header-toggle" title="Click to Minimize / Expand Radar Sidebar">
+          <div class="sidebar-header-left">
+            <span class="hud-title">📊 Radar Airports</span>
+            <span id="sidebar-header-badge" class="sidebar-header-badge">0</span>
+          </div>
+          <button id="sidebar-toggle-btn" class="sidebar-toggle-btn" title="Minimize / Expand Sidebar" aria-label="Minimize / Expand Sidebar">▼</button>
+        </div>
+
+        <!-- Stats Summary -->
+        <div class="sidebar-stats-grid">
+          <div class="stat-box">
+            <div class="stat-label">Airports</div>
+            <div id="stat-airports-count" class="stat-val">0</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Lowest</div>
+            <div id="stat-min-price" class="stat-val highlight">--</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Average</div>
+            <div id="stat-avg-price" class="stat-val">--</div>
+          </div>
+        </div>
+
+        <!-- Scrollable Airport List -->
+        <div id="radar-airports-list" class="sidebar-list-container"></div>
+      </aside>
+
+      <!-- Floating Fuel Price Color Legend HUD (Collapsible) -->
+      <aside id="fuel-legend-hud" class="hud-card" aria-label="Fuel Price Color Legend">
+        <div class="legend-header" id="legend-header-toggle" title="Click to Collapse / Expand Fuel Price Legend">
+          <div class="legend-header-title">
+            <span class="legend-icon">🏷️</span>
+            <span class="hud-title">Fuel Price Tiers</span>
+          </div>
+          <button id="legend-toggle-btn" class="legend-toggle-btn" title="Collapse / Expand Legend" aria-label="Toggle Legend">▼</button>
+        </div>
+        <div id="legend-body" class="legend-body">
+          <div class="legend-tier-row tier-ultra-cheap" data-tier="ultra-cheap" title="Bottom 20% lowest prices in network">
+            <div class="legend-color-dot" style="background: #10b981; border-color: #34d399; box-shadow: 0 0 8px rgba(16, 185, 129, 0.7);"></div>
+            <div class="legend-tier-info">
+              <span class="legend-tier-name">Ultra-Cheap <span class="legend-tier-sub">Best Value</span></span>
+              <span class="legend-tier-val" id="legend-range-ultra-cheap">≤ $5.20</span>
+            </div>
+          </div>
+          <div class="legend-tier-row tier-budget" data-tier="budget" title="20%–40% price range">
+            <div class="legend-color-dot" style="background: #06b6d4; border-color: #22d3ee; box-shadow: 0 0 8px rgba(6, 182, 212, 0.7);"></div>
+            <div class="legend-tier-info">
+              <span class="legend-tier-name">Budget <span class="legend-tier-sub">Cheap</span></span>
+              <span class="legend-tier-val" id="legend-range-budget">$5.21 – $5.80</span>
+            </div>
+          </div>
+          <div class="legend-tier-row tier-avg" data-tier="avg" title="40%–60% median price range">
+            <div class="legend-color-dot" style="background: #38bdf8; border-color: #7dd3fc; box-shadow: 0 0 8px rgba(56, 189, 248, 0.6);"></div>
+            <div class="legend-tier-info">
+              <span class="legend-tier-name">Moderate <span class="legend-tier-sub">Average</span></span>
+              <span class="legend-tier-val" id="legend-range-avg">$5.81 – $6.40</span>
+            </div>
+          </div>
+          <div class="legend-tier-row tier-high" data-tier="high" title="60%–80% price range">
+            <div class="legend-color-dot" style="background: #f59e0b; border-color: #fbbf24; box-shadow: 0 0 8px rgba(245, 158, 11, 0.7);"></div>
+            <div class="legend-tier-info">
+              <span class="legend-tier-name">High <span class="legend-tier-sub">Above Avg</span></span>
+              <span class="legend-tier-val" id="legend-range-high">$6.41 – $7.00</span>
+            </div>
+          </div>
+          <div class="legend-tier-row tier-exp" data-tier="exp" title="Top 20% highest prices in network">
+            <div class="legend-color-dot" style="background: #ef4444; border-color: #f87171; box-shadow: 0 0 8px rgba(239, 68, 68, 0.7);"></div>
+            <div class="legend-tier-info">
+              <span class="legend-tier-name">Expensive <span class="legend-tier-sub">Premium</span></span>
+              <span class="legend-tier-val" id="legend-range-exp">> $7.00</span>
+            </div>
+          </div>
+          <div class="legend-tier-row tier-unpriced" data-tier="unpriced" title="Airports without live fuel reports">
+            <div class="legend-color-dot" style="background: #64748b; border-color: #94a3b8;"></div>
+            <div class="legend-tier-info">
+              <span class="legend-tier-name">Unpriced <span class="legend-tier-sub">Unfetched</span></span>
+              <span class="legend-tier-val legend-unpriced-val">Click to fetch</span>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
 
     <!-- Airport Details Modal Backdrop -->
     <div id="airport-modal-backdrop" class="modal-backdrop"></div>

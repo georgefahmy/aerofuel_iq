@@ -78,77 +78,7 @@ def load_catalog(directory=DATA_DIR, force_reload=False):
             sys.path.insert(0, "server")
         import fetch_fuel_data
 
-        base_airports = fetch_fuel_data.build_dataset()
-
-        # Load frequencies from airport-frequencies.csv
-        freq_path = os.path.join(directory, "airport-frequencies.csv")
-        if not os.path.exists(freq_path):
-            freq_path = os.path.join(PROJECT_ROOT, "data", "airport-frequencies.csv")
-
-        freqs_by_ident = {}
-        if os.path.exists(freq_path):
-            try:
-                import csv
-                with open(freq_path, "r", encoding="utf-8", errors="ignore") as f:
-                    rdr = csv.DictReader(f)
-                    for row in rdr:
-                        a_ident = (row.get("airport_ident") or "").upper().strip()
-                        ftype = (row.get("type") or "").upper().strip()
-                        desc = (row.get("description") or "").strip()
-                        try:
-                            fmhz = float(row.get("frequency_mhz") or 0.0)
-                        except Exception:
-                            fmhz = 0.0
-                        if a_ident and fmhz > 0:
-                            if a_ident not in freqs_by_ident:
-                                freqs_by_ident[a_ident] = []
-                            freqs_by_ident[a_ident].append({
-                                "type": ftype,
-                                "description": desc or ftype,
-                                "frequency_mhz": fmhz
-                            })
-            except Exception:
-                pass
-
-        airports_list = []
-        for apt in base_airports:
-            primary_icao = (apt.get("icao") or "").upper().strip()
-            primary_faa = (apt.get("faa") or "").upper().strip()
-
-            freq_list = freqs_by_ident.get(primary_icao) or freqs_by_ident.get(primary_faa) or []
-            if not freq_list and primary_icao.startswith("K"):
-                freq_list = freqs_by_ident.get(primary_icao[1:]) or []
-
-            has_tower = apt.get("tower", False)
-            ctaf_freq = apt.get("ctaf_freq", 122.8)
-            unicom_freq = apt.get("unicom_freq", 122.8)
-            for f_item in freq_list:
-                ftype = f_item["type"]
-                fmhz = f_item["frequency_mhz"]
-                if ftype in ("TWR", "TOWER", "TWR/APP", "TWR/CTAF", "TWR 1", "TWR 2"):
-                    has_tower = True
-                if "CTAF" in ftype and ctaf_freq == 122.8:
-                    ctaf_freq = fmhz
-                elif "UNIC" in ftype and unicom_freq == 122.8:
-                    unicom_freq = fmhz
-
-            entry = {
-                **apt,
-                "tower": has_tower,
-                "ctaf_freq": round(ctaf_freq, 3),
-                "unicom_freq": round(unicom_freq, 3),
-                "frequencies": freq_list,
-                "fbos": [],
-                "best_price": None,
-                "primary_fuel": None,
-                "fuels_available": [],
-                "last_updated": None,
-                "fetched_at": None,
-                "source": "FAA National Airspace System Resource (NASR) / OurAirports",
-            }
-            airports_list.append(entry)
-
-        airports_list.sort(key=lambda a: a["icao"])
+        airports_list = fetch_fuel_data.build_dataset()
     except Exception as e:
         print(f"Notice: Error building in-memory catalog from CSV: {e}", file=sys.stderr)
         airports_list = []
@@ -439,7 +369,7 @@ def update_stored_fuel_data(airport_data, directory=DATA_DIR):
         _catalog_cache = catalog
         _cached_directory = directory
 
-        # Also persist to mock test fixture file if directory contains fuel_data.json or fuel_data.js
+        # Persist to mock test fixture files if present in directory (for test directory assertions)
         fuel_file = os.path.join(directory, "fuel_data.json")
         js_file = os.path.join(directory, "fuel_data.js")
         if os.path.exists(fuel_file):

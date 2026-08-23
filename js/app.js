@@ -1726,12 +1726,11 @@
     const centerLat = STATE.circleCenter.lat;
     const centerLon = STATE.circleCenter.lng;
 
-    const distMiles = haversineMiles(centerLat, centerLon, originLat, originLon);
-    const distFormatted = formatDistance(distMiles);
+    const originDistMiles = haversineMiles(centerLat, centerLon, originLat, originLon);
     const originIdent = STATE.originAirport.faa || STATE.originAirport.icao;
 
     // Gracefully hide the vector line when circle center is directly centered on origin (< 0.05 mi / ~250 ft)
-    if (distMiles < 0.05) {
+    if (originDistMiles < 0.05 && (!STATE.activeRoute || !STATE.activeRoute.stops || STATE.activeRoute.stops.length === 0)) {
       originVectorLine.setLatLngs([]);
       if (originVectorLabel) {
         originVectorLabel.setOpacity(0);
@@ -2672,7 +2671,7 @@
     const cleanIcao = (apt.icao || '').toUpperCase().trim();
     const cleanFaa = (apt.faa || '').toUpperCase().trim();
     const canonical = STATE.airportsMap.get(cleanIcao) || (cleanFaa ? STATE.airportsMap.get(cleanFaa) : null) || apt;
-    
+
     // Close existing popup if currently open for a different airport
     if (activeAirportPopup && activeAirportPopup.isOpen() && STATE.activePopupIcao && STATE.activePopupIcao !== canonical.icao) {
       map.closePopup(activeAirportPopup);
@@ -3110,6 +3109,12 @@
       } else {
         countEl.title = `${priced.length} airports reporting fuel`;
       }
+    }
+
+    const headerBadge = document.getElementById('sidebar-header-badge');
+    if (headerBadge) {
+      headerBadge.innerText = priced.length;
+      headerBadge.title = `${priced.length} reporting fuel (${inRadiusList.length} total in radius)`;
     }
 
     if (priced.length > 0) {
@@ -4372,21 +4377,43 @@
       });
     }
 
-    // Sidebar Toggle Button
+    // Sidebar Minimizable & Expandable Toggle
     const sidebar = document.getElementById('radar-sidebar');
+    const sidebarHeaderToggle = document.getElementById('sidebar-header-toggle');
     const sidebarToggle = document.getElementById('sidebar-toggle-btn');
-    const sidebarClose = document.getElementById('sidebar-close-btn');
 
-    if (sidebarToggle && sidebar) {
-      sidebarToggle.addEventListener('click', () => {
-        sidebar.classList.toggle('collapsed');
-        sidebar.classList.toggle('open');
-      });
+    function toggleSidebarMinimize(e) {
+      if (e && e.target && e.target.tagName === 'BUTTON' && e.target.id !== 'sidebar-toggle-btn') {
+        return;
+      }
+      if (!sidebar) return;
+
+      const isCurrentlyMinimized = sidebar.classList.contains('minimized') || sidebar.classList.contains('collapsed');
+
+      if (isCurrentlyMinimized) {
+        sidebar.classList.remove('minimized', 'collapsed', 'open');
+        document.body.classList.remove('sidebar-minimized', 'sidebar-collapsed');
+        if (sidebarToggle) {
+          sidebarToggle.innerText = '▼';
+          sidebarToggle.setAttribute('title', 'Minimize Radar Sidebar');
+        }
+      } else {
+        sidebar.classList.add('minimized');
+        document.body.classList.add('sidebar-minimized');
+        if (sidebarToggle) {
+          sidebarToggle.innerText = '▲';
+          sidebarToggle.setAttribute('title', 'Expand Radar Sidebar');
+        }
+      }
     }
-    if (sidebarClose && sidebar) {
-      sidebarClose.addEventListener('click', () => {
-        sidebar.classList.add('collapsed');
-        sidebar.classList.remove('open');
+
+    if (sidebarHeaderToggle) {
+      sidebarHeaderToggle.addEventListener('click', toggleSidebarMinimize);
+    }
+    if (sidebarToggle) {
+      sidebarToggle.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleSidebarMinimize(e);
       });
     }
   }

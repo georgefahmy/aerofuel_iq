@@ -1,14 +1,46 @@
 {
-  "_cached_at": 1787501735.7860448,
+  "_cached_at": 1787527256.7531462,
   "icao": "KPVF",
   "data": {
     "icao": "KPVF",
     "faa": "PVF",
+    "iata": "PVF",
     "name": "Placerville Airport",
     "city": "Placerville",
     "state": "CA",
-    "distance_nm": 46.0,
-    "bearing": "W",
+    "country": "US",
+    "lat": 38.7242,
+    "lon": -120.753,
+    "elevation_ft": 2585,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "NORCAL APP/DEP",
+        "frequency_mhz": 127.4
+      },
+      {
+        "type": "RDO",
+        "description": "RANCHO RDO",
+        "frequency_mhz": 115.5
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
+    "runways": [
+      {
+        "id": "05/23",
+        "length": 3914,
+        "width": 76,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
     "fbos": [
       {
         "name": "El Dorado County (FBO)",
@@ -39,7 +71,7 @@
       "Jet-A"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:15:35Z",
-    "source": "AirNav Local Fuel"
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-23T23:20:56Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787513067.027166,
+  "_cached_at": 1787526580.369924,
   "icao": "KFLX",
   "data": {
     "icao": "KFLX",
@@ -13,13 +13,39 @@
     "lon": -118.749,
     "elevation_ft": 3963,
     "tower": false,
-    "ctaf_freq": 120.5,
-    "unicom_freq": 122.95,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "NAVY FALLON APP/DEP",
+        "frequency_mhz": 120.85
+      },
+      {
+        "type": "RDO",
+        "description": "RENO RDO",
+        "frequency_mhz": 114.1
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
     "runways": [
       {
-        "id": "14/32",
-        "length": 7790,
-        "surface": "Asphalt/Paved"
+        "id": "03/21",
+        "length": 5705,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "13/31",
+        "length": 3581,
+        "width": 60,
+        "surface": "Gre",
+        "lighted": false
       }
     ],
     "fbos": [
@@ -59,23 +85,6 @@
     ],
     "last_updated": "2026-08-23",
     "source": "AirNav Local Fuel",
-    "frequencies": [
-      {
-        "type": "A/D",
-        "description": "NAVY FALLON APP/DEP",
-        "frequency_mhz": 120.85
-      },
-      {
-        "type": "RDO",
-        "description": "RENO RDO",
-        "frequency_mhz": 114.1
-      },
-      {
-        "type": "UNIC",
-        "description": "CTAF/UNICOM",
-        "frequency_mhz": 122.8
-      }
-    ],
-    "fetched_at": "2026-08-23T19:24:27Z"
+    "fetched_at": "2026-08-23T23:09:40Z"
   }
 }

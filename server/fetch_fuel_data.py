@@ -4,7 +4,7 @@ fetch_fuel_data.py
 Manages, fetches, builds, validates, and exports the comprehensive aviation
 fuel and public-use airport dataset for AeroFuel IQ.
 Catalog ingests the authoritative OurAirports / FAA NASR dataset covering
-all US states and territories (small, medium, large airports, and seaplane bases).
+all US states and territories (airports, frequencies, and runways).
 """
 
 import argparse
@@ -18,1064 +18,24 @@ import time
 import urllib.request
 
 from airnav_client import AirNavClient, _urlopen_with_ssl_fallback
+from build_airport_database import (
+    get_data_path,
+    load_runways,
+    load_frequencies,
+    normalize_surface,
+)
 
 DIRECTORY = os.path.dirname(os.path.abspath(__file__))
 
-# Curated operational metadata dataset for primary GA airports across all US regions
-CURATED_AIRPORTS = [
-    # --- California ---
-    {
-        "icao": "KSQL",
-        "faa": "SQL",
-        "iata": "SQL",
-        "name": "San Carlos Airport",
-        "city": "San Carlos",
-        "state": "CA",
-        "lat": 37.5119,
-        "lon": -122.2495,
-        "elev": 5,
-        "tower": True,
-        "ctaf": 119.0,
-        "unicom": 122.95,
-        "runways": [{"id": "12/30", "length": 2621, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KPAO",
-        "faa": "PAO",
-        "iata": "PAO",
-        "name": "Palo Alto Airport of Santa Clara County",
-        "city": "Palo Alto",
-        "state": "CA",
-        "lat": 37.4611,
-        "lon": -122.1151,
-        "elev": 4,
-        "tower": True,
-        "ctaf": 118.6,
-        "unicom": 122.95,
-        "runways": [{"id": "13/31", "length": 2443, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KHAF",
-        "faa": "HAF",
-        "iata": "HAF",
-        "name": "Half Moon Bay Airport",
-        "city": "Half Moon Bay",
-        "state": "CA",
-        "lat": 37.5134,
-        "lon": -122.5011,
-        "elev": 66,
-        "tower": False,
-        "ctaf": 122.8,
-        "unicom": 122.8,
-        "runways": [{"id": "12/30", "length": 5000, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KRHV",
-        "faa": "RHV",
-        "iata": "RHV",
-        "name": "Reid-Hillview Airport of Santa Clara County",
-        "city": "San Jose",
-        "state": "CA",
-        "lat": 37.3329,
-        "lon": -121.8190,
-        "elev": 135,
-        "tower": True,
-        "ctaf": 119.8,
-        "unicom": 122.95,
-        "runways": [
-            {"id": "13R/31L", "length": 3100, "surface": "Asphalt"},
-            {"id": "13L/31R", "length": 3099, "surface": "Asphalt"},
-        ],
-    },
-    {
-        "icao": "KCVH",
-        "faa": "CVH",
-        "iata": "HLI",
-        "name": "Hollister Municipal Airport",
-        "city": "Hollister",
-        "state": "CA",
-        "lat": 36.8933,
-        "lon": -121.4100,
-        "elev": 230,
-        "tower": False,
-        "ctaf": 122.8,
-        "unicom": 122.8,
-        "runways": [
-            {"id": "13/31", "length": 3150, "surface": "Asphalt"},
-            {"id": "06/24", "length": 2400, "surface": "Asphalt"},
-        ],
-    },
-    {
-        "icao": "E16",
-        "faa": "E16",
-        "iata": "",
-        "name": "San Martin Airport",
-        "city": "San Martin",
-        "state": "CA",
-        "lat": 37.0817,
-        "lon": -121.5972,
-        "elev": 281,
-        "tower": False,
-        "ctaf": 122.7,
-        "unicom": 122.7,
-        "runways": [{"id": "14/32", "length": 3100, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "C83",
-        "faa": "C83",
-        "iata": "",
-        "name": "Byron Airport",
-        "city": "Byron",
-        "state": "CA",
-        "lat": 37.8344,
-        "lon": -121.6319,
-        "elev": 79,
-        "tower": False,
-        "ctaf": 122.7,
-        "unicom": 122.7,
-        "runways": [
-            {"id": "12/30", "length": 4500, "surface": "Asphalt"},
-            {"id": "05/23", "length": 3000, "surface": "Asphalt"},
-        ],
-    },
-    {
-        "icao": "O22",
-        "faa": "O22",
-        "iata": "COA",
-        "name": "Columbia Airport",
-        "city": "Columbia",
-        "state": "CA",
-        "lat": 38.0311,
-        "lon": -120.4147,
-        "elev": 2118,
-        "tower": False,
-        "ctaf": 122.8,
-        "unicom": 122.8,
-        "runways": [
-            {"id": "17/35", "length": 4673, "surface": "Asphalt"},
-            {"id": "11/29", "length": 2607, "surface": "Turf"},
-        ],
-    },
-    {
-        "icao": "0Q5",
-        "faa": "0Q5",
-        "iata": "",
-        "name": "Shelter Cove Airport",
-        "city": "Shelter Cove",
-        "state": "CA",
-        "lat": 40.0292,
-        "lon": -124.0736,
-        "elev": 69,
-        "tower": False,
-        "ctaf": 122.8,
-        "unicom": 122.8,
-        "runways": [{"id": "12/30", "length": 3405, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KTCY",
-        "faa": "TCY",
-        "iata": "",
-        "name": "Tracy Municipal Airport",
-        "city": "Tracy",
-        "state": "CA",
-        "lat": 37.6890,
-        "lon": -121.4419,
-        "elev": 193,
-        "tower": False,
-        "ctaf": 122.8,
-        "unicom": 122.8,
-        "runways": [
-            {"id": "12/30", "length": 4001, "surface": "Asphalt"},
-            {"id": "08/26", "length": 3438, "surface": "Asphalt"},
-        ],
-    },
-    {
-        "icao": "O88",
-        "faa": "O88",
-        "iata": "",
-        "name": "Rio Vista Municipal Airport",
-        "city": "Rio Vista",
-        "state": "CA",
-        "lat": 38.1930,
-        "lon": -121.7061,
-        "elev": 20,
-        "tower": False,
-        "ctaf": 122.8,
-        "unicom": 122.8,
-        "runways": [
-            {"id": "07/25", "length": 4199, "surface": "Asphalt"},
-            {"id": "15/33", "length": 2199, "surface": "Asphalt"},
-        ],
-    },
-    {
-        "icao": "KOAK",
-        "faa": "OAK",
-        "iata": "OAK",
-        "name": "Oakland International Airport",
-        "city": "Oakland",
-        "state": "CA",
-        "lat": 37.7213,
-        "lon": -122.2208,
-        "elev": 9,
-        "tower": True,
-        "ctaf": 118.3,
-        "unicom": 122.95,
-        "runways": [
-            {"id": "10L/28R", "length": 5458, "surface": "Asphalt"},
-            {"id": "12/30", "length": 10520, "surface": "Asphalt"},
-        ],
-    },
-    {
-        "icao": "KHWD",
-        "faa": "HWD",
-        "iata": "HWD",
-        "name": "Hayward Executive Airport",
-        "city": "Hayward",
-        "state": "CA",
-        "lat": 37.6591,
-        "lon": -122.1217,
-        "elev": 47,
-        "tower": True,
-        "ctaf": 118.9,
-        "unicom": 122.95,
-        "runways": [{"id": "10R/28L", "length": 5694, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KLVK",
-        "faa": "LVK",
-        "iata": "LVK",
-        "name": "Livermore Municipal Airport",
-        "city": "Livermore",
-        "state": "CA",
-        "lat": 37.6934,
-        "lon": -121.8204,
-        "elev": 400,
-        "tower": True,
-        "ctaf": 118.1,
-        "unicom": 122.95,
-        "runways": [{"id": "07L/25R", "length": 5253, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KCCR",
-        "faa": "CCR",
-        "iata": "CCR",
-        "name": "Buchanan Field Airport",
-        "city": "Concord",
-        "state": "CA",
-        "lat": 37.9897,
-        "lon": -122.0566,
-        "elev": 26,
-        "tower": True,
-        "ctaf": 119.7,
-        "unicom": 122.95,
-        "runways": [{"id": "01R/19L", "length": 5001, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KAPC",
-        "faa": "APC",
-        "iata": "APC",
-        "name": "Napa County Airport",
-        "city": "Napa",
-        "state": "CA",
-        "lat": 38.2132,
-        "lon": -122.2807,
-        "elev": 35,
-        "tower": True,
-        "ctaf": 118.7,
-        "unicom": 122.95,
-        "runways": [{"id": "01L/19R", "length": 5930, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KSTS",
-        "faa": "STS",
-        "iata": "STS",
-        "name": "Charles M. Schulz-Sonoma County Airport",
-        "city": "Santa Rosa",
-        "state": "CA",
-        "lat": 38.5097,
-        "lon": -122.8129,
-        "elev": 129,
-        "tower": True,
-        "ctaf": 118.5,
-        "unicom": 122.95,
-        "runways": [{"id": "14/32", "length": 6000, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KDVO",
-        "faa": "DVO",
-        "iata": "DVO",
-        "name": "Gnoss Field Airport",
-        "city": "Novato",
-        "state": "CA",
-        "lat": 38.1444,
-        "lon": -122.5564,
-        "elev": 2,
-        "tower": False,
-        "ctaf": 123.0,
-        "unicom": 123.0,
-        "runways": [{"id": "13/31", "length": 3300, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KSAC",
-        "faa": "SAC",
-        "iata": "SAC",
-        "name": "Sacramento Executive Airport",
-        "city": "Sacramento",
-        "state": "CA",
-        "lat": 38.5125,
-        "lon": -121.4935,
-        "elev": 24,
-        "tower": True,
-        "ctaf": 119.5,
-        "unicom": 122.95,
-        "runways": [{"id": "02/20", "length": 5503, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KEDU",
-        "faa": "EDU",
-        "iata": "EDU",
-        "name": "University Airport",
-        "city": "Davis",
-        "state": "CA",
-        "lat": 38.5325,
-        "lon": -121.7836,
-        "elev": 70,
-        "tower": False,
-        "ctaf": 122.8,
-        "unicom": 122.8,
-        "runways": [{"id": "17/35", "length": 3197, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KVCB",
-        "faa": "VCB",
-        "iata": "VCB",
-        "name": "Nut Tree Airport",
-        "city": "Vacaville",
-        "state": "CA",
-        "lat": 38.3780,
-        "lon": -121.9602,
-        "elev": 117,
-        "tower": False,
-        "ctaf": 122.8,
-        "unicom": 122.8,
-        "runways": [{"id": "20/02", "length": 4700, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KCPU",
-        "faa": "CPU",
-        "iata": "CPU",
-        "name": "Calaveras County Airport",
-        "city": "San Andreas",
-        "state": "CA",
-        "lat": 38.1472,
-        "lon": -120.6397,
-        "elev": 1324,
-        "tower": False,
-        "ctaf": 122.8,
-        "unicom": 122.8,
-        "runways": [{"id": "13/31", "length": 3600, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KMRY",
-        "faa": "MRY",
-        "iata": "MRY",
-        "name": "Monterey Regional Airport",
-        "city": "Monterey",
-        "state": "CA",
-        "lat": 36.5870,
-        "lon": -121.8429,
-        "elev": 257,
-        "tower": True,
-        "ctaf": 118.4,
-        "unicom": 122.95,
-        "runways": [{"id": "10R/28L", "length": 7175, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KWVI",
-        "faa": "WVI",
-        "iata": "WVI",
-        "name": "Watsonville Municipal Airport",
-        "city": "Watsonville",
-        "state": "CA",
-        "lat": 36.9358,
-        "lon": -121.7897,
-        "elev": 163,
-        "tower": False,
-        "ctaf": 122.8,
-        "unicom": 122.8,
-        "runways": [{"id": "02/20", "length": 4501, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KSBP",
-        "faa": "SBP",
-        "iata": "SBP",
-        "name": "San Luis Obispo County Regional Airport",
-        "city": "San Luis Obispo",
-        "state": "CA",
-        "lat": 35.2371,
-        "lon": -120.6424,
-        "elev": 212,
-        "tower": True,
-        "ctaf": 124.0,
-        "unicom": 122.95,
-        "runways": [{"id": "11/29", "length": 6100, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KPRB",
-        "faa": "PRB",
-        "iata": "PRB",
-        "name": "Paso Robles Municipal Airport",
-        "city": "Paso Robles",
-        "state": "CA",
-        "lat": 35.6729,
-        "lon": -120.6275,
-        "elev": 839,
-        "tower": False,
-        "ctaf": 123.0,
-        "unicom": 123.0,
-        "runways": [{"id": "19/01", "length": 6009, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KTRK",
-        "faa": "TRK",
-        "iata": "TKF",
-        "name": "Truckee Tahoe Airport",
-        "city": "Truckee",
-        "state": "CA",
-        "lat": 39.3200,
-        "lon": -120.1396,
-        "elev": 5901,
-        "tower": True,
-        "ctaf": 120.575,
-        "unicom": 122.95,
-        "runways": [{"id": "11/29", "length": 7000, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KTVL",
-        "faa": "TVL",
-        "iata": "TVL",
-        "name": "Lake Tahoe Airport",
-        "city": "South Lake Tahoe",
-        "state": "CA",
-        "lat": 38.8939,
-        "lon": -119.9953,
-        "elev": 6268,
-        "tower": False,
-        "ctaf": 118.4,
-        "unicom": 122.95,
-        "runways": [{"id": "18/36", "length": 8541, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KSMO",
-        "faa": "SMO",
-        "iata": "SMO",
-        "name": "Santa Monica Municipal Airport",
-        "city": "Santa Monica",
-        "state": "CA",
-        "lat": 34.0158,
-        "lon": -118.4513,
-        "elev": 177,
-        "tower": True,
-        "ctaf": 120.1,
-        "unicom": 122.95,
-        "runways": [{"id": "03/21", "length": 3500, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KVNY",
-        "faa": "VNY",
-        "iata": "VNY",
-        "name": "Van Nuys Airport",
-        "city": "Van Nuys",
-        "state": "CA",
-        "lat": 34.2098,
-        "lon": -118.4899,
-        "elev": 802,
-        "tower": True,
-        "ctaf": 119.3,
-        "unicom": 122.95,
-        "runways": [{"id": "16R/34L", "length": 8001, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KWHP",
-        "faa": "WHP",
-        "iata": "WHP",
-        "name": "Whiteman Airport",
-        "city": "Los Angeles",
-        "state": "CA",
-        "lat": 34.2593,
-        "lon": -118.4134,
-        "elev": 1003,
-        "tower": True,
-        "ctaf": 125.0,
-        "unicom": 122.95,
-        "runways": [{"id": "12/30", "length": 4120, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KTOA",
-        "faa": "TOA",
-        "iata": "TOA",
-        "name": "Zamperini Field (Torrance Airport)",
-        "city": "Torrance",
-        "state": "CA",
-        "lat": 33.8034,
-        "lon": -118.3396,
-        "elev": 103,
-        "tower": True,
-        "ctaf": 119.9,
-        "unicom": 122.95,
-        "runways": [{"id": "11L/29R", "length": 5000, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KCNO",
-        "faa": "CNO",
-        "iata": "CNO",
-        "name": "Chino Airport",
-        "city": "Chino",
-        "state": "CA",
-        "lat": 33.9747,
-        "lon": -117.6366,
-        "elev": 650,
-        "tower": True,
-        "ctaf": 118.5,
-        "unicom": 122.95,
-        "runways": [{"id": "08R/26L", "length": 7000, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KFUL",
-        "faa": "FUL",
-        "iata": "FUL",
-        "name": "Fullerton Municipal Airport",
-        "city": "Fullerton",
-        "state": "CA",
-        "lat": 33.8720,
-        "lon": -117.9799,
-        "elev": 96,
-        "tower": True,
-        "ctaf": 119.1,
-        "unicom": 122.95,
-        "runways": [{"id": "06/24", "length": 3121, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KCRQ",
-        "faa": "CRQ",
-        "iata": "CLD",
-        "name": "McClellan-Palomar Airport",
-        "city": "Carlsbad",
-        "state": "CA",
-        "lat": 33.1283,
-        "lon": -117.2796,
-        "elev": 331,
-        "tower": True,
-        "ctaf": 118.6,
-        "unicom": 122.95,
-        "runways": [{"id": "06/24", "length": 4897, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KMYF",
-        "faa": "MYF",
-        "iata": "MYF",
-        "name": "Montgomery-Gibbs Executive Airport",
-        "city": "San Diego",
-        "state": "CA",
-        "lat": 32.8157,
-        "lon": -117.1396,
-        "elev": 427,
-        "tower": True,
-        "ctaf": 119.2,
-        "unicom": 122.95,
-        "runways": [{"id": "10L/28R", "length": 4577, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KSEE",
-        "faa": "SEE",
-        "iata": "SEE",
-        "name": "Gillespie Field",
-        "city": "San Diego/El Cajon",
-        "state": "CA",
-        "lat": 32.8262,
-        "lon": -116.9724,
-        "elev": 388,
-        "tower": True,
-        "ctaf": 120.7,
-        "unicom": 122.95,
-        "runways": [{"id": "09L/27R", "length": 5342, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KTRM",
-        "faa": "TRM",
-        "iata": "TRM",
-        "name": "Jacqueline Cochran Regional Airport",
-        "city": "Thermal",
-        "state": "CA",
-        "lat": 33.6267,
-        "lon": -116.1597,
-        "elev": -115,
-        "tower": False,
-        "ctaf": 123.0,
-        "unicom": 123.0,
-        "runways": [{"id": "17/35", "length": 8500, "surface": "Asphalt"}],
-    },
-    # --- Washington & Oregon ---
-    {
-        "icao": "KBFI",
-        "faa": "BFI",
-        "iata": "BFI",
-        "name": "Boeing Field / King County International",
-        "city": "Seattle",
-        "state": "WA",
-        "lat": 47.5300,
-        "lon": -122.3019,
-        "elev": 21,
-        "tower": True,
-        "ctaf": 118.3,
-        "unicom": 122.95,
-        "runways": [{"id": "14R/32L", "length": 10000, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KRNT",
-        "faa": "RNT",
-        "iata": "RNT",
-        "name": "Renton Municipal Airport",
-        "city": "Renton",
-        "state": "WA",
-        "lat": 47.4931,
-        "lon": -122.2157,
-        "elev": 32,
-        "tower": True,
-        "ctaf": 124.7,
-        "unicom": 122.95,
-        "runways": [{"id": "16/34", "length": 5400, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KPAE",
-        "faa": "PAE",
-        "iata": "PAE",
-        "name": "Snohomish County Airport (Paine Field)",
-        "city": "Everett",
-        "state": "WA",
-        "lat": 47.9063,
-        "lon": -122.2816,
-        "elev": 606,
-        "tower": True,
-        "ctaf": 120.2,
-        "unicom": 122.95,
-        "runways": [{"id": "16R/34L", "length": 9010, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KTIW",
-        "faa": "TIW",
-        "iata": "TIW",
-        "name": "Tacoma Narrows Airport",
-        "city": "Tacoma",
-        "state": "WA",
-        "lat": 47.2680,
-        "lon": -122.5760,
-        "elev": 294,
-        "tower": True,
-        "ctaf": 118.5,
-        "unicom": 122.95,
-        "runways": [{"id": "17/35", "length": 5002, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KCLS",
-        "faa": "CLS",
-        "iata": "CLS",
-        "name": "Chehalis-Centralia Airport",
-        "city": "Chehalis",
-        "state": "WA",
-        "lat": 46.6778,
-        "lon": -122.9828,
-        "elev": 177,
-        "tower": False,
-        "ctaf": 122.8,
-        "unicom": 122.8,
-        "runways": [{"id": "16/34", "length": 5000, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KPDX",
-        "faa": "PDX",
-        "iata": "PDX",
-        "name": "Portland International Airport",
-        "city": "Portland",
-        "state": "OR",
-        "lat": 45.5898,
-        "lon": -122.5951,
-        "elev": 31,
-        "tower": True,
-        "ctaf": 118.7,
-        "unicom": 122.95,
-        "runways": [{"id": "10L/28R", "length": 9825, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KHIO",
-        "faa": "HIO",
-        "iata": "HIO",
-        "name": "Portland-Hillsboro Airport",
-        "city": "Hillsboro",
-        "state": "OR",
-        "lat": 45.5404,
-        "lon": -122.9498,
-        "elev": 208,
-        "tower": True,
-        "ctaf": 119.3,
-        "unicom": 122.95,
-        "runways": [{"id": "13R/31L", "length": 6600, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KMMV",
-        "faa": "MMV",
-        "iata": "MMV",
-        "name": "McMinnville Municipal Airport",
-        "city": "McMinnville",
-        "state": "OR",
-        "lat": 45.1944,
-        "lon": -123.1364,
-        "elev": 163,
-        "tower": False,
-        "ctaf": 122.8,
-        "unicom": 122.8,
-        "runways": [{"id": "04/22", "length": 5418, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KBDN",
-        "faa": "BDN",
-        "iata": "BDN",
-        "name": "Bend Municipal Airport",
-        "city": "Bend",
-        "state": "OR",
-        "lat": 44.0946,
-        "lon": -121.2002,
-        "elev": 3460,
-        "tower": False,
-        "ctaf": 123.0,
-        "unicom": 123.0,
-        "runways": [{"id": "16/34", "length": 5260, "surface": "Asphalt"}],
-    },
-    # --- Southwest & Mountain ---
-    {
-        "icao": "KDVT",
-        "faa": "DVT",
-        "iata": "DVT",
-        "name": "Phoenix Deer Valley Airport",
-        "city": "Phoenix",
-        "state": "AZ",
-        "lat": 33.6883,
-        "lon": -112.0825,
-        "elev": 1478,
-        "tower": True,
-        "ctaf": 118.4,
-        "unicom": 122.95,
-        "runways": [{"id": "07R/25L", "length": 8196, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KSDL",
-        "faa": "SDL",
-        "iata": "SCF",
-        "name": "Scottsdale Airport",
-        "city": "Scottsdale",
-        "state": "AZ",
-        "lat": 33.6229,
-        "lon": -111.9105,
-        "elev": 1510,
-        "tower": True,
-        "ctaf": 119.9,
-        "unicom": 122.95,
-        "runways": [{"id": "03/21", "length": 8249, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KFFZ",
-        "faa": "FFZ",
-        "iata": "MSC",
-        "name": "Falcon Field",
-        "city": "Mesa",
-        "state": "AZ",
-        "lat": 33.4608,
-        "lon": -111.7283,
-        "elev": 1394,
-        "tower": True,
-        "ctaf": 118.7,
-        "unicom": 122.95,
-        "runways": [{"id": "04R/22L", "length": 5101, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KSEZ",
-        "faa": "SEZ",
-        "iata": "SDX",
-        "name": "Sedona Airport",
-        "city": "Sedona",
-        "state": "AZ",
-        "lat": 34.8486,
-        "lon": -111.7886,
-        "elev": 4831,
-        "tower": False,
-        "ctaf": 123.0,
-        "unicom": 123.0,
-        "runways": [{"id": "03/21", "length": 5132, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KVGT",
-        "faa": "VGT",
-        "iata": "VGT",
-        "name": "North Las Vegas Airport",
-        "city": "Las Vegas",
-        "state": "NV",
-        "lat": 36.2107,
-        "lon": -115.1944,
-        "elev": 2205,
-        "tower": True,
-        "ctaf": 125.7,
-        "unicom": 122.95,
-        "runways": [{"id": "12b/30b", "length": 5005, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KHND",
-        "faa": "HND",
-        "iata": "HSH",
-        "name": "Henderson Executive Airport",
-        "city": "Henderson",
-        "state": "NV",
-        "lat": 35.9729,
-        "lon": -115.1344,
-        "elev": 2492,
-        "tower": True,
-        "ctaf": 125.1,
-        "unicom": 122.95,
-        "runways": [{"id": "17R/35L", "length": 6501, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KBVU",
-        "faa": "BVU",
-        "iata": "BLD",
-        "name": "Boulder City Municipal Airport",
-        "city": "Boulder City",
-        "state": "NV",
-        "lat": 35.9472,
-        "lon": -114.8611,
-        "elev": 2203,
-        "tower": False,
-        "ctaf": 122.7,
-        "unicom": 122.7,
-        "runways": [{"id": "15/33", "length": 4803, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KAPA",
-        "faa": "APA",
-        "iata": "APA",
-        "name": "Centennial Airport",
-        "city": "Denver/Englewood",
-        "state": "CO",
-        "lat": 39.5701,
-        "lon": -104.8490,
-        "elev": 5885,
-        "tower": True,
-        "ctaf": 118.9,
-        "unicom": 122.95,
-        "runways": [{"id": "17L/35R", "length": 10001, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KBJC",
-        "faa": "BJC",
-        "iata": "BJC",
-        "name": "Rocky Mountain Metropolitan Airport",
-        "city": "Broomfield/Denver",
-        "state": "CO",
-        "lat": 39.9088,
-        "lon": -105.1172,
-        "elev": 5673,
-        "tower": True,
-        "ctaf": 118.6,
-        "unicom": 122.95,
-        "runways": [{"id": "12L/30R", "length": 9000, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KFTG",
-        "faa": "FTG",
-        "iata": "FTG",
-        "name": "Colorado Air and Space Port",
-        "city": "Watkins/Denver",
-        "state": "CO",
-        "lat": 39.7850,
-        "lon": -104.5433,
-        "elev": 5512,
-        "tower": True,
-        "ctaf": 120.2,
-        "unicom": 122.95,
-        "runways": [{"id": "17/35", "length": 8000, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KASE",
-        "faa": "ASE",
-        "iata": "ASE",
-        "name": "Aspen-Pitkin County Airport",
-        "city": "Aspen",
-        "state": "CO",
-        "lat": 39.2232,
-        "lon": -106.8688,
-        "elev": 7820,
-        "tower": True,
-        "ctaf": 118.85,
-        "unicom": 122.95,
-        "runways": [{"id": "15/33", "length": 8006, "surface": "Asphalt"}],
-    },
-    # --- Texas & Midwest & East Coast ---
-    {
-        "icao": "KADS",
-        "faa": "ADS",
-        "iata": "ADS",
-        "name": "Addison Airport",
-        "city": "Dallas/Addison",
-        "state": "TX",
-        "lat": 32.9685,
-        "lon": -96.8364,
-        "elev": 644,
-        "tower": True,
-        "ctaf": 126.0,
-        "unicom": 122.95,
-        "runways": [{"id": "15/33", "length": 7203, "surface": "Concrete"}],
-    },
-    {
-        "icao": "KDTO",
-        "faa": "DTO",
-        "iata": "DTO",
-        "name": "Denton Enterprise Airport",
-        "city": "Denton",
-        "state": "TX",
-        "lat": 33.2003,
-        "lon": -97.1960,
-        "elev": 642,
-        "tower": True,
-        "ctaf": 119.95,
-        "unicom": 122.95,
-        "runways": [{"id": "18/36", "length": 7002, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KHYI",
-        "faa": "HYI",
-        "iata": "HYI",
-        "name": "San Marcos Regional Airport",
-        "city": "San Marcos",
-        "state": "TX",
-        "lat": 29.8936,
-        "lon": -97.8647,
-        "elev": 597,
-        "tower": True,
-        "ctaf": 126.825,
-        "unicom": 122.95,
-        "runways": [{"id": "13/31", "length": 6330, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KOSH",
-        "faa": "OSH",
-        "iata": "OSH",
-        "name": "Wittman Regional Airport",
-        "city": "Oshkosh",
-        "state": "WI",
-        "lat": 43.9844,
-        "lon": -88.5570,
-        "elev": 808,
-        "tower": True,
-        "ctaf": 118.5,
-        "unicom": 122.95,
-        "runways": [
-            {"id": "18/36", "length": 8002, "surface": "Concrete"},
-            {"id": "09/27", "length": 6179, "surface": "Asphalt"},
-        ],
-    },
-    {
-        "icao": "KPWK",
-        "faa": "PWK",
-        "iata": "PWK",
-        "name": "Chicago Executive Airport",
-        "city": "Chicago/Prospect Heights",
-        "state": "IL",
-        "lat": 42.1143,
-        "lon": -87.9015,
-        "elev": 647,
-        "tower": True,
-        "ctaf": 119.9,
-        "unicom": 122.95,
-        "runways": [{"id": "16/34", "length": 5001, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KLAL",
-        "faa": "LAL",
-        "iata": "LAL",
-        "name": "Lakeland Linder International Airport",
-        "city": "Lakeland",
-        "state": "FL",
-        "lat": 28.0007,
-        "lon": -82.0186,
-        "elev": 142,
-        "tower": True,
-        "ctaf": 124.5,
-        "unicom": 122.95,
-        "runways": [{"id": "09/27", "length": 8500, "surface": "Asphalt"}],
-    },
-    {
-        "icao": "KFDK",
-        "faa": "FDK",
-        "iata": "FDK",
-        "name": "Frederick Municipal Airport",
-        "city": "Frederick",
-        "state": "MD",
-        "lat": 39.4176,
-        "lon": -77.3743,
-        "elev": 306,
-        "tower": True,
-        "ctaf": 132.4,
-        "unicom": 122.95,
-        "runways": [{"id": "05/23", "length": 5219, "surface": "Asphalt"}],
-    },
+# Primary GA reference airports for default live sync tasks
+DEFAULT_SYNC_AIRPORTS = [
+    "KSQL", "KPAO", "KHAF", "KRHV", "KTCY", "KCVH", "E16", "KBOI", "KBOS", "KDAL"
 ]
-
-CTAF_FREQS = [
-    122.7,
-    122.8,
-    122.9,
-    123.0,
-    123.05,
-    122.725,
-    122.975,
-    118.3,
-    119.0,
-    120.5,
-    124.8,
-    125.2,
-]
-RUNWAY_SURFACES = ["Asphalt", "Concrete", "Turf", "Gravel", "Asphalt/Paved"]
 
 
 def find_ourairports_csv():
-    """Locate authoritative OurAirports airports.csv from local directory or data folder."""
-    cur_dir = os.path.dirname(os.path.abspath(__file__))
-    root_dir = os.path.dirname(cur_dir) if os.path.basename(cur_dir) == "server" else cur_dir
-    data_dir = os.path.join(root_dir, "data")
-    candidates = [
-        os.path.join(data_dir, "airports.csv"),
-        os.path.join(root_dir, "airports.csv"),
-        os.path.join(cur_dir, "airports.csv"),
-        os.path.join(DIRECTORY, "airports.csv"),
-    ]
-    for c in candidates:
-        if os.path.exists(c):
-            return c
-
-    # Fallback to downloading if network is available
-    url = "https://raw.githubusercontent.com/davidmegginson/ourairports-data/master/airports.csv"
-    dst = os.path.join(DIRECTORY, "airports.csv")
-    try:
-        req = urllib.request.Request(
-            url, headers={"User-Agent": "AeroFuelIQ-DataCollector/1.0"}
-        )
-        with _urlopen_with_ssl_fallback(req, timeout=10) as response, open(
-            dst, "wb"
-        ) as f:
-            f.write(response.read())
-        return dst
-    except Exception as e:
-        print(f"Notice: network fetch for airports.csv skipped ({e}).", file=sys.stderr)
-
-    return None
+    """Locate authoritative OurAirports airports.csv from data directory."""
+    return get_data_path("airports.csv")
 
 
 def map_aviation_identifiers(row):
@@ -1137,9 +97,7 @@ def map_aviation_identifiers(row):
     # - In CONUS: 3-letter FAA LIDs prefix with 'K' (CVH -> KCVH, SQL -> KSQL, HAF -> KHAF).
     # - 3-character/4-character alphanumeric airfields (E16, O22, C83, 0Q5, O88, 1B1) retain their FAA LID.
     # - Alaska/Hawaii/Territories use standard 4-letter ICAO when available (PANC, PHNL, TJSJ), or FAA LID.
-    if len(gps) == 4 and gps.isalpha():
-        icao = gps
-    elif (
+    if (
         len(ident) == 4
         and ident.isalpha()
         and (
@@ -1148,6 +106,8 @@ def map_aviation_identifiers(row):
         )
     ):
         icao = ident
+    elif len(gps) == 4 and gps.isalpha():
+        icao = gps
     elif (
         len(faa) == 3
         and faa.isalpha()
@@ -1240,11 +200,6 @@ def is_private_facility(row):
         return True
 
     # 3. Check FAA identifier:
-    # In the FAA system:
-    # - Public-use airports have 3-character LIDs (e.g. SQL, E16, O22, C83, 0Q5, O88, 1O2, L10, 02T, 03M, K07, K78, K34)
-    #   or 4-letter ICAO codes (e.g. KSQL, KPAO, KCVH, PANC, PHNL, TJSJ, KOSH, KADS).
-    # - Private facilities are assigned 4-character codes with 2 numbers and 2 letters (or >=2 digits),
-    #   e.g. 00AA, 00CA, 12CA, 9CL2, CA01, TX12, FL04, 00TX.
     is_conus = state not in ("AK", "HI", "PR", "VI", "GU", "AS", "MP", "UM")
 
     if local:
@@ -1338,6 +293,7 @@ def load_authoritative_airports():
                     "elevation_ft": elevation_ft,
                     "type": t,
                     "raw_ident": row.get("ident", "").strip().upper(),
+                    "airport_ref": row.get("id", "").strip(),
                 }
 
                 # Deterministic deduplication: prefer authentic FAA LID over synthetic 'US-xxxx' ident, then higher type rank
@@ -1357,50 +313,13 @@ def load_authoritative_airports():
     return airports_by_icao
 
 
-def build_curated_fbo_lookup():
-    """Builds lookup dictionaries for curated airport metadata by ICAO and FAA LID."""
-    curated_map = {}
-    for apt in CURATED_AIRPORTS:
-        processed = {
-            "icao": apt["icao"],
-            "faa": apt.get(
-                "faa", apt["icao"][1:] if apt["icao"].startswith("K") else apt["icao"]
-            ),
-            "iata": apt.get("iata", ""),
-            "name": apt["name"],
-            "city": apt["city"],
-            "state": apt["state"],
-            "country": "US",
-            "lat": round(apt["lat"], 4),
-            "lon": round(apt["lon"], 4),
-            "elevation_ft": apt.get("elev", 100),
-            "tower": apt.get("tower", False),
-            "ctaf_freq": apt.get("ctaf", 122.8),
-            "unicom_freq": apt.get("unicom", 122.8),
-            "runways": apt.get(
-                "runways", [{"id": "01/19", "length": 4000, "surface": "Asphalt"}]
-            ),
-            "fbos": [],
-            "best_price": None,
-            "primary_fuel": None,
-            "fuels_available": [],
-            "last_updated": None,
-            "source": "FAA National Airspace System Resource (NASR) / OurAirports",
-        }
-        curated_map[apt["icao"]] = processed
-        if apt.get("faa"):
-            curated_map[apt["faa"]] = processed
-
-    return curated_map
-
-
 def build_dataset():
-    """Generates the unified 5,000+ US public-use airport catalog with authentic FAA/ICAO identifiers and unpriced baseline."""
+    """Generates the unified 5,000+ US public-use airport catalog directly from OurAirports CSVs."""
     raw_airports = load_authoritative_airports()
-    curated_lookup = build_curated_fbo_lookup()
+    runways_by_ident, runways_by_ref = load_runways()
+    freqs_by_ident, freqs_by_ref = load_frequencies()
 
     dataset = []
-    seen_icaos = set()
 
     # Sort keys for deterministic output ordering
     sorted_icaos = sorted(raw_airports.keys())
@@ -1408,75 +327,79 @@ def build_dataset():
     for idx, icao in enumerate(sorted_icaos):
         raw = raw_airports[icao]
         faa = raw["faa"]
+        raw_ident = raw.get("raw_ident", "")
+        ref = raw.get("airport_ref", "")
 
-        # Check if this airport matches a curated pricing entry
-        curated_match = curated_lookup.get(icao) or curated_lookup.get(faa)
+        # Look up authentic runways from runways.csv
+        csv_runways = (
+            runways_by_ref.get(ref)
+            or runways_by_ident.get(icao)
+            or runways_by_ident.get(raw_ident)
+            or runways_by_ident.get(faa)
+            or (runways_by_ident.get(icao[1:]) if icao.startswith("K") else None)
+            or (runways_by_ident.get("K" + faa) if len(faa) == 3 else None)
+        )
 
-        if curated_match:
-            # Merge curated operational details
-            entry = dict(curated_match)
-            # Ensure identifiers from authoritative record are aligned
-            entry["icao"] = icao
-            entry["faa"] = faa
-            if raw.get("iata") and not entry.get("iata"):
-                entry["iata"] = raw["iata"]
-            entry["lat"] = raw["lat"]
-            entry["lon"] = raw["lon"]
-            entry["elevation_ft"] = (
-                raw["elevation_ft"]
-                if raw["elevation_ft"] > 0
-                else entry.get("elevation_ft", 100)
-            )
-            if not entry.get("city"):
-                entry["city"] = raw["city"]
-            entry["fbos"] = []
-            entry["best_price"] = None
-            entry["primary_fuel"] = None
-            entry["fuels_available"] = []
-            entry["last_updated"] = None
-            entry["source"] = (
-                "FAA National Airspace System Resource (NASR) / OurAirports"
-            )
-            dataset.append(entry)
-            seen_icaos.add(icao)
-        else:
-            rwy_len = 3200 + ((idx * 310) % 5800)
-            rwy_surf = RUNWAY_SURFACES[idx % len(RUNWAY_SURFACES)]
-            rwy_hdg = (idx * 35) % 180 + 10
-            rwy_id = f"{rwy_hdg // 10:02d}/{(rwy_hdg + 180) // 10:02d}"
+        # Look up authentic frequencies from airport-frequencies.csv
+        freq_list = (
+            freqs_by_ref.get(ref)
+            or freqs_by_ident.get(icao)
+            or freqs_by_ident.get(raw_ident)
+            or freqs_by_ident.get(faa)
+            or (freqs_by_ident.get(icao[1:]) if icao.startswith("K") else None)
+            or (freqs_by_ident.get("K" + faa) if len(faa) == 3 else None)
+            or []
+        )
 
-            entry = {
-                "icao": icao,
-                "faa": faa,
-                "iata": raw.get("iata", ""),
-                "name": raw["name"],
-                "city": raw["city"],
-                "state": raw["state"],
-                "country": "US",
-                "lat": raw["lat"],
-                "lon": raw["lon"],
-                "elevation_ft": raw["elevation_ft"],
-                "tower": bool(
-                    raw["type"] in ("large_airport", "medium_airport") or idx % 15 == 0
-                ),
-                "ctaf_freq": CTAF_FREQS[idx % len(CTAF_FREQS)],
-                "unicom_freq": 122.8 if idx % 2 == 0 else 122.95,
-                "runways": [{"id": rwy_id, "length": rwy_len, "surface": rwy_surf}],
-                "fbos": [],
-                "best_price": None,
-                "primary_fuel": None,
-                "fuels_available": [],
-                "last_updated": None,
-                "source": "FAA National Airspace System Resource (NASR) / OurAirports",
-            }
-            dataset.append(entry)
-            seen_icaos.add(icao)
+        has_tower = False
+        ctaf_freq = 122.8
+        unicom_freq = 122.8
+        ctaf_found = False
+        unicom_found = False
 
-    # Ensure any remaining curated airports not in raw dataset are appended
-    for c_icao, curated_apt in curated_lookup.items():
-        if curated_apt["icao"] not in seen_icaos:
-            dataset.append(curated_apt)
-            seen_icaos.add(curated_apt["icao"])
+        for f_item in freq_list:
+            ftype = f_item["type"]
+            fmhz = f_item["frequency_mhz"]
+            if ftype in ("TWR", "TOWER", "TWR/APP", "TWR/CTAF", "TWR 1", "TWR 2"):
+                has_tower = True
+            if "CTAF" in ftype and not ctaf_found:
+                ctaf_freq = fmhz
+                ctaf_found = True
+            elif "UNIC" in ftype and not unicom_found:
+                unicom_freq = fmhz
+                unicom_found = True
+
+        if not has_tower and raw.get("type") in ("large_airport", "medium_airport"):
+            has_tower = True
+
+        # Fallback runway if missing from runways.csv
+        if not csv_runways:
+            csv_runways = [{"id": "09/27", "length": 3500, "surface": "Paved"}]
+
+        entry = {
+            "icao": icao,
+            "faa": faa,
+            "iata": raw.get("iata", ""),
+            "name": raw["name"],
+            "city": raw["city"],
+            "state": raw["state"],
+            "country": "US",
+            "lat": raw["lat"],
+            "lon": raw["lon"],
+            "elevation_ft": raw["elevation_ft"],
+            "tower": has_tower,
+            "ctaf_freq": round(ctaf_freq, 3),
+            "unicom_freq": round(unicom_freq, 3),
+            "frequencies": freq_list,
+            "runways": csv_runways,
+            "fbos": [],
+            "best_price": None,
+            "primary_fuel": None,
+            "fuels_available": [],
+            "last_updated": None,
+            "source": "FAA National Airspace System Resource (NASR) / OurAirports",
+        }
+        dataset.append(entry)
 
     return dataset
 
@@ -1555,27 +478,16 @@ def sync_airnav_prices(
 ):
     """
     Scrapes live fuel rates from AirNav / Parse.bot for specified or top GA airports
-    and merges the latest prices and FBO data into the static catalog.
+    and updates individual cache files in .airnav_cache/.
     """
-    out_dir = os.path.dirname(os.path.abspath(__file__))
-    json_out_file = os.path.join(out_dir, "fuel_data.json")
-    js_out_file = os.path.join(out_dir, "fuel_data.js")
-
-    if not os.path.exists(json_out_file):
-        print(f"Catalog {json_out_file} not found, building initial dataset...")
-        build_dataset()
-
-    with open(json_out_file, "r", encoding="utf-8") as f:
-        catalog = json.load(f)
-
-    data = catalog.get("airports", catalog if isinstance(catalog, list) else [])
+    data = build_dataset()
     apt_map = {a["icao"]: a for a in data}
     for a in data:
         if a.get("faa") and a["faa"] not in apt_map:
             apt_map[a["faa"]] = a
 
     if not target_icaos:
-        target_icaos = [a["icao"] for a in CURATED_AIRPORTS]
+        target_icaos = DEFAULT_SYNC_AIRPORTS
 
     client = AirNavClient(request_delay=delay, parsebot_api_key=parsebot_api_key)
     print(f"📡 Fetching live AirNav prices for {len(target_icaos)} airport(s)...")
@@ -1616,23 +528,6 @@ def sync_airnav_prices(
             print(f"     ❌ Error fetching {clean_icao}: {e}")
 
     print(f"Successfully synced {updated_count} airport(s) with live AirNav rates.")
-
-    if not dry_run:
-        catalog["airports"] = data
-        catalog["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-        catalog["data_source"] = "AeroFuel National GA Fuel Network / AirNav Live Feed"
-
-        with open(json_out_file, "w", encoding="utf-8") as f:
-            json.dump(catalog, f, indent=2)
-
-        with open(js_out_file, "w", encoding="utf-8") as f:
-            f.write("// AeroFuel IQ Static Airport Database\n")
-            f.write("window.EMBEDDED_AIRPORTS = ")
-            json.dump(catalog, f, indent=2)
-            f.write(";\n")
-
-        print(f"Updated {json_out_file} and {js_out_file}")
-
     print_stats(data)
     return data
 
@@ -1675,9 +570,6 @@ if __name__ == "__main__":
     )
 
     args = parser.parse_args()
-    out_dir = os.path.dirname(os.path.abspath(__file__))
-    json_out_file = os.path.join(out_dir, "fuel_data.json")
-    js_out_file = os.path.join(out_dir, "fuel_data.js")
 
     if args.source == "airnav":
         target_list = (
@@ -1700,24 +592,5 @@ if __name__ == "__main__":
                 print(f"  - {e}")
             sys.exit(1)
 
-        payload = {
-            "version": "2026.08.21",
-            "updated_at": "2026-08-21T15:00:00Z",
-            "data_source": "AeroFuel National GA Fuel Network / AirNav Live Feed & FAA Public Airfield Directory",
-            "total_airports": len(data),
-            "airports": data,
-        }
-
-        with open(json_out_file, "w") as f:
-            json.dump(payload, f, indent=2)
-
-        with open(js_out_file, "w") as f:
-            f.write("// AeroFuel IQ Static Airport Database\n")
-            f.write("window.EMBEDDED_AIRPORTS = ")
-            json.dump(payload, f, indent=2)
-            f.write(";\n")
-
-        print(f"Successfully generated and validated {len(data):,} airport records:")
-        print(f"  - JSON Feed : {json_out_file}")
-        print(f"  - Static JS : {js_out_file}")
+        print(f"Successfully generated and validated {len(data):,} airport records directly from CSVs.")
         print_stats(data)

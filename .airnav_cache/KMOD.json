@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787513389.336214,
+  "_cached_at": 1787526279.945684,
   "icao": "KMOD",
   "data": {
     "icao": "KMOD",
@@ -13,52 +13,8 @@
     "lon": -120.954,
     "elevation_ft": 97,
     "tower": true,
-    "ctaf_freq": 122.975,
+    "ctaf_freq": 125.3,
     "unicom_freq": 122.95,
-    "runways": [
-      {
-        "id": "04/22",
-        "length": 4300,
-        "surface": "Asphalt"
-      }
-    ],
-    "fbos": [
-      {
-        "name": "Modesto Jet Center",
-        "brand": "AVFUEL",
-        "phone": "N/A",
-        "notes": "AVFUEL \u2022 Guaranteed Price",
-        "quote_date": null,
-        "fuels": {
-          "100LL_SS": {
-            "price": 6.79,
-            "type": "100LL",
-            "service": "Self-Serve",
-            "label": "100LL Avgas (Self-Serve)"
-          },
-          "100LL_FS": {
-            "price": 7.75,
-            "type": "100LL",
-            "service": "Full-Serve",
-            "label": "100LL Avgas (Full-Serve)"
-          },
-          "JET_A": {
-            "price": 8.22,
-            "type": "Jet-A",
-            "service": "Full-Serve",
-            "label": "Jet-A Turbine Fuel (Full-Serve)"
-          }
-        }
-      }
-    ],
-    "best_price": 6.79,
-    "primary_fuel": "100LL",
-    "fuels_available": [
-      "100LL",
-      "Jet-A"
-    ],
-    "last_updated": "2026-08-23",
-    "source": "AirNav Local Fuel",
     "frequencies": [
       {
         "type": "A/D",
@@ -106,6 +62,59 @@
         "frequency_mhz": 122.95
       }
     ],
-    "fetched_at": "2026-08-23T19:29:49Z"
+    "runways": [
+      {
+        "id": "10L/28R",
+        "length": 5904,
+        "width": 150,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "10R/28L",
+        "length": 3464,
+        "width": 100,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Modesto Jet Center",
+        "brand": "AVFUEL",
+        "phone": "N/A",
+        "notes": "AVFUEL \u2022 Guaranteed Price",
+        "quote_date": null,
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.79,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "100LL_FS": {
+            "price": 7.75,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 8.22,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.79,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-23T23:04:39Z"
   }
 }

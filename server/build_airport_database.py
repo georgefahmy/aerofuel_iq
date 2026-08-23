@@ -12,29 +12,50 @@ import json
 import os
 import sys
 from datetime import datetime, timezone
+
 import fetch_fuel_data
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-PROJECT_ROOT = os.path.dirname(BASE_DIR) if os.path.basename(BASE_DIR) == "server" else BASE_DIR
-DATA_DIR = os.path.join(PROJECT_ROOT, "data") if os.path.exists(os.path.join(PROJECT_ROOT, "data")) else PROJECT_ROOT
+PROJECT_ROOT = (
+    os.path.dirname(BASE_DIR) if os.path.basename(BASE_DIR) == "server" else BASE_DIR
+)
+DATA_DIR = (
+    os.path.join(PROJECT_ROOT, "data")
+    if os.path.exists(os.path.join(PROJECT_ROOT, "data"))
+    else PROJECT_ROOT
+)
 
 AIRPORTS_CSV = os.path.join(DATA_DIR, "airports.csv")
 FREQUENCIES_CSV = os.path.join(DATA_DIR, "airport-frequencies.csv")
 RUNWAYS_CSV = os.path.join(DATA_DIR, "runways.csv")
-OUTPUT_JSON = os.path.join(DATA_DIR, "fuel_data.json")
-OUTPUT_JS = os.path.join(DATA_DIR, "fuel_data.js")
 METADATA_JSON = os.path.join(DATA_DIR, ".ourairports_meta.json")
 
 # Normalize OurAirports surface codes to human-readable labels
 SURFACE_MAP = {
-    "ASPH": "Asphalt", "ASPH-G": "Asphalt", "ASPH-CONC": "Asphalt/Concrete",
-    "ASP": "Asphalt", "ASPH-F": "Asphalt", "ASPH-G-F": "Asphalt",
-    "CONC": "Concrete", "CONC-G": "Concrete", "CONC-ASPH": "Concrete/Asphalt",
-    "TURF": "Turf", "TURF-G": "Turf", "TURF-ASPH": "Turf/Asphalt",
-    "GRVL": "Gravel", "GVL": "Gravel", "GRVL-TURF": "Gravel/Turf",
-    "DIRT": "Dirt", "DIRT-G": "Dirt", "SAND": "Sand",
-    "WATER": "Water", "SNOW": "Snow", "ICE": "Ice",
-    "MATS": "PSP/Mats", "OIL": "Oil/Chip", "ROOFTOP": "Rooftop",
+    "ASPH": "Asphalt",
+    "ASPH-G": "Asphalt",
+    "ASPH-CONC": "Asphalt/Concrete",
+    "ASP": "Asphalt",
+    "ASPH-F": "Asphalt",
+    "ASPH-G-F": "Asphalt",
+    "CONC": "Concrete",
+    "CONC-G": "Concrete",
+    "CONC-ASPH": "Concrete/Asphalt",
+    "TURF": "Turf",
+    "TURF-G": "Turf",
+    "TURF-ASPH": "Turf/Asphalt",
+    "GRVL": "Gravel",
+    "GVL": "Gravel",
+    "GRVL-TURF": "Gravel/Turf",
+    "DIRT": "Dirt",
+    "DIRT-G": "Dirt",
+    "SAND": "Sand",
+    "WATER": "Water",
+    "SNOW": "Snow",
+    "ICE": "Ice",
+    "MATS": "PSP/Mats",
+    "OIL": "Oil/Chip",
+    "ROOFTOP": "Rooftop",
 }
 
 
@@ -53,36 +74,47 @@ def normalize_surface(raw):
     return raw.strip().title()
 
 
+def get_data_path(filename):
+    """Locates data file from project data folder, project root, or server directory."""
+    candidates = [
+        os.path.join(DATA_DIR, filename),
+        os.path.join(PROJECT_ROOT, filename),
+        os.path.join(BASE_DIR, filename),
+    ]
+    for c in candidates:
+        if os.path.exists(c):
+            return c
+    return os.path.join(DATA_DIR, filename)
+
+
 def load_runways():
     """
     Load and index all runways from runways.csv (OurAirports schema).
-    Returns a dict: airport_ident (upper) -> list of runway dicts.
+    Returns (runways_by_ident, runways_by_ref) dicts.
     Each runway dict has keys: id, length, width, surface, lighted.
     """
     runways_by_ident = {}
+    runways_by_ref = {}
+    csv_path = get_data_path("runways.csv")
 
-    if not os.path.exists(RUNWAYS_CSV):
-        print(f"Warning: {RUNWAYS_CSV} not found — runway data will fall back to estimates.")
-        return runways_by_ident
+    if not os.path.exists(csv_path):
+        return runways_by_ident, runways_by_ref
 
-    with open(RUNWAYS_CSV, "r", encoding="utf-8", errors="ignore") as f:
+    with open(csv_path, "r", encoding="utf-8", errors="ignore") as f:
         reader = csv.DictReader(f)
         for row in reader:
-            ident = clean_str(row.get("airport_ident")).upper()
-            if not ident:
+            if clean_str(row.get("closed")) == "1":
                 continue
+
+            ident = clean_str(row.get("airport_ident")).upper()
+            ref = clean_str(row.get("airport_ref"))
 
             length_raw = clean_str(row.get("length_ft"))
             width_raw = clean_str(row.get("width_ft"))
             surface_raw = clean_str(row.get("surface"))
             lighted_raw = clean_str(row.get("lighted"))
-            closed_raw = clean_str(row.get("closed"))
             le_ident = clean_str(row.get("le_ident"))
             he_ident = clean_str(row.get("he_ident"))
-
-            # Skip closed runways
-            if closed_raw == "1":
-                continue
 
             try:
                 length = int(float(length_raw)) if length_raw else 0
@@ -94,7 +126,6 @@ def load_runways():
             except (ValueError, TypeError):
                 width = 0
 
-            # Build runway designator (e.g. "09/27", "14L/32R")
             if le_ident and he_ident:
                 rwy_id = f"{le_ident}/{he_ident}"
             elif le_ident:
@@ -110,22 +141,24 @@ def load_runways():
                 "lighted": lighted_raw == "1",
             }
 
-            if ident not in runways_by_ident:
-                runways_by_ident[ident] = []
-            runways_by_ident[ident].append(rwy)
+            if ident:
+                runways_by_ident.setdefault(ident, []).append(rwy)
+            if ref:
+                runways_by_ref.setdefault(ref, []).append(rwy)
 
-    # Sort each airport's runways longest-first so the primary runway is first
     for ident in runways_by_ident:
         runways_by_ident[ident].sort(key=lambda r: r["length"], reverse=True)
+    for ref in runways_by_ref:
+        runways_by_ref[ref].sort(key=lambda r: r["length"], reverse=True)
 
-    print(f"Loaded runways for {len(runways_by_ident)} airport idents from {RUNWAYS_CSV}.")
-    return runways_by_ident
+    return runways_by_ident, runways_by_ref
 
 
 def clean_str(val):
     if val is None:
         return ""
     return str(val).strip()
+
 
 def parse_float(val, default=0.0):
     if val is None or val == "":
@@ -182,7 +215,7 @@ def build_database():
     print(f"Indexed frequencies for {len(freqs_by_ident)} airport idents.")
 
     print(f"Loading authoritative runways from {RUNWAYS_CSV}...")
-    runways_by_ident = load_runways()
+    runways_by_ident, runways_by_ref = load_runways()
 
     # Load existing fuel data to preserve live scrape / FBO entries
     existing_fuel_cache = {}
@@ -205,7 +238,9 @@ def build_database():
                         existing_fuel_cache[icao] = record
                     if faa and faa != icao:
                         existing_fuel_cache[faa] = record
-            print(f"Loaded existing fuel cache for {len(existing_fuel_cache)} airport identifiers.")
+            print(
+                f"Loaded existing fuel cache for {len(existing_fuel_cache)} airport identifiers."
+            )
         except Exception as e:
             print(f"Notice: Could not load previous fuel cache: {e}")
 
@@ -281,41 +316,32 @@ def build_database():
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     now_human = datetime.now(timezone.utc).strftime("%b %d, %Y %I:%M %p UTC")
 
-    database_payload = {
-        "version": "2.5",
-        "last_synced": now_iso,
-        "last_synced_human": now_human,
-        "source": "https://ourairports.com/data/",
-        "total_airports": len(airports),
-        "airports": airports,
-    }
-
-    print(f"Writing {len(airports)} airports to {OUTPUT_JSON}...")
-    with open(OUTPUT_JSON, "w", encoding="utf-8") as f:
-        json.dump(database_payload, f, indent=2)
-
-    print(f"Writing static offline bundle to {OUTPUT_JS}...")
-    with open(OUTPUT_JS, "w", encoding="utf-8") as f:
-        f.write("/**\n * Static offline sync dataset generated from OurAirports CSVs\n */\n")
-        f.write("window.AEROFUEL_DATA = " + json.dumps(database_payload) + ";\n")
-        f.write("window.EMBEDDED_AIRPORTS = " + json.dumps(database_payload) + ";\n")
-
     # Record sync metadata
-    runways_mtime = os.path.getmtime(RUNWAYS_CSV) if os.path.exists(RUNWAYS_CSV) else None
+    runways_mtime = (
+        os.path.getmtime(RUNWAYS_CSV) if os.path.exists(RUNWAYS_CSV) else None
+    )
     meta = {
         "last_synced_iso": now_iso,
         "last_synced_human": now_human,
         "total_airports": len(airports),
         "total_frequencies_indexed": len(freqs_by_ident),
         "total_runways_indexed": sum(len(v) for v in runways_by_ident.values()),
-        "airports_csv_mtime": os.path.getmtime(AIRPORTS_CSV) if os.path.exists(AIRPORTS_CSV) else None,
-        "frequencies_csv_mtime": os.path.getmtime(FREQUENCIES_CSV) if os.path.exists(FREQUENCIES_CSV) else None,
+        "airports_csv_mtime": (
+            os.path.getmtime(AIRPORTS_CSV) if os.path.exists(AIRPORTS_CSV) else None
+        ),
+        "frequencies_csv_mtime": (
+            os.path.getmtime(FREQUENCIES_CSV)
+            if os.path.exists(FREQUENCIES_CSV)
+            else None
+        ),
         "runways_csv_mtime": runways_mtime,
     }
     with open(METADATA_JSON, "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=2)
 
-    print(f"Database build complete: {len(airports)} public airports successfully processed.")
+    print(
+        f"Database build complete: {len(airports)} public airports successfully processed."
+    )
     return meta
 
 

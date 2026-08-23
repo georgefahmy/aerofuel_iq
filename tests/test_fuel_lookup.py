@@ -3391,11 +3391,11 @@ class TestOriginHighlightAndVectorIndicator(unittest.TestCase):
     def test_origin_vector_line_realtime_updates_and_centering_cutoff(self):
         """Verify updateOriginVectorLine computes great-circle course, midpoint coordinates, and handles centering cutoff."""
         self.assertIn("function updateOriginVectorLine()", self.app_js)
-        self.assertIn("if (distMiles < 0.05)", self.app_js)
+        self.assertIn("if (originDistMiles < 0.05", self.app_js)
         self.assertIn("originVectorLine.setLatLngs([]);", self.app_js)
-        self.assertIn("originVectorLine.setLatLngs([\n      [centerLat, centerLon],\n      [originLat, originLon]\n    ]);", self.app_js)
-        self.assertIn("const midLat = (centerLat + originLat) / 2;", self.app_js)
-        self.assertIn("const midLon = (centerLon + originLon) / 2;", self.app_js)
+        self.assertIn("originVectorLine.setLatLngs([\n      [centerLat, centerLon],\n      [targetLat, targetLon]\n    ]);", self.app_js)
+        self.assertIn("const midLat = (centerLat + targetLat) / 2;", self.app_js)
+        self.assertIn("const midLon = (centerLon + targetLon) / 2;", self.app_js)
         self.assertIn("updateOriginVectorLine();", self.app_js)
 
     def test_origin_vector_readout_hud_element_in_html_and_css(self):
