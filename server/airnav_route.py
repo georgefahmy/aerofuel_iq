@@ -36,7 +36,11 @@ def _load_local_airports():
         return _LOCAL_AIRPORTS_CACHE
 
     _LOCAL_AIRPORTS_CACHE = {}
-    json_path = os.path.join(os.path.dirname(__file__), "fuel_data.json")
+    cur_dir = os.path.dirname(os.path.abspath(__file__))
+    root_dir = os.path.dirname(cur_dir) if os.path.basename(cur_dir) == "server" else cur_dir
+    json_path = os.path.join(root_dir, "data", "fuel_data.json")
+    if not os.path.exists(json_path):
+        json_path = os.path.join(cur_dir, "fuel_data.json")
     if os.path.exists(json_path):
         try:
             with open(json_path, "r", encoding="utf-8") as f:

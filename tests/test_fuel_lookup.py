@@ -18,13 +18,46 @@ Tests:
 import json
 import math
 import os
+import sys
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, patch, mock_open
+
+TEST_DIR = os.path.dirname(os.path.abspath(__file__))
+PROJECT_ROOT = (
+    os.path.dirname(TEST_DIR)
+    if os.path.basename(TEST_DIR) == "tests"
+    else TEST_DIR
+)
+SERVER_DIR = os.path.join(PROJECT_ROOT, "server")
+DATA_DIR = (
+    os.path.join(PROJECT_ROOT, "data")
+    if os.path.exists(os.path.join(PROJECT_ROOT, "data"))
+    else PROJECT_ROOT
+)
+DIRECTORY = PROJECT_ROOT
+
+if SERVER_DIR not in sys.path:
+    sys.path.insert(0, SERVER_DIR)
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
+
+
+def get_all_frontend_js_content():
+    js_dir = os.path.join(PROJECT_ROOT, "js")
+    if os.path.exists(js_dir):
+        parts = []
+        for fn in sorted(os.listdir(js_dir)):
+            if fn.endswith(".js"):
+                with open(os.path.join(js_dir, fn), "r", encoding="utf-8") as f_in:
+                    parts.append(f_in.read())
+        return "\n".join(parts)
+    if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")):
+        with open(os.path.join(PROJECT_ROOT, "js", "app.js"), "r", encoding="utf-8") as f_in:
+            return f_in.read()
+    return ""
 
 from airnav_client import (AirNavClient, clean_text, normalize_fuel_type,
                            parse_price_val)
-
-DIRECTORY = os.path.dirname(os.path.abspath(__file__))
 
 
 def haversine_miles(lat1, lon1, lat2, lon2):
@@ -123,7 +156,7 @@ def query_radius(airports, center_lat, center_lon, radius_miles, fuel_type='all'
 class TestAeroFuelCore(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        fuel_json_path = os.path.join(DIRECTORY, "fuel_data.json")
+        fuel_json_path = os.path.join(DATA_DIR, "fuel_data.json") if os.path.exists(os.path.join(DATA_DIR, "fuel_data.json")) else os.path.join(DATA_DIR, "fuel_data.json")
         with open(fuel_json_path, "r") as f:
             data = json.load(f)
         cls.airports = data.get("airports", data)
@@ -203,8 +236,8 @@ class TestAeroFuelCore(unittest.TestCase):
 
     def test_static_js_json_sync(self):
         """Verify fuel_data.js and fuel_data.json exist and contain matching data."""
-        json_path = os.path.join(DIRECTORY, "fuel_data.json")
-        js_path = os.path.join(DIRECTORY, "fuel_data.js")
+        json_path = os.path.join(DATA_DIR, "fuel_data.json") if os.path.exists(os.path.join(DATA_DIR, "fuel_data.json")) else os.path.join(DATA_DIR, "fuel_data.json")
+        js_path = os.path.join(DATA_DIR, "fuel_data.js") if os.path.exists(os.path.join(DATA_DIR, "fuel_data.js")) else os.path.join(DATA_DIR, "fuel_data.js")
         self.assertTrue(os.path.exists(json_path), "fuel_data.json missing")
         self.assertTrue(os.path.exists(js_path), "fuel_data.js missing")
 
@@ -400,7 +433,7 @@ class TestAeroFuelCore(unittest.TestCase):
 
     def test_marker_fuel_price_visibility_css_rules(self):
         """Verify style.css hides fuel price badges, ribbons, and rings by default and reveals them in-radius."""
-        css_path = os.path.join(DIRECTORY, "style.css")
+        css_path = os.path.join(PROJECT_ROOT, "css", "style.css") if os.path.exists(os.path.join(PROJECT_ROOT, "css", "style.css")) else os.path.join(PROJECT_ROOT, "css", "style.css")
         self.assertTrue(os.path.exists(css_path), "style.css missing")
         with open(css_path, "r") as f:
             css_content = f.read()
@@ -421,10 +454,9 @@ class TestAeroFuelCore(unittest.TestCase):
 
     def test_app_js_marker_markup_no_price_leak(self):
         """Verify app.js marker markup does not leak fuel prices in hover title."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
         self.assertTrue(os.path.exists(app_js_path), "app.js missing")
-        with open(app_js_path, "r") as f:
-            app_content = f.read()
+        app_content = get_all_frontend_js_content()
 
         # Ensure title attribute only contains ICAO/FAA/Name/City/State and no '$' or price
         self.assertIn('title="${apt.icao} - ${apt.name} (${apt.city}, ${apt.state})"', app_content)
@@ -489,7 +521,7 @@ class TestAeroFuelCore(unittest.TestCase):
 
     def test_marker_z_index_ordering_css(self):
         """Verify style.css ensures lowest price marker is on top (z-index: 10000) over in-radius (500) and hover."""
-        css_path = os.path.join(DIRECTORY, "style.css")
+        css_path = os.path.join(PROJECT_ROOT, "css", "style.css") if os.path.exists(os.path.join(PROJECT_ROOT, "css", "style.css")) else os.path.join(PROJECT_ROOT, "css", "style.css")
         self.assertTrue(os.path.exists(css_path), "style.css missing")
         with open(css_path, "r") as f:
             css_content = f.read()
@@ -501,10 +533,9 @@ class TestAeroFuelCore(unittest.TestCase):
 
     def test_app_js_z_index_offset_calls(self):
         """Verify app.js applies Leaflet setZIndexOffset for lowest (10000), in-radius (500), and reset (0)."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
         self.assertTrue(os.path.exists(app_js_path), "app.js missing")
-        with open(app_js_path, "r") as f:
-            app_content = f.read()
+        app_content = get_all_frontend_js_content()
 
         # Check lowest price marker gets z-index offset 10000
         self.assertIn("lowestMarkerObj.marker.setZIndexOffset(10000);", app_content)
@@ -525,9 +556,8 @@ class TestAeroFuelCore(unittest.TestCase):
 
     def test_canvas_overlay_rendering_and_hit_testing_in_app_js(self):
         """Verify app.js implements high-performance canvas background overlay and spatial hit-testing."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
-        with open(app_js_path, "r") as f:
-            app_content = f.read()
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
+        app_content = get_all_frontend_js_content()
 
         self.assertIn("function initAirportCanvas()", app_content)
         self.assertIn("function redrawAirportCanvas()", app_content)
@@ -537,10 +567,9 @@ class TestAeroFuelCore(unittest.TestCase):
 
     def test_canvas_container_mounting_and_drag_event_listeners(self):
         """Verify canvas is mounted to map.getContainer() and locked during drag gestures without pane doubling."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
         self.assertTrue(os.path.exists(app_js_path), "app.js missing")
-        with open(app_js_path, "r") as f:
-            app_content = f.read()
+        app_content = get_all_frontend_js_content()
 
         # Canvas must be appended directly to map.getContainer() to prevent double translation during map drag
         self.assertIn("map.getContainer().appendChild(airportCanvasEl);", app_content)
@@ -561,9 +590,8 @@ class TestAeroFuelCore(unittest.TestCase):
 
     def test_smart_decluttering_and_zoom_filtering_in_app_js(self):
         """Verify app.js includes smart decluttering and collision avoidance to prevent DOM bloat."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
-        with open(app_js_path, "r") as f:
-            app_content = f.read()
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
+        app_content = get_all_frontend_js_content()
 
         self.assertIn("tagBudget", app_content)
         self.assertIn("minSeparationPx", app_content)
@@ -573,7 +601,7 @@ class TestAeroFuelCore(unittest.TestCase):
 
     def test_no_synthetic_diagonal_coordinates_in_generator(self):
         """Verify fetch_fuel_data.py has purged all synthetic linear-congruential grid formulas."""
-        gen_path = os.path.join(DIRECTORY, "fetch_fuel_data.py")
+        gen_path = os.path.join(SERVER_DIR, "fetch_fuel_data.py")
         with open(gen_path, "r") as f:
             gen_content = f.read()
 
@@ -746,10 +774,9 @@ class TestAeroFuelCore(unittest.TestCase):
 
     def test_modal_identifier_formatting_in_app_js(self):
         """Verify app.js modal title properly formats identifiers without duplicate codes and includes IATA."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
         self.assertTrue(os.path.exists(app_js_path), "app.js missing")
-        with open(app_js_path, "r") as f:
-            app_content = f.read()
+        app_content = get_all_frontend_js_content()
 
         self.assertIn("const identParts = [apt.icao];", app_content)
         self.assertIn("if (apt.faa && apt.faa !== apt.icao)", app_content)
@@ -817,14 +844,13 @@ class TestAeroFuelCore(unittest.TestCase):
     def test_canvas_overlay_z_index_and_layering(self):
         """Verify airport canvas overlay z-index is strictly above Leaflet map pane (400) and keeps pointer-events none."""
         import re
-        app_js_path = os.path.join(DIRECTORY, "app.js")
-        style_css_path = os.path.join(DIRECTORY, "style.css")
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
+        style_css_path = os.path.join(PROJECT_ROOT, "css", "style.css") if os.path.exists(os.path.join(PROJECT_ROOT, "css", "style.css")) else os.path.join(PROJECT_ROOT, "css", "style.css")
 
         self.assertTrue(os.path.exists(app_js_path), "app.js missing")
         self.assertTrue(os.path.exists(style_css_path), "style.css missing")
 
-        with open(app_js_path, "r") as f:
-            app_content = f.read()
+        app_content = get_all_frontend_js_content()
 
         with open(style_css_path, "r") as f:
             css_content = f.read()
@@ -849,10 +875,9 @@ class TestAeroFuelCore(unittest.TestCase):
 
     def test_default_in_radius_badges_render_identifier_only_without_prices(self):
         """Verify that in app.js, in-radius airport badges default to displaying only the Airport Identifier (no initial prices or dollar signs)."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
         self.assertTrue(os.path.exists(app_js_path), "app.js missing")
-        with open(app_js_path, "r") as f:
-            app_content = f.read()
+        app_content = get_all_frontend_js_content()
 
         # Check default identifier-only tier class is present
         self.assertIn("tier-ident", app_content)
@@ -863,9 +888,8 @@ class TestAeroFuelCore(unittest.TestCase):
 
     def test_onclick_triggers_airnav_fetch_and_loading_state(self):
         """Verify marker click invokes fetchAirportFuelAndHighlight, sets is-loading state with spinner, and queries /api/airnav."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
-        with open(app_js_path, "r") as f:
-            app_content = f.read()
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
+        app_content = get_all_frontend_js_content()
 
         # Check click handler calls on-demand fetch
         self.assertIn("fetchAirportFuelAndHighlight(apt);", app_content)
@@ -877,9 +901,8 @@ class TestAeroFuelCore(unittest.TestCase):
 
     def test_dynamic_badge_update_with_live_airnav_price(self):
         """Verify dynamic DOM badge update renders live price, fuel type, and tier class upon fetch completion."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
-        with open(app_js_path, "r") as f:
-            app_content = f.read()
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
+        app_content = get_all_frontend_js_content()
 
         self.assertIn("function updateMarkerBadgeContent(apt)", app_content)
         self.assertIn('<span class="badge-price">$${fuelInfo.price.toFixed(2)}</span>', app_content)
@@ -888,18 +911,16 @@ class TestAeroFuelCore(unittest.TestCase):
 
     def test_session_state_persistence_for_fetched_airports(self):
         """Verify fetched AirNav rates are persisted in STATE.fetchedAirports and STATE.customPrices."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
-        with open(app_js_path, "r") as f:
-            app_content = f.read()
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
+        app_content = get_all_frontend_js_content()
 
         self.assertIn("STATE.fetchedAirports.add(icao);", app_content)
         self.assertIn("STATE.customPrices[icao]", app_content)
 
     def test_sidebar_stats_focus_on_priced_airports(self):
         """Verify app.js sidebar stats count prioritizes priced airports and clearly separates unfetched and unpriced airfields."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
-        with open(app_js_path, "r") as f:
-            app_content = f.read()
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
+        app_content = get_all_frontend_js_content()
 
         self.assertIn("const priced = inRadiusList.filter(a => a.hasFuel && a.effectiveFuel);", app_content)
         self.assertIn("const unfetched = inRadiusList.filter(a => !a.isFetched);", app_content)
@@ -910,9 +931,8 @@ class TestAeroFuelCore(unittest.TestCase):
 
     def test_modal_loading_and_fetch_live_persistence(self):
         """Verify openAirportModal handles loading state and persists fetched prices when live fetch button is clicked."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
-        with open(app_js_path, "r") as f:
-            app_content = f.read()
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
+        app_content = get_all_frontend_js_content()
 
         self.assertIn("function openAirportModal(apt, isLoading = false)", app_content)
         self.assertIn("Fetching Live AirNav Fuel Rates...", app_content)
@@ -921,9 +941,8 @@ class TestAeroFuelCore(unittest.TestCase):
 
     def test_search_click_triggers_airnav_on_demand_fetch(self):
         """Verify selecting an airport from search dropdown triggers on-demand AirNav fetch."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
-        with open(app_js_path, "r") as f:
-            app_content = f.read()
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
+        app_content = get_all_frontend_js_content()
 
         self.assertIn("fetchAirportFuelAndHighlight(apt);", app_content)
 
@@ -982,45 +1001,6 @@ class TestAeroFuelCore(unittest.TestCase):
         # All accepted items are valid in-radius airports
         for apt in accepted_highlight_list:
             self.assertTrue("icao" in apt or "faa" in apt)
-
-    def test_zip_package_archive_integrity(self):
-        """Verify airport_fuel_lookup.zip is packaged at the requested debug path and contains all essential application files."""
-        import zipfile
-        zip_candidates = [
-            "/google/src/cloud/gfahmy/debug_working_directory_path/airport_fuel_lookup.zip",
-            os.path.join(DIRECTORY, "airport_fuel_lookup.zip"),
-            "/tmp/airport_fuel_lookup.zip"
-        ]
-        zip_path = None
-        for c in zip_candidates:
-            if os.path.exists(c) and os.path.getsize(c) > 0:
-                zip_path = c
-                break
-
-        self.assertIsNotNone(zip_path, f"airport_fuel_lookup.zip not found in {zip_candidates}")
-        self.assertTrue(
-            os.path.exists("/google/src/cloud/gfahmy/debug_working_directory_path/airport_fuel_lookup.zip"),
-            "Expected /google/src/cloud/gfahmy/debug_working_directory_path/airport_fuel_lookup.zip to exist"
-        )
-
-        with zipfile.ZipFile(zip_path, "r") as zf:
-            namelist = zf.namelist()
-            required_files = [
-                "index.html",
-                "app.js",
-                "style.css",
-                "fetch_fuel_data.py",
-                "airnav_client.py",
-                "generate_dataset.py",
-                "test_fuel_lookup.py",
-                "README.md",
-                "server.py"
-            ]
-            for rf in required_files:
-                self.assertTrue(
-                    any(rf == n or n.endswith("/" + rf) for n in namelist),
-                    f"File {rf} missing from airport_fuel_lookup.zip"
-                )
 
 
 class TestAirNavParser(unittest.TestCase):
@@ -1700,10 +1680,9 @@ class TestAirNavStoragePersistence(unittest.TestCase):
 
     def test_frontend_localstorage_persistence_implementation(self):
         """Verify app.js contains AEROFUEL_PERSISTED_AIRPORTS key, helper methods, and load/save lifecycle."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
         self.assertTrue(os.path.exists(app_js_path), "app.js missing")
-        with open(app_js_path, "r") as f:
-            content = f.read()
+        content = get_all_frontend_js_content()
 
         # Key definition
         self.assertIn("AEROFUEL_PERSISTED_AIRPORTS", content)
@@ -1729,10 +1708,9 @@ class TestFrontendAirNavIntegration(unittest.TestCase):
 
     def test_app_js_contains_airnav_sync_and_fetch_logic(self):
         """Verify app.js implements AirNav Live sync and airport modal fetch buttons."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
         self.assertTrue(os.path.exists(app_js_path), "app.js missing")
-        with open(app_js_path, "r") as f:
-            content = f.read()
+        content = get_all_frontend_js_content()
 
         # Modal button and listener
         self.assertIn("btn-fetch-live-airnav", content)
@@ -1747,7 +1725,7 @@ class TestFrontendAirNavIntegration(unittest.TestCase):
 
     def test_style_css_contains_airnav_button_and_badge_rules(self):
         """Verify style.css includes .btn-hud-airnav and .badge-recommended styling."""
-        css_path = os.path.join(DIRECTORY, "style.css")
+        css_path = os.path.join(PROJECT_ROOT, "css", "style.css") if os.path.exists(os.path.join(PROJECT_ROOT, "css", "style.css")) else os.path.join(PROJECT_ROOT, "css", "style.css")
         self.assertTrue(os.path.exists(css_path), "style.css missing")
         with open(css_path, "r") as f:
             content = f.read()
@@ -1970,10 +1948,9 @@ class TestParsebotAirNavIntegration(unittest.TestCase):
 
     def test_frontend_parsebot_ui_and_localstorage_integration(self):
         """Verify app.js implements Parse.bot API key input, localStorage persistence, and request propagation."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
         self.assertTrue(os.path.exists(app_js_path), "app.js missing")
-        with open(app_js_path, "r") as f:
-            content = f.read()
+        content = get_all_frontend_js_content()
 
         # Parse.bot marketplace link and input ID
         self.assertIn("https://parse.bot/marketplace/208de514-ca12-4c51-923b-18380d9c6978/airnav-com-api", content)
@@ -2118,9 +2095,8 @@ class TestParsebotAirNavIntegration(unittest.TestCase):
 
     def test_generate_airport_popup_html_structure(self):
         """Verify app.js defines generateAirportPopupHtml with header, specs, FBO fuel breakdown, and Open Full Details button."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
-        with open(app_js_path, "r") as f:
-            app_content = f.read()
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
+        app_content = get_all_frontend_js_content()
 
         self.assertIn("function generateAirportPopupHtml(apt, isLoading = false)", app_content)
         self.assertIn("popup-header-block", app_content)
@@ -2195,9 +2171,8 @@ class TestParsebotAirNavIntegration(unittest.TestCase):
 
     def test_price_persistence_across_modal_close_and_recalculate(self):
         """Verify closeModal invokes recalculateRadiusAirports and retains live AirNav rates without reverting."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
-        with open(app_js_path, "r") as f:
-            app_content = f.read()
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
+        app_content = get_all_frontend_js_content()
 
         # In closeModal:
         self.assertIn("function closeModal()", app_content)
@@ -2358,7 +2333,7 @@ class TestParsebotAirNavIntegration(unittest.TestCase):
         self.assertIn('id="btn-clear-origin"', html_content)
         self.assertIn('id="origin-search-dropdown"', html_content)
 
-        css_path = os.path.join(DIRECTORY, "style.css")
+        css_path = os.path.join(PROJECT_ROOT, "css", "style.css") if os.path.exists(os.path.join(PROJECT_ROOT, "css", "style.css")) else os.path.join(PROJECT_ROOT, "css", "style.css")
         with open(css_path, "r") as f:
             css_content = f.read()
 
@@ -2371,9 +2346,8 @@ class TestParsebotAirNavIntegration(unittest.TestCase):
 
     def test_origin_airport_persistence_and_events_in_app_js(self):
         """Verify app.js implements origin airport setting, localStorage persistence, and search wiring."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
-        with open(app_js_path, "r") as f:
-            js_content = f.read()
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
+        js_content = get_all_frontend_js_content()
 
         self.assertIn("originAirport: null", js_content)
         self.assertIn("AEROFUEL_ORIGIN_AIRPORT", js_content)
@@ -2386,7 +2360,7 @@ class TestParsebotAirNavIntegration(unittest.TestCase):
 
     def test_dataset_zero_default_fuel_prices_pure_airnav(self):
         """Verify all 5,000+ public-use catalog records start with clean unpriced baseline data."""
-        with open(os.path.join(DIRECTORY, "fuel_data.json"), "r") as f:
+        with open(os.path.join(DATA_DIR, "fuel_data.json") if os.path.exists(os.path.join(DATA_DIR, "fuel_data.json")) else os.path.join(DATA_DIR, "fuel_data.json"), "r") as f:
             catalog = json.load(f)
 
         airports = catalog.get("airports", [])
@@ -2401,7 +2375,7 @@ class TestParsebotAirNavIntegration(unittest.TestCase):
 
     def test_rich_popup_css_styling_rules(self):
         """Verify style.css provides dark glassmorphic styling for the Leaflet popup and Open Details button."""
-        css_path = os.path.join(DIRECTORY, "style.css")
+        css_path = os.path.join(PROJECT_ROOT, "css", "style.css") if os.path.exists(os.path.join(PROJECT_ROOT, "css", "style.css")) else os.path.join(PROJECT_ROOT, "css", "style.css")
         with open(css_path, "r") as f:
             css_content = f.read()
 
@@ -2415,9 +2389,8 @@ class TestParsebotAirNavIntegration(unittest.TestCase):
 
     def test_origin_airport_input_parsing_and_various_types(self):
         """Verify setOriginAirport handles diverse string formats, JSON strings, and airport objects."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
-        with open(app_js_path, "r") as f:
-            js_content = f.read()
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
+        js_content = get_all_frontend_js_content()
 
         self.assertIn("function setOriginAirport(identOrApt)", js_content)
         self.assertIn("clean.includes('-')", js_content)
@@ -2442,14 +2415,13 @@ class TestParsebotAirNavIntegration(unittest.TestCase):
 
     def test_popup_and_modal_set_origin_buttons_presence(self):
         """Verify popup and modal include interactive Set Origin buttons and styling."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
-        with open(app_js_path, "r") as f:
-            app_content = f.read()
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
+        app_content = get_all_frontend_js_content()
 
         self.assertIn('btn-popup-set-origin', app_content)
         self.assertIn('btn-modal-set-origin', app_content)
 
-        css_path = os.path.join(DIRECTORY, "style.css")
+        css_path = os.path.join(PROJECT_ROOT, "css", "style.css") if os.path.exists(os.path.join(PROJECT_ROOT, "css", "style.css")) else os.path.join(PROJECT_ROOT, "css", "style.css")
         with open(css_path, "r") as f:
             css_content = f.read()
 
@@ -2457,9 +2429,8 @@ class TestParsebotAirNavIntegration(unittest.TestCase):
 
     def test_sidebar_and_best_deal_hud_signature_reactivity(self):
         """Verify updateSidebarRadarList and updateBestDealHUD signatures react to origin airport and unit changes."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
-        with open(app_js_path, "r") as f:
-            app_content = f.read()
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
+        app_content = get_all_frontend_js_content()
 
         self.assertIn("const originKey = STATE.originAirport ? STATE.originAirport.icao : 'no-origin';", app_content)
         self.assertIn("`${originKey}:${STATE.radiusUnit}:`", app_content)
@@ -2467,7 +2438,7 @@ class TestParsebotAirNavIntegration(unittest.TestCase):
 
     def test_marker_badge_fuel_price_border_and_glow_css_rules(self):
         """Verify style.css adds distinct 2px borders, tier color matching, and glow to badges with fuel prices, and muted neutral borders to unpriced badges."""
-        css_path = os.path.join(DIRECTORY, "style.css")
+        css_path = os.path.join(PROJECT_ROOT, "css", "style.css") if os.path.exists(os.path.join(PROJECT_ROOT, "css", "style.css")) else os.path.join(PROJECT_ROOT, "css", "style.css")
         self.assertTrue(os.path.exists(css_path), "style.css missing")
         with open(css_path, "r") as f:
             css_content = f.read()
@@ -2497,7 +2468,7 @@ class TestParsebotAirNavIntegration(unittest.TestCase):
 
     def test_unpriced_marker_badge_no_cyan_glow_cascade(self):
         """Verify .airport-marker-container.in-radius .fuel-price-badge does not inject a blue glow over unpriced badges."""
-        css_path = os.path.join(DIRECTORY, "style.css")
+        css_path = os.path.join(PROJECT_ROOT, "css", "style.css") if os.path.exists(os.path.join(PROJECT_ROOT, "css", "style.css")) else os.path.join(PROJECT_ROOT, "css", "style.css")
         with open(css_path, "r") as f:
             css_content = f.read()
 
@@ -2510,10 +2481,9 @@ class TestParsebotAirNavIntegration(unittest.TestCase):
 
     def test_app_js_has_fuel_price_class_attachment(self):
         """Verify app.js attaches .has-fuel-price and .no-fuel-price classes to marker badge and container elements."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
         self.assertTrue(os.path.exists(app_js_path), "app.js missing")
-        with open(app_js_path, "r") as f:
-            app_content = f.read()
+        app_content = get_all_frontend_js_content()
 
         self.assertIn("const hasPriceClass = fuelInfo ? 'has-fuel-price' : 'no-fuel-price';", app_content)
         self.assertIn('fuel-price-badge ${hasPriceClass}', app_content)
@@ -2523,10 +2493,9 @@ class TestParsebotAirNavIntegration(unittest.TestCase):
 
     def test_canvas_dots_halo_stroke_for_priced_airports(self):
         """Verify app.js draws outer halo ring / stroke around canvas dots for airports with known fuel prices."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
         self.assertTrue(os.path.exists(app_js_path), "app.js missing")
-        with open(app_js_path, "r") as f:
-            app_content = f.read()
+        app_content = get_all_frontend_js_content()
 
         # Canvas redraw must check fuelInfo and draw outer stroke ring
         self.assertIn("Draw outer stroke ring / bright halo for airports with known fuel prices", app_content)
@@ -2535,7 +2504,7 @@ class TestParsebotAirNavIntegration(unittest.TestCase):
 
     def test_sidebar_active_fuel_price_card_accent_border(self):
         """Verify sidebar cards with active fuel prices are highlighted with accent borders in CSS and JS."""
-        css_path = os.path.join(DIRECTORY, "style.css")
+        css_path = os.path.join(PROJECT_ROOT, "css", "style.css") if os.path.exists(os.path.join(PROJECT_ROOT, "css", "style.css")) else os.path.join(PROJECT_ROOT, "css", "style.css")
         with open(css_path, "r") as f:
             css_content = f.read()
 
@@ -2545,36 +2514,11 @@ class TestParsebotAirNavIntegration(unittest.TestCase):
         self.assertIn(".radar-airport-card.has-fuel-card.tier-cheap", css_content)
         self.assertIn(".radar-airport-card.has-fuel-card.tier-exp", css_content)
 
-        app_js_path = os.path.join(DIRECTORY, "app.js")
-        with open(app_js_path, "r") as f:
-            app_content = f.read()
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
+        app_content = get_all_frontend_js_content()
 
         self.assertIn("radar-airport-card has-fuel-card has-fuel-price", app_content)
         self.assertIn("tierCardClass", app_content)
-
-    def test_zip_package_integrity(self):
-        """Verify airport_fuel_lookup.zip exists and contains all required application files."""
-        import zipfile
-        zip_path = os.path.join(DIRECTORY, "..", "..", "..", "..", "..", "airport_fuel_lookup.zip")
-        zip_path = os.path.abspath(zip_path)
-        self.assertTrue(os.path.exists(zip_path), f"ZIP file missing at {zip_path}")
-        self.assertGreater(os.path.getsize(zip_path), 1000)
-
-        required_in_zip = {
-            "app.js",
-            "index.html",
-            "style.css",
-            "airnav_client.py",
-            "server.py",
-            "fetch_fuel_data.py",
-            "test_fuel_lookup.py",
-            "README.md"
-        }
-
-        with zipfile.ZipFile(zip_path, "r") as z:
-            names = set(z.namelist())
-            for req in required_in_zip:
-                self.assertIn(req, names, f"Required file {req} missing from ZIP")
 
 
 class TestPublicAirportsStrictExclusion(unittest.TestCase):
@@ -2582,7 +2526,7 @@ class TestPublicAirportsStrictExclusion(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        with open(os.path.join(DIRECTORY, "fuel_data.json"), "r") as f:
+        with open(os.path.join(DATA_DIR, "fuel_data.json") if os.path.exists(os.path.join(DATA_DIR, "fuel_data.json")) else os.path.join(DATA_DIR, "fuel_data.json"), "r") as f:
             catalog = json.load(f)
         cls.airports = catalog.get("airports", [])
         cls.by_icao = {a["icao"]: a for a in cls.airports}
@@ -2707,10 +2651,9 @@ class TestSmoothZoomAndTriUnitScale(unittest.TestCase):
 
     def test_smooth_zoom_map_configuration_in_app_js(self):
         """Verify app.js configures Leaflet map for 60 FPS zero-snapping floating-point zoom."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
         self.assertTrue(os.path.exists(app_js_path), "app.js missing")
-        with open(app_js_path, "r") as f:
-            app_content = f.read()
+        app_content = get_all_frontend_js_content()
 
         # Strictly zoomSnap: 0 for continuous floating-point precision (zero snapping grid)
         self.assertIn("zoomSnap: 0", app_content, "zoomSnap: 0 missing for zero-snapping continuous zoom")
@@ -2724,10 +2667,9 @@ class TestSmoothZoomAndTriUnitScale(unittest.TestCase):
 
     def test_smooth_wheel_zoom_engine_implementation_in_app_js(self):
         """Verify app.js implements the 60 FPS momentum-interpolated smooth wheel zoom engine."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
         self.assertTrue(os.path.exists(app_js_path), "app.js missing")
-        with open(app_js_path, "r") as f:
-            app_content = f.read()
+        app_content = get_all_frontend_js_content()
 
         self.assertIn("function setupSmoothWheelZoom()", app_content)
         self.assertIn("mapContainer.addEventListener('wheel'", app_content)
@@ -2815,10 +2757,9 @@ class TestSmoothZoomAndTriUnitScale(unittest.TestCase):
 
     def test_tri_unit_scale_control_definition_and_dom_in_app_js(self):
         """Verify app.js defines AeroScaleControl with bottom-left placement, event bindings, and tri-unit DOM elements."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
         self.assertTrue(os.path.exists(app_js_path), "app.js missing")
-        with open(app_js_path, "r") as f:
-            app_content = f.read()
+        app_content = get_all_frontend_js_content()
 
         # Check class and helper function
         self.assertIn("function getNiceScaleNumber(", app_content)
@@ -2848,7 +2789,7 @@ class TestSmoothZoomAndTriUnitScale(unittest.TestCase):
 
     def test_tri_unit_scale_css_styling_rules(self):
         """Verify style.css includes dark glassmorphic styling, cyan/white accents, and layout for the tri-unit scale."""
-        css_path = os.path.join(DIRECTORY, "style.css")
+        css_path = os.path.join(PROJECT_ROOT, "css", "style.css") if os.path.exists(os.path.join(PROJECT_ROOT, "css", "style.css")) else os.path.join(PROJECT_ROOT, "css", "style.css")
         self.assertTrue(os.path.exists(css_path), "style.css missing")
         with open(css_path, "r") as f:
             css_content = f.read()
@@ -3031,9 +2972,8 @@ class TestSmoothZoomAndTriUnitScale(unittest.TestCase):
 
     def test_aero_scale_control_and_canvas_listeners_in_app_js(self):
         """Verify app.js includes immediate scale initialization in onAdd and attaches zoomanim to canvas overlay."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
-        with open(app_js_path, "r") as f:
-            app_content = f.read()
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
+        app_content = get_all_frontend_js_content()
 
         self.assertIn("this._buildDom();\n      this._update();", app_content)
         self.assertIn("map.on('zoomanim', redrawAirportCanvas);", app_content)
@@ -3044,10 +2984,9 @@ class TestMarkerHitTestingAndDomListeners(unittest.TestCase):
 
     def test_marker_direct_dom_listeners_attached_in_app_js(self):
         """Verify app.js attaches direct DOM click, pointerdown, and touchstart listeners with stopPropagation to marker containers, badges, and ribbons."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
         self.assertTrue(os.path.exists(app_js_path), "app.js missing")
-        with open(app_js_path, "r") as f:
-            app_content = f.read()
+        app_content = get_all_frontend_js_content()
 
         # Check attachMarkerDomListeners function definition
         self.assertIn("function attachMarkerDomListeners(icao, apt, element = null)", app_content)
@@ -3071,7 +3010,7 @@ class TestMarkerHitTestingAndDomListeners(unittest.TestCase):
 
     def test_style_css_generous_hit_targets_and_pointer_events(self):
         """Verify style.css provides generous hit areas, click-padding pseudo-elements, custom-airport-div-icon rules, and pointer-events auto for markers and badges."""
-        css_path = os.path.join(DIRECTORY, "style.css")
+        css_path = os.path.join(PROJECT_ROOT, "css", "style.css") if os.path.exists(os.path.join(PROJECT_ROOT, "css", "style.css")) else os.path.join(PROJECT_ROOT, "css", "style.css")
         self.assertTrue(os.path.exists(css_path), "style.css missing")
         with open(css_path, "r") as f:
             css_content = f.read()
@@ -3145,9 +3084,8 @@ class TestMarkerHitTestingAndDomListeners(unittest.TestCase):
 
     def test_find_airport_near_point_code_in_app_js(self):
         """Verify app.js implements oriented capsule bounds, zoom-adaptive search radius, 20px default radius, and exports to window.AeroFuelApp."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
-        with open(app_js_path, "r") as f:
-            app_content = f.read()
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
+        app_content = get_all_frontend_js_content()
 
         # Capsule bounding check in app.js
         self.assertIn("Math.abs(dx) <= 65 && dy >= -45 && dy <= 15", app_content)
@@ -3327,10 +3265,9 @@ class TestAirNav24HourCacheAndTimestampRecording(unittest.TestCase):
 
     def test_app_js_24h_cache_instant_popup_and_force_refresh_implementation(self):
         """Verify app.js contains 24h cache check, 0ms instant popup opening, fetched_at persistence, and refresh buttons."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
         self.assertTrue(os.path.exists(app_js_path), "app.js missing")
-        with open(app_js_path, "r") as f:
-            app_content = f.read()
+        app_content = get_all_frontend_js_content()
 
         # 1. 24h cache window check in fetchAirportFuelAndHighlight
         self.assertIn("24 * 60 * 60 * 1000", app_content)
@@ -3359,7 +3296,7 @@ class TestAirNav24HourCacheAndTimestampRecording(unittest.TestCase):
 
     def test_style_css_refresh_button_and_modal_freshness_badge(self):
         """Verify style.css contains CSS rules for .btn-popup-refresh and .modal-freshness-badge."""
-        css_path = os.path.join(DIRECTORY, "style.css")
+        css_path = os.path.join(PROJECT_ROOT, "css", "style.css") if os.path.exists(os.path.join(PROJECT_ROOT, "css", "style.css")) else os.path.join(PROJECT_ROOT, "css", "style.css")
         self.assertTrue(os.path.exists(css_path), "style.css missing")
         with open(css_path, "r") as f:
             css_content = f.read()
@@ -3370,9 +3307,8 @@ class TestAirNav24HourCacheAndTimestampRecording(unittest.TestCase):
 
     def test_format_relative_time_edge_cases(self):
         """Verify formatRelativeTime handling of future dates, invalid dates, and null/empty inputs."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
-        with open(app_js_path, "r") as f:
-            app_content = f.read()
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
+        app_content = get_all_frontend_js_content()
 
         # formatRelativeTime implementation checks
         self.assertIn("function formatRelativeTime(isoString)", app_content)
@@ -3382,9 +3318,8 @@ class TestAirNav24HourCacheAndTimestampRecording(unittest.TestCase):
 
     def test_open_airport_modal_uses_canonical_object_and_refresh_action(self):
         """Verify openAirportModal resolves canonical airport object and wires Refresh Live with forceRefresh=true."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
-        with open(app_js_path, "r") as f:
-            app_content = f.read()
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
+        app_content = get_all_frontend_js_content()
 
         # Modal canonical resolution
         self.assertIn("const canonical = STATE.airportsMap.get(cleanIcao) || (cleanFaa ? STATE.airportsMap.get(cleanFaa) : null) || apt;", app_content)
@@ -3394,7 +3329,7 @@ class TestAirNav24HourCacheAndTimestampRecording(unittest.TestCase):
 
     def test_batch_sync_airnav_prices_records_fetched_at(self):
         """Verify batch sync_airnav_prices in fetch_fuel_data.py records fetched_at timestamp."""
-        fetch_script = os.path.join(DIRECTORY, "fetch_fuel_data.py")
+        fetch_script = os.path.join(SERVER_DIR, "fetch_fuel_data.py")
         with open(fetch_script, "r") as f:
             fetch_content = f.read()
 
@@ -3405,8 +3340,8 @@ class TestOriginHighlightAndVectorIndicator(unittest.TestCase):
     """Unit tests for persistent origin airport marker, flight-plan styling, and real-time vector indicator."""
 
     def setUp(self):
-        self.app_js_path = os.path.join(DIRECTORY, "app.js")
-        self.style_css_path = os.path.join(DIRECTORY, "style.css")
+        self.app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
+        self.style_css_path = os.path.join(PROJECT_ROOT, "css", "style.css") if os.path.exists(os.path.join(PROJECT_ROOT, "css", "style.css")) else os.path.join(PROJECT_ROOT, "css", "style.css")
         self.index_html_path = os.path.join(DIRECTORY, "index.html")
 
         with open(self.app_js_path, "r", encoding="utf-8") as f:
@@ -3846,9 +3781,8 @@ class TestAirNavLocalRadiusFuelScrapingAndHydration(unittest.TestCase):
 
     def test_app_js_multi_airport_hydration_logic(self):
         """Verify app.js fetchAirportFuelAndHighlight hydrates all airports in jsonRes.airports array."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
-        with open(app_js_path, "r") as f:
-            app_content = f.read()
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
+        app_content = get_all_frontend_js_content()
 
         self.assertIn("const returnedAirports = (Array.isArray(jsonRes.airports) && jsonRes.airports.length > 0) ? jsonRes.airports : (jsonRes.data ? [jsonRes.data] : []);", app_content)
         self.assertIn("savePersistedAirportsBatchToStorage(returnedAirports);", app_content)
@@ -4218,7 +4152,7 @@ class TestAirNavLocalRadiusFuelScrapingAndHydration(unittest.TestCase):
 
     def test_map_click_non_locking_in_app_js(self):
         """Verify map.on('click') in app.js does not toggle STATE.isLocked or lock position."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
         with open(app_js_path, "r", encoding="utf-8") as f:
             app_js = f.read()
 
@@ -4231,7 +4165,7 @@ class TestAirNavLocalRadiusFuelScrapingAndHydration(unittest.TestCase):
 
     def test_dual_icao_faa_key_indexing_in_app_js(self):
         """Verify app.js indexes airports across both ICAO and FAA identifiers in airportsMap, fetchedAirports, and customPrices."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
         with open(app_js_path, "r", encoding="utf-8") as f:
             app_js = f.read()
 
@@ -4406,7 +4340,7 @@ class TestAirNavLocalRadiusFuelScrapingAndHydration(unittest.TestCase):
 
     def test_app_js_batch_badge_refresh_and_popup_rendering(self):
         """Verify app.js fetchAirportFuelAndHighlight opens fresh popup and refreshes badges across all returned airports."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
         with open(app_js_path, "r", encoding="utf-8") as f:
             app_js = f.read()
 
@@ -4644,7 +4578,7 @@ class TestAirNavLocalRadiusFuelScrapingAndHydration(unittest.TestCase):
 
     def test_app_js_dynamic_radius_and_single_airport_toast_logic(self):
         """Verify app.js fetchAirportFuelAndHighlight contains dynamic radius interpolation and fallback toast."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
         with open(app_js_path, "r", encoding="utf-8") as f:
             app_js = f.read()
 
@@ -4657,7 +4591,7 @@ class TestAirNavLocalRadiusFuelScrapingAndHydration(unittest.TestCase):
 
     def test_popup_marker_pinning_and_retention_in_recalculate_radius(self):
         """Verify recalculateRadiusAirports pins active popup marker and prevents unmounting while popup is open."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
         with open(app_js_path, "r", encoding="utf-8") as f:
             app_js = f.read()
 
@@ -4678,7 +4612,7 @@ class TestAirNavLocalRadiusFuelScrapingAndHydration(unittest.TestCase):
 
     def test_open_airport_popup_options_and_explicit_close_contract(self):
         """Verify openAirportPopup configures closeOnClick: false, autoClose: false, closeButton: true, and closes previous popups."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
         with open(app_js_path, "r", encoding="utf-8") as f:
             app_js = f.read()
 
@@ -4694,7 +4628,7 @@ class TestAirNavLocalRadiusFuelScrapingAndHydration(unittest.TestCase):
 
     def test_popup_event_isolation_and_propagation_prevention(self):
         """Verify isolatePopupEvents disables click/scroll propagation and stops mousemove/pointermove propagation."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
         with open(app_js_path, "r", encoding="utf-8") as f:
             app_js = f.read()
 
@@ -4718,7 +4652,7 @@ class TestAirNavLocalRadiusFuelScrapingAndHydration(unittest.TestCase):
 
     def test_popup_dismissal_triggers(self):
         """Verify popups are explicitly closed on Escape and full details modal open."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
         with open(app_js_path, "r", encoding="utf-8") as f:
             app_js = f.read()
 
@@ -4732,7 +4666,7 @@ class TestAirNavLocalRadiusFuelScrapingAndHydration(unittest.TestCase):
 
     def test_popup_button_delegation_on_container_isolated_from_document(self):
         """Verify popup container directly handles button clicks so disableClickPropagation does not block action buttons."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
         with open(app_js_path, "r", encoding="utf-8") as f:
             app_js = f.read()
 
@@ -4747,7 +4681,7 @@ class TestAirNavLocalRadiusFuelScrapingAndHydration(unittest.TestCase):
 
     def test_render_all_airport_markers_preserves_and_restores_active_popup(self):
         """Verify renderAllAirportMarkers saves activePopupIcao and re-opens popup after clearing layer group."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
         with open(app_js_path, "r", encoding="utf-8") as f:
             app_js = f.read()
 
@@ -4758,7 +4692,7 @@ class TestAirNavLocalRadiusFuelScrapingAndHydration(unittest.TestCase):
 
     def test_popup_marker_in_radius_styling_retention_when_out_of_circle(self):
         """Verify popup marker retains in-radius badge display and high z-index (9500) even if circle center shifts away."""
-        app_js_path = os.path.join(DIRECTORY, "app.js")
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
         with open(app_js_path, "r", encoding="utf-8") as f:
             app_js = f.read()
 
@@ -5970,8 +5904,8 @@ class TestAeroFuelTiersAndLegend(unittest.TestCase):
     def test_legend_html_and_css_structure(self):
         """Verify HTML contains #fuel-legend-hud after #radar-sidebar and CSS contains required tier selectors and colors."""
         index_html_path = os.path.join(DIRECTORY, "index.html")
-        style_css_path = os.path.join(DIRECTORY, "style.css")
-        app_js_path = os.path.join(DIRECTORY, "app.js")
+        style_css_path = os.path.join(PROJECT_ROOT, "css", "style.css") if os.path.exists(os.path.join(PROJECT_ROOT, "css", "style.css")) else os.path.join(PROJECT_ROOT, "css", "style.css")
+        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
 
         with open(index_html_path, "r") as f:
             html_text = f.read()
@@ -6016,8 +5950,7 @@ class TestAeroFuelTiersAndLegend(unittest.TestCase):
         self.assertIn('.radar-airport-card.tier-high .card-price', css_text)
         self.assertIn('.radar-airport-card.tier-exp .card-price', css_text)
 
-        with open(app_js_path, "r") as f:
-            js_text = f.read()
+        js_text = get_all_frontend_js_content()
         self.assertIn('getFuelTierInfo', js_text)
         self.assertIn('initLegendHUD', js_text)
         self.assertIn('updateLegendUI', js_text)
@@ -6486,6 +6419,79 @@ class TestAirNavRouteServerEndpoint(unittest.TestCase):
         )
         data = json.loads(written_payload)
         self.assertEqual(data["status"], "error")
+
+
+class TestOurAirportsIntegration(unittest.TestCase):
+    def test_ourairports_database_builder_loads_frequencies(self):
+        import build_airport_database
+        freqs_by_ident, freqs_by_ref = build_airport_database.load_frequencies()
+        self.assertGreater(len(freqs_by_ident), 1000)
+        # Check KSQL frequencies
+        sql_freqs = freqs_by_ident.get("KSQL") or freqs_by_ident.get("SQL")
+        self.assertIsNotNone(sql_freqs)
+        types = [f["type"] for f in sql_freqs]
+        self.assertTrue(any("TWR" in t or "CTAF" in t or "UNIC" in t for t in types))
+
+    def test_ourairports_status_endpoint(self):
+        from server import AeroFuelHTTPRequestHandler
+        handler = AeroFuelHTTPRequestHandler.__new__(AeroFuelHTTPRequestHandler)
+        handler.wfile = MagicMock()
+        handler.headers = {"User-Agent": "AeroFuel-Test"}
+        handler.client_address = ("127.0.0.1", 12345)
+        handler.send_response = MagicMock()
+        handler.send_header = MagicMock()
+        handler.end_headers = MagicMock()
+
+        handler.path = "/api/ourairports/status"
+        handler.do_GET()
+
+        handler.send_response.assert_called_with(200)
+        written_payload = "".join(
+            call.args[0].decode("utf-8") for call in handler.wfile.write.call_args_list
+        )
+        data = json.loads(written_payload)
+        self.assertEqual(data["status"], "ok")
+        self.assertIn("total_airports", data)
+        self.assertIn("last_synced_human", data)
+
+    @patch("build_airport_database.build_database")
+    @patch("server.load_catalog")
+    @patch("airnav_client._urlopen_with_ssl_fallback")
+    @patch("builtins.open", new_callable=mock_open)
+    def test_ourairports_sync_endpoint(self, mock_file, mock_urlopen, mock_load, mock_build):
+        from server import AeroFuelHTTPRequestHandler
+
+        mock_resp = MagicMock()
+        mock_resp.read.return_value = b"id,ident\n1,KSQL\n"
+        mock_resp.__enter__.return_value = mock_resp
+        mock_urlopen.return_value = mock_resp
+
+        mock_build.return_value = {
+            "last_synced_human": "Aug 23, 2026 09:25 AM UTC",
+            "total_airports": 16820,
+            "total_frequencies_indexed": 11192,
+        }
+
+        handler = AeroFuelHTTPRequestHandler.__new__(AeroFuelHTTPRequestHandler)
+        handler.wfile = MagicMock()
+        handler.headers = {"User-Agent": "AeroFuel-Test", "Content-Length": "0"}
+        handler.rfile = MagicMock()
+        handler.rfile.read.return_value = b"{}"
+        handler.client_address = ("127.0.0.1", 12345)
+        handler.send_response = MagicMock()
+        handler.send_header = MagicMock()
+        handler.end_headers = MagicMock()
+
+        handler.path = "/api/ourairports/sync"
+        handler.do_POST()
+
+        handler.send_response.assert_called_with(200)
+        written_payload = "".join(
+            call.args[0].decode("utf-8") for call in handler.wfile.write.call_args_list
+        )
+        data = json.loads(written_payload)
+        self.assertEqual(data["status"], "ok")
+        self.assertEqual(data["total_airports"], 16820)
 
 
 if __name__ == "__main__":

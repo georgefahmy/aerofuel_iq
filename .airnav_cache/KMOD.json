@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787501703.13979,
+  "_cached_at": 1787503742.4151628,
   "icao": "KMOD",
   "data": {
     "icao": "KMOD",
@@ -7,24 +7,24 @@
     "name": "Modesto City-County Airport-Harry Sham Field",
     "city": "Modesto",
     "state": "CA",
-    "distance_nm": 35.0,
-    "bearing": "SW",
+    "distance_nm": 45.0,
+    "bearing": "NE",
     "fbos": [
       {
         "name": "Modesto Jet Center",
         "brand": "AVFUEL",
         "phone": "N/A",
-        "notes": "AVFUEL \u2022 Guaranteed Price \u2022 Quote: 12-Aug",
-        "quote_date": "12-Aug",
+        "notes": "AVFUEL \u2022 Guaranteed Price",
+        "quote_date": null,
         "fuels": {
           "100LL_SS": {
-            "price": 6.36,
+            "price": 6.79,
             "type": "100LL",
             "service": "Self-Serve",
             "label": "100LL Avgas (Self-Serve)"
           },
           "100LL_FS": {
-            "price": 7.34,
+            "price": 7.75,
             "type": "100LL",
             "service": "Full-Serve",
             "label": "100LL Avgas (Full-Serve)"
@@ -38,14 +38,14 @@
         }
       }
     ],
-    "best_price": 6.36,
+    "best_price": 6.79,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL",
       "Jet-A"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:15:03Z",
+    "fetched_at": "2026-08-23T16:49:02Z",
     "source": "AirNav Local Fuel"
   }
 }

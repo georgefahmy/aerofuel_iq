@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787501720.09896,
+  "_cached_at": 1787503742.4153228,
   "icao": "C83",
   "data": {
     "icao": "C83",
@@ -7,8 +7,8 @@
     "name": "Byron Airport",
     "city": "Byron",
     "state": "CA",
-    "distance_nm": 30.0,
-    "bearing": "SSW",
+    "distance_nm": 45.0,
+    "bearing": "N",
     "fbos": [
       {
         "name": "Contra Costa County (FBO)",
@@ -32,7 +32,7 @@
       "100LL"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:15:20Z",
+    "fetched_at": "2026-08-23T16:49:02Z",
     "source": "AirNav Local Fuel"
   }
 }

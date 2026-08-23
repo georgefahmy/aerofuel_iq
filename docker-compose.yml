@@ -1,0 +1,11 @@
+version: "3.8"
+
+services:
+  aerofuel-iq:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      - PORT=8080
+      - PARSEBOT_API_KEY=${PARSEBOT_API_KEY:-}
+    restart: unless-stopped

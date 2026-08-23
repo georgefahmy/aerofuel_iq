@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787501720.099353,
+  "_cached_at": 1787503742.414612,
   "icao": "KTCY",
   "data": {
     "icao": "KTCY",
@@ -8,7 +8,7 @@
     "city": "Tracy",
     "state": "CA",
     "distance_nm": 37.0,
-    "bearing": "S",
+    "bearing": "NNE",
     "fbos": [
       {
         "name": "Tracy Municipal Airport",
@@ -39,7 +39,7 @@
       "Jet-A"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:15:20Z",
+    "fetched_at": "2026-08-23T16:49:02Z",
     "source": "AirNav Local Fuel"
   }
 }

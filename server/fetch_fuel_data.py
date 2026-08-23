@@ -1046,12 +1046,15 @@ RUNWAY_SURFACES = ["Asphalt", "Concrete", "Turf", "Gravel", "Asphalt/Paved"]
 
 
 def find_ourairports_csv():
-    """Locate authoritative OurAirports airports.csv from local directory, google3 repo, or web."""
+    """Locate authoritative OurAirports airports.csv from local directory or data folder."""
+    cur_dir = os.path.dirname(os.path.abspath(__file__))
+    root_dir = os.path.dirname(cur_dir) if os.path.basename(cur_dir) == "server" else cur_dir
+    data_dir = os.path.join(root_dir, "data")
     candidates = [
+        os.path.join(data_dir, "airports.csv"),
+        os.path.join(root_dir, "airports.csv"),
+        os.path.join(cur_dir, "airports.csv"),
         os.path.join(DIRECTORY, "airports.csv"),
-        "/google/src/cloud/gfahmy/debug_working_directory_path/google3/travel/sustainability/travel_impact_model/tim_reference_implementation/data/airports.csv",
-        "google3/travel/sustainability/travel_impact_model/tim_reference_implementation/data/airports.csv",
-        "/google/src/cloud/gfahmy/debug_working_directory_path/google3/experimental/users/xiangzhao/tim/reference/airports.csv",
     ]
     for c in candidates:
         if os.path.exists(c):
@@ -1064,7 +1067,9 @@ def find_ourairports_csv():
         req = urllib.request.Request(
             url, headers={"User-Agent": "AeroFuelIQ-DataCollector/1.0"}
         )
-        with _urlopen_with_ssl_fallback(req, timeout=10) as response, open(dst, "wb") as f:
+        with _urlopen_with_ssl_fallback(req, timeout=10) as response, open(
+            dst, "wb"
+        ) as f:
             f.write(response.read())
         return dst
     except Exception as e:

@@ -2949,4 +2949,42 @@ html, body {
   margin-top: 2px;
 }
 
+/* Frequency Chips in Airport Modal */
+.freq-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: var(--radius-sm);
+  padding: 3px 8px;
+  font-size: 0.74rem;
+  transition: all 0.15s ease;
+}
+
+.freq-chip:hover {
+  border-color: var(--accent-cyan);
+  background: rgba(2, 132, 199, 0.2);
+}
+
+.freq-type {
+  font-weight: 800;
+  color: #38bdf8;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+}
+
+.freq-mhz {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.freq-desc {
+  font-size: 0.68rem;
+  color: var(--text-dim);
+  border-left: 1px solid rgba(255, 255, 255, 0.15);
+  padding-left: 5px;
+}
+
 
