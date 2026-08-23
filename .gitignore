@@ -1,5 +1,4 @@
 .airnav_cache/
 .ourairports_meta.json
-__pycache__
+__pycache__/
 server/__pycache__
-    
