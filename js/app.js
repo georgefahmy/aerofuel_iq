@@ -1450,6 +1450,7 @@
     function stepSmoothZoom() {
       if (!map) {
         zoomRafId = null;
+        zoomTargetPoint = null;
         return;
       }
 
@@ -1464,12 +1465,13 @@
           map.setZoom(targetZoom, { animate: false });
         }
         zoomRafId = null;
+        zoomTargetPoint = null;
         redrawAirportCanvas();
         recalculateRadiusAirports();
         return;
       }
 
-      // Continuous 60 FPS momentum interpolation easing (22% per frame)
+      // Continuous 60 FPS momentum interpolation easing (22% per frame for smooth response)
       const nextZoom = currentZoom + diff * 0.22;
       if (zoomTargetPoint) {
         map.setZoomAround(zoomTargetPoint, nextZoom, { animate: false });
@@ -1493,30 +1495,29 @@
       const minZoom = (map.getMinZoom && map.getMinZoom()) || 1;
       const maxZoom = (map.getMaxZoom && map.getMaxZoom()) || 19;
 
-      // Baseline from current continuous zoom position if starting a new gesture
-      if (!zoomRafId) {
+      // Capture and lock initial target point at start of zoom gesture
+      if (!zoomRafId || !zoomTargetPoint) {
         targetZoom = map.getZoom();
-      }
-
-      // Capture exact geographic coordinate under mouse cursor
-      const mouseLatLng = map.mouseEventToLatLng(e);
-      if (mouseLatLng) {
-        zoomTargetPoint = mouseLatLng;
-        if (!STATE.isLocked) {
-          mousePendingPos = mouseLatLng;
+        const mouseLatLng = map.mouseEventToLatLng(e);
+        if (mouseLatLng) {
+          zoomTargetPoint = mouseLatLng;
+          if (!STATE.isLocked) {
+            mousePendingPos = mouseLatLng;
+          }
         }
       }
 
       // Normalize wheel delta across pixel modes (touchpads) and line/page modes (discrete mice)
       let delta = e.deltaY;
       if (e.deltaMode === 1) {
-        delta *= 33.33; // 1 line ≈ 33.33px
+        delta *= 16;
       } else if (e.deltaMode === 2) {
-        delta *= 666.67; // 1 page ≈ 666.67px
+        delta *= 200;
       }
 
-      // Sensitivity tuning: scroll down (positive delta) -> zoom out, scroll up (negative delta) -> zoom in
-      const zoomStep = -delta * 0.002;
+      // Clamp single-event delta to prevent trackpad momentum velocity spikes
+      const clampedDelta = Math.max(-45, Math.min(45, delta));
+      const zoomStep = -clampedDelta * 0.0015;
       targetZoom = Math.max(minZoom, Math.min(maxZoom, targetZoom + zoomStep));
 
       if (!zoomRafId) {
@@ -1633,13 +1634,11 @@
       }
     });
 
-    // Update circle when dragging / panning the map if unlocked
-    map.on('drag', function () {
-      if (STATE.isLocked) return;
-      const center = map.getCenter();
-      STATE.circleCenter = { lat: center.lat, lng: center.lng };
-      updateCirclePosition(center.lat, center.lng);
-      recalculateRadiusAirports();
+    // Smooth map panning & dragging without jumping to center
+    map.on('move', function () {
+      if (!STATE.isLocked && mousePendingPos && map) {
+        updateOriginVectorLine();
+      }
     });
 
     // Click map to inspect clicked airport (or do nothing if empty map canvas is clicked)
