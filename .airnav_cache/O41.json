@@ -1,14 +1,41 @@
 {
-  "_cached_at": 1787501720.099104,
+  "_cached_at": 1787529295.29506,
   "icao": "O41",
   "data": {
     "icao": "O41",
     "faa": "O41",
-    "name": "Watts-Woodland Airport",
+    "iata": "",
+    "name": "Watts Woodland Airport",
     "city": "Woodland",
     "state": "CA",
-    "distance_nm": 30.0,
-    "bearing": "NW",
+    "country": "US",
+    "lat": 38.6739,
+    "lon": -121.872,
+    "elevation_ft": 125,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "TRAVIS APP/DEP",
+        "frequency_mhz": 126.6
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
+    "runways": [
+      {
+        "id": "18/36",
+        "length": 3770,
+        "width": 60,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
     "fbos": [
       {
         "name": "Watts-Woodland Airport, Inc.",
@@ -39,7 +66,7 @@
       "Jet-A"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:15:20Z",
-    "source": "AirNav Local Fuel"
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-23T23:54:55Z"
   }
 }

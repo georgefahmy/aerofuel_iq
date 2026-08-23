@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787513057.581158,
+  "_cached_at": 1787529295.293476,
   "icao": "KLHM",
   "data": {
     "icao": "KLHM",
@@ -13,13 +13,32 @@
     "lon": -121.351,
     "elevation_ft": 121,
     "tower": false,
-    "ctaf_freq": 118.3,
-    "unicom_freq": 122.95,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 123.0,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "NORCAL APP/DEP",
+        "frequency_mhz": 125.4
+      },
+      {
+        "type": "AWOS",
+        "description": "AWOS 3",
+        "frequency_mhz": 124.25
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 123.0
+      }
+    ],
     "runways": [
       {
-        "id": "13/31",
-        "length": 5170,
-        "surface": "Turf"
+        "id": "15/33",
+        "length": 6001,
+        "width": 100,
+        "surface": "Asphalt",
+        "lighted": true
       }
     ],
     "fbos": [
@@ -59,23 +78,6 @@
     ],
     "last_updated": "2026-08-23",
     "source": "AirNav Local Fuel",
-    "frequencies": [
-      {
-        "type": "A/D",
-        "description": "NORCAL APP/DEP",
-        "frequency_mhz": 125.4
-      },
-      {
-        "type": "AWOS",
-        "description": "AWOS 3",
-        "frequency_mhz": 124.25
-      },
-      {
-        "type": "UNIC",
-        "description": "CTAF/UNICOM",
-        "frequency_mhz": 123.0
-      }
-    ],
-    "fetched_at": "2026-08-23T19:24:17Z"
+    "fetched_at": "2026-08-23T23:54:55Z"
   }
 }

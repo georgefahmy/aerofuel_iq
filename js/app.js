@@ -2716,6 +2716,12 @@
     if (activeAirportPopup) {
       isolatePopupEvents(activeAirportPopup);
     }
+
+    ensureAirportDetails(canonical).then(updatedApt => {
+      if (STATE.activePopupIcao === updatedApt.icao) {
+        updateActivePopupContent(updatedApt);
+      }
+    });
   }
 
   function updateActivePopupContent(apt) {
@@ -3338,6 +3344,36 @@
     });
   }
 
+  function ensureAirportDetails(apt) {
+    if (!apt) return Promise.resolve(apt);
+    const cleanIcao = (apt.icao || '').toUpperCase().trim();
+    const cleanFaa = (apt.faa || '').toUpperCase().trim();
+    const canonical = STATE.airportsMap.get(cleanIcao) || (cleanFaa ? STATE.airportsMap.get(cleanFaa) : null) || apt;
+    if (canonical._detailsLoaded || (canonical.runways && canonical.runways.length > 0 && canonical.frequencies && canonical.frequencies.length > 0)) {
+      canonical._detailsLoaded = true;
+      return Promise.resolve(canonical);
+    }
+    if (canonical._detailsPromise) {
+      return canonical._detailsPromise;
+    }
+
+    canonical._detailsPromise = fetch(`/api/airport/${encodeURIComponent(cleanIcao)}`)
+      .then(res => res.json())
+      .then(data => {
+        if (data && data.status === 'ok' && data.airport) {
+          Object.assign(canonical, data.airport);
+          canonical._detailsLoaded = true;
+        }
+        return canonical;
+      })
+      .catch(() => canonical)
+      .finally(() => {
+        canonical._detailsPromise = null;
+      });
+
+    return canonical._detailsPromise;
+  }
+
   // --- Airport Detail Modal ---
   function openAirportModal(apt, isLoading = false) {
     if (!apt) return;
@@ -3351,6 +3387,18 @@
     const canonical = STATE.airportsMap.get(cleanIcao) || (cleanFaa ? STATE.airportsMap.get(cleanFaa) : null) || apt;
     apt = canonical;
     STATE.activeAirportModal = apt;
+
+    // Asynchronously ensure full details (runways, frequencies, FBOs) are loaded and update modal
+    ensureAirportDetails(canonical).then(updatedApt => {
+      if (STATE.activeAirportModal === updatedApt) {
+        renderModalContent(updatedApt, isLoading);
+      }
+    });
+
+    renderModalContent(canonical, isLoading);
+  }
+
+  function renderModalContent(apt, isLoading = false) {
     const modalBackdrop = document.getElementById('airport-modal-backdrop');
     if (!modalBackdrop) return;
 

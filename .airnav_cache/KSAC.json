@@ -1,14 +1,80 @@
 {
-  "_cached_at": 1787501720.098115,
+  "_cached_at": 1787529295.294322,
   "icao": "KSAC",
   "data": {
     "icao": "KSAC",
     "faa": "SAC",
+    "iata": "SAC",
     "name": "Sacramento Executive Airport",
     "city": "Sacramento",
     "state": "CA",
-    "distance_nm": 13.0,
-    "bearing": "NNW",
+    "country": "US",
+    "lat": 38.5125,
+    "lon": -121.493,
+    "elevation_ft": 24,
+    "tower": true,
+    "ctaf_freq": 119.5,
+    "unicom_freq": 122.95,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "NORCAL APP/DEP",
+        "frequency_mhz": 125.25
+      },
+      {
+        "type": "ATIS",
+        "description": "ATIS",
+        "frequency_mhz": 125.5
+      },
+      {
+        "type": "CTAF",
+        "description": "CTAF",
+        "frequency_mhz": 119.5
+      },
+      {
+        "type": "GND",
+        "description": "GND",
+        "frequency_mhz": 125.0
+      },
+      {
+        "type": "RDO",
+        "description": "RANCHO RDO",
+        "frequency_mhz": 122.05
+      },
+      {
+        "type": "TWR",
+        "description": "EXEC TWR",
+        "frequency_mhz": 119.5
+      },
+      {
+        "type": "UNIC",
+        "description": "UNICOM",
+        "frequency_mhz": 122.95
+      }
+    ],
+    "runways": [
+      {
+        "id": "02/20",
+        "length": 5503,
+        "width": 150,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "12/30",
+        "length": 3837,
+        "width": 100,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "16/34",
+        "length": 3485,
+        "width": 150,
+        "surface": "Asphalt",
+        "lighted": false
+      }
+    ],
     "fbos": [
       {
         "name": "Modern Aviation Executive",
@@ -18,7 +84,7 @@
         "quote_date": "18-Aug",
         "fuels": {
           "100LL_SS": {
-            "price": 6.57,
+            "price": 6.73,
             "type": "100LL",
             "service": "Self-Serve",
             "label": "100LL Avgas (Self-Serve)"
@@ -38,14 +104,14 @@
         }
       }
     ],
-    "best_price": 6.57,
+    "best_price": 6.73,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL",
       "Jet-A"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:15:20Z",
-    "source": "AirNav Local Fuel"
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-23T23:54:55Z"
   }
 }

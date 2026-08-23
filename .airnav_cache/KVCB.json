@@ -1,10 +1,10 @@
 {
-  "_cached_at": 1787511159.342384,
+  "_cached_at": 1787529202.74344,
   "icao": "KVCB",
   "data": {
     "icao": "KVCB",
     "faa": "VCB",
-    "iata": "VCB",
+    "iata": "",
     "name": "Nut Tree Airport",
     "city": "Vacaville",
     "state": "CA",
@@ -15,11 +15,30 @@
     "tower": false,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.85,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "TRAVIS APP/DEP",
+        "frequency_mhz": 128.4
+      },
+      {
+        "type": "ASOS",
+        "description": "ASOS",
+        "frequency_mhz": 134.75
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.85
+      }
+    ],
     "runways": [
       {
-        "id": "20/02",
+        "id": "02/20",
         "length": 4700,
-        "surface": "Asphalt"
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": true
       }
     ],
     "fbos": [
@@ -59,23 +78,6 @@
     ],
     "last_updated": "2026-08-23",
     "source": "AirNav Local Fuel",
-    "frequencies": [
-      {
-        "type": "A/D",
-        "description": "TRAVIS APP/DEP",
-        "frequency_mhz": 128.4
-      },
-      {
-        "type": "ASOS",
-        "description": "ASOS",
-        "frequency_mhz": 134.75
-      },
-      {
-        "type": "UNIC",
-        "description": "CTAF/UNICOM",
-        "frequency_mhz": 122.85
-      }
-    ],
-    "fetched_at": "2026-08-23T18:52:39Z"
+    "fetched_at": "2026-08-23T23:53:22Z"
   }
 }

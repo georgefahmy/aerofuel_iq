@@ -1,14 +1,30 @@
 {
-  "_cached_at": 1787501720.098607,
+  "_cached_at": 1787529295.293918,
   "icao": "L36",
   "data": {
     "icao": "L36",
     "faa": "L36",
+    "iata": "",
     "name": "Rio Linda Airport",
     "city": "Rio Linda",
     "state": "CA",
-    "distance_nm": 22.0,
-    "bearing": "N",
+    "country": "US",
+    "lat": 38.675,
+    "lon": -121.445,
+    "elevation_ft": 45,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [],
+    "runways": [
+      {
+        "id": "17/35",
+        "length": 2625,
+        "width": 42,
+        "surface": "Asphalt",
+        "lighted": false
+      }
+    ],
     "fbos": [
       {
         "name": "Mauser Aviation",
@@ -32,7 +48,7 @@
       "100LL"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:15:20Z",
-    "source": "AirNav Local Fuel"
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-23T23:54:55Z"
   }
 }

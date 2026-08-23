@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787501731.067659,
+  "_cached_at": 1787529295.288247,
   "icao": "O61",
   "data": {
     "icao": "O61",
@@ -7,8 +7,8 @@
     "name": "Cameron Park Airport",
     "city": "Cameron Park",
     "state": "CA",
-    "distance_nm": 48.0,
-    "bearing": "WSW",
+    "distance_nm": 15.0,
+    "bearing": "SSW",
     "fbos": [
       {
         "name": "Cameron Park Airport",
@@ -32,7 +32,7 @@
       "100LL"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:15:31Z",
+    "fetched_at": "2026-08-23T23:54:55Z",
     "source": "AirNav Local Fuel"
   }
 }

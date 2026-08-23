@@ -1,14 +1,61 @@
 {
-  "_cached_at": 1787501720.098537,
+  "_cached_at": 1787529295.293674,
   "icao": "KMCC",
   "data": {
     "icao": "KMCC",
     "faa": "MCC",
-    "name": "Mc Clellan Airfield",
+    "iata": "MCC",
+    "name": "McClellan Airfield",
     "city": "Sacramento",
     "state": "CA",
-    "distance_nm": 22.0,
-    "bearing": "N",
+    "country": "US",
+    "lat": 38.6676,
+    "lon": -121.401,
+    "elevation_ft": 77,
+    "tower": true,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.975,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "NORCAL APP/DEP",
+        "frequency_mhz": 127.4
+      },
+      {
+        "type": "AWOS",
+        "description": "AWOS 3",
+        "frequency_mhz": 109.2
+      },
+      {
+        "type": "INFO",
+        "description": "USCG COMSTA SAN FRAN",
+        "frequency_mhz": 312.3
+      },
+      {
+        "type": "MISC",
+        "description": "USCG SACRAMENTO",
+        "frequency_mhz": 167.9
+      },
+      {
+        "type": "PMSV",
+        "description": "PMSV METRO",
+        "frequency_mhz": 34.46
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.975
+      }
+    ],
+    "runways": [
+      {
+        "id": "16/34",
+        "length": 10599,
+        "width": 150,
+        "surface": "Con",
+        "lighted": true
+      }
+    ],
     "fbos": [
       {
         "name": "McClellan Jet Services",
@@ -45,7 +92,7 @@
       "Jet-A"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:15:20Z",
-    "source": "AirNav Local Fuel"
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-23T23:54:55Z"
   }
 }

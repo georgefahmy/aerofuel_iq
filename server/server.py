@@ -5,7 +5,7 @@ Lightweight HTTP server and AirNav API Proxy for AeroFuel IQ.
 Serves static files (HTML, CSS, JS, JSON) and provides live mock / refresh API endpoints:
 - GET /api/health
 - GET /api/airnav/health
-- GET /api/airnav?icao=KSQL
+- GET /api/airnav?icao=<ICAO>
 - POST /api/airnav/sync
 - GET /api/fuel-prices
 """
@@ -74,13 +74,16 @@ def load_catalog(directory=DATA_DIR, force_reload=False):
     # 2. Build directly from authoritative OurAirports CSV dataset
     try:
         import sys
+
         if "server" not in sys.path:
             sys.path.insert(0, "server")
         import fetch_fuel_data
 
         airports_list = fetch_fuel_data.build_dataset()
     except Exception as e:
-        print(f"Notice: Error building in-memory catalog from CSV: {e}", file=sys.stderr)
+        print(
+            f"Notice: Error building in-memory catalog from CSV: {e}", file=sys.stderr
+        )
         airports_list = []
 
     now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -96,6 +99,43 @@ def load_catalog(directory=DATA_DIR, force_reload=False):
     }
     _cached_directory = directory
     return _catalog_cache
+
+
+_summary_bytes_cache = None
+_summary_cached_dir = None
+
+
+def get_summary_catalog_bytes(directory=DATA_DIR, force_reload=False):
+    """
+    Returns pre-encoded UTF-8 bytes for data/airports_summary.json.
+    Enables ultra-fast 2ms catalog streaming without Python JSON serialization.
+    """
+    global _summary_bytes_cache, _summary_cached_dir
+    if (
+        _summary_bytes_cache is not None
+        and _summary_cached_dir == directory
+        and not force_reload
+    ):
+        return _summary_bytes_cache
+
+    summary_file = os.path.join(directory, "airports_summary.json")
+    if not os.path.exists(summary_file):
+        summary_file = os.path.join(DATA_DIR, "airports_summary.json")
+
+    if os.path.exists(summary_file):
+        try:
+            with open(summary_file, "rb") as f:
+                _summary_bytes_cache = f.read()
+                _summary_cached_dir = directory
+                return _summary_bytes_cache
+        except Exception:
+            pass
+
+    # Fallback if summary file doesn't exist yet
+    catalog = load_catalog(directory=directory, force_reload=force_reload)
+    _summary_bytes_cache = json.dumps(catalog, separators=(",", ":")).encode("utf-8")
+    _summary_cached_dir = directory
+    return _summary_bytes_cache
 
 
 _ourairports_lookup_cache = None
@@ -119,14 +159,23 @@ def get_public_ourairports_lookup(directory=DATA_DIR):
         try:
             import csv
             import sys
+
             if "server" not in sys.path:
                 sys.path.insert(0, "server")
             from fetch_fuel_data import is_private_facility
+
             with open(csv_path, "r", encoding="utf-8") as f:
                 reader = csv.DictReader(f)
                 for r in reader:
-                    if r.get("iso_country") == "US" or (r.get("iso_region") or "").startswith("US-"):
-                        if r.get("type") in ("large_airport", "medium_airport", "small_airport", "seaplane_base"):
+                    if r.get("iso_country") == "US" or (
+                        r.get("iso_region") or ""
+                    ).startswith("US-"):
+                        if r.get("type") in (
+                            "large_airport",
+                            "medium_airport",
+                            "small_airport",
+                            "seaplane_base",
+                        ):
                             if not is_private_facility(r):
                                 ident = (r.get("ident") or "").upper().strip()
                                 icao = (r.get("icao_code") or "").upper().strip()
@@ -135,18 +184,37 @@ def get_public_ourairports_lookup(directory=DATA_DIR):
                                 gps = (r.get("gps_code") or "").upper().strip()
                                 entry = {
                                     "icao": icao or ident,
-                                    "faa": local or (ident[1:] if ident.startswith("K") and len(ident) == 4 and not ident[1:].isdigit() else ident),
+                                    "faa": local
+                                    or (
+                                        ident[1:]
+                                        if ident.startswith("K")
+                                        and len(ident) == 4
+                                        and not ident[1:].isdigit()
+                                        else ident
+                                    ),
                                     "iata": iata,
                                     "name": r.get("name") or f"{ident} Airport",
                                     "city": r.get("municipality") or "",
-                                    "state": r.get("iso_region", "").split("-")[-1] if r.get("iso_region") else "",
+                                    "state": (
+                                        r.get("iso_region", "").split("-")[-1]
+                                        if r.get("iso_region")
+                                        else ""
+                                    ),
                                     "country": "US",
                                     "lat": float(r.get("latitude_deg") or 0.0),
                                     "lon": float(r.get("longitude_deg") or 0.0),
-                                    "elevation_ft": int(float(r.get("elevation_ft") or 0)),
+                                    "elevation_ft": int(
+                                        float(r.get("elevation_ft") or 0)
+                                    ),
                                     "ctaf_freq": 122.8,
                                     "unicom_freq": 122.8,
-                                    "runways": [{"id": "01/19", "length": 3000, "surface": "Asphalt"}]
+                                    "runways": [
+                                        {
+                                            "id": "01/19",
+                                            "length": 3000,
+                                            "surface": "Asphalt",
+                                        }
+                                    ],
                                 }
                                 for k in (ident, icao, local, iata, gps):
                                     if k and k not in lookup:
@@ -245,10 +313,7 @@ def update_stored_fuel_data(airport_data, directory=DATA_DIR):
                 target_apt["best_price"] = None
 
             # Compute or update primary_fuel and fuels_available
-            if (
-                "fuels_available" in scraped
-                and scraped["fuels_available"] is not None
-            ):
+            if "fuels_available" in scraped and scraped["fuels_available"] is not None:
                 target_apt["fuels_available"] = scraped["fuels_available"]
             elif target_apt.get("fbos"):
                 avail = set()
@@ -317,7 +382,11 @@ def update_stored_fuel_data(airport_data, directory=DATA_DIR):
                     matched_meta = public_lookup[code]
                     break
             if not matched_meta and icao_code:
-                if icao_code.startswith("K") and len(icao_code) == 4 and icao_code[1:] in public_lookup:
+                if (
+                    icao_code.startswith("K")
+                    and len(icao_code) == 4
+                    and icao_code[1:] in public_lookup
+                ):
                     matched_meta = public_lookup[icao_code[1:]]
                 elif len(icao_code) == 3 and ("K" + icao_code) in public_lookup:
                     matched_meta = public_lookup["K" + icao_code]
@@ -332,7 +401,8 @@ def update_stored_fuel_data(airport_data, directory=DATA_DIR):
                     "icao": matched_meta["icao"] or icao_code,
                     "faa": matched_meta["faa"] or faa_code,
                     "iata": matched_meta.get("iata") or iata_code,
-                    "name": matched_meta.get("name") or scraped.get("name", f"{icao_code} Airport"),
+                    "name": matched_meta.get("name")
+                    or scraped.get("name", f"{icao_code} Airport"),
                     "city": matched_meta.get("city") or scraped.get("city", ""),
                     "state": matched_meta.get("state") or scraped.get("state", ""),
                     "country": "US",
@@ -341,13 +411,20 @@ def update_stored_fuel_data(airport_data, directory=DATA_DIR):
                     "elevation_ft": matched_meta.get("elevation_ft", 0),
                     "ctaf_freq": matched_meta.get("ctaf_freq", 122.8),
                     "unicom_freq": matched_meta.get("unicom_freq", 122.8),
-                    "runways": matched_meta.get("runways", [{"id": "01/19", "length": 3000, "surface": "Asphalt"}]),
+                    "runways": matched_meta.get(
+                        "runways",
+                        [{"id": "01/19", "length": 3000, "surface": "Asphalt"}],
+                    ),
                     "fbos": scraped.get("fbos", []),
                     "best_price": best_price,
                     "primary_fuel": primary_fuel,
                     "fuels_available": scraped.get("fuels_available", []),
-                    "last_updated": scraped.get("last_updated", time.strftime("%Y-%m-%d")),
-                    "fetched_at": scraped.get("fetched_at", time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())),
+                    "last_updated": scraped.get(
+                        "last_updated", time.strftime("%Y-%m-%d")
+                    ),
+                    "fetched_at": scraped.get(
+                        "fetched_at", time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                    ),
                     "source": scraped.get("source", "AirNav Live Feed"),
                 }
                 airports.append(new_entry)
@@ -363,9 +440,7 @@ def update_stored_fuel_data(airport_data, directory=DATA_DIR):
         if isinstance(catalog, dict):
             catalog["airports"] = airports
             catalog["total_airports"] = len(airports)
-            catalog["updated_at"] = time.strftime(
-                "%Y-%m-%dT%H:%M:%SZ", time.gmtime()
-            )
+            catalog["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         _catalog_cache = catalog
         _cached_directory = directory
 
@@ -381,7 +456,11 @@ def update_stored_fuel_data(airport_data, directory=DATA_DIR):
         if os.path.exists(js_file):
             try:
                 with open(js_file, "w", encoding="utf-8") as f:
-                    f.write("// AeroFuel IQ Static Airport Database\nwindow.EMBEDDED_AIRPORTS = " + json.dumps(catalog, indent=2) + ";\n")
+                    f.write(
+                        "// AeroFuel IQ Static Airport Database\nwindow.EMBEDDED_AIRPORTS = "
+                        + json.dumps(catalog, indent=2)
+                        + ";\n"
+                    )
             except Exception:
                 pass
 
@@ -431,9 +510,66 @@ class AeroFuelHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
             return
 
         # 1b. Public Airports Directory Stream: /api/airports
-        if path == "/api/airports":
+        if path in ("/api/airports", "/api/airports/"):
+            summary_bytes = get_summary_catalog_bytes(directory=DATA_DIR)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(summary_bytes)))
+            self.end_headers()
+            self.wfile.write(summary_bytes)
+            return
+
+        # 1c. Single Airport Full Details: /api/airport/<icao> or /api/airports/<icao>
+        if path.startswith("/api/airport/") or (
+            path.startswith("/api/airports/") and len(path) > len("/api/airports/")
+        ):
+            target_code = path.split("/")[-1].strip().upper()
             catalog = load_catalog(directory=DATA_DIR)
-            self.send_json(200, catalog)
+            airports = catalog.get("airports", [])
+            matched = next(
+                (
+                    a
+                    for a in airports
+                    if a.get("icao") == target_code
+                    or a.get("faa") == target_code
+                    or a.get("iata") == target_code
+                ),
+                None,
+            )
+            if not matched and target_code.startswith("K"):
+                matched = next(
+                    (a for a in airports if a.get("faa") == target_code[1:]), None
+                )
+
+            if matched:
+                # Also attach any cached AirNav FBO fuel details if available
+                cached_fuel = airnav.get_cached_fuel(matched["icao"])
+                if cached_fuel and cached_fuel.get("fbos"):
+                    matched = {
+                        **matched,
+                        "fbos": cached_fuel["fbos"],
+                        "best_price": cached_fuel.get(
+                            "best_price", matched.get("best_price")
+                        ),
+                        "primary_fuel": cached_fuel.get(
+                            "primary_fuel", matched.get("primary_fuel")
+                        ),
+                        "fuels_available": cached_fuel.get(
+                            "fuels_available", matched.get("fuels_available")
+                        ),
+                        "fetched_at": cached_fuel.get(
+                            "fetched_at", matched.get("fetched_at")
+                        ),
+                    }
+                self.send_json(200, {"status": "ok", "airport": matched})
+            else:
+                self.send_json(
+                    404,
+                    {
+                        "status": "error",
+                        "message": f"Airport '{target_code}' not found in catalog",
+                    },
+                )
             return
 
         # 2. AirNav Proxy Health check
@@ -468,13 +604,28 @@ class AeroFuelHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
             airports_csv_path = os.path.join(DATA_DIR, "airports.csv")
             freq_csv_path = os.path.join(DATA_DIR, "airport-frequencies.csv")
             runways_csv_path = os.path.join(DATA_DIR, "runways.csv")
-            airports_mtime = os.path.getmtime(airports_csv_path) if os.path.exists(airports_csv_path) else None
-            freq_mtime = os.path.getmtime(freq_csv_path) if os.path.exists(freq_csv_path) else None
-            runways_mtime = os.path.getmtime(runways_csv_path) if os.path.exists(runways_csv_path) else None
+            airports_mtime = (
+                os.path.getmtime(airports_csv_path)
+                if os.path.exists(airports_csv_path)
+                else None
+            )
+            freq_mtime = (
+                os.path.getmtime(freq_csv_path)
+                if os.path.exists(freq_csv_path)
+                else None
+            )
+            runways_mtime = (
+                os.path.getmtime(runways_csv_path)
+                if os.path.exists(runways_csv_path)
+                else None
+            )
 
             from datetime import datetime, timezone
+
             airports_mtime_human = (
-                datetime.fromtimestamp(airports_mtime, tz=timezone.utc).strftime("%b %d, %Y %I:%M %p UTC")
+                datetime.fromtimestamp(airports_mtime, tz=timezone.utc).strftime(
+                    "%b %d, %Y %I:%M %p UTC"
+                )
                 if airports_mtime
                 else "Never"
             )
@@ -485,29 +636,40 @@ class AeroFuelHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                     "status": "ok",
                     "service": "OurAirports Authoritative Source Sync",
                     "source_url": "https://ourairports.com/data/",
-                    "last_synced_human": meta.get("last_synced_human") or airports_mtime_human,
+                    "last_synced_human": meta.get("last_synced_human")
+                    or airports_mtime_human,
                     "last_synced_iso": meta.get("last_synced_iso"),
                     "airports_csv_mtime": airports_mtime,
                     "airports_csv_mtime_human": airports_mtime_human,
                     "frequencies_csv_mtime": freq_mtime,
                     "runways_csv_mtime": runways_mtime,
-                    "total_airports": meta.get("total_airports") or (len(_catalog_cache.get("airports", [])) if _catalog_cache else 5157),
-                    "total_frequencies_indexed": meta.get("total_frequencies_indexed") or 0,
+                    "total_airports": meta.get("total_airports")
+                    or (
+                        len(_catalog_cache.get("airports", []))
+                        if _catalog_cache
+                        else 5157
+                    ),
+                    "total_frequencies_indexed": meta.get("total_frequencies_indexed")
+                    or 0,
                     "total_runways_indexed": meta.get("total_runways_indexed") or 0,
                 },
             )
             return
 
-
         # 2c. OurAirports Live Download & Database Rebuild (GET trigger)
         if path == "/api/ourairports/sync":
             try:
-                from airnav_client import _urlopen_with_ssl_fallback, DEFAULT_USER_AGENT
                 import build_airport_database
 
-                airports_url = "https://davidmegginson.github.io/ourairports-data/airports.csv"
+                from airnav_client import DEFAULT_USER_AGENT, _urlopen_with_ssl_fallback
+
+                airports_url = (
+                    "https://davidmegginson.github.io/ourairports-data/airports.csv"
+                )
                 freq_url = "https://davidmegginson.github.io/ourairports-data/airport-frequencies.csv"
-                runways_url = "https://davidmegginson.github.io/ourairports-data/runways.csv"
+                runways_url = (
+                    "https://davidmegginson.github.io/ourairports-data/runways.csv"
+                )
 
                 headers = {"User-Agent": DEFAULT_USER_AGENT}
                 req_airports = urllib.request.Request(airports_url, headers=headers)
@@ -551,7 +713,6 @@ class AeroFuelHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                 )
             return
 
-
         # 3. AirNav Fuel Route Planning: /api/airnav/route?origin=KSQL&destination=KDEN&range=400&selected=0
         if path == "/api/airnav/route":
             origin = query.get("origin", [""])[0].strip()
@@ -571,18 +732,31 @@ class AeroFuelHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
 
             try:
                 from airnav_route import fetch_route
+
                 route_res = fetch_route(
                     origin=origin,
                     destination=destination,
                     range_value=range_val,
-                    selected_route=int(selected_route) if selected_route.isdigit() else 0,
+                    selected_route=(
+                        int(selected_route) if selected_route.isdigit() else 0
+                    ),
                 )
                 if route_res.get("success"):
                     self.send_json(200, {"status": "ok", **route_res})
                 else:
                     self.send_json(
-                        404 if "not found" in route_res.get("error", "").lower() else 502,
-                        {"status": "error", "message": route_res.get("error", "Route computation failed"), **route_res},
+                        (
+                            404
+                            if "not found" in route_res.get("error", "").lower()
+                            else 502
+                        ),
+                        {
+                            "status": "error",
+                            "message": route_res.get(
+                                "error", "Route computation failed"
+                            ),
+                            **route_res,
+                        },
                     )
             except Exception as route_err:
                 self.send_json(
@@ -666,8 +840,10 @@ class AeroFuelHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
 
                 if local_res and local_res.get("airports"):
                     airports_list = local_res.get("airports", [])
-                    target_data = single_target or local_res.get("target") or (
-                        airports_list[0] if airports_list else None
+                    target_data = (
+                        single_target
+                        or local_res.get("target")
+                        or (airports_list[0] if airports_list else None)
                     )
                     is_fallback = bool(local_res.get("fallback", False))
                     radius_val = (
@@ -681,7 +857,10 @@ class AeroFuelHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                         target_data = single_target
                         replaced = False
                         for idx, apt_item in enumerate(airports_list):
-                            if apt_item.get("icao") == clean_icao or apt_item.get("faa") == clean_icao:
+                            if (
+                                apt_item.get("icao") == clean_icao
+                                or apt_item.get("faa") == clean_icao
+                            ):
                                 airports_list[idx] = single_target
                                 replaced = True
                                 break
@@ -690,11 +869,20 @@ class AeroFuelHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
 
                     # Filter out any non-public facilities not present in our authoritative airports.csv catalog
                     catalog = load_catalog(DATA_DIR) or {}
-                    known_public_icaos = {a["icao"].upper() for a in catalog.get("airports", []) if a.get("icao")}
-                    known_public_faas = {a["faa"].upper() for a in catalog.get("airports", []) if a.get("faa")}
+                    known_public_icaos = {
+                        a["icao"].upper()
+                        for a in catalog.get("airports", [])
+                        if a.get("icao")
+                    }
+                    known_public_faas = {
+                        a["faa"].upper()
+                        for a in catalog.get("airports", [])
+                        if a.get("faa")
+                    }
 
                     filtered_airports_list = [
-                        a for a in airports_list
+                        a
+                        for a in airports_list
                         if (a.get("icao") and a["icao"].upper() in known_public_icaos)
                         or (a.get("faa") and a["faa"].upper() in known_public_faas)
                         or (a.get("icao") == clean_icao or a.get("faa") == clean_icao)
@@ -806,7 +994,11 @@ class AeroFuelHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                 self.send_json(200, catalog)
             else:
                 self.send_json(
-                    500, {"status": "error", "message": "Airport catalog could not be assembled"}
+                    500,
+                    {
+                        "status": "error",
+                        "message": "Airport catalog could not be assembled",
+                    },
                 )
             return
 
@@ -819,12 +1011,17 @@ class AeroFuelHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
 
         if path == "/api/ourairports/sync":
             try:
-                from airnav_client import _urlopen_with_ssl_fallback, DEFAULT_USER_AGENT
                 import build_airport_database
 
-                airports_url = "https://davidmegginson.github.io/ourairports-data/airports.csv"
+                from airnav_client import DEFAULT_USER_AGENT, _urlopen_with_ssl_fallback
+
+                airports_url = (
+                    "https://davidmegginson.github.io/ourairports-data/airports.csv"
+                )
                 freq_url = "https://davidmegginson.github.io/ourairports-data/airport-frequencies.csv"
-                runways_url = "https://davidmegginson.github.io/ourairports-data/runways.csv"
+                runways_url = (
+                    "https://davidmegginson.github.io/ourairports-data/runways.csv"
+                )
 
                 headers = {"User-Agent": DEFAULT_USER_AGENT}
                 req_airports = urllib.request.Request(airports_url, headers=headers)
@@ -867,7 +1064,6 @@ class AeroFuelHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                     },
                 )
             return
-
 
         if path == "/api/airnav/sync":
             try:

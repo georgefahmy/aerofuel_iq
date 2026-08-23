@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787513057.578998,
+  "_cached_at": 1787529295.29489,
   "icao": "KOVE",
   "data": {
     "icao": "KOVE",
@@ -13,13 +13,39 @@
     "lon": -121.622,
     "elevation_ft": 192,
     "tower": false,
-    "ctaf_freq": 123.0,
-    "unicom_freq": 122.95,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "NORCAL APP/DEP",
+        "frequency_mhz": 125.4
+      },
+      {
+        "type": "ASOS",
+        "description": "ASOS",
+        "frequency_mhz": 121.425
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
     "runways": [
       {
-        "id": "11/29",
-        "length": 6530,
-        "surface": "Gravel"
+        "id": "02/20",
+        "length": 6020,
+        "width": 100,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "13/31",
+        "length": 3540,
+        "width": 100,
+        "surface": "Asphalt",
+        "lighted": true
       }
     ],
     "fbos": [
@@ -53,23 +79,6 @@
     ],
     "last_updated": "2026-08-23",
     "source": "AirNav Local Fuel",
-    "frequencies": [
-      {
-        "type": "A/D",
-        "description": "NORCAL APP/DEP",
-        "frequency_mhz": 125.4
-      },
-      {
-        "type": "ASOS",
-        "description": "ASOS",
-        "frequency_mhz": 121.425
-      },
-      {
-        "type": "UNIC",
-        "description": "CTAF/UNICOM",
-        "frequency_mhz": 122.8
-      }
-    ],
-    "fetched_at": "2026-08-23T19:24:17Z"
+    "fetched_at": "2026-08-23T23:54:55Z"
   }
 }

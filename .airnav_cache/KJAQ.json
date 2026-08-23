@@ -1,14 +1,46 @@
 {
-  "_cached_at": 1787501731.067859,
+  "_cached_at": 1787529295.293987,
   "icao": "KJAQ",
   "data": {
     "icao": "KJAQ",
     "faa": "JAQ",
-    "name": "Westover Field / Amador County Airport",
+    "iata": "",
+    "name": "Westover Field Amador County Airport",
     "city": "Jackson",
     "state": "CA",
-    "distance_nm": 49.0,
-    "bearing": "SW",
+    "country": "US",
+    "lat": 38.3768,
+    "lon": -120.794,
+    "elevation_ft": 1690,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "NORCAL APP/DEP",
+        "frequency_mhz": 125.1
+      },
+      {
+        "type": "AWOS",
+        "description": "AWOS THREE",
+        "frequency_mhz": 121.125
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
+    "runways": [
+      {
+        "id": "01/19",
+        "length": 3401,
+        "width": 60,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
     "fbos": [
       {
         "name": "Amador County (FBO)",
@@ -39,7 +71,7 @@
       "Jet-A"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:15:31Z",
-    "source": "AirNav Local Fuel"
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-23T23:54:55Z"
   }
 }

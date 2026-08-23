@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787513057.579701,
+  "_cached_at": 1787529295.29406,
   "icao": "KMYV",
   "data": {
     "icao": "KMYV",
@@ -13,13 +13,44 @@
     "lon": -121.57,
     "elevation_ft": 64,
     "tower": true,
-    "ctaf_freq": 123.0,
-    "unicom_freq": 122.95,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 123.05,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "NORCAL APP/DEP",
+        "frequency_mhz": 125.4
+      },
+      {
+        "type": "ASOS",
+        "description": "ASOS",
+        "frequency_mhz": 118.475
+      },
+      {
+        "type": "RDO",
+        "description": "RANCHO RDO",
+        "frequency_mhz": 122.6
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 123.05
+      }
+    ],
     "runways": [
       {
-        "id": "11/29",
-        "length": 8290,
-        "surface": "Asphalt/Paved"
+        "id": "14/32",
+        "length": 6007,
+        "width": 150,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "05/23",
+        "length": 3314,
+        "width": 60,
+        "surface": "Asphalt",
+        "lighted": false
       }
     ],
     "fbos": [
@@ -59,28 +90,6 @@
     ],
     "last_updated": "2026-08-23",
     "source": "AirNav Local Fuel",
-    "frequencies": [
-      {
-        "type": "A/D",
-        "description": "NORCAL APP/DEP",
-        "frequency_mhz": 125.4
-      },
-      {
-        "type": "ASOS",
-        "description": "ASOS",
-        "frequency_mhz": 118.475
-      },
-      {
-        "type": "RDO",
-        "description": "RANCHO RDO",
-        "frequency_mhz": 122.6
-      },
-      {
-        "type": "UNIC",
-        "description": "CTAF/UNICOM",
-        "frequency_mhz": 123.05
-      }
-    ],
-    "fetched_at": "2026-08-23T19:24:17Z"
+    "fetched_at": "2026-08-23T23:54:55Z"
   }
 }

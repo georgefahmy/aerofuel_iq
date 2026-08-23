@@ -1,14 +1,30 @@
 {
-  "_cached_at": 1787501720.098476,
+  "_cached_at": 1787529295.29499,
   "icao": "KEDU",
   "data": {
     "icao": "KEDU",
     "faa": "EDU",
+    "iata": "",
     "name": "University Airport",
     "city": "Davis",
     "state": "CA",
-    "distance_nm": 22.0,
-    "bearing": "NW",
+    "country": "US",
+    "lat": 38.5315,
+    "lon": -121.7865,
+    "elevation_ft": 69,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [],
+    "runways": [
+      {
+        "id": "17/35",
+        "length": 3176,
+        "width": 60,
+        "surface": "Asphalt",
+        "lighted": false
+      }
+    ],
     "fbos": [
       {
         "name": "University Airport Services",
@@ -32,7 +48,7 @@
       "100LL"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:15:20Z",
-    "source": "AirNav Local Fuel"
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-23T23:54:55Z"
   }
 }

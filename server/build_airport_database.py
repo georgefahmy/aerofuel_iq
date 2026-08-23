@@ -217,38 +217,12 @@ def build_database():
     print(f"Loading authoritative runways from {RUNWAYS_CSV}...")
     runways_by_ident, runways_by_ref = load_runways()
 
-    # Load existing fuel data to preserve live scrape / FBO entries
-    existing_fuel_cache = {}
-    if os.path.exists(OUTPUT_JSON):
-        try:
-            with open(OUTPUT_JSON, "r", encoding="utf-8") as f:
-                old_data = json.load(f)
-                for apt in old_data.get("airports", []):
-                    icao = clean_str(apt.get("icao")).upper()
-                    faa = clean_str(apt.get("faa")).upper()
-                    record = {
-                        "fbos": apt.get("fbos") or [],
-                        "best_price": apt.get("best_price"),
-                        "primary_fuel": apt.get("primary_fuel"),
-                        "fuels_available": apt.get("fuels_available") or [],
-                        "last_updated": apt.get("last_updated"),
-                        "fetched_at": apt.get("fetched_at"),
-                    }
-                    if icao:
-                        existing_fuel_cache[icao] = record
-                    if faa and faa != icao:
-                        existing_fuel_cache[faa] = record
-            print(
-                f"Loaded existing fuel cache for {len(existing_fuel_cache)} airport identifiers."
-            )
-        except Exception as e:
-            print(f"Notice: Could not load previous fuel cache: {e}")
-
     # Build curated public dataset
     base_dataset = fetch_fuel_data.build_dataset()
     print(f"Built base public dataset with {len(base_dataset)} airports.")
 
     airports = []
+    summary_airports = []
     for apt in base_dataset:
         icao = clean_str(apt.get("icao")).upper()
         faa = clean_str(apt.get("faa")).upper()
@@ -290,9 +264,6 @@ def build_database():
         # Use authoritative CSV runways if available, otherwise keep curated/estimated fallback
         resolved_runways = csv_runways if csv_runways else apt.get("runways", [])
 
-        # Merge cached fuel prices if present
-        cached = existing_fuel_cache.get(icao) or existing_fuel_cache.get(faa) or {}
-
         apt_obj = {
             **apt,
             "tower": has_tower,
@@ -308,13 +279,49 @@ def build_database():
             "fetched_at": None,
             "source": "FAA National Airspace System Resource (NASR) / OurAirports",
         }
+        summary_obj = {
+            "icao": apt_obj["icao"],
+            "faa": apt_obj["faa"],
+            "iata": apt_obj.get("iata", ""),
+            "name": apt_obj["name"],
+            "city": apt_obj["city"],
+            "state": apt_obj["state"],
+            "country": "US",
+            "lat": apt_obj["lat"],
+            "lon": apt_obj["lon"],
+            "elevation_ft": apt_obj["elevation_ft"],
+            "tower": apt_obj["tower"],
+            "ctaf_freq": apt_obj["ctaf_freq"],
+            "unicom_freq": apt_obj["unicom_freq"],
+            "runways": apt_obj["runways"],
+            "best_price": apt_obj.get("best_price"),
+            "primary_fuel": apt_obj.get("primary_fuel"),
+            "fuels_available": apt_obj.get("fuels_available", []),
+            "fetched_at": apt_obj.get("fetched_at"),
+        }
         airports.append(apt_obj)
+        summary_airports.append(summary_obj)
 
     # Sort alphabetically by ICAO for deterministic ordering
     airports.sort(key=lambda a: a["icao"])
+    summary_airports.sort(key=lambda a: a["icao"])
 
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     now_human = datetime.now(timezone.utc).strftime("%b %d, %Y %I:%M %p UTC")
+
+    # Save compact lightweight airports_summary.json for 1.2MB ultra-fast initial catalog load
+    summary_path = os.path.join(DATA_DIR, "airports_summary.json")
+    summary_payload = {
+        "version": "2.5",
+        "last_synced": now_iso,
+        "last_synced_human": now_human,
+        "total_airports": len(summary_airports),
+        "airports": summary_airports,
+    }
+    with open(summary_path, "w", encoding="utf-8") as f:
+        json.dump(summary_payload, f, separators=(",", ":"))
+
+    print(f"Generated lightweight catalog summary at {summary_path} ({len(summary_airports)} airports).")
 
     # Record sync metadata
     runways_mtime = (

@@ -1,11 +1,11 @@
 {
-  "_cached_at": 1787511159.341507,
+  "_cached_at": 1787529202.743066,
   "icao": "KCCR",
   "data": {
     "icao": "KCCR",
     "faa": "CCR",
     "iata": "CCR",
-    "name": "Buchanan Field Airport",
+    "name": "Buchanan Field",
     "city": "Concord",
     "state": "CA",
     "country": "US",
@@ -15,11 +15,71 @@
     "tower": true,
     "ctaf_freq": 119.7,
     "unicom_freq": 122.95,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "TRAVIS APP/DEP",
+        "frequency_mhz": 119.9
+      },
+      {
+        "type": "ATIS",
+        "description": "ATIS",
+        "frequency_mhz": 124.7
+      },
+      {
+        "type": "CLD",
+        "description": "CLNC DEL",
+        "frequency_mhz": 118.75
+      },
+      {
+        "type": "CTAF",
+        "description": "CTAF",
+        "frequency_mhz": 119.7
+      },
+      {
+        "type": "GND",
+        "description": "GND",
+        "frequency_mhz": 121.9
+      },
+      {
+        "type": "TWR",
+        "description": "CONCORD TWR",
+        "frequency_mhz": 119.7
+      },
+      {
+        "type": "UNIC",
+        "description": "UNICOM",
+        "frequency_mhz": 122.95
+      }
+    ],
     "runways": [
       {
-        "id": "01R/19L",
+        "id": "01L/19R",
         "length": 5001,
-        "surface": "Asphalt"
+        "width": 150,
+        "surface": "Pem",
+        "lighted": true
+      },
+      {
+        "id": "14L/32R",
+        "length": 4602,
+        "width": 150,
+        "surface": "Pem",
+        "lighted": true
+      },
+      {
+        "id": "14R/32L",
+        "length": 2798,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": false
+      },
+      {
+        "id": "01R/19L",
+        "length": 2770,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": true
       }
     ],
     "fbos": [
@@ -75,43 +135,6 @@
     ],
     "last_updated": "2026-08-23",
     "source": "AirNav Local Fuel",
-    "frequencies": [
-      {
-        "type": "A/D",
-        "description": "TRAVIS APP/DEP",
-        "frequency_mhz": 119.9
-      },
-      {
-        "type": "ATIS",
-        "description": "ATIS",
-        "frequency_mhz": 124.7
-      },
-      {
-        "type": "CLD",
-        "description": "CLNC DEL",
-        "frequency_mhz": 118.75
-      },
-      {
-        "type": "CTAF",
-        "description": "CTAF",
-        "frequency_mhz": 119.7
-      },
-      {
-        "type": "GND",
-        "description": "GND",
-        "frequency_mhz": 121.9
-      },
-      {
-        "type": "TWR",
-        "description": "CONCORD TWR",
-        "frequency_mhz": 119.7
-      },
-      {
-        "type": "UNIC",
-        "description": "UNICOM",
-        "frequency_mhz": 122.95
-      }
-    ],
-    "fetched_at": "2026-08-23T18:52:39Z"
+    "fetched_at": "2026-08-23T23:53:22Z"
   }
 }
