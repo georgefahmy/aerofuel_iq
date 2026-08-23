@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787510475.9058921,
+  "_cached_at": 1787513067.0268888,
   "icao": "KTRK",
   "data": {
     "icao": "KTRK",
@@ -91,6 +91,6 @@
         "frequency_mhz": 122.8
       }
     ],
-    "fetched_at": "2026-08-23T18:41:15Z"
+    "fetched_at": "2026-08-23T19:24:27Z"
   }
 }

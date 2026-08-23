@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787510475.906213,
+  "_cached_at": 1787513067.026562,
   "icao": "KSPZ",
   "data": {
     "icao": "KSPZ",
@@ -60,6 +60,6 @@
         "frequency_mhz": 122.9
       }
     ],
-    "fetched_at": "2026-08-23T18:41:15Z"
+    "fetched_at": "2026-08-23T19:24:27Z"
   }
 }

@@ -1,14 +1,27 @@
 {
-  "_cached_at": 1787501712.196032,
+  "_cached_at": 1787513057.578998,
   "icao": "KOVE",
   "data": {
     "icao": "KOVE",
     "faa": "OVE",
+    "iata": "OVE",
     "name": "Oroville Municipal Airport",
     "city": "Oroville",
     "state": "CA",
-    "distance_nm": 23.0,
-    "bearing": "NNW",
+    "country": "US",
+    "lat": 39.4878,
+    "lon": -121.622,
+    "elevation_ft": 192,
+    "tower": false,
+    "ctaf_freq": 123.0,
+    "unicom_freq": 122.95,
+    "runways": [
+      {
+        "id": "11/29",
+        "length": 6530,
+        "surface": "Gravel"
+      }
+    ],
     "fbos": [
       {
         "name": "City of Oroville",
@@ -22,12 +35,6 @@
             "type": "100LL",
             "service": "Self-Serve",
             "label": "100LL Avgas (Self-Serve)"
-          },
-          "100LL_FS": {
-            "price": 7.2,
-            "type": "100LL",
-            "service": "Full-Serve",
-            "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
             "price": 7.1,
@@ -45,7 +52,24 @@
       "Jet-A"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:15:12Z",
-    "source": "AirNav Local Fuel"
+    "source": "AirNav Local Fuel",
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "NORCAL APP/DEP",
+        "frequency_mhz": 125.4
+      },
+      {
+        "type": "ASOS",
+        "description": "ASOS",
+        "frequency_mhz": 121.425
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
+    "fetched_at": "2026-08-23T19:24:17Z"
   }
 }

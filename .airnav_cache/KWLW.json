@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787510566.632023,
+  "_cached_at": 1787513057.581002,
   "icao": "KWLW",
   "data": {
     "icao": "KWLW",
@@ -63,6 +63,6 @@
         "frequency_mhz": 122.8
       }
     ],
-    "fetched_at": "2026-08-23T18:42:46Z"
+    "fetched_at": "2026-08-23T19:24:17Z"
   }
 }

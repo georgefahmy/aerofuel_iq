@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787510426.5007648,
+  "_cached_at": 1787513067.027166,
   "icao": "KFLX",
   "data": {
     "icao": "KFLX",
@@ -76,6 +76,6 @@
         "frequency_mhz": 122.8
       }
     ],
-    "fetched_at": "2026-08-23T18:40:26Z"
+    "fetched_at": "2026-08-23T19:24:27Z"
   }
 }

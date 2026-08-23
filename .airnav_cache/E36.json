@@ -1,14 +1,27 @@
 {
-  "_cached_at": 1787501731.067298,
+  "_cached_at": 1787513057.5815291,
   "icao": "E36",
   "data": {
     "icao": "E36",
     "faa": "E36",
+    "iata": "",
     "name": "Georgetown Airport",
     "city": "Georgetown",
     "state": "CA",
-    "distance_nm": 41.0,
-    "bearing": "W",
+    "country": "US",
+    "lat": 38.9211,
+    "lon": -120.865,
+    "elevation_ft": 2623,
+    "tower": false,
+    "ctaf_freq": 122.975,
+    "unicom_freq": 122.8,
+    "runways": [
+      {
+        "id": "10/28",
+        "length": 5060,
+        "surface": "Concrete"
+      }
+    ],
     "fbos": [
       {
         "name": "Georgetown Airport",
@@ -32,7 +45,8 @@
       "100LL"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:15:31Z",
-    "source": "AirNav Local Fuel"
+    "source": "AirNav Local Fuel",
+    "frequencies": [],
+    "fetched_at": "2026-08-23T19:24:17Z"
   }
 }

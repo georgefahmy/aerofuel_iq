@@ -401,6 +401,7 @@
       STATE.activeRoute = data;
       renderRouteOnMap(data);
       renderRouteItinerary(data);
+      updateOriginVectorLine(); // Re-snap vector to nearest route stop
       const btnClear = document.getElementById('btn-clear-route');
       if (btnClear) btnClear.style.display = 'block';
 
@@ -427,7 +428,9 @@
     }
     const btnClear = document.getElementById('btn-clear-route');
     if (btnClear) btnClear.style.display = 'none';
+    updateOriginVectorLine(); // Restore vector back to origin airport
   }
+
 
   function renderRouteOnMap(routeData) {
     if (!routeLayerGroup || !map || !routeData || !routeData.stops || routeData.stops.length === 0) return;
@@ -558,7 +561,13 @@
       const isFirst = idx === 0;
       const isLast = idx === stops.length - 1;
       const badgeText = isFirst ? '🛫' : (isLast ? '🛬' : `${idx}`);
-      const priceText = s.price ? s.price : '--';
+      const priceText = (() => {
+        if (!s.price) return '--';
+        const num = parseFloat(String(s.price).replace(/[^0-9.]/g, ''));
+        if (isNaN(num)) return s.price;
+        const prefix = String(s.price).trimStart().startsWith('$') ? '$' : '';
+        return `${prefix}${num.toFixed(2)}`;
+      })();
       const legText = s.distance_to_next ? `${s.distance_to_next}` : (isLast ? 'Destination' : '');
 
       stopsHtml += `
@@ -1738,20 +1747,56 @@
       return;
     }
 
-    // Connect mouse circle center back to Origin Airport
+    // --- Determine the target endpoint ---
+    // When a route is active, connect to the nearest stop on the route instead of the origin airport
+    let targetLat = originLat;
+    let targetLon = originLon;
+    let targetIdent = originIdent;
+    let targetLabel = `TO ${originIdent}`;
+
+    if (STATE.activeRoute && STATE.activeRoute.stops && STATE.activeRoute.stops.length > 0) {
+      let nearestStop = null;
+      let nearestDist = Infinity;
+      for (const stop of STATE.activeRoute.stops) {
+        let sLat = stop.lat;
+        let sLon = stop.lon;
+        // Resolve coords from local airport map if missing
+        if (sLat === null || sLon === null || sLat === undefined || sLon === undefined) {
+          const apt = STATE.airportsMap.get(stop.airport_code) || STATE.airportsMap.get('K' + stop.airport_code);
+          if (apt) { sLat = apt.lat; sLon = apt.lon; }
+        }
+        if (sLat === null || sLon === null || isNaN(sLat) || isNaN(sLon)) continue;
+        const d = haversineMiles(centerLat, centerLon, sLat, sLon);
+        if (d < nearestDist) {
+          nearestDist = d;
+          nearestStop = { lat: sLat, lon: sLon, code: stop.airport_code };
+        }
+      }
+      if (nearestStop) {
+        targetLat = nearestStop.lat;
+        targetLon = nearestStop.lon;
+        targetIdent = nearestStop.code;
+        targetLabel = `TO ${nearestStop.code} (route)`;
+      }
+    }
+
+    const distMiles = haversineMiles(centerLat, centerLon, targetLat, targetLon);
+    const distFormatted = formatDistance(distMiles);
+
+    // Connect mouse circle center to the target (origin or nearest route stop)
     originVectorLine.setLatLngs([
       [centerLat, centerLon],
-      [originLat, originLon]
+      [targetLat, targetLon]
     ]);
     originVectorLine.setStyle({ opacity: 0.9 });
 
-    const bearing = calculateBearing(centerLat, centerLon, originLat, originLon);
+    const bearing = calculateBearing(centerLat, centerLon, targetLat, targetLon);
     const direction = getCompassDirection(bearing);
     const bearingStr = bearing.toString().padStart(3, '0') + '°';
 
     // Midpoint position for floating navigational course label
-    const midLat = (centerLat + originLat) / 2;
-    const midLon = (centerLon + originLon) / 2;
+    const midLat = (centerLat + targetLat) / 2;
+    const midLon = (centerLon + targetLon) / 2;
 
     if (originVectorLabel) {
       originVectorLabel.setLatLng([midLat, midLon]);
@@ -1762,7 +1807,7 @@
           <span class="vector-sep">•</span>
           <span class="vector-dist">${distFormatted}</span>
           <span class="vector-sep">•</span>
-          <span class="vector-target">TO ${originIdent}</span>
+          <span class="vector-target">${targetLabel}</span>
         </div>
       `;
       const el = originVectorLabel.getElement ? originVectorLabel.getElement() : null;
@@ -1783,11 +1828,12 @@
     if (readoutEl) {
       readoutEl.style.display = 'flex';
       readoutEl.innerHTML = `
-        <span class="readout-label">🧭 Course to Origin:</span>
+        <span class="readout-label">🧭 Course to ${STATE.activeRoute ? 'Nearest Stop' : 'Origin'}:</span>
         <span class="readout-val"><strong>${bearingStr} ${direction}</strong> • ${distFormatted}</span>
       `;
     }
   }
+
 
   // --- Airport Markers Rendering ---
   function renderAllAirportMarkers() {
@@ -3851,7 +3897,7 @@
                   <span class="badge-recommended" style="background: #059669; border-color: #34d399;">SOURCE OF TRUTH</span>
                 </div>
                 <p style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 6px; line-height: 1.35;">
-                  Syncs <code>airports.csv</code> and <code>airport-frequencies.csv</code> directly from <a href="https://ourairports.com/data/" target="_blank" rel="noopener" style="color: #34d399; text-decoration: underline;">OurAirports.com/data/</a> to refresh all US public airports, coordinates, runways, and communication frequencies (Tower, CTAF, UNICOM, Ground, ATIS).
+                  Syncs <code>airports.csv</code>, <code>airport-frequencies.csv</code>, and <code>runways.csv</code> directly from <a href="https://ourairports.com/data/" target="_blank" rel="noopener" style="color: #34d399; text-decoration: underline;">OurAirports.com/data/</a> to refresh all US public airports, coordinates, authoritative runway data, and communication frequencies (Tower, CTAF, UNICOM, Ground, ATIS).
                 </p>
                 <div id="ourairports-sync-meta" style="font-size: 0.73rem; color: #a7f3d0; margin-top: 4px; font-family: var(--font-mono);">
                   📅 Last Downloaded: <span id="ourairports-last-updated-text">Checking status...</span>

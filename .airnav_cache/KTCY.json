@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787511159.341044,
+  "_cached_at": 1787513389.335941,
   "icao": "KTCY",
   "data": {
     "icao": "KTCY",
@@ -75,6 +75,6 @@
         "frequency_mhz": 122.8
       }
     ],
-    "fetched_at": "2026-08-23T18:52:39Z"
+    "fetched_at": "2026-08-23T19:29:49Z"
   }
 }

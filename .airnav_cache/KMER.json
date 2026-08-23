@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787510388.609618,
+  "_cached_at": 1787513389.336444,
   "icao": "KMER",
   "data": {
     "icao": "KMER",
@@ -70,6 +70,6 @@
         "frequency_mhz": 123.075
       }
     ],
-    "fetched_at": "2026-08-23T18:39:48Z"
+    "fetched_at": "2026-08-23T19:29:49Z"
   }
 }

@@ -1,14 +1,27 @@
 {
-  "_cached_at": 1787501712.195951,
+  "_cached_at": 1787513057.58008,
   "icao": "KGOO",
   "data": {
     "icao": "KGOO",
     "faa": "GOO",
+    "iata": "",
     "name": "Nevada County Airport",
     "city": "Grass Valley",
     "state": "CA",
-    "distance_nm": 21.0,
-    "bearing": "ENE",
+    "country": "US",
+    "lat": 39.224,
+    "lon": -121.003,
+    "elevation_ft": 3152,
+    "tower": false,
+    "ctaf_freq": 122.725,
+    "unicom_freq": 122.95,
+    "runways": [
+      {
+        "id": "12/30",
+        "length": 6870,
+        "surface": "Turf"
+      }
+    ],
     "fbos": [
       {
         "name": "Nevada County Airport",
@@ -45,7 +58,24 @@
       "Jet-A"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:15:12Z",
-    "source": "AirNav Local Fuel"
+    "source": "AirNav Local Fuel",
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "NORCAL APP/DEP",
+        "frequency_mhz": 125.4
+      },
+      {
+        "type": "AWOS",
+        "description": "AWOS 3",
+        "frequency_mhz": 121.325
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.725
+      }
+    ],
+    "fetched_at": "2026-08-23T19:24:17Z"
   }
 }

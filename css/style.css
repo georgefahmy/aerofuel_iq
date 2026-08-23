@@ -2233,12 +2233,13 @@ html, body {
 .popup-header-block {
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   padding-bottom: 8px;
+  padding-right: 28px; /* Reserve space for the Leaflet close (×) button */
 }
 
 .popup-ident-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 8px;
 }
 

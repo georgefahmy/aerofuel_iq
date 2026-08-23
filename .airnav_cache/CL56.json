@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787504492.118582,
+  "_cached_at": 1787513057.570291,
   "icao": "CL56",
   "data": {
     "icao": "CL56",
@@ -7,8 +7,8 @@
     "name": "Ranchaero Airport",
     "city": "Chico",
     "state": "CA",
-    "distance_nm": 51.0,
-    "bearing": "SSE",
+    "distance_nm": 21.0,
+    "bearing": "WNW",
     "fbos": [
       {
         "name": "Ranchaero Airport",
@@ -32,7 +32,7 @@
       "100LL"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T17:01:32Z",
+    "fetched_at": "2026-08-23T19:24:17Z",
     "source": "AirNav Local Fuel"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787510475.9054568,
+  "_cached_at": 1787513067.0270772,
   "icao": "KRTS",
   "data": {
     "icao": "KRTS",
@@ -60,6 +60,6 @@
     "last_updated": "2026-08-23",
     "source": "AirNav Local Fuel",
     "frequencies": [],
-    "fetched_at": "2026-08-23T18:41:15Z"
+    "fetched_at": "2026-08-23T19:24:27Z"
   }
 }

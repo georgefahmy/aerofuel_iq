@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787510475.905751,
+  "_cached_at": 1787513067.0266829,
   "icao": "KRNO",
   "data": {
     "icao": "KRNO",
@@ -121,6 +121,6 @@
         "frequency_mhz": 122.95
       }
     ],
-    "fetched_at": "2026-08-23T18:41:15Z"
+    "fetched_at": "2026-08-23T19:24:27Z"
   }
 }

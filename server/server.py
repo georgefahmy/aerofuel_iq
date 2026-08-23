@@ -537,8 +537,10 @@ class AeroFuelHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
 
             airports_csv_path = os.path.join(DATA_DIR, "airports.csv")
             freq_csv_path = os.path.join(DATA_DIR, "airport-frequencies.csv")
+            runways_csv_path = os.path.join(DATA_DIR, "runways.csv")
             airports_mtime = os.path.getmtime(airports_csv_path) if os.path.exists(airports_csv_path) else None
             freq_mtime = os.path.getmtime(freq_csv_path) if os.path.exists(freq_csv_path) else None
+            runways_mtime = os.path.getmtime(runways_csv_path) if os.path.exists(runways_csv_path) else None
 
             from datetime import datetime, timezone
             airports_mtime_human = (
@@ -558,11 +560,14 @@ class AeroFuelHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                     "airports_csv_mtime": airports_mtime,
                     "airports_csv_mtime_human": airports_mtime_human,
                     "frequencies_csv_mtime": freq_mtime,
+                    "runways_csv_mtime": runways_mtime,
                     "total_airports": meta.get("total_airports") or (len(_catalog_cache.get("airports", [])) if _catalog_cache else 5157),
                     "total_frequencies_indexed": meta.get("total_frequencies_indexed") or 0,
+                    "total_runways_indexed": meta.get("total_runways_indexed") or 0,
                 },
             )
             return
+
 
         # 2c. OurAirports Live Download & Database Rebuild (GET trigger)
         if path == "/api/ourairports/sync":
@@ -572,13 +577,16 @@ class AeroFuelHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
 
                 airports_url = "https://davidmegginson.github.io/ourairports-data/airports.csv"
                 freq_url = "https://davidmegginson.github.io/ourairports-data/airport-frequencies.csv"
+                runways_url = "https://davidmegginson.github.io/ourairports-data/runways.csv"
 
                 headers = {"User-Agent": DEFAULT_USER_AGENT}
                 req_airports = urllib.request.Request(airports_url, headers=headers)
                 req_freq = urllib.request.Request(freq_url, headers=headers)
+                req_runways = urllib.request.Request(runways_url, headers=headers)
 
                 airports_dest = os.path.join(DATA_DIR, "airports.csv")
                 freq_dest = os.path.join(DATA_DIR, "airport-frequencies.csv")
+                runways_dest = os.path.join(DATA_DIR, "runways.csv")
 
                 with _urlopen_with_ssl_fallback(req_airports, timeout=30) as resp:
                     with open(airports_dest, "wb") as f_out:
@@ -588,6 +596,10 @@ class AeroFuelHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                     with open(freq_dest, "wb") as f_out:
                         f_out.write(resp.read())
 
+                with _urlopen_with_ssl_fallback(req_runways, timeout=60) as resp:
+                    with open(runways_dest, "wb") as f_out:
+                        f_out.write(resp.read())
+
                 meta = build_airport_database.build_database()
                 load_catalog(force_reload=True)
 
@@ -595,7 +607,7 @@ class AeroFuelHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                     200,
                     {
                         "status": "ok",
-                        "message": "Successfully downloaded OurAirports data and rebuilt airport database",
+                        "message": "Successfully downloaded OurAirports data (airports, frequencies, runways) and rebuilt airport database",
                         **meta,
                     },
                 )
@@ -608,6 +620,7 @@ class AeroFuelHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                     },
                 )
             return
+
 
         # 3. AirNav Fuel Route Planning: /api/airnav/route?origin=KSQL&destination=KDEN&range=400&selected=0
         if path == "/api/airnav/route":
@@ -881,13 +894,16 @@ class AeroFuelHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
 
                 airports_url = "https://davidmegginson.github.io/ourairports-data/airports.csv"
                 freq_url = "https://davidmegginson.github.io/ourairports-data/airport-frequencies.csv"
+                runways_url = "https://davidmegginson.github.io/ourairports-data/runways.csv"
 
                 headers = {"User-Agent": DEFAULT_USER_AGENT}
                 req_airports = urllib.request.Request(airports_url, headers=headers)
                 req_freq = urllib.request.Request(freq_url, headers=headers)
+                req_runways = urllib.request.Request(runways_url, headers=headers)
 
                 airports_dest = os.path.join(DATA_DIR, "airports.csv")
                 freq_dest = os.path.join(DATA_DIR, "airport-frequencies.csv")
+                runways_dest = os.path.join(DATA_DIR, "runways.csv")
 
                 with _urlopen_with_ssl_fallback(req_airports, timeout=30) as resp:
                     with open(airports_dest, "wb") as f_out:
@@ -897,6 +913,10 @@ class AeroFuelHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                     with open(freq_dest, "wb") as f_out:
                         f_out.write(resp.read())
 
+                with _urlopen_with_ssl_fallback(req_runways, timeout=60) as resp:
+                    with open(runways_dest, "wb") as f_out:
+                        f_out.write(resp.read())
+
                 meta = build_airport_database.build_database()
                 load_catalog(force_reload=True)
 
@@ -904,7 +924,7 @@ class AeroFuelHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                     200,
                     {
                         "status": "ok",
-                        "message": "Successfully downloaded OurAirports data and rebuilt airport database",
+                        "message": "Successfully downloaded OurAirports data (airports, frequencies, runways) and rebuilt airport database",
                         **meta,
                     },
                 )
@@ -917,6 +937,7 @@ class AeroFuelHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                     },
                 )
             return
+
 
         if path == "/api/airnav/sync":
             try:

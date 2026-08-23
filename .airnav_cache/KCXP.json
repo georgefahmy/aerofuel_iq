@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787510475.90611,
+  "_cached_at": 1787513067.026054,
   "icao": "KCXP",
   "data": {
     "icao": "KCXP",
@@ -92,6 +92,6 @@
         "frequency_mhz": 123.0
       }
     ],
-    "fetched_at": "2026-08-23T18:41:15Z"
+    "fetched_at": "2026-08-23T19:24:27Z"
   }
 }
