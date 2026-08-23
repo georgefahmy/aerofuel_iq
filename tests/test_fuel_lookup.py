@@ -41,6 +41,8 @@ if SERVER_DIR not in sys.path:
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
+import server
+
 
 def get_all_frontend_js_content():
     js_dir = os.path.join(PROJECT_ROOT, "js")
@@ -156,10 +158,8 @@ def query_radius(airports, center_lat, center_lon, radius_miles, fuel_type='all'
 class TestAeroFuelCore(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        fuel_json_path = os.path.join(DATA_DIR, "fuel_data.json") if os.path.exists(os.path.join(DATA_DIR, "fuel_data.json")) else os.path.join(DATA_DIR, "fuel_data.json")
-        with open(fuel_json_path, "r") as f:
-            data = json.load(f)
-        cls.airports = data.get("airports", data)
+        catalog = server.load_catalog(DATA_DIR)
+        cls.airports = catalog.get("airports", [])
 
     def test_dataset_loaded_and_populated(self):
         """Verify dataset has over 5,000 public airports and all required keys."""
@@ -235,16 +235,11 @@ class TestAeroFuelCore(unittest.TestCase):
         self.assertEqual(len(results_all), 3)
 
     def test_static_js_json_sync(self):
-        """Verify fuel_data.js and fuel_data.json exist and contain matching data."""
-        json_path = os.path.join(DATA_DIR, "fuel_data.json") if os.path.exists(os.path.join(DATA_DIR, "fuel_data.json")) else os.path.join(DATA_DIR, "fuel_data.json")
-        js_path = os.path.join(DATA_DIR, "fuel_data.js") if os.path.exists(os.path.join(DATA_DIR, "fuel_data.js")) else os.path.join(DATA_DIR, "fuel_data.js")
-        self.assertTrue(os.path.exists(json_path), "fuel_data.json missing")
-        self.assertTrue(os.path.exists(js_path), "fuel_data.js missing")
-
-        with open(js_path, "r") as f:
-            js_content = f.read()
-        self.assertIn("window.EMBEDDED_AIRPORTS =", js_content)
-        self.assertIn("KSQL", js_content)
+        """Verify load_catalog parses and provides authentic public airport catalog directly from OurAirports CSVs."""
+        catalog = server.load_catalog(DATA_DIR)
+        self.assertIsNotNone(catalog)
+        self.assertGreaterEqual(catalog["total_airports"], 5000)
+        self.assertTrue(any(a["icao"] == "KSQL" for a in catalog["airports"]))
 
     def test_haversine_distance_known_benchmarks(self):
         """Verify Haversine against known airport pairs."""
@@ -2360,9 +2355,7 @@ class TestParsebotAirNavIntegration(unittest.TestCase):
 
     def test_dataset_zero_default_fuel_prices_pure_airnav(self):
         """Verify all 5,000+ public-use catalog records start with clean unpriced baseline data."""
-        with open(os.path.join(DATA_DIR, "fuel_data.json") if os.path.exists(os.path.join(DATA_DIR, "fuel_data.json")) else os.path.join(DATA_DIR, "fuel_data.json"), "r") as f:
-            catalog = json.load(f)
-
+        catalog = server.load_catalog(DATA_DIR)
         airports = catalog.get("airports", [])
         self.assertGreaterEqual(len(airports), 5000)
 
@@ -2526,8 +2519,7 @@ class TestPublicAirportsStrictExclusion(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        with open(os.path.join(DATA_DIR, "fuel_data.json") if os.path.exists(os.path.join(DATA_DIR, "fuel_data.json")) else os.path.join(DATA_DIR, "fuel_data.json"), "r") as f:
-            catalog = json.load(f)
+        catalog = server.load_catalog(DATA_DIR)
         cls.airports = catalog.get("airports", [])
         cls.by_icao = {a["icao"]: a for a in cls.airports}
         cls.by_faa = {a["faa"]: a for a in cls.airports if a.get("faa")}
@@ -6492,6 +6484,114 @@ class TestOurAirportsIntegration(unittest.TestCase):
         data = json.loads(written_payload)
         self.assertEqual(data["status"], "ok")
         self.assertEqual(data["total_airports"], 16820)
+
+    def test_parse_local_fuel_multi_fbo_regional_survey(self):
+        """Verify parse_local_fuel_html extracts all multiple FBOs per airport from regional survey tables."""
+        from airnav_client import AirNavClient
+        sample_survey_html = '''<table><tbody><tr valign="bottom">
+<th></th>
+<th colspan="2" align="center">Airport / FBO</th>
+<th><table><tbody><tr><th>100LL</th></tr><tr><td align="center" nowrap=""><font size="-2">$6.39—$8.99<br>average $7.33</font></td></tr></tbody></table></th>
+<th><table><tbody><tr><th>Jet A</th></tr><tr><td align="center" nowrap=""><font size="-2">$6.40—$8.01<br>average $7.26</font></td></tr></tbody></table></th>
+<th><table><tbody><tr><th>Mogas</th></tr><tr><td align="center" nowrap=""><font size="-2">$5.70—$7.12<br>average $6.41</font></td></tr></tbody></table></th>
+</tr><tr><td colspan="9"><hr></td></tr>
+<tr valign="middle">
+ <td valign="top" align="left" nowrap="" rowspan="6"><font size="+2"><a href="/airport/KBOI">KBOI</a></font> </td>
+ <td valign="top" align="left" colspan="9"><i>Boise Air Terminal/Gowen Field</i> &nbsp; Boise, ID</td>
+</tr>
+<tr valign="middle">
+ <td align="left"> <a href="/airport/KBOI/WESTERN_AIRCRAFT"><img src="//img.airnav.com/l/BOIWA/240x60.gif" alt="Western Aircraft"></a></td>
+ <td align="center"> <img src="//img.airnav.com/fuel/Avfuel.gif" alt="Avfuel"></td>
+<td><table cellpadding="0" cellspacing="0"><tbody><tr><td>FS</td><td>$8.43</td></tr></tbody></table></td>
+<td><table cellpadding="0" cellspacing="0"><tbody><tr><td>FS</td><td>$7.99</td></tr></tbody></table></td>
+<td></td>
+ <td bgcolor="yellow"><b>&nbsp;<a href="/fuel/guarantee.html">GUARANTEED</a>&nbsp;</b></td>
+</tr>
+<tr><td>&nbsp;</td></tr>
+ <tr><td align="left"> <a href="/airport/KBOI/JACKSON_JET_CENTER"><img src="//img.airnav.com/lc/JACKSON_JET/240x60.gif" alt="Jackson Jet Center"></a></td>
+ <td align="center"> <img src="//img.airnav.com/fuel/Titan.gif" alt="Titan"></td>
+<td><table cellpadding="0" cellspacing="0"><tbody><tr><td>SS</td><td>$6.99</td></tr><tr><td>FS</td><td>$8.99</td></tr></tbody></table></td>
+<td><table cellpadding="0" cellspacing="0"><tbody><tr><td>FS</td><td>$7.99</td></tr></tbody></table></td>
+<td></td>
+ <td bgcolor="yellow"><b>&nbsp;<a href="/fuel/guarantee.html">GUARANTEED</a>&nbsp;</b></td>
+</tr>
+<tr><td>&nbsp;</td></tr>
+ <tr><td align="left"> <a href="/airport/KBOI/TURBO_AIR">Turbo Air</a></td>
+ <td align="center"> Phillips 66</td>
+<td><table cellpadding="0" cellspacing="0"><tbody><tr><td>SS</td><td>$7.60</td></tr><tr><td>FS</td><td>$8.99</td></tr></tbody></table></td>
+<td><table cellpadding="0" cellspacing="0"><tbody><tr><td>FS</td><td>$8.01</td></tr></tbody></table></td>
+<td></td>
+ <td>04-Jun</td>
+</tr>
+</tbody></table>'''
+
+        client = AirNavClient()
+        res = client.parse_local_fuel_html(sample_survey_html, source_airport="KBOI")
+        self.assertIsNotNone(res)
+        self.assertEqual(len(res.get("airports", [])), 1)
+
+        kboi = res["airports"][0]
+        self.assertEqual(kboi["icao"], "KBOI")
+        self.assertEqual(len(kboi["fbos"]), 3)
+
+        fbo_names = [f["name"] for f in kboi["fbos"]]
+        self.assertIn("Western Aircraft", fbo_names)
+        self.assertIn("Jackson Jet Center", fbo_names)
+        self.assertIn("Turbo Air", fbo_names)
+
+        # Verify lowest price
+        self.assertEqual(kboi["best_price"], 6.99)
+        self.assertEqual(kboi["primary_fuel"], "100LL")
+
+    def test_parse_local_fuel_kcvh_and_e16_column_alignment(self):
+        """Verify parse_local_fuel_html correctly maps fuel columns and attributes FBO rows using parent airport hrefs."""
+        from airnav_client import AirNavClient
+        kcvh_e16_html = '''<table><tbody><tr valign="bottom">
+<th></th>
+<th colspan="2" align="center">Airport / FBO</th>
+<th><table><tbody><tr><th>100LL</th></tr><tr><td align="center" nowrap=""><font size="-2">$5.99—$7.99<br>average $6.89</font></td></tr></tbody></table></th>
+<th><table><tbody><tr><th>Jet A</th></tr><tr><td align="center" nowrap=""><font size="-2">$6.10—$8.20<br>average $7.15</font></td></tr></tbody></table></th>
+</tr><tr><td colspan="9"><hr></td></tr>
+<tr valign="middle">
+ <td valign="top" align="left" nowrap="" rowspan="2"><font size="+2"><a href="/airport/KCVH">KCVH</a></font> </td>
+ <td valign="top" align="left" colspan="9"><i>Hollister Municipal Airport</i> &nbsp; Hollister, CA</td>
+</tr>
+<tr valign="middle">
+ <td align="left"> <a href="/airport/KCVH/HOLLISTER_AV">Hollister Aviation</a></td>
+ <td align="center"> <img src="//img.airnav.com/fuel/Avfuel.gif" alt="Avfuel"></td>
+<td><table cellpadding="0" cellspacing="0"><tbody><tr><td>FS</td><td>$6.85</td></tr></tbody></table></td>
+<td><table cellpadding="0" cellspacing="0"><tbody><tr><td>FS</td><td>$6.50</td></tr></tbody></table></td>
+</tr>
+<tr><td colspan="9"><hr></td></tr>
+<tr valign="middle">
+ <td valign="top" align="left" nowrap="" rowspan="2"><font size="+2"><a href="/airport/E16">E16</a></font> <br><font size="-1">11 NW</font></td>
+ <td valign="top" align="left" colspan="9"><i>San Martin Airport</i> &nbsp; San Martin, CA</td>
+</tr>
+<tr valign="middle">
+ <td align="left"> <a href="/airport/E16/A">San Martin Aviation</a></td>
+ <td align="center"> independent</td>
+<td><table cellpadding="0" cellspacing="0"><tbody><tr><td>SS</td><td>$6.19</td></tr></tbody></table></td>
+<td><table cellpadding="0" cellspacing="0"><tbody><tr><td>FS</td><td>$6.95</td></tr></tbody></table></td>
+</tr>
+</tbody></table>'''
+
+        client = AirNavClient()
+        res = client.parse_local_fuel_html(kcvh_e16_html, source_airport="KCVH")
+        self.assertIsNotNone(res)
+        self.assertEqual(len(res.get("airports", [])), 2)
+
+        kcvh = next(a for a in res["airports"] if a["icao"] == "KCVH")
+        e16 = next(a for a in res["airports"] if a["icao"] == "E16")
+
+        # Verify KCVH prices
+        self.assertEqual(kcvh["best_price"], 6.85)
+        self.assertEqual(kcvh["fbos"][0]["fuels"]["100LL_FS"]["price"], 6.85)
+        self.assertEqual(kcvh["fbos"][0]["fuels"]["JET_A"]["price"], 6.50)
+
+        # Verify E16 prices (correctly aligned to 100LL and Jet-A, not shifted)
+        self.assertEqual(e16["best_price"], 6.19)
+        self.assertEqual(e16["fbos"][0]["fuels"]["100LL_SS"]["price"], 6.19)
+        self.assertEqual(e16["fbos"][0]["fuels"]["JET_A"]["price"], 6.95)
 
 
 if __name__ == "__main__":

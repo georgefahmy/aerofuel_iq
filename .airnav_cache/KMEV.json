@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787501735.785365,
+  "_cached_at": 1787504393.9641972,
   "icao": "KMEV",
   "data": {
     "icao": "KMEV",
@@ -7,18 +7,18 @@
     "name": "Minden-Tahoe Airport",
     "city": "Minden",
     "state": "NV",
-    "distance_nm": 16.0,
-    "bearing": "N",
+    "distance_nm": 51.0,
+    "bearing": "NNW",
     "fbos": [
       {
         "name": "Hutt Aviation, Inc.",
         "brand": "Titan",
         "phone": "N/A",
-        "notes": "Titan \u2022 Guaranteed Price",
-        "quote_date": null,
+        "notes": "Titan \u2022 Guaranteed Price \u2022 Quote: 19-Aug",
+        "quote_date": "19-Aug",
         "fuels": {
           "100LL_SS": {
-            "price": 7.0,
+            "price": 6.3,
             "type": "100LL",
             "service": "Self-Serve",
             "label": "100LL Avgas (Self-Serve)"
@@ -38,14 +38,14 @@
         }
       }
     ],
-    "best_price": 7.0,
+    "best_price": 6.3,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL",
       "Jet-A"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:15:35Z",
+    "fetched_at": "2026-08-23T16:59:53Z",
     "source": "AirNav Local Fuel"
   }
 }

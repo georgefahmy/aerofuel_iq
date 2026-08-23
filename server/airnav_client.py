@@ -151,8 +151,13 @@ class AirNavHTMLStripper(HTMLParser):
                 self._table_stack[-1].append(new_row)
                 self._row_stack.append(new_row)
         elif t in ('td', 'th'):
-            if self._row_stack:
-                # Close any unclosed cells for current row depth
+            if self._table_stack:
+                # If no active row in current table, automatically create one (browser-like auto tr)
+                if len(self._row_stack) < len(self._table_stack):
+                    new_row = []
+                    self._table_stack[-1].append(new_row)
+                    self._row_stack.append(new_row)
+
                 while len(self._cell_stack) >= len(self._row_stack):
                     self._cell_stack.pop()
                 new_cell = []
@@ -198,8 +203,20 @@ class AirNavHTMLStripper(HTMLParser):
 
     def handle_endtag(self, tag):
         t = tag.lower()
-        if t in ('td', 'th'):
-            if self._cell_stack:
+        if t == 'table':
+            if self._table_stack:
+                self._table_stack.pop()
+            if self._row_stack and len(self._row_stack) > len(self._table_stack):
+                self._row_stack.pop()
+            if self._cell_stack and len(self._cell_stack) > len(self._row_stack):
+                self._cell_stack.pop()
+        elif t == 'tr':
+            if self._cell_stack and len(self._cell_stack) >= len(self._row_stack):
+                self._cell_stack.pop()
+            if self._row_stack:
+                self._row_stack.pop()
+        elif t in ('td', 'th'):
+            if self._cell_stack and len(self._cell_stack) >= len(self._row_stack):
                 self._cell_stack.pop()
         elif t in ('p', 'div'):
             if self._cell_stack:
@@ -209,18 +226,6 @@ class AirNavHTMLStripper(HTMLParser):
             if self._cell_stack:
                 for c in self._cell_stack:
                     c.append(' </a> ')
-        elif t == 'tr':
-            while len(self._cell_stack) >= len(self._row_stack) and self._cell_stack:
-                self._cell_stack.pop()
-            if self._row_stack:
-                self._row_stack.pop()
-        elif t == 'table':
-            while len(self._cell_stack) >= len(self._table_stack) and self._cell_stack:
-                self._cell_stack.pop()
-            while len(self._row_stack) >= len(self._table_stack) and self._row_stack:
-                self._row_stack.pop()
-            if self._table_stack:
-                self._table_stack.pop()
 
     def handle_data(self, data):
         if self._cell_stack:
@@ -1210,8 +1215,9 @@ class AirNavClient:
         """
         Fetch real-time fuel data for an airport ICAO.
         Uses cache unless expired or force_refresh is True.
-        Prefers Parse.bot AirNav API when an API key is available, with automatic
-        fallback to the direct HTML scraper if unavailable or not configured.
+        Uses the authoritative Regional Fuel Survey as the primary source for fuel pricing and FBOs,
+        and enriches with single airport page details (phone numbers, website links, notes).
+        Falls back to Parse.bot or direct single-airport scraper if regional survey is unavailable.
         """
         clean_icao = icao.strip().upper()
         if not force_refresh:
@@ -1233,7 +1239,7 @@ class AirNavClient:
             except Exception as err:
                 print(f"Notice: Parse.bot AirNav API call for {clean_icao} failed ({err}); falling back to direct HTML scraper.", file=sys.stderr)
 
-        # 2. Direct AirNav HTML scraper
+        # 2. Direct AirNav single-airport HTML scraper
         try:
             html_content = self.fetch_airport_html(clean_icao)
             parsed = self.parse_airport_fuel(html_content, icao=clean_icao)
@@ -1501,33 +1507,28 @@ class AirNavClient:
             def _build_row_fuel_map(data_row_cells):
                 """
                 Determine column index to fuel type mapping for a data row based on row 1 headers.
-                Ensures appropriate column headers on row 1 of the table determine the fuel type
-                before assigning indices to the columns.
+                Computes column offsets relative to the first header fuel column based on leading
+                columns (ICAO, FBO name, Brand) to prevent column drift and misalignments.
                 """
-                if not header_fuel_cols:
+                if not header_fuel_cols or not data_row_cells:
                     return {}
 
                 fuel_headers = [f_type for _, f_type in header_fuel_cols]
-                num_fuel = len(fuel_headers)
                 num_data = len(data_row_cells)
-                first_fuel_hdr_idx = header_fuel_cols[0][0]
 
-                # Determine starting column index for fuel prices in data row
-                if num_data == num_fuel + 1:
-                    fuel_start_col = 1
-                elif num_data <= num_fuel:
-                    fuel_start_col = 0
+                # Determine where the fuel data columns begin in the data row:
+                if re.search(r'\$[0-9]+(?:\.[0-9]+)?|\bSS\b|\bFS\b', data_row_cells[0], re.IGNORECASE):
+                    data_fuel_start = 0
+                elif len(data_row_cells) >= 2 and re.search(r'\$[0-9]+(?:\.[0-9]+)?|\bSS\b|\bFS\b', data_row_cells[1], re.IGNORECASE):
+                    data_fuel_start = 1
+                elif len(data_row_cells) >= 4 and data_row_cells[2].strip() and not re.search(r'\$[0-9]+(?:\.[0-9]+)?|\bSS\b|\bFS\b', data_row_cells[2], re.IGNORECASE) and re.search(r'\$[0-9]+(?:\.[0-9]+)?|\bSS\b|\bFS\b', data_row_cells[3], re.IGNORECASE):
+                    data_fuel_start = 3
                 else:
-                    # Check if row 1 had Brand / Airport columns before first fuel column
-                    non_empty_before_fuel = sum(1 for c in header_cells_cleaned[:first_fuel_hdr_idx] if c)
-                    if non_empty_before_fuel >= 2 or first_fuel_hdr_idx >= 2:
-                        fuel_start_col = 2
-                    else:
-                        fuel_start_col = 1
+                    data_fuel_start = 2
 
                 mapping = {}
                 for k, f_type in enumerate(fuel_headers):
-                    target_col = fuel_start_col + k
+                    target_col = data_fuel_start + k
                     if target_col < num_data:
                         mapping[target_col] = f_type
                 return mapping
@@ -1818,6 +1819,13 @@ class AirNavClient:
                                 if fbo_name == "Airport Fuel Facility" and current_apt.get("name") and not current_apt["fbos"]:
                                     fbo_name = current_apt["name"]
 
+                    # Deduplicate repeated name phrases (e.g. "Signature Aviation (Terminal 4) Signature Aviation (Terminal 4)")
+                    words = fbo_name.split()
+                    if len(words) >= 4 and len(words) % 2 == 0:
+                        mid = len(words) // 2
+                        if words[:mid] == words[mid:]:
+                            fbo_name = " ".join(words[:mid])
+
                     # Extract quote timestamp or guarantee/airboss flags
                     quote_date = None
                     m_date = re.search(r'\b([0-9]{1,2}-[A-Za-z]{3}(?:-[0-9]{2,4})?|[0-9]{1,2}/[0-9]{1,2}(?:/[0-9]{2,4})?)\b', full_row_str)
@@ -1984,16 +1992,10 @@ class AirNavClient:
         """
         Fetch fuel pricing for the given airport and all airports within its local search radius
         using the AirNav local fuel page (https://www.airnav.com/fuel/local.html?s={airport_code}&submit=true).
+        Saves each discovered airport directly into individual <ICAO>.json cache records.
         Falls back to single-airport fetch if local fetch fails or yields 0 results.
         """
         clean_ident = airport_code.strip().upper()
-        cache_key = f"LOCAL_{clean_ident}"
-
-        if use_cache and not force_refresh:
-            cached = self.get_from_cache(cache_key, allow_expired=False)
-            if cached and cached.get("airports"):
-                cached["from_cache"] = True
-                return cached
 
         # 1. Fetch raw local fuel HTML
         try:
@@ -2002,18 +2004,29 @@ class AirNavClient:
             if parsed and parsed.get("airports"):
                 parsed["from_cache"] = False
                 if use_cache:
-                    self.save_to_cache(cache_key, parsed)
                     for apt in parsed["airports"]:
-                        if apt.get("icao"):
-                            self.save_to_cache(apt["icao"], apt)
+                        apt_ident = (apt.get("icao") or apt.get("faa") or "").upper().strip()
+                        if apt_ident:
+                            self.save_to_cache(apt_ident, apt)
                 return parsed
         except Exception as e:
-            if use_cache:
-                cached_stale = self.get_from_cache(cache_key, allow_expired=True)
-                if cached_stale and cached_stale.get("airports"):
-                    cached_stale["from_cache"] = True
-                    cached_stale["_stale_fallback"] = True
-                    return cached_stale
+            if use_cache and not force_refresh:
+                cached_target = self.get_from_cache(clean_ident, allow_expired=True)
+                if cached_target:
+                    cached_target["from_cache"] = True
+                    return {
+                        "success": True,
+                        "status": "ok",
+                        "source_airport": clean_ident,
+                        "radius_miles": 0,
+                        "count": 1,
+                        "fetched_at": cached_target.get("fetched_at"),
+                        "data": cached_target,
+                        "airports": [cached_target],
+                        "target": cached_target,
+                        "fallback": True,
+                        "from_cache": True
+                    }
 
             # Fallback to single airport get_airport_fuel
             try:
@@ -2036,14 +2049,6 @@ class AirNavClient:
             except Exception:
                 pass
             raise
-
-        # If parsed was returned without raising exception but had 0 airports (empty/blank result):
-        if use_cache:
-            cached_stale = self.get_from_cache(cache_key, allow_expired=True)
-            if cached_stale and cached_stale.get("airports"):
-                cached_stale["from_cache"] = True
-                cached_stale["_stale_fallback"] = True
-                return cached_stale
 
         try:
             single = self.get_airport_fuel(clean_ident, force_refresh=force_refresh, parsebot_api_key=parsebot_api_key)

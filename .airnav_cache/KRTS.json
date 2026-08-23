@@ -1,14 +1,27 @@
 {
-  "_cached_at": 1787501754.833597,
+  "_cached_at": 1787510475.9054568,
   "icao": "KRTS",
   "data": {
     "icao": "KRTS",
     "faa": "RTS",
-    "name": "Reno/Stead Airport",
+    "iata": "",
+    "name": "Reno-Stead Airport",
     "city": "Reno",
     "state": "NV",
-    "distance_nm": 65.0,
-    "bearing": "WSW",
+    "country": "US",
+    "lat": 39.6674,
+    "lon": -119.876,
+    "elevation_ft": 5050,
+    "tower": false,
+    "ctaf_freq": 122.725,
+    "unicom_freq": 122.95,
+    "runways": [
+      {
+        "id": "18/36",
+        "length": 4070,
+        "surface": "Turf"
+      }
+    ],
     "fbos": [
       {
         "name": "Aviation Classics",
@@ -45,7 +58,8 @@
       "Jet-A"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:15:54Z",
-    "source": "AirNav Local Fuel"
+    "source": "AirNav Local Fuel",
+    "frequencies": [],
+    "fetched_at": "2026-08-23T18:41:15Z"
   }
 }

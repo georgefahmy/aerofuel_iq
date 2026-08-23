@@ -1,30 +1,37 @@
 {
-  "_cached_at": 1787501754.83344,
+  "_cached_at": 1787510426.499713,
   "icao": "KWMC",
   "data": {
     "icao": "KWMC",
     "faa": "WMC",
+    "iata": "WMC",
     "name": "Winnemucca Municipal Airport",
     "city": "Winnemucca",
     "state": "NV",
-    "distance_nm": 61.0,
-    "bearing": "NE",
+    "country": "US",
+    "lat": 40.8966,
+    "lon": -117.806,
+    "elevation_ft": 4308,
+    "tower": true,
+    "ctaf_freq": 123.05,
+    "unicom_freq": 122.8,
+    "runways": [
+      {
+        "id": "09/27",
+        "length": 6800,
+        "surface": "Asphalt"
+      }
+    ],
     "fbos": [
       {
         "name": "Winnemucca Air Service",
-        "brand": "AVFUEL",
-        "phone": "N/A",
-        "notes": "AVFUEL \u2022 Quote: 22-Jul",
-        "quote_date": "22-Jul",
+        "brand": "Avfuel",
+        "phone": "775-304-5885",
+        "notes": "Avfuel \u2022 Quote: 22-Jul-2026",
+        "quote_date": "22-Jul-2026",
         "fuels": {
-          "100LL_SS": {
-            "price": 6.85,
-            "type": "100LL",
-            "service": "Self-Serve",
-            "label": "100LL Avgas (Self-Serve)"
-          },
           "100LL_FS": {
-            "price": 6.99,
+            "price": 7.35,
             "type": "100LL",
             "service": "Full-Serve",
             "label": "100LL Avgas (Full-Serve)"
@@ -34,6 +41,12 @@
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
+          },
+          "100LL_SS": {
+            "price": 6.85,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
           }
         }
       }
@@ -45,7 +58,29 @@
       "Jet-A"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:15:54Z",
-    "source": "AirNav Local Fuel"
+    "source": "AirNav Live Feed",
+    "frequencies": [
+      {
+        "type": "ASOS",
+        "description": "ASOS",
+        "frequency_mhz": 120.175
+      },
+      {
+        "type": "CNTR",
+        "description": "SALT LAKE CNTR",
+        "frequency_mhz": 132.25
+      },
+      {
+        "type": "RDO",
+        "description": "RENO RDO",
+        "frequency_mhz": 122.3
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
+    "fetched_at": "2026-08-23T18:40:25Z"
   }
 }

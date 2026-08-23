@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787501703.1395369,
+  "_cached_at": 1787504393.9643872,
   "icao": "E45",
   "data": {
     "icao": "E45",
@@ -7,8 +7,8 @@
     "name": "Groveland/Yosemite Airport",
     "city": "Groveland",
     "state": "CA",
-    "distance_nm": 15.0,
-    "bearing": "SE",
+    "distance_nm": 51.0,
+    "bearing": "WSW",
     "fbos": [
       {
         "name": "Mother Lode Aviation",
@@ -32,7 +32,7 @@
       "100LL"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:15:03Z",
+    "fetched_at": "2026-08-23T16:59:53Z",
     "source": "AirNav Local Fuel"
   }
 }

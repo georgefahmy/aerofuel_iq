@@ -1,14 +1,27 @@
 {
-  "_cached_at": 1787501703.139636,
+  "_cached_at": 1787511159.34267,
   "icao": "O27",
   "data": {
     "icao": "O27",
     "faa": "O27",
+    "iata": "ODC",
     "name": "Oakdale Airport",
     "city": "Oakdale",
     "state": "CA",
-    "distance_nm": 25.0,
-    "bearing": "SW",
+    "country": "US",
+    "lat": 37.7563,
+    "lon": -120.8,
+    "elevation_ft": 237,
+    "tower": false,
+    "ctaf_freq": 122.9,
+    "unicom_freq": 122.8,
+    "runways": [
+      {
+        "id": "02/20",
+        "length": 8900,
+        "surface": "Asphalt"
+      }
+    ],
     "fbos": [
       {
         "name": "City of Oakdale",
@@ -32,7 +45,8 @@
       "100LL"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:15:03Z",
-    "source": "AirNav Local Fuel"
+    "source": "AirNav Local Fuel",
+    "frequencies": [],
+    "fetched_at": "2026-08-23T18:52:39Z"
   }
 }

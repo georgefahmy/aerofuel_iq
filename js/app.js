@@ -3842,6 +3842,27 @@
           <button class="modal-close-btn" id="ds-modal-close">&times;</button>
         </div>
         <div class="modal-body">
+          <!-- Option 0: Authoritative OurAirports Directory & Frequencies Sync -->
+          <div class="fbo-card" style="background: rgba(16, 185, 129, 0.14); border: 1.5px solid rgba(16, 185, 129, 0.55); box-shadow: 0 0 15px rgba(16, 185, 129, 0.15);">
+            <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+              <div style="flex: 1; min-width: 260px;">
+                <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
+                  <h4 style="color: #fff; font-size: 0.96rem; margin: 0;">🌐 OurAirports Master Directory & Frequencies</h4>
+                  <span class="badge-recommended" style="background: #059669; border-color: #34d399;">SOURCE OF TRUTH</span>
+                </div>
+                <p style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 6px; line-height: 1.35;">
+                  Syncs <code>airports.csv</code> and <code>airport-frequencies.csv</code> directly from <a href="https://ourairports.com/data/" target="_blank" rel="noopener" style="color: #34d399; text-decoration: underline;">OurAirports.com/data/</a> to refresh all US public airports, coordinates, runways, and communication frequencies (Tower, CTAF, UNICOM, Ground, ATIS).
+                </p>
+                <div id="ourairports-sync-meta" style="font-size: 0.73rem; color: #a7f3d0; margin-top: 4px; font-family: var(--font-mono);">
+                  📅 Last Downloaded: <span id="ourairports-last-updated-text">Checking status...</span>
+                </div>
+              </div>
+              <button class="btn-hud" id="btn-sync-ourairports" style="margin-top: 4px; white-space: nowrap; border-color: rgba(16, 185, 129, 0.6); background: rgba(16, 185, 129, 0.25); color: #6ee7b7;">
+                <span>⬇️ Update from OurAirports</span>
+              </button>
+            </div>
+          </div>
+
           <!-- Option 1: Primary AirNav Live Sync with Parse.bot Support -->
           <div class="fbo-card" style="background: rgba(2, 132, 199, 0.18); border: 1.5px solid rgba(56, 189, 248, 0.6); box-shadow: 0 0 15px rgba(2, 132, 199, 0.15);">
             <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;">
@@ -3955,6 +3976,48 @@
     modalBackdrop.addEventListener('click', function (e) {
       if (e.target === modalBackdrop) closeDs();
     });
+
+    // Check OurAirports status metadata & bind sync trigger
+    const updateText = document.getElementById('ourairports-last-updated-text');
+    const btnSyncOurAirports = document.getElementById('btn-sync-ourairports');
+
+    fetch('/api/ourairports/status')
+      .then(r => r.json())
+      .then(data => {
+        if (data && data.status === 'ok' && updateText) {
+          updateText.innerText = `${data.last_synced_human || 'Never'} • ${data.total_airports ? data.total_airports.toLocaleString() + ' airports' : ''}`;
+        }
+      })
+      .catch(() => {
+        if (updateText) updateText.innerText = 'Offline / Local bundle active';
+      });
+
+    if (btnSyncOurAirports) {
+      btnSyncOurAirports.addEventListener('click', async function () {
+        const btn = this;
+        btn.disabled = true;
+        btn.innerHTML = '<span>⏳ Downloading & Rebuilding...</span>';
+        showToast('⬇️ Downloading latest OurAirports CSVs & rebuilding database...');
+        try {
+          const resp = await fetch('/api/ourairports/sync', { method: 'POST' });
+          const resData = await resp.json();
+          if (resData.status === 'ok') {
+            if (updateText) {
+              updateText.innerText = `${resData.last_synced_human} • ${resData.total_airports.toLocaleString()} airports`;
+            }
+            await loadFuelData(true);
+            showToast(`✅ Database updated! ${resData.total_airports.toLocaleString()} airports synchronized.`);
+          } else {
+            showToast(`⚠️ Sync error: ${resData.message || 'Failed to sync OurAirports'}`);
+          }
+        } catch (e) {
+          showToast(`⚠️ Could not reach server: ${e.message}`);
+        } finally {
+          btn.disabled = false;
+          btn.innerHTML = '<span>⬇️ Update from OurAirports</span>';
+        }
+      });
+    }
 
     // Save Parse.bot Key Button and change listener
     const keyInput = document.getElementById('input-parsebot-key');
@@ -4283,32 +4346,14 @@
   }
 
   // --- Data Fetching ---
-  async function loadFuelData() {
-    // 1. Check if window.EMBEDDED_AIRPORTS is pre-loaded (zero-server / file:// support)
-    if (window.EMBEDDED_AIRPORTS) {
-      const data = window.EMBEDDED_AIRPORTS;
-      STATE.airports = data.airports || data;
-      STATE.airportsMap.clear();
-      STATE.airports.forEach(a => {
-        if (a.icao) STATE.airportsMap.set(a.icao.toUpperCase().trim(), a);
-        if (a.faa && a.faa !== a.icao) STATE.airportsMap.set(a.faa.toUpperCase().trim(), a);
-        if (a.icao && a.icao.startsWith('K') && a.icao.length === 4) {
-          const faaFromIcao = a.icao.slice(1).toUpperCase().trim();
-          if (!STATE.airportsMap.has(faaFromIcao)) {
-            STATE.airportsMap.set(faaFromIcao, a);
-          }
-        }
-      });
-      STATE.lastUpdated = data.updated_at || new Date().toISOString();
-      STATE.dataSource = data.data_source || STATE.dataSource;
-    }
-
-    // 2. If running over HTTP server, try fetching fresh fuel_data.json
+  async function loadFuelData(forceReload = false) {
+    // 1. Fetch public airport directory from /api/airports (assembled in real-time from OurAirports CSVs)
     try {
-      const res = await fetch('fuel_data.json?t=' + Date.now());
+      const url = forceReload ? '/api/airports?t=' + Date.now() : '/api/airports';
+      const res = await fetch(url);
       if (res.ok) {
         const data = await res.json();
-        STATE.airports = data.airports || data;
+        STATE.airports = data.airports || (Array.isArray(data) ? data : []);
         STATE.airportsMap.clear();
         STATE.airports.forEach(a => {
           if (a.icao) STATE.airportsMap.set(a.icao.toUpperCase().trim(), a);
@@ -4320,17 +4365,17 @@
             }
           }
         });
-        STATE.lastUpdated = data.updated_at || new Date().toISOString();
-        STATE.dataSource = data.data_source || STATE.dataSource;
+        STATE.lastUpdated = data.last_synced_human || data.updated_at || new Date().toISOString();
+        STATE.dataSource = data.source || STATE.dataSource;
       }
     } catch (err) {
-      // Ignored if offline or file:// protocol
+      console.warn('Could not fetch /api/airports:', err);
     }
 
-    // 3. Apply client-side persisted airport updates from localStorage
+    // 2. Apply client-side persisted airport updates from localStorage
     applyPersistedAirportsFromStorage();
 
-    // 4. Apply persisted origin airport reference from localStorage
+    // 3. Apply persisted origin airport reference from localStorage
     applyPersistedOriginAirportFromStorage();
   }
 

@@ -30,34 +30,28 @@ _LOCAL_AIRPORTS_CACHE = None
 
 
 def _load_local_airports():
-    """Load local fuel_data.json airports for fast in-memory coordinate resolution."""
+    """Load airports from in-memory catalog / airports.csv for fast coordinate resolution."""
     global _LOCAL_AIRPORTS_CACHE
     if _LOCAL_AIRPORTS_CACHE is not None:
         return _LOCAL_AIRPORTS_CACHE
 
     _LOCAL_AIRPORTS_CACHE = {}
-    cur_dir = os.path.dirname(os.path.abspath(__file__))
-    root_dir = os.path.dirname(cur_dir) if os.path.basename(cur_dir) == "server" else cur_dir
-    json_path = os.path.join(root_dir, "data", "fuel_data.json")
-    if not os.path.exists(json_path):
-        json_path = os.path.join(cur_dir, "fuel_data.json")
-    if os.path.exists(json_path):
-        try:
-            with open(json_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                for apt in data.get("airports", []):
-                    icao = (apt.get("icao") or "").upper().strip()
-                    faa = (apt.get("faa") or "").upper().strip()
-                    lat = apt.get("lat")
-                    lon = apt.get("lon")
-                    if lat is not None and lon is not None:
-                        coords = (float(lat), float(lon), apt.get("name") or "", apt.get("city") or "", apt.get("state") or "")
-                        if icao:
-                            _LOCAL_AIRPORTS_CACHE[icao] = coords
-                        if faa and faa != icao:
-                            _LOCAL_AIRPORTS_CACHE[faa] = coords
-        except Exception:
-            pass
+    try:
+        from server import load_catalog
+        catalog = load_catalog()
+        for apt in catalog.get("airports", []):
+            icao = (apt.get("icao") or "").upper().strip()
+            faa = (apt.get("faa") or "").upper().strip()
+            lat = apt.get("lat")
+            lon = apt.get("lon")
+            if lat is not None and lon is not None:
+                coords = (float(lat), float(lon), apt.get("name") or "", apt.get("city") or "", apt.get("state") or "")
+                if icao:
+                    _LOCAL_AIRPORTS_CACHE[icao] = coords
+                if faa and faa != icao:
+                    _LOCAL_AIRPORTS_CACHE[faa] = coords
+    except Exception:
+        pass
 
     return _LOCAL_AIRPORTS_CACHE
 

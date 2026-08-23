@@ -1,14 +1,27 @@
 {
-  "_cached_at": 1787501720.0992188,
+  "_cached_at": 1787511159.341507,
   "icao": "KCCR",
   "data": {
     "icao": "KCCR",
     "faa": "CCR",
+    "iata": "CCR",
     "name": "Buchanan Field Airport",
     "city": "Concord",
     "state": "CA",
-    "distance_nm": 35.0,
-    "bearing": "WSW",
+    "country": "US",
+    "lat": 37.9897,
+    "lon": -122.057,
+    "elevation_ft": 26,
+    "tower": true,
+    "ctaf_freq": 119.7,
+    "unicom_freq": 122.95,
+    "runways": [
+      {
+        "id": "01R/19L",
+        "length": 5001,
+        "surface": "Asphalt"
+      }
+    ],
     "fbos": [
       {
         "name": "Pacific States Aviation",
@@ -36,6 +49,21 @@
             "label": "Jet-A Turbine Fuel (Full-Serve)"
           }
         }
+      },
+      {
+        "name": "Concord Jet Center",
+        "brand": "World Fuel Services",
+        "phone": "N/A",
+        "notes": "World Fuel Services \u2022 Guaranteed Price",
+        "quote_date": null,
+        "fuels": {
+          "JET_A": {
+            "price": 6.06,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
       }
     ],
     "best_price": 8.1,
@@ -46,7 +74,44 @@
       "Jet-A"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:15:20Z",
-    "source": "AirNav Local Fuel"
+    "source": "AirNav Local Fuel",
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "TRAVIS APP/DEP",
+        "frequency_mhz": 119.9
+      },
+      {
+        "type": "ATIS",
+        "description": "ATIS",
+        "frequency_mhz": 124.7
+      },
+      {
+        "type": "CLD",
+        "description": "CLNC DEL",
+        "frequency_mhz": 118.75
+      },
+      {
+        "type": "CTAF",
+        "description": "CTAF",
+        "frequency_mhz": 119.7
+      },
+      {
+        "type": "GND",
+        "description": "GND",
+        "frequency_mhz": 121.9
+      },
+      {
+        "type": "TWR",
+        "description": "CONCORD TWR",
+        "frequency_mhz": 119.7
+      },
+      {
+        "type": "UNIC",
+        "description": "UNICOM",
+        "frequency_mhz": 122.95
+      }
+    ],
+    "fetched_at": "2026-08-23T18:52:39Z"
   }
 }

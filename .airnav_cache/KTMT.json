@@ -1,14 +1,27 @@
 {
-  "_cached_at": 1787501754.833971,
+  "_cached_at": 1787510426.5004978,
   "icao": "KTMT",
   "data": {
     "icao": "KTMT",
     "faa": "TMT",
+    "iata": "ASQ",
     "name": "Austin Airport",
     "city": "Austin",
     "state": "NV",
-    "distance_nm": 73.0,
-    "bearing": "ESE",
+    "country": "US",
+    "lat": 39.4677,
+    "lon": -117.1976,
+    "elevation_ft": 5730,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.95,
+    "runways": [
+      {
+        "id": "16/34",
+        "length": 7630,
+        "surface": "Gravel"
+      }
+    ],
     "fbos": [
       {
         "name": "Gold Mountain Aviation Services LLC",
@@ -39,7 +52,8 @@
       "Jet-A"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:15:54Z",
-    "source": "AirNav Local Fuel"
+    "source": "AirNav Local Fuel",
+    "frequencies": [],
+    "fetched_at": "2026-08-23T18:40:26Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787501712.198754,
+  "_cached_at": 1787504492.116074,
   "icao": "KCIC",
   "data": {
     "icao": "KCIC",
@@ -7,8 +7,8 @@
     "name": "Chico Regional Airport",
     "city": "Chico",
     "state": "CA",
-    "distance_nm": 44.0,
-    "bearing": "NNW",
+    "distance_nm": 47.0,
+    "bearing": "SSE",
     "fbos": [
       {
         "name": "Northgate Aviation Chico Jet Center",
@@ -39,7 +39,7 @@
       "Jet-A"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:15:12Z",
+    "fetched_at": "2026-08-23T17:01:32Z",
     "source": "AirNav Local Fuel"
   }
 }

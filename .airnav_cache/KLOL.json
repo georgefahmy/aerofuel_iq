@@ -1,14 +1,27 @@
 {
-  "_cached_at": 1787501754.832808,
+  "_cached_at": 1787510426.500363,
   "icao": "KLOL",
   "data": {
     "icao": "KLOL",
     "faa": "LOL",
-    "name": "Derby Field Airport",
+    "iata": "LOL",
+    "name": "Derby Field",
     "city": "Lovelock",
     "state": "NV",
-    "distance_nm": null,
-    "bearing": null,
+    "country": "US",
+    "lat": 40.0664,
+    "lon": -118.565,
+    "elevation_ft": 3904,
+    "tower": true,
+    "ctaf_freq": 122.9,
+    "unicom_freq": 122.8,
+    "runways": [
+      {
+        "id": "14/32",
+        "length": 8980,
+        "surface": "Gravel"
+      }
+    ],
     "fbos": [
       {
         "name": "Lovelock Airport",
@@ -22,12 +35,6 @@
             "type": "100LL",
             "service": "Self-Serve",
             "label": "100LL Avgas (Self-Serve)"
-          },
-          "100LL_FS": {
-            "price": 7.86,
-            "type": "100LL",
-            "service": "Full-Serve",
-            "label": "100LL Avgas (Full-Serve)"
           }
         }
       }
@@ -38,7 +45,29 @@
       "100LL"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:15:54Z",
-    "source": "AirNav Local Fuel"
+    "source": "AirNav Local Fuel",
+    "frequencies": [
+      {
+        "type": "ASOS",
+        "description": "ASOS",
+        "frequency_mhz": 120.675
+      },
+      {
+        "type": "CNTR",
+        "description": "OAKLAND CNTR",
+        "frequency_mhz": 128.8
+      },
+      {
+        "type": "FSS",
+        "description": "RENO RDO",
+        "frequency_mhz": 122.4
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
+    "fetched_at": "2026-08-23T18:40:26Z"
   }
 }

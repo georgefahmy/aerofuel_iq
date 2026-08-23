@@ -1,14 +1,32 @@
 {
-  "_cached_at": 1787501720.0982668,
+  "_cached_at": 1787511159.341439,
   "icao": "O88",
   "data": {
     "icao": "O88",
     "faa": "O88",
+    "iata": "",
     "name": "Rio Vista Municipal Airport",
     "city": "Rio Vista",
     "state": "CA",
-    "distance_nm": 15.0,
-    "bearing": "WSW",
+    "country": "US",
+    "lat": 38.1934,
+    "lon": -121.704,
+    "elevation_ft": 20,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "runways": [
+      {
+        "id": "07/25",
+        "length": 4199,
+        "surface": "Asphalt"
+      },
+      {
+        "id": "15/33",
+        "length": 2199,
+        "surface": "Asphalt"
+      }
+    ],
     "fbos": [
       {
         "name": "Rio Vista Municipal Airport",
@@ -32,7 +50,8 @@
       "100LL"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:15:20Z",
-    "source": "AirNav Local Fuel"
+    "source": "AirNav Local Fuel",
+    "frequencies": [],
+    "fetched_at": "2026-08-23T18:52:39Z"
   }
 }

@@ -1,12 +1,12 @@
 {
-  "_cached_at": 1787502257.97554,
+  "_cached_at": 1787504141.370752,
   "icao": "LOCAL_KSGU",
   "data": {
     "success": true,
     "source_airport": "KSGU",
     "radius_miles": 80,
     "count": 9,
-    "fetched_at": "2026-08-23T16:24:17Z",
+    "fetched_at": "2026-08-23T16:55:41Z",
     "airports": [
       {
         "icao": "KSGU",
@@ -52,7 +52,7 @@
           "Jet-A"
         ],
         "last_updated": "2026-08-23",
-        "fetched_at": "2026-08-23T16:24:17Z",
+        "fetched_at": "2026-08-23T16:55:41Z",
         "source": "AirNav Local Fuel"
       },
       {
@@ -100,7 +100,7 @@
           "Mogas"
         ],
         "last_updated": "2026-08-23",
-        "fetched_at": "2026-08-23T16:24:17Z",
+        "fetched_at": "2026-08-23T16:55:41Z",
         "source": "AirNav Local Fuel"
       },
       {
@@ -147,7 +147,7 @@
           "Jet-A"
         ],
         "last_updated": "2026-08-23",
-        "fetched_at": "2026-08-23T16:24:17Z",
+        "fetched_at": "2026-08-23T16:55:41Z",
         "source": "AirNav Local Fuel"
       },
       {
@@ -188,7 +188,7 @@
           "Jet-A"
         ],
         "last_updated": "2026-08-23",
-        "fetched_at": "2026-08-23T16:24:17Z",
+        "fetched_at": "2026-08-23T16:55:41Z",
         "source": "AirNav Local Fuel"
       },
       {
@@ -235,7 +235,7 @@
           "Jet-A"
         ],
         "last_updated": "2026-08-23",
-        "fetched_at": "2026-08-23T16:24:17Z",
+        "fetched_at": "2026-08-23T16:55:41Z",
         "source": "AirNav Local Fuel"
       },
       {
@@ -276,7 +276,7 @@
           "Jet-A"
         ],
         "last_updated": "2026-08-23",
-        "fetched_at": "2026-08-23T16:24:17Z",
+        "fetched_at": "2026-08-23T16:55:41Z",
         "source": "AirNav Local Fuel"
       },
       {
@@ -310,7 +310,7 @@
           "100LL"
         ],
         "last_updated": "2026-08-23",
-        "fetched_at": "2026-08-23T16:24:17Z",
+        "fetched_at": "2026-08-23T16:55:41Z",
         "source": "AirNav Local Fuel"
       },
       {
@@ -351,7 +351,7 @@
           "Jet-A"
         ],
         "last_updated": "2026-08-23",
-        "fetched_at": "2026-08-23T16:24:17Z",
+        "fetched_at": "2026-08-23T16:55:41Z",
         "source": "AirNav Local Fuel"
       },
       {
@@ -392,7 +392,7 @@
           "Jet-A"
         ],
         "last_updated": "2026-08-23",
-        "fetched_at": "2026-08-23T16:24:17Z",
+        "fetched_at": "2026-08-23T16:55:41Z",
         "source": "AirNav Local Fuel"
       }
     ],
@@ -440,7 +440,7 @@
         "Jet-A"
       ],
       "last_updated": "2026-08-23",
-      "fetched_at": "2026-08-23T16:24:17Z",
+      "fetched_at": "2026-08-23T16:55:41Z",
       "source": "AirNav Local Fuel"
     },
     "from_cache": false

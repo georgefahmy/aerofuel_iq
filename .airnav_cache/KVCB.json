@@ -1,14 +1,27 @@
 {
-  "_cached_at": 1787501720.098725,
+  "_cached_at": 1787511159.342384,
   "icao": "KVCB",
   "data": {
     "icao": "KVCB",
     "faa": "VCB",
+    "iata": "VCB",
     "name": "Nut Tree Airport",
     "city": "Vacaville",
     "state": "CA",
-    "distance_nm": 25.0,
-    "bearing": "W",
+    "country": "US",
+    "lat": 38.3768,
+    "lon": -121.962,
+    "elevation_ft": 117,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.85,
+    "runways": [
+      {
+        "id": "20/02",
+        "length": 4700,
+        "surface": "Asphalt"
+      }
+    ],
     "fbos": [
       {
         "name": "Solano County - Nut Tree Airport",
@@ -45,7 +58,24 @@
       "Jet-A"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:15:20Z",
-    "source": "AirNav Local Fuel"
+    "source": "AirNav Local Fuel",
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "TRAVIS APP/DEP",
+        "frequency_mhz": 128.4
+      },
+      {
+        "type": "ASOS",
+        "description": "ASOS",
+        "frequency_mhz": 134.75
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.85
+      }
+    ],
+    "fetched_at": "2026-08-23T18:52:39Z"
   }
 }

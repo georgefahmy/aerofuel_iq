@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787502257.976392,
+  "_cached_at": 1787504141.372545,
   "icao": "1L8",
   "data": {
     "icao": "1L8",
@@ -46,7 +46,7 @@
       "Mogas"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:24:17Z",
+    "fetched_at": "2026-08-23T16:55:41Z",
     "source": "AirNav Local Fuel"
   }
 }

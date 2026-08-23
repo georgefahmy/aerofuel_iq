@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787501703.139287,
+  "_cached_at": 1787504393.964892,
   "icao": "O22",
   "data": {
     "icao": "O22",
@@ -7,8 +7,8 @@
     "name": "Columbia Airport",
     "city": "Columbia",
     "state": "CA",
-    "distance_nm": null,
-    "bearing": null,
+    "distance_nm": 58.0,
+    "bearing": "WSW",
     "fbos": [
       {
         "name": "Bald Eagle Aviation",
@@ -45,7 +45,7 @@
       "Jet-A"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:15:03Z",
+    "fetched_at": "2026-08-23T16:59:53Z",
     "source": "AirNav Local Fuel"
   }
 }

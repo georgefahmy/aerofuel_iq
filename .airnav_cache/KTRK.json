@@ -1,14 +1,27 @@
 {
-  "_cached_at": 1787501735.785793,
+  "_cached_at": 1787510475.9058921,
   "icao": "KTRK",
   "data": {
     "icao": "KTRK",
     "faa": "TRK",
-    "name": "Truckee-Tahoe Airport",
+    "iata": "TKF",
+    "name": "Truckee Tahoe Airport",
     "city": "Truckee",
     "state": "CA",
-    "distance_nm": 39.0,
-    "bearing": "NNW",
+    "country": "US",
+    "lat": 39.3186,
+    "lon": -120.1406,
+    "elevation_ft": 5900,
+    "tower": true,
+    "ctaf_freq": 120.575,
+    "unicom_freq": 122.95,
+    "runways": [
+      {
+        "id": "11/29",
+        "length": 7000,
+        "surface": "Asphalt"
+      }
+    ],
     "fbos": [
       {
         "name": "Truckee Tahoe Airport",
@@ -45,7 +58,39 @@
       "SAF"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:15:35Z",
-    "source": "AirNav Local Fuel"
+    "source": "AirNav Local Fuel",
+    "frequencies": [
+      {
+        "type": "AWOS",
+        "description": "AWOS 3",
+        "frequency_mhz": 118.0
+      },
+      {
+        "type": "CNTR",
+        "description": "OAKLAND CNTR",
+        "frequency_mhz": 127.95
+      },
+      {
+        "type": "CTAF",
+        "description": "Truckee Traffic",
+        "frequency_mhz": 120.575
+      },
+      {
+        "type": "GND",
+        "description": "Ground (seasonal)",
+        "frequency_mhz": 118.3
+      },
+      {
+        "type": "TWR",
+        "description": "Tower (seasonal)",
+        "frequency_mhz": 120.575
+      },
+      {
+        "type": "UNIC",
+        "description": "UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
+    "fetched_at": "2026-08-23T18:41:15Z"
   }
 }

@@ -1,14 +1,27 @@
 {
-  "_cached_at": 1787501754.83328,
+  "_cached_at": 1787510475.906213,
   "icao": "KSPZ",
   "data": {
     "icao": "KSPZ",
     "faa": "SPZ",
+    "iata": "",
     "name": "Silver Springs Airport",
     "city": "Silver Springs",
     "state": "NV",
-    "distance_nm": 51.0,
-    "bearing": "SW",
+    "country": "US",
+    "lat": 39.403,
+    "lon": -119.251,
+    "elevation_ft": 4269,
+    "tower": false,
+    "ctaf_freq": 122.7,
+    "unicom_freq": 122.8,
+    "runways": [
+      {
+        "id": "01/19",
+        "length": 6560,
+        "surface": "Concrete"
+      }
+    ],
     "fbos": [
       {
         "name": "Silver Springs Regional Airport, LLC",
@@ -22,12 +35,6 @@
             "type": "100LL",
             "service": "Self-Serve",
             "label": "100LL Avgas (Self-Serve)"
-          },
-          "100LL_FS": {
-            "price": 7.1,
-            "type": "100LL",
-            "service": "Full-Serve",
-            "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
             "price": 7.1,
@@ -45,7 +52,14 @@
       "Jet-A"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:15:54Z",
-    "source": "AirNav Local Fuel"
+    "source": "AirNav Local Fuel",
+    "frequencies": [
+      {
+        "type": "CTAF",
+        "description": "CTAF",
+        "frequency_mhz": 122.9
+      }
+    ],
+    "fetched_at": "2026-08-23T18:41:15Z"
   }
 }

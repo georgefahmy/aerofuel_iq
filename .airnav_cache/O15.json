@@ -1,14 +1,27 @@
 {
-  "_cached_at": 1787501703.139869,
+  "_cached_at": 1787510388.6095,
   "icao": "O15",
   "data": {
     "icao": "O15",
     "faa": "O15",
+    "iata": "",
     "name": "Turlock Municipal Airport",
     "city": "Turlock",
     "state": "CA",
-    "distance_nm": 35.0,
-    "bearing": "SSW",
+    "country": "US",
+    "lat": 37.4874,
+    "lon": -120.697,
+    "elevation_ft": 159,
+    "tower": false,
+    "ctaf_freq": 122.725,
+    "unicom_freq": 122.95,
+    "runways": [
+      {
+        "id": "06/24",
+        "length": 6110,
+        "surface": "Concrete"
+      }
+    ],
     "fbos": [
       {
         "name": "Turlock Municipal Airport",
@@ -32,7 +45,8 @@
       "100LL"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:15:03Z",
-    "source": "AirNav Local Fuel"
+    "source": "AirNav Local Fuel",
+    "frequencies": [],
+    "fetched_at": "2026-08-23T18:39:48Z"
   }
 }

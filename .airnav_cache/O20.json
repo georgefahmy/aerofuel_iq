@@ -1,14 +1,27 @@
 {
-  "_cached_at": 1787501720.098196,
+  "_cached_at": 1787511159.341367,
   "icao": "O20",
   "data": {
     "icao": "O20",
     "faa": "O20",
-    "name": "13",
-    "city": "SSE Kingdon Airpark Lodi",
+    "iata": "",
+    "name": "Kingdon Airpark",
+    "city": "Lodi",
     "state": "CA",
-    "distance_nm": 13.0,
-    "bearing": "SSE",
+    "country": "US",
+    "lat": 38.0916,
+    "lon": -121.359,
+    "elevation_ft": 15,
+    "tower": true,
+    "ctaf_freq": 120.5,
+    "unicom_freq": 122.95,
+    "runways": [
+      {
+        "id": "02/20",
+        "length": 7350,
+        "surface": "Asphalt"
+      }
+    ],
     "fbos": [
       {
         "name": "Kingdon Airpark",
@@ -32,7 +45,8 @@
       "100LL"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:15:20Z",
-    "source": "AirNav Local Fuel"
+    "source": "AirNav Local Fuel",
+    "frequencies": [],
+    "fetched_at": "2026-08-23T18:52:39Z"
   }
 }

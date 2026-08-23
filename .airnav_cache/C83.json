@@ -1,20 +1,38 @@
 {
-  "_cached_at": 1787503742.4153228,
+  "_cached_at": 1787511159.340811,
   "icao": "C83",
   "data": {
     "icao": "C83",
     "faa": "C83",
+    "iata": "",
     "name": "Byron Airport",
     "city": "Byron",
     "state": "CA",
-    "distance_nm": 45.0,
-    "bearing": "N",
+    "country": "US",
+    "lat": 37.8265,
+    "lon": -121.6217,
+    "elevation_ft": 79,
+    "tower": false,
+    "ctaf_freq": 122.7,
+    "unicom_freq": 122.7,
+    "runways": [
+      {
+        "id": "12/30",
+        "length": 4500,
+        "surface": "Asphalt"
+      },
+      {
+        "id": "05/23",
+        "length": 3000,
+        "surface": "Asphalt"
+      }
+    ],
     "fbos": [
       {
         "name": "Contra Costa County (FBO)",
-        "brand": "Phillips 66",
-        "phone": "N/A",
-        "notes": "Phillips 66 \u2022 Guaranteed Price",
+        "brand": "Titan",
+        "phone": "925-608-8000",
+        "notes": "Titan \u2022 Guaranteed Price",
         "quote_date": null,
         "fuels": {
           "100LL_SS": {
@@ -32,7 +50,8 @@
       "100LL"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:49:02Z",
-    "source": "AirNav Local Fuel"
+    "source": "AirNav Live Feed",
+    "frequencies": [],
+    "fetched_at": "2026-08-23T18:52:36Z"
   }
 }

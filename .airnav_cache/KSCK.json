@@ -1,14 +1,27 @@
 {
-  "_cached_at": 1787501720.09888,
+  "_cached_at": 1787511159.3412569,
   "icao": "KSCK",
   "data": {
     "icao": "KSCK",
     "faa": "SCK",
-    "name": "Stockton Metro Airport",
+    "iata": "SCK",
+    "name": "Stockton Metropolitan Airport",
     "city": "Stockton",
     "state": "CA",
-    "distance_nm": 26.0,
-    "bearing": "SSE",
+    "country": "US",
+    "lat": 37.8933,
+    "lon": -121.2381,
+    "elevation_ft": 33,
+    "tower": true,
+    "ctaf_freq": 119.0,
+    "unicom_freq": 122.95,
+    "runways": [
+      {
+        "id": "17/35",
+        "length": 8280,
+        "surface": "Gravel"
+      }
+    ],
     "fbos": [
       {
         "name": "Atlantic Aviation",
@@ -39,7 +52,54 @@
       "Jet-A"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:15:20Z",
-    "source": "AirNav Local Fuel"
+    "source": "AirNav Local Fuel",
+    "frequencies": [
+      {
+        "type": "APP",
+        "description": "NORCAL APP",
+        "frequency_mhz": 123.85
+      },
+      {
+        "type": "ATIS",
+        "description": "ATIS",
+        "frequency_mhz": 118.25
+      },
+      {
+        "type": "CTAF",
+        "description": "CTAF",
+        "frequency_mhz": 120.3
+      },
+      {
+        "type": "DEP",
+        "description": "NORCAL DEP",
+        "frequency_mhz": 125.1
+      },
+      {
+        "type": "GND",
+        "description": "GND",
+        "frequency_mhz": 121.9
+      },
+      {
+        "type": "OPS",
+        "description": "ARNG OPS",
+        "frequency_mhz": 49.0
+      },
+      {
+        "type": "RDO",
+        "description": "RANCHO RDO",
+        "frequency_mhz": 122.65
+      },
+      {
+        "type": "TWR",
+        "description": "TWR",
+        "frequency_mhz": 120.3
+      },
+      {
+        "type": "UNIC",
+        "description": "UNICOM",
+        "frequency_mhz": 122.95
+      }
+    ],
+    "fetched_at": "2026-08-23T18:52:39Z"
   }
 }

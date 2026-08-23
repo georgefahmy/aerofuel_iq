@@ -1,14 +1,32 @@
 {
-  "_cached_at": 1787503742.414612,
+  "_cached_at": 1787511159.341044,
   "icao": "KTCY",
   "data": {
     "icao": "KTCY",
     "faa": "TCY",
+    "iata": "",
     "name": "Tracy Municipal Airport",
     "city": "Tracy",
     "state": "CA",
-    "distance_nm": 37.0,
-    "bearing": "NNE",
+    "country": "US",
+    "lat": 37.689,
+    "lon": -121.442,
+    "elevation_ft": 193,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "runways": [
+      {
+        "id": "12/30",
+        "length": 4001,
+        "surface": "Asphalt"
+      },
+      {
+        "id": "08/26",
+        "length": 3438,
+        "surface": "Asphalt"
+      }
+    ],
     "fbos": [
       {
         "name": "Tracy Municipal Airport",
@@ -39,7 +57,24 @@
       "Jet-A"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:49:02Z",
-    "source": "AirNav Local Fuel"
+    "source": "AirNav Local Fuel",
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "NORCAL APP/DEP",
+        "frequency_mhz": 123.85
+      },
+      {
+        "type": "AWOS",
+        "description": "AWOS 3",
+        "frequency_mhz": 118.375
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
+    "fetched_at": "2026-08-23T18:52:39Z"
   }
 }

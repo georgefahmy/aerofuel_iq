@@ -1,14 +1,27 @@
 {
-  "_cached_at": 1787501754.833109,
+  "_cached_at": 1787510426.5007648,
   "icao": "KFLX",
   "data": {
     "icao": "KFLX",
     "faa": "FLX",
+    "iata": "FLX",
     "name": "Fallon Municipal Airport",
     "city": "Fallon",
     "state": "NV",
-    "distance_nm": 35.0,
-    "bearing": "SSW",
+    "country": "US",
+    "lat": 39.4991,
+    "lon": -118.749,
+    "elevation_ft": 3963,
+    "tower": false,
+    "ctaf_freq": 120.5,
+    "unicom_freq": 122.95,
+    "runways": [
+      {
+        "id": "14/32",
+        "length": 7790,
+        "surface": "Asphalt/Paved"
+      }
+    ],
     "fbos": [
       {
         "name": "Fallon Airmotive Co.",
@@ -45,7 +58,24 @@
       "Jet-A"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:15:54Z",
-    "source": "AirNav Local Fuel"
+    "source": "AirNav Local Fuel",
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "NAVY FALLON APP/DEP",
+        "frequency_mhz": 120.85
+      },
+      {
+        "type": "RDO",
+        "description": "RENO RDO",
+        "frequency_mhz": 114.1
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
+    "fetched_at": "2026-08-23T18:40:26Z"
   }
 }

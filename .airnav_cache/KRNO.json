@@ -1,14 +1,27 @@
 {
-  "_cached_at": 1787501754.8337321,
+  "_cached_at": 1787510475.905751,
   "icao": "KRNO",
   "data": {
     "icao": "KRNO",
     "faa": "RNO",
-    "name": "Reno/Tahoe International Airport",
+    "iata": "RNO",
+    "name": "Reno Tahoe International Airport",
     "city": "Reno",
     "state": "NV",
-    "distance_nm": 65.0,
-    "bearing": "WSW",
+    "country": "US",
+    "lat": 39.4991,
+    "lon": -119.768,
+    "elevation_ft": 4415,
+    "tower": true,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.95,
+    "runways": [
+      {
+        "id": "10/28",
+        "length": 6990,
+        "surface": "Asphalt/Paved"
+      }
+    ],
     "fbos": [
       {
         "name": "Stellar Aviation",
@@ -30,6 +43,27 @@
             "label": "Jet-A Turbine Fuel (Full-Serve)"
           }
         }
+      },
+      {
+        "name": "Atlantic Aviation",
+        "brand": "independent",
+        "phone": "N/A",
+        "notes": "independent \u2022 Quote: 23-Aug",
+        "quote_date": "23-Aug",
+        "fuels": {
+          "100LL_FS": {
+            "price": 8.32,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 9.71,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
       }
     ],
     "best_price": 7.74,
@@ -39,7 +73,54 @@
       "Jet-A"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:15:54Z",
-    "source": "AirNav Local Fuel"
+    "source": "AirNav Local Fuel",
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "APP/DEP",
+        "frequency_mhz": 119.2
+      },
+      {
+        "type": "ATIS",
+        "description": "ATIS",
+        "frequency_mhz": 135.8
+      },
+      {
+        "type": "CLD",
+        "description": "CLNC DEL",
+        "frequency_mhz": 124.9
+      },
+      {
+        "type": "GND",
+        "description": "GND",
+        "frequency_mhz": 121.9
+      },
+      {
+        "type": "OPS",
+        "description": "ANG OPS",
+        "frequency_mhz": 38.885
+      },
+      {
+        "type": "POST",
+        "description": "ANG COMD POST",
+        "frequency_mhz": 434.1
+      },
+      {
+        "type": "RDO",
+        "description": "RDO",
+        "frequency_mhz": 122.2
+      },
+      {
+        "type": "TWR",
+        "description": "TWR",
+        "frequency_mhz": 118.7
+      },
+      {
+        "type": "UNIC",
+        "description": "UNICOM",
+        "frequency_mhz": 122.95
+      }
+    ],
+    "fetched_at": "2026-08-23T18:41:15Z"
   }
 }

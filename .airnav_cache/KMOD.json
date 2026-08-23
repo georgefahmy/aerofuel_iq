@@ -1,14 +1,27 @@
 {
-  "_cached_at": 1787503742.4151628,
+  "_cached_at": 1787511159.3422809,
   "icao": "KMOD",
   "data": {
     "icao": "KMOD",
     "faa": "MOD",
-    "name": "Modesto City-County Airport-Harry Sham Field",
+    "iata": "MOD",
+    "name": "Modesto City Co-Harry Sham Field",
     "city": "Modesto",
     "state": "CA",
-    "distance_nm": 45.0,
-    "bearing": "NE",
+    "country": "US",
+    "lat": 37.6258,
+    "lon": -120.954,
+    "elevation_ft": 97,
+    "tower": true,
+    "ctaf_freq": 122.975,
+    "unicom_freq": 122.95,
+    "runways": [
+      {
+        "id": "04/22",
+        "length": 4300,
+        "surface": "Asphalt"
+      }
+    ],
     "fbos": [
       {
         "name": "Modesto Jet Center",
@@ -45,7 +58,54 @@
       "Jet-A"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:49:02Z",
-    "source": "AirNav Local Fuel"
+    "source": "AirNav Local Fuel",
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "NORCAL APP/DEP",
+        "frequency_mhz": 36.32
+      },
+      {
+        "type": "A/D",
+        "description": "NORCAL APP/DEP",
+        "frequency_mhz": 120.95
+      },
+      {
+        "type": "ASOS",
+        "description": "ASOS",
+        "frequency_mhz": 127.7
+      },
+      {
+        "type": "ATIS",
+        "description": "ATIS",
+        "frequency_mhz": 127.7
+      },
+      {
+        "type": "CTAF",
+        "description": "CTAF",
+        "frequency_mhz": 125.3
+      },
+      {
+        "type": "GND",
+        "description": "GND",
+        "frequency_mhz": 121.7
+      },
+      {
+        "type": "RDO",
+        "description": "RANCHO RDO",
+        "frequency_mhz": 114.6
+      },
+      {
+        "type": "TWR",
+        "description": "TWR",
+        "frequency_mhz": 125.3
+      },
+      {
+        "type": "UNIC",
+        "description": "UNICOM",
+        "frequency_mhz": 122.95
+      }
+    ],
+    "fetched_at": "2026-08-23T18:52:39Z"
   }
 }

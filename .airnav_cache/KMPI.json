@@ -1,14 +1,27 @@
 {
-  "_cached_at": 1787501703.139958,
+  "_cached_at": 1787506100.560643,
   "icao": "KMPI",
   "data": {
     "icao": "KMPI",
     "faa": "MPI",
-    "name": "Mariposa-Yosemite Airport",
+    "iata": "RMY",
+    "name": "Mariposa Yosemite Airport",
     "city": "Mariposa",
     "state": "CA",
-    "distance_nm": 36.0,
-    "bearing": "SSE",
+    "country": "US",
+    "lat": 37.5109,
+    "lon": -120.04,
+    "elevation_ft": 2254,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.95,
+    "runways": [
+      {
+        "id": "10/28",
+        "length": 6470,
+        "surface": "Turf"
+      }
+    ],
     "fbos": [
       {
         "name": "Mariposa County",
@@ -39,7 +52,24 @@
       "Jet-A"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:15:03Z",
-    "source": "AirNav Local Fuel"
+    "source": "AirNav Local Fuel",
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "OAKLAND CNTR",
+        "frequency_mhz": 121.25
+      },
+      {
+        "type": "AWOS",
+        "description": "AWOS 3",
+        "frequency_mhz": 135.6
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.7
+      }
+    ],
+    "fetched_at": "2026-08-23T17:28:20Z"
   }
 }
