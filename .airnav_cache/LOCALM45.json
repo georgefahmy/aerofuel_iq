@@ -1,0 +1,394 @@
+{
+  "_cached_at": 1787501735.784232,
+  "icao": "LOCAL_M45",
+  "data": {
+    "success": true,
+    "source_airport": "M45",
+    "radius_miles": 50,
+    "count": 8,
+    "fetched_at": "2026-08-23T16:15:35Z",
+    "airports": [
+      {
+        "icao": "KTVL",
+        "faa": "TVL",
+        "name": "Lake Tahoe Airport",
+        "city": "South Lake Tahoe",
+        "state": "CA",
+        "distance_nm": 14.0,
+        "bearing": "NW",
+        "fbos": [
+          {
+            "name": "Mountain West Aviation",
+            "brand": "Titan",
+            "phone": "N/A",
+            "notes": "Titan \u2022 Guaranteed Price",
+            "quote_date": null,
+            "fuels": {
+              "100LL_FS": {
+                "price": 7.99,
+                "type": "100LL",
+                "service": "Full-Serve",
+                "label": "100LL Avgas (Full-Serve)"
+              },
+              "JET_A": {
+                "price": 7.99,
+                "type": "Jet-A",
+                "service": "Full-Serve",
+                "label": "Jet-A Turbine Fuel (Full-Serve)"
+              }
+            }
+          }
+        ],
+        "best_price": 7.99,
+        "primary_fuel": "100LL",
+        "fuels_available": [
+          "100LL",
+          "Jet-A"
+        ],
+        "last_updated": "2026-08-23",
+        "fetched_at": "2026-08-23T16:15:35Z",
+        "source": "AirNav Local Fuel"
+      },
+      {
+        "icao": "KMEV",
+        "faa": "MEV",
+        "name": "Minden-Tahoe Airport",
+        "city": "Minden",
+        "state": "NV",
+        "distance_nm": 16.0,
+        "bearing": "N",
+        "fbos": [
+          {
+            "name": "Hutt Aviation, Inc.",
+            "brand": "Titan",
+            "phone": "N/A",
+            "notes": "Titan \u2022 Guaranteed Price",
+            "quote_date": null,
+            "fuels": {
+              "100LL_SS": {
+                "price": 7.0,
+                "type": "100LL",
+                "service": "Self-Serve",
+                "label": "100LL Avgas (Self-Serve)"
+              },
+              "100LL_FS": {
+                "price": 7.5,
+                "type": "100LL",
+                "service": "Full-Serve",
+                "label": "100LL Avgas (Full-Serve)"
+              },
+              "JET_A": {
+                "price": 7.8,
+                "type": "Jet-A",
+                "service": "Full-Serve",
+                "label": "Jet-A Turbine Fuel (Full-Serve)"
+              }
+            }
+          }
+        ],
+        "best_price": 7.0,
+        "primary_fuel": "100LL",
+        "fuels_available": [
+          "100LL",
+          "Jet-A"
+        ],
+        "last_updated": "2026-08-23",
+        "fetched_at": "2026-08-23T16:15:35Z",
+        "source": "AirNav Local Fuel"
+      },
+      {
+        "icao": "KCXP",
+        "faa": "CXP",
+        "name": "Carson City Airport",
+        "city": "Carson City",
+        "state": "NV",
+        "distance_nm": 28.0,
+        "bearing": "N",
+        "fbos": [
+          {
+            "name": "Mountain West Aviation",
+            "brand": "Titan",
+            "phone": "N/A",
+            "notes": "Titan \u2022 Guaranteed Price",
+            "quote_date": null,
+            "fuels": {
+              "100LL_SS": {
+                "price": 5.49,
+                "type": "100LL",
+                "service": "Self-Serve",
+                "label": "100LL Avgas (Self-Serve)"
+              },
+              "100LL_FS": {
+                "price": 6.75,
+                "type": "100LL",
+                "service": "Full-Serve",
+                "label": "100LL Avgas (Full-Serve)"
+              },
+              "JET_A": {
+                "price": 5.49,
+                "type": "Jet-A",
+                "service": "Self-Serve",
+                "label": "Jet-A Turbine Fuel (Self-Serve)"
+              }
+            }
+          }
+        ],
+        "best_price": 5.49,
+        "primary_fuel": "100LL",
+        "fuels_available": [
+          "100LL",
+          "Jet-A"
+        ],
+        "last_updated": "2026-08-23",
+        "fetched_at": "2026-08-23T16:15:35Z",
+        "source": "AirNav Local Fuel"
+      },
+      {
+        "icao": "O43",
+        "faa": "O43",
+        "name": "Yerington Municipal Airport",
+        "city": "Yerington",
+        "state": "NV",
+        "distance_nm": 33.0,
+        "bearing": "ENE",
+        "fbos": [
+          {
+            "name": "City of Yerington",
+            "brand": "",
+            "phone": "N/A",
+            "notes": "Quote: 12-Aug",
+            "quote_date": "12-Aug",
+            "fuels": {
+              "100LL_SS": {
+                "price": 6.25,
+                "type": "100LL",
+                "service": "Self-Serve",
+                "label": "100LL Avgas (Self-Serve)"
+              }
+            }
+          }
+        ],
+        "best_price": 6.25,
+        "primary_fuel": "100LL",
+        "fuels_available": [
+          "100LL"
+        ],
+        "last_updated": "2026-08-23",
+        "fetched_at": "2026-08-23T16:15:35Z",
+        "source": "AirNav Local Fuel"
+      },
+      {
+        "icao": "KTRK",
+        "faa": "TRK",
+        "name": "Truckee-Tahoe Airport",
+        "city": "Truckee",
+        "state": "CA",
+        "distance_nm": 39.0,
+        "bearing": "NNW",
+        "fbos": [
+          {
+            "name": "Truckee Tahoe Airport",
+            "brand": "",
+            "phone": "N/A",
+            "notes": "Quote: 18-Aug",
+            "quote_date": "18-Aug",
+            "fuels": {
+              "100LL_SS": {
+                "price": 7.02,
+                "type": "100LL",
+                "service": "Self-Serve",
+                "label": "100LL Avgas (Self-Serve)"
+              },
+              "100LL_FS": {
+                "price": 7.02,
+                "type": "100LL",
+                "service": "Full-Serve",
+                "label": "100LL Avgas (Full-Serve)"
+              },
+              "SAF": {
+                "price": 9.26,
+                "type": "SAF",
+                "service": "Full-Serve",
+                "label": "SAF Sustainable Aviation Fuel (Full-Serve)"
+              }
+            }
+          }
+        ],
+        "best_price": 7.02,
+        "primary_fuel": "100LL",
+        "fuels_available": [
+          "100LL",
+          "SAF"
+        ],
+        "last_updated": "2026-08-23",
+        "fetched_at": "2026-08-23T16:15:35Z",
+        "source": "AirNav Local Fuel"
+      },
+      {
+        "icao": "KRNO",
+        "faa": "RNO",
+        "name": "Reno/Tahoe International Airport",
+        "city": "Reno",
+        "state": "NV",
+        "distance_nm": 46.0,
+        "bearing": "N",
+        "fbos": [
+          {
+            "name": "Stellar Aviation",
+            "brand": "AEG Fuels",
+            "phone": "N/A",
+            "notes": "AEG Fuels \u2022 Guaranteed Price",
+            "quote_date": null,
+            "fuels": {
+              "100LL_FS": {
+                "price": 7.74,
+                "type": "100LL",
+                "service": "Full-Serve",
+                "label": "100LL Avgas (Full-Serve)"
+              },
+              "JET_A": {
+                "price": 8.88,
+                "type": "Jet-A",
+                "service": "Full-Serve",
+                "label": "Jet-A Turbine Fuel (Full-Serve)"
+              }
+            }
+          }
+        ],
+        "best_price": 7.74,
+        "primary_fuel": "100LL",
+        "fuels_available": [
+          "100LL",
+          "Jet-A"
+        ],
+        "last_updated": "2026-08-23",
+        "fetched_at": "2026-08-23T16:15:35Z",
+        "source": "AirNav Local Fuel"
+      },
+      {
+        "icao": "KPVF",
+        "faa": "PVF",
+        "name": "Placerville Airport",
+        "city": "Placerville",
+        "state": "CA",
+        "distance_nm": 46.0,
+        "bearing": "W",
+        "fbos": [
+          {
+            "name": "El Dorado County (FBO)",
+            "brand": "",
+            "phone": "N/A",
+            "notes": "Quote: 13-Aug",
+            "quote_date": "13-Aug",
+            "fuels": {
+              "100LL_SS": {
+                "price": 6.44,
+                "type": "100LL",
+                "service": "Self-Serve",
+                "label": "100LL Avgas (Self-Serve)"
+              },
+              "JET_A": {
+                "price": 7.49,
+                "type": "Jet-A",
+                "service": "Self-Serve",
+                "label": "Jet-A Turbine Fuel (Self-Serve)"
+              }
+            }
+          }
+        ],
+        "best_price": 6.44,
+        "primary_fuel": "100LL",
+        "fuels_available": [
+          "100LL",
+          "Jet-A"
+        ],
+        "last_updated": "2026-08-23",
+        "fetched_at": "2026-08-23T16:15:35Z",
+        "source": "AirNav Local Fuel"
+      },
+      {
+        "icao": "KSPZ",
+        "faa": "SPZ",
+        "name": "Silver Springs Airport",
+        "city": "Silver Springs",
+        "state": "NV",
+        "distance_nm": 47.0,
+        "bearing": "NNE",
+        "fbos": [
+          {
+            "name": "Silver Springs Regional Airport, LLC",
+            "brand": "",
+            "phone": "N/A",
+            "notes": "Quote: 20-Aug",
+            "quote_date": "20-Aug",
+            "fuels": {
+              "100LL_SS": {
+                "price": 6.89,
+                "type": "100LL",
+                "service": "Self-Serve",
+                "label": "100LL Avgas (Self-Serve)"
+              },
+              "JET_A": {
+                "price": 7.1,
+                "type": "Jet-A",
+                "service": "Full-Serve",
+                "label": "Jet-A Turbine Fuel (Full-Serve)"
+              }
+            }
+          }
+        ],
+        "best_price": 6.89,
+        "primary_fuel": "100LL",
+        "fuels_available": [
+          "100LL",
+          "Jet-A"
+        ],
+        "last_updated": "2026-08-23",
+        "fetched_at": "2026-08-23T16:15:35Z",
+        "source": "AirNav Local Fuel"
+      }
+    ],
+    "target": {
+      "icao": "KTVL",
+      "faa": "TVL",
+      "name": "Lake Tahoe Airport",
+      "city": "South Lake Tahoe",
+      "state": "CA",
+      "distance_nm": 14.0,
+      "bearing": "NW",
+      "fbos": [
+        {
+          "name": "Mountain West Aviation",
+          "brand": "Titan",
+          "phone": "N/A",
+          "notes": "Titan \u2022 Guaranteed Price",
+          "quote_date": null,
+          "fuels": {
+            "100LL_FS": {
+              "price": 7.99,
+              "type": "100LL",
+              "service": "Full-Serve",
+              "label": "100LL Avgas (Full-Serve)"
+            },
+            "JET_A": {
+              "price": 7.99,
+              "type": "Jet-A",
+              "service": "Full-Serve",
+              "label": "Jet-A Turbine Fuel (Full-Serve)"
+            }
+          }
+        }
+      ],
+      "best_price": 7.99,
+      "primary_fuel": "100LL",
+      "fuels_available": [
+        "100LL",
+        "Jet-A"
+      ],
+      "last_updated": "2026-08-23",
+      "fetched_at": "2026-08-23T16:15:35Z",
+      "source": "AirNav Local Fuel"
+    },
+    "from_cache": false
+  }
+}

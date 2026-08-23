@@ -1,0 +1,38 @@
+{
+  "_cached_at": 1787501712.198546,
+  "icao": "KWLW",
+  "data": {
+    "icao": "KWLW",
+    "faa": "WLW",
+    "name": "Willows/Glenn County Airport",
+    "city": "Willows",
+    "state": "CA",
+    "distance_nm": 43.0,
+    "bearing": "WNW",
+    "fbos": [
+      {
+        "name": "Glenn County Airport",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 12-Aug",
+        "quote_date": "12-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 7.13,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 7.13,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-23",
+    "fetched_at": "2026-08-23T16:15:12Z",
+    "source": "AirNav Local Fuel"
+  }
+}

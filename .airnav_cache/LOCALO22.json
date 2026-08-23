@@ -1,0 +1,705 @@
+{
+  "_cached_at": 1787501703.138529,
+  "icao": "LOCAL_O22",
+  "data": {
+    "success": true,
+    "source_airport": "O22",
+    "radius_miles": 50,
+    "count": 16,
+    "fetched_at": "2026-08-23T16:15:03Z",
+    "airports": [
+      {
+        "icao": "O22",
+        "faa": "O22",
+        "name": "Columbia Airport",
+        "city": "Columbia",
+        "state": "CA",
+        "distance_nm": null,
+        "bearing": null,
+        "fbos": [
+          {
+            "name": "Bald Eagle Aviation",
+            "brand": "Titan",
+            "phone": "N/A",
+            "notes": "Titan \u2022 Quote: 17-Aug",
+            "quote_date": "17-Aug",
+            "fuels": {
+              "100LL_SS": {
+                "price": 5.96,
+                "type": "100LL",
+                "service": "Self-Serve",
+                "label": "100LL Avgas (Self-Serve)"
+              },
+              "100LL_FS": {
+                "price": 6.21,
+                "type": "100LL",
+                "service": "Full-Serve",
+                "label": "100LL Avgas (Full-Serve)"
+              },
+              "JET_A": {
+                "price": 7.75,
+                "type": "Jet-A",
+                "service": "Full-Serve",
+                "label": "Jet-A Turbine Fuel (Full-Serve)"
+              }
+            }
+          }
+        ],
+        "best_price": 5.96,
+        "primary_fuel": "100LL",
+        "fuels_available": [
+          "100LL",
+          "Jet-A"
+        ],
+        "last_updated": "2026-08-23",
+        "fetched_at": "2026-08-23T16:15:03Z",
+        "source": "AirNav Local Fuel"
+      },
+      {
+        "icao": "KCPU",
+        "faa": "CPU",
+        "name": "Calaveras County Airport/Maury Rasmussen Field",
+        "city": "San Andreas",
+        "state": "CA",
+        "distance_nm": 13.0,
+        "bearing": "WNW",
+        "fbos": [
+          {
+            "name": "Calaveras County (FBO)",
+            "brand": "World Fuel Services",
+            "phone": "N/A",
+            "notes": "World Fuel Services \u2022 Quote: 14-Aug",
+            "quote_date": "14-Aug",
+            "fuels": {
+              "100LL_SS": {
+                "price": 6.3,
+                "type": "100LL",
+                "service": "Self-Serve",
+                "label": "100LL Avgas (Self-Serve)"
+              }
+            }
+          }
+        ],
+        "best_price": 6.3,
+        "primary_fuel": "100LL",
+        "fuels_available": [
+          "100LL"
+        ],
+        "last_updated": "2026-08-23",
+        "fetched_at": "2026-08-23T16:15:03Z",
+        "source": "AirNav Local Fuel"
+      },
+      {
+        "icao": "E45",
+        "faa": "E45",
+        "name": "Groveland/Yosemite Airport",
+        "city": "Groveland",
+        "state": "CA",
+        "distance_nm": 15.0,
+        "bearing": "SE",
+        "fbos": [
+          {
+            "name": "Mother Lode Aviation",
+            "brand": "",
+            "phone": "N/A",
+            "notes": "Quote: 19-Aug",
+            "quote_date": "19-Aug",
+            "fuels": {
+              "100LL_SS": {
+                "price": 6.3,
+                "type": "100LL",
+                "service": "Self-Serve",
+                "label": "100LL Avgas (Self-Serve)"
+              }
+            }
+          }
+        ],
+        "best_price": 6.3,
+        "primary_fuel": "100LL",
+        "fuels_available": [
+          "100LL"
+        ],
+        "last_updated": "2026-08-23",
+        "fetched_at": "2026-08-23T16:15:03Z",
+        "source": "AirNav Local Fuel"
+      },
+      {
+        "icao": "O27",
+        "faa": "O27",
+        "name": "Oakdale Airport",
+        "city": "Oakdale",
+        "state": "CA",
+        "distance_nm": 25.0,
+        "bearing": "SW",
+        "fbos": [
+          {
+            "name": "City of Oakdale",
+            "brand": "World Fuel Services",
+            "phone": "N/A",
+            "notes": "World Fuel Services \u2022 Quote: 19-Aug",
+            "quote_date": "19-Aug",
+            "fuels": {
+              "100LL_SS": {
+                "price": 6.36,
+                "type": "100LL",
+                "service": "Self-Serve",
+                "label": "100LL Avgas (Self-Serve)"
+              }
+            }
+          }
+        ],
+        "best_price": 6.36,
+        "primary_fuel": "100LL",
+        "fuels_available": [
+          "100LL"
+        ],
+        "last_updated": "2026-08-23",
+        "fetched_at": "2026-08-23T16:15:03Z",
+        "source": "AirNav Local Fuel"
+      },
+      {
+        "icao": "KJAQ",
+        "faa": "JAQ",
+        "name": "Westover Field / Amador County Airport",
+        "city": "Jackson",
+        "state": "CA",
+        "distance_nm": 27.0,
+        "bearing": "NW",
+        "fbos": [
+          {
+            "name": "Amador County (FBO)",
+            "brand": "World Fuel Services",
+            "phone": "N/A",
+            "notes": "World Fuel Services \u2022 Quote: 12-Aug",
+            "quote_date": "12-Aug",
+            "fuels": {
+              "100LL_SS": {
+                "price": 6.29,
+                "type": "100LL",
+                "service": "Self-Serve",
+                "label": "100LL Avgas (Self-Serve)"
+              },
+              "JET_A": {
+                "price": 6.99,
+                "type": "Jet-A",
+                "service": "Self-Serve",
+                "label": "Jet-A Turbine Fuel (Self-Serve)"
+              }
+            }
+          }
+        ],
+        "best_price": 6.29,
+        "primary_fuel": "100LL",
+        "fuels_available": [
+          "100LL",
+          "Jet-A"
+        ],
+        "last_updated": "2026-08-23",
+        "fetched_at": "2026-08-23T16:15:03Z",
+        "source": "AirNav Local Fuel"
+      },
+      {
+        "icao": "KMOD",
+        "faa": "MOD",
+        "name": "Modesto City-County Airport-Harry Sham Field",
+        "city": "Modesto",
+        "state": "CA",
+        "distance_nm": 35.0,
+        "bearing": "SW",
+        "fbos": [
+          {
+            "name": "Modesto Jet Center",
+            "brand": "AVFUEL",
+            "phone": "N/A",
+            "notes": "AVFUEL \u2022 Guaranteed Price \u2022 Quote: 12-Aug",
+            "quote_date": "12-Aug",
+            "fuels": {
+              "100LL_SS": {
+                "price": 6.36,
+                "type": "100LL",
+                "service": "Self-Serve",
+                "label": "100LL Avgas (Self-Serve)"
+              },
+              "100LL_FS": {
+                "price": 7.34,
+                "type": "100LL",
+                "service": "Full-Serve",
+                "label": "100LL Avgas (Full-Serve)"
+              },
+              "JET_A": {
+                "price": 8.22,
+                "type": "Jet-A",
+                "service": "Full-Serve",
+                "label": "Jet-A Turbine Fuel (Full-Serve)"
+              }
+            }
+          }
+        ],
+        "best_price": 6.36,
+        "primary_fuel": "100LL",
+        "fuels_available": [
+          "100LL",
+          "Jet-A"
+        ],
+        "last_updated": "2026-08-23",
+        "fetched_at": "2026-08-23T16:15:03Z",
+        "source": "AirNav Local Fuel"
+      },
+      {
+        "icao": "O15",
+        "faa": "O15",
+        "name": "Turlock Municipal Airport",
+        "city": "Turlock",
+        "state": "CA",
+        "distance_nm": 35.0,
+        "bearing": "SSW",
+        "fbos": [
+          {
+            "name": "Turlock Municipal Airport",
+            "brand": "",
+            "phone": "N/A",
+            "notes": "Quote: 12-Aug",
+            "quote_date": "12-Aug",
+            "fuels": {
+              "100LL_SS": {
+                "price": 6.36,
+                "type": "100LL",
+                "service": "Self-Serve",
+                "label": "100LL Avgas (Self-Serve)"
+              }
+            }
+          }
+        ],
+        "best_price": 6.36,
+        "primary_fuel": "100LL",
+        "fuels_available": [
+          "100LL"
+        ],
+        "last_updated": "2026-08-23",
+        "fetched_at": "2026-08-23T16:15:03Z",
+        "source": "AirNav Local Fuel"
+      },
+      {
+        "icao": "KMPI",
+        "faa": "MPI",
+        "name": "Mariposa-Yosemite Airport",
+        "city": "Mariposa",
+        "state": "CA",
+        "distance_nm": 36.0,
+        "bearing": "SSE",
+        "fbos": [
+          {
+            "name": "Mariposa County",
+            "brand": "",
+            "phone": "N/A",
+            "notes": "Quote: 19-Aug",
+            "quote_date": "19-Aug",
+            "fuels": {
+              "100LL_SS": {
+                "price": 7.48,
+                "type": "100LL",
+                "service": "Self-Serve",
+                "label": "100LL Avgas (Self-Serve)"
+              },
+              "JET_A": {
+                "price": 7.34,
+                "type": "Jet-A",
+                "service": "Full-Serve",
+                "label": "Jet-A Turbine Fuel (Full-Serve)"
+              }
+            }
+          }
+        ],
+        "best_price": 7.48,
+        "primary_fuel": "100LL",
+        "fuels_available": [
+          "100LL",
+          "Jet-A"
+        ],
+        "last_updated": "2026-08-23",
+        "fetched_at": "2026-08-23T16:15:03Z",
+        "source": "AirNav Local Fuel"
+      },
+      {
+        "icao": "KMER",
+        "faa": "MER",
+        "name": "Castle Airport",
+        "city": "Atwater",
+        "state": "CA",
+        "distance_nm": 40.0,
+        "bearing": "S",
+        "fbos": [
+          {
+            "name": "KT Aero",
+            "brand": "Phillips 66",
+            "phone": "N/A",
+            "notes": "Phillips 66 \u2022 Quote: 21-Aug",
+            "quote_date": "21-Aug",
+            "fuels": {
+              "100LL_FS": {
+                "price": 7.8,
+                "type": "100LL",
+                "service": "Full-Serve",
+                "label": "100LL Avgas (Full-Serve)"
+              },
+              "JET_A": {
+                "price": 7.92,
+                "type": "Jet-A",
+                "service": "Full-Serve",
+                "label": "Jet-A Turbine Fuel (Full-Serve)"
+              }
+            }
+          }
+        ],
+        "best_price": 7.8,
+        "primary_fuel": "100LL",
+        "fuels_available": [
+          "100LL",
+          "Jet-A"
+        ],
+        "last_updated": "2026-08-23",
+        "fetched_at": "2026-08-23T16:15:03Z",
+        "source": "AirNav Local Fuel"
+      },
+      {
+        "icao": "KSCK",
+        "faa": "SCK",
+        "name": "Stockton Metro Airport",
+        "city": "Stockton",
+        "state": "CA",
+        "distance_nm": 40.0,
+        "bearing": "WSW",
+        "fbos": [
+          {
+            "name": "Atlantic Aviation",
+            "brand": "independent",
+            "phone": "N/A",
+            "notes": "independent \u2022 Quote: 23-Aug",
+            "quote_date": "23-Aug",
+            "fuels": {
+              "100LL_SS": {
+                "price": 6.49,
+                "type": "100LL",
+                "service": "Self-Serve",
+                "label": "100LL Avgas (Self-Serve)"
+              },
+              "100LL_FS": {
+                "price": 7.59,
+                "type": "100LL",
+                "service": "Full-Serve",
+                "label": "100LL Avgas (Full-Serve)"
+              },
+              "JET_A": {
+                "price": 9.34,
+                "type": "Jet-A",
+                "service": "Full-Serve",
+                "label": "Jet-A Turbine Fuel (Full-Serve)"
+              }
+            }
+          }
+        ],
+        "best_price": 6.49,
+        "primary_fuel": "100LL",
+        "fuels_available": [
+          "100LL",
+          "Jet-A"
+        ],
+        "last_updated": "2026-08-23",
+        "fetched_at": "2026-08-23T16:15:03Z",
+        "source": "AirNav Local Fuel"
+      },
+      {
+        "icao": "1O3",
+        "faa": "1O3",
+        "name": "Lodi Airport",
+        "city": "Lodi",
+        "state": "CA",
+        "distance_nm": 42.0,
+        "bearing": "WNW",
+        "fbos": [
+          {
+            "name": "Lodi Airport",
+            "brand": "",
+            "phone": "N/A",
+            "notes": "Quote: 20-Jul",
+            "quote_date": "20-Jul",
+            "fuels": {
+              "100LL_SS": {
+                "price": 6.49,
+                "type": "100LL",
+                "service": "Self-Serve",
+                "label": "100LL Avgas (Self-Serve)"
+              },
+              "JET_A": {
+                "price": 6.99,
+                "type": "Jet-A",
+                "service": "Self-Serve",
+                "label": "Jet-A Turbine Fuel (Self-Serve)"
+              }
+            }
+          }
+        ],
+        "best_price": 6.49,
+        "primary_fuel": "100LL",
+        "fuels_available": [
+          "100LL",
+          "Jet-A"
+        ],
+        "last_updated": "2026-08-23",
+        "fetched_at": "2026-08-23T16:15:03Z",
+        "source": "AirNav Local Fuel"
+      },
+      {
+        "icao": "KRIU",
+        "faa": "RIU",
+        "name": "Rancho Murieta Airport",
+        "city": "Rancho Murieta",
+        "state": "CA",
+        "distance_nm": 42.0,
+        "bearing": "NW",
+        "fbos": [
+          {
+            "name": "Rancho Murieta Airport",
+            "brand": "",
+            "phone": "N/A",
+            "notes": "Quote: 12-Aug",
+            "quote_date": "12-Aug",
+            "fuels": {
+              "100LL_SS": {
+                "price": 6.44,
+                "type": "100LL",
+                "service": "Self-Serve",
+                "label": "100LL Avgas (Self-Serve)"
+              },
+              "100LL_FS": {
+                "price": 7.74,
+                "type": "100LL",
+                "service": "Full-Serve",
+                "label": "100LL Avgas (Full-Serve)"
+              },
+              "JET_A": {
+                "price": 7.65,
+                "type": "Jet-A",
+                "service": "Self-Serve",
+                "label": "Jet-A Turbine Fuel (Self-Serve)"
+              }
+            }
+          }
+        ],
+        "best_price": 6.44,
+        "primary_fuel": "100LL",
+        "fuels_available": [
+          "100LL",
+          "Jet-A"
+        ],
+        "last_updated": "2026-08-23",
+        "fetched_at": "2026-08-23T16:15:03Z",
+        "source": "AirNav Local Fuel"
+      },
+      {
+        "icao": "KPVF",
+        "faa": "PVF",
+        "name": "Placerville Airport",
+        "city": "Placerville",
+        "state": "CA",
+        "distance_nm": 45.0,
+        "bearing": "NNW",
+        "fbos": [
+          {
+            "name": "El Dorado County (FBO)",
+            "brand": "",
+            "phone": "N/A",
+            "notes": "Quote: 13-Aug",
+            "quote_date": "13-Aug",
+            "fuels": {
+              "100LL_SS": {
+                "price": 6.44,
+                "type": "100LL",
+                "service": "Self-Serve",
+                "label": "100LL Avgas (Self-Serve)"
+              },
+              "JET_A": {
+                "price": 7.49,
+                "type": "Jet-A",
+                "service": "Self-Serve",
+                "label": "Jet-A Turbine Fuel (Self-Serve)"
+              }
+            }
+          }
+        ],
+        "best_price": 6.44,
+        "primary_fuel": "100LL",
+        "fuels_available": [
+          "100LL",
+          "Jet-A"
+        ],
+        "last_updated": "2026-08-23",
+        "fetched_at": "2026-08-23T16:15:03Z",
+        "source": "AirNav Local Fuel"
+      },
+      {
+        "icao": "O20",
+        "faa": "O20",
+        "name": "45",
+        "city": "W Kingdon Airpark Lodi",
+        "state": "CA",
+        "distance_nm": 45.0,
+        "bearing": "W",
+        "fbos": [
+          {
+            "name": "Kingdon Airpark",
+            "brand": "",
+            "phone": "N/A",
+            "notes": "Quote: 13-Aug",
+            "quote_date": "13-Aug",
+            "fuels": {
+              "100LL_SS": {
+                "price": 6.99,
+                "type": "100LL",
+                "service": "Self-Serve",
+                "label": "100LL Avgas (Self-Serve)"
+              }
+            }
+          }
+        ],
+        "best_price": 6.99,
+        "primary_fuel": "100LL",
+        "fuels_available": [
+          "100LL"
+        ],
+        "last_updated": "2026-08-23",
+        "fetched_at": "2026-08-23T16:15:03Z",
+        "source": "AirNav Local Fuel"
+      },
+      {
+        "icao": "KMCE",
+        "faa": "MCE",
+        "name": "Merced Yosemite Regional Airport",
+        "city": "Merced",
+        "state": "CA",
+        "distance_nm": 45.0,
+        "bearing": "S",
+        "fbos": [
+          {
+            "name": "Gateway Air Center",
+            "brand": "",
+            "phone": "N/A",
+            "notes": "Quote: 19-Aug",
+            "quote_date": "19-Aug",
+            "fuels": {
+              "100LL_SS": {
+                "price": 8.65,
+                "type": "100LL",
+                "service": "Self-Serve",
+                "label": "100LL Avgas (Self-Serve)"
+              },
+              "100LL_FS": {
+                "price": 8.75,
+                "type": "100LL",
+                "service": "Full-Serve",
+                "label": "100LL Avgas (Full-Serve)"
+              },
+              "JET_A": {
+                "price": 8.68,
+                "type": "Jet-A",
+                "service": "Full-Serve",
+                "label": "Jet-A Turbine Fuel (Full-Serve)"
+              }
+            }
+          }
+        ],
+        "best_price": 8.65,
+        "primary_fuel": "100LL",
+        "fuels_available": [
+          "100LL",
+          "Jet-A"
+        ],
+        "last_updated": "2026-08-23",
+        "fetched_at": "2026-08-23T16:15:03Z",
+        "source": "AirNav Local Fuel"
+      },
+      {
+        "icao": "O61",
+        "faa": "O61",
+        "name": "Cameron Park Airport",
+        "city": "Cameron Park",
+        "state": "CA",
+        "distance_nm": 48.0,
+        "bearing": "NW",
+        "fbos": [
+          {
+            "name": "Cameron Park Airport",
+            "brand": "",
+            "phone": "N/A",
+            "notes": "Quote: 31-Jul",
+            "quote_date": "31-Jul",
+            "fuels": {
+              "100LL_SS": {
+                "price": 6.25,
+                "type": "100LL",
+                "service": "Self-Serve",
+                "label": "100LL Avgas (Self-Serve)"
+              }
+            }
+          }
+        ],
+        "best_price": 6.25,
+        "primary_fuel": "100LL",
+        "fuels_available": [
+          "100LL"
+        ],
+        "last_updated": "2026-08-23",
+        "fetched_at": "2026-08-23T16:15:03Z",
+        "source": "AirNav Local Fuel"
+      }
+    ],
+    "target": {
+      "icao": "O22",
+      "faa": "O22",
+      "name": "Columbia Airport",
+      "city": "Columbia",
+      "state": "CA",
+      "distance_nm": null,
+      "bearing": null,
+      "fbos": [
+        {
+          "name": "Bald Eagle Aviation",
+          "brand": "Titan",
+          "phone": "N/A",
+          "notes": "Titan \u2022 Quote: 17-Aug",
+          "quote_date": "17-Aug",
+          "fuels": {
+            "100LL_SS": {
+              "price": 5.96,
+              "type": "100LL",
+              "service": "Self-Serve",
+              "label": "100LL Avgas (Self-Serve)"
+            },
+            "100LL_FS": {
+              "price": 6.21,
+              "type": "100LL",
+              "service": "Full-Serve",
+              "label": "100LL Avgas (Full-Serve)"
+            },
+            "JET_A": {
+              "price": 7.75,
+              "type": "Jet-A",
+              "service": "Full-Serve",
+              "label": "Jet-A Turbine Fuel (Full-Serve)"
+            }
+          }
+        }
+      ],
+      "best_price": 5.96,
+      "primary_fuel": "100LL",
+      "fuels_available": [
+        "100LL",
+        "Jet-A"
+      ],
+      "last_updated": "2026-08-23",
+      "fetched_at": "2026-08-23T16:15:03Z",
+      "source": "AirNav Local Fuel"
+    },
+    "from_cache": false
+  }
+}

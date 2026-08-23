@@ -1,0 +1,38 @@
+{
+  "_cached_at": 1787501703.139636,
+  "icao": "O27",
+  "data": {
+    "icao": "O27",
+    "faa": "O27",
+    "name": "Oakdale Airport",
+    "city": "Oakdale",
+    "state": "CA",
+    "distance_nm": 25.0,
+    "bearing": "SW",
+    "fbos": [
+      {
+        "name": "City of Oakdale",
+        "brand": "World Fuel Services",
+        "phone": "N/A",
+        "notes": "World Fuel Services \u2022 Quote: 19-Aug",
+        "quote_date": "19-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.36,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.36,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-23",
+    "fetched_at": "2026-08-23T16:15:03Z",
+    "source": "AirNav Local Fuel"
+  }
+}

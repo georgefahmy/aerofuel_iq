@@ -1,0 +1,38 @@
+{
+  "_cached_at": 1787501712.196107,
+  "icao": "O08",
+  "data": {
+    "icao": "O08",
+    "faa": "O08",
+    "name": "Sidney Pickels Field Airport",
+    "city": "Colusa",
+    "state": "CA",
+    "distance_nm": 26.0,
+    "bearing": "W",
+    "fbos": [
+      {
+        "name": "Colusa County Airport",
+        "brand": "AVFUEL",
+        "phone": "N/A",
+        "notes": "AVFUEL \u2022 Guaranteed Price",
+        "quote_date": null,
+        "fuels": {
+          "100LL_SS": {
+            "price": 7.53,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 7.53,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-23",
+    "fetched_at": "2026-08-23T16:15:12Z",
+    "source": "AirNav Local Fuel"
+  }
+}

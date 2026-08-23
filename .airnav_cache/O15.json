@@ -1,0 +1,38 @@
+{
+  "_cached_at": 1787501703.139869,
+  "icao": "O15",
+  "data": {
+    "icao": "O15",
+    "faa": "O15",
+    "name": "Turlock Municipal Airport",
+    "city": "Turlock",
+    "state": "CA",
+    "distance_nm": 35.0,
+    "bearing": "SSW",
+    "fbos": [
+      {
+        "name": "Turlock Municipal Airport",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 12-Aug",
+        "quote_date": "12-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.36,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.36,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-23",
+    "fetched_at": "2026-08-23T16:15:03Z",
+    "source": "AirNav Local Fuel"
+  }
+}

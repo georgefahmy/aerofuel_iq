@@ -1,0 +1,51 @@
+{
+  "_cached_at": 1787501712.196032,
+  "icao": "KOVE",
+  "data": {
+    "icao": "KOVE",
+    "faa": "OVE",
+    "name": "Oroville Municipal Airport",
+    "city": "Oroville",
+    "state": "CA",
+    "distance_nm": 23.0,
+    "bearing": "NNW",
+    "fbos": [
+      {
+        "name": "City of Oroville",
+        "brand": "World Fuel Services",
+        "phone": "N/A",
+        "notes": "World Fuel Services \u2022 Quote: 13-Aug",
+        "quote_date": "13-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.9,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "100LL_FS": {
+            "price": 7.2,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 7.1,
+            "type": "Jet-A",
+            "service": "Self-Serve",
+            "label": "Jet-A Turbine Fuel (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.9,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-23",
+    "fetched_at": "2026-08-23T16:15:12Z",
+    "source": "AirNav Local Fuel"
+  }
+}

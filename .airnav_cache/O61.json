@@ -1,0 +1,38 @@
+{
+  "_cached_at": 1787501731.067659,
+  "icao": "O61",
+  "data": {
+    "icao": "O61",
+    "faa": "O61",
+    "name": "Cameron Park Airport",
+    "city": "Cameron Park",
+    "state": "CA",
+    "distance_nm": 48.0,
+    "bearing": "WSW",
+    "fbos": [
+      {
+        "name": "Cameron Park Airport",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 31-Jul",
+        "quote_date": "31-Jul",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.25,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.25,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-23",
+    "fetched_at": "2026-08-23T16:15:31Z",
+    "source": "AirNav Local Fuel"
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "_cached_at": 1787501754.833863,
+  "icao": "O43",
+  "data": {
+    "icao": "O43",
+    "faa": "O43",
+    "name": "Yerington Municipal Airport",
+    "city": "Yerington",
+    "state": "NV",
+    "distance_nm": 69.0,
+    "bearing": "SSW",
+    "fbos": [
+      {
+        "name": "City of Yerington",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 12-Aug",
+        "quote_date": "12-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.25,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.25,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-23",
+    "fetched_at": "2026-08-23T16:15:54Z",
+    "source": "AirNav Local Fuel"
+  }
+}

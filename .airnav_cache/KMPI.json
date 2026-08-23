@@ -1,0 +1,45 @@
+{
+  "_cached_at": 1787501703.139958,
+  "icao": "KMPI",
+  "data": {
+    "icao": "KMPI",
+    "faa": "MPI",
+    "name": "Mariposa-Yosemite Airport",
+    "city": "Mariposa",
+    "state": "CA",
+    "distance_nm": 36.0,
+    "bearing": "SSE",
+    "fbos": [
+      {
+        "name": "Mariposa County",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 19-Aug",
+        "quote_date": "19-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 7.48,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "JET_A": {
+            "price": 7.34,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 7.48,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-23",
+    "fetched_at": "2026-08-23T16:15:03Z",
+    "source": "AirNav Local Fuel"
+  }
+}

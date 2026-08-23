@@ -1,0 +1,44 @@
+{
+  "_cached_at": 1787501754.832808,
+  "icao": "KLOL",
+  "data": {
+    "icao": "KLOL",
+    "faa": "LOL",
+    "name": "Derby Field Airport",
+    "city": "Lovelock",
+    "state": "NV",
+    "distance_nm": null,
+    "bearing": null,
+    "fbos": [
+      {
+        "name": "Lovelock Airport",
+        "brand": "World Fuel Services",
+        "phone": "N/A",
+        "notes": "World Fuel Services \u2022 Quote: 13-Aug",
+        "quote_date": "13-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.1,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "100LL_FS": {
+            "price": 7.86,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.1,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-23",
+    "fetched_at": "2026-08-23T16:15:54Z",
+    "source": "AirNav Local Fuel"
+  }
+}

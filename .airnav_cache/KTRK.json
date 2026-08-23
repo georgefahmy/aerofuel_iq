@@ -1,0 +1,51 @@
+{
+  "_cached_at": 1787501735.785793,
+  "icao": "KTRK",
+  "data": {
+    "icao": "KTRK",
+    "faa": "TRK",
+    "name": "Truckee-Tahoe Airport",
+    "city": "Truckee",
+    "state": "CA",
+    "distance_nm": 39.0,
+    "bearing": "NNW",
+    "fbos": [
+      {
+        "name": "Truckee Tahoe Airport",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 18-Aug",
+        "quote_date": "18-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 7.02,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "100LL_FS": {
+            "price": 7.02,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "SAF": {
+            "price": 9.26,
+            "type": "SAF",
+            "service": "Full-Serve",
+            "label": "SAF Sustainable Aviation Fuel (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 7.02,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "SAF"
+    ],
+    "last_updated": "2026-08-23",
+    "fetched_at": "2026-08-23T16:15:35Z",
+    "source": "AirNav Local Fuel"
+  }
+}

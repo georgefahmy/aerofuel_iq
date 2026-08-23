@@ -1,0 +1,38 @@
+{
+  "_cached_at": 1787501720.09896,
+  "icao": "C83",
+  "data": {
+    "icao": "C83",
+    "faa": "C83",
+    "name": "Byron Airport",
+    "city": "Byron",
+    "state": "CA",
+    "distance_nm": 30.0,
+    "bearing": "SSW",
+    "fbos": [
+      {
+        "name": "Contra Costa County (FBO)",
+        "brand": "Phillips 66",
+        "phone": "N/A",
+        "notes": "Phillips 66 \u2022 Guaranteed Price",
+        "quote_date": null,
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.78,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.78,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-23",
+    "fetched_at": "2026-08-23T16:15:20Z",
+    "source": "AirNav Local Fuel"
+  }
+}

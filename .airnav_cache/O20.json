@@ -1,0 +1,38 @@
+{
+  "_cached_at": 1787501720.098196,
+  "icao": "O20",
+  "data": {
+    "icao": "O20",
+    "faa": "O20",
+    "name": "13",
+    "city": "SSE Kingdon Airpark Lodi",
+    "state": "CA",
+    "distance_nm": 13.0,
+    "bearing": "SSE",
+    "fbos": [
+      {
+        "name": "Kingdon Airpark",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 13-Aug",
+        "quote_date": "13-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.99,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.99,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-23",
+    "fetched_at": "2026-08-23T16:15:20Z",
+    "source": "AirNav Local Fuel"
+  }
+}

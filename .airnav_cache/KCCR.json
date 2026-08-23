@@ -1,0 +1,52 @@
+{
+  "_cached_at": 1787501720.0992188,
+  "icao": "KCCR",
+  "data": {
+    "icao": "KCCR",
+    "faa": "CCR",
+    "name": "Buchanan Field Airport",
+    "city": "Concord",
+    "state": "CA",
+    "distance_nm": 35.0,
+    "bearing": "WSW",
+    "fbos": [
+      {
+        "name": "Pacific States Aviation",
+        "brand": "AVFUEL",
+        "phone": "N/A",
+        "notes": "AVFUEL \u2022 Guaranteed Price \u2022 Airboss",
+        "quote_date": null,
+        "fuels": {
+          "100LL_FS": {
+            "price": 8.1,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "94UL_FS": {
+            "price": 10.42,
+            "type": "94UL",
+            "service": "Full-Serve",
+            "label": "94UL Unleaded (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 7.57,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 8.1,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "94UL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-23",
+    "fetched_at": "2026-08-23T16:15:20Z",
+    "source": "AirNav Local Fuel"
+  }
+}

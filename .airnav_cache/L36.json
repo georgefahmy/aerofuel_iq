@@ -1,0 +1,38 @@
+{
+  "_cached_at": 1787501720.098607,
+  "icao": "L36",
+  "data": {
+    "icao": "L36",
+    "faa": "L36",
+    "name": "Rio Linda Airport",
+    "city": "Rio Linda",
+    "state": "CA",
+    "distance_nm": 22.0,
+    "bearing": "N",
+    "fbos": [
+      {
+        "name": "Mauser Aviation",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 30-Jul",
+        "quote_date": "30-Jul",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.98,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.98,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-23",
+    "fetched_at": "2026-08-23T16:15:20Z",
+    "source": "AirNav Local Fuel"
+  }
+}
