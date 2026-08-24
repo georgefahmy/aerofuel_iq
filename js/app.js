@@ -2799,21 +2799,12 @@
     }
 
     try {
-      const parsebotKey = localStorage.getItem('aerofuel_parsebot_api_key') || '';
       let fetchUrl = `/api/airnav?icao=${encodeURIComponent(cleanIcao)}`;
       if (forceRefresh) {
         fetchUrl += '&refresh=1';
       }
-      if (parsebotKey) {
-        fetchUrl += `&parsebot_api_key=${encodeURIComponent(parsebotKey)}`;
-      }
 
-      const headers = {};
-      if (parsebotKey) {
-        headers['X-Parsebot-Api-Key'] = parsebotKey;
-      }
-
-      const res = await fetch(fetchUrl, { headers });
+      const res = await fetch(fetchUrl);
       if (res.ok) {
         const jsonRes = await res.json();
         if (jsonRes.status === 'ok') {
@@ -2858,7 +2849,7 @@
                   fuels_available: d.fuels_available || [],
                   last_updated: d.last_updated || new Date().toISOString().split('T')[0],
                   fetched_at: d.fetched_at || fetchedTimestamp,
-                  source: d.source || (parsebotKey ? "Parse.bot AirNav API" : "AirNav Local Fuel")
+                  source: d.source || "AirNav Local Fuel"
                 };
                 STATE.airports.push(itemApt);
                 STATE.airportsMap.set(itemIcao, itemApt);
@@ -2875,7 +2866,7 @@
                 }
                 itemApt.last_updated = d.last_updated || new Date().toISOString().split('T')[0];
                 itemApt.fetched_at = d.fetched_at || fetchedTimestamp;
-                itemApt.source = d.source || itemApt.source || (parsebotKey ? "Parse.bot AirNav API" : "AirNav Local Fuel");
+                itemApt.source = d.source || itemApt.source || "AirNav Local Fuel";
                 if (d.ctaf_freq) itemApt.ctaf_freq = d.ctaf_freq;
                 if (d.unicom_freq) itemApt.unicom_freq = d.unicom_freq;
                 if (d.name && (!itemApt.name || itemApt.name.includes("Airport"))) itemApt.name = d.name;
@@ -3928,8 +3919,6 @@
     const modalBackdrop = document.getElementById('data-source-modal-backdrop');
     if (!modalBackdrop) return;
 
-    const savedParsebotKey = localStorage.getItem('aerofuel_parsebot_api_key') || '';
-
     modalBackdrop.innerHTML = `
       <div class="modal-card" style="max-width: 580px;">
         <div class="modal-header">
@@ -3961,7 +3950,7 @@
             </div>
           </div>
 
-          <!-- Option 1: Primary AirNav Live Sync with Parse.bot Support -->
+          <!-- Option 1: Primary AirNav Live Sync -->
           <div class="fbo-card" style="background: rgba(2, 132, 199, 0.18); border: 1.5px solid rgba(56, 189, 248, 0.6); box-shadow: 0 0 15px rgba(2, 132, 199, 0.15);">
             <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;">
               <div style="flex: 1;">
@@ -3972,27 +3961,6 @@
                 <p style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 8px;">
                   Fetches real-time retail 100LL (Self/Full), UL94, 100UL, 100R, Mogas, and Jet-A prices directly from AirNav for airports in your active search radar (${STATE.airportsInRadius.length} airports).
                 </p>
-
-                <!-- Parse.bot AirNav API Key Configuration -->
-                <div class="parsebot-config-box" style="margin-top: 6px; padding: 10px; background: rgba(15, 23, 42, 0.65); border: 1px solid rgba(56, 189, 248, 0.3); border-radius: var(--radius-sm);">
-                  <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; flex-wrap: wrap; gap: 4px;">
-                    <label for="input-parsebot-key" style="font-size: 0.76rem; font-weight: 700; color: #fff;">
-                      🔑 Parse.bot AirNav API Key (Optional)
-                    </label>
-                    <a href="https://parse.bot/marketplace/208de514-ca12-4c51-923b-18380d9c6978/airnav-com-api" target="_blank" rel="noopener" class="link-pill" style="font-size: 0.68rem; padding: 2px 8px;">
-                      🔗 Get Key on Parse.bot Marketplace
-                    </a>
-                  </div>
-                  <p style="font-size: 0.72rem; color: var(--text-muted); margin-bottom: 8px; line-height: 1.35;">
-                    Accelerates cloud fuel pricing ingestion via <a href="https://parse.bot/marketplace/208de514-ca12-4c51-923b-18380d9c6978/airnav-com-api" target="_blank" rel="noopener" style="color: var(--accent-cyan); text-decoration: underline;">Parse.bot AirNav API</a>. Saved in local browser storage. Falls back to direct scraper if empty.
-                  </p>
-                  <div style="display: flex; gap: 6px;">
-                    <input type="password" id="input-parsebot-key" class="hud-input" placeholder="pb_live_... (stored locally)" value="${savedParsebotKey}" style="flex: 1; font-size: 0.76rem; padding: 6px 10px; background: rgba(30, 41, 59, 0.85); border: 1px solid var(--card-border); border-radius: var(--radius-sm); color: #fff;" />
-                    <button class="btn-hud" id="btn-save-parsebot-key" style="font-size: 0.72rem; padding: 4px 10px;" title="Save API key to localStorage">
-                      <span>Save</span>
-                    </button>
-                  </div>
-                </div>
 
                 <div id="airnav-status-label" style="font-size: 0.72rem; color: var(--accent-cyan); margin-top: 8px;">
                   Primary Source: AirNav Live (https://www.airnav.com) • Real-time Retail Feed
@@ -4117,30 +4085,6 @@
       });
     }
 
-    // Save Parse.bot Key Button and change listener
-    const keyInput = document.getElementById('input-parsebot-key');
-    const saveKeyBtn = document.getElementById('btn-save-parsebot-key');
-    if (saveKeyBtn && keyInput) {
-      saveKeyBtn.addEventListener('click', () => {
-        const val = keyInput.value.trim();
-        if (val) {
-          localStorage.setItem('aerofuel_parsebot_api_key', val);
-          showToast('🔑 Parse.bot AirNav API Key saved in browser storage!');
-        } else {
-          localStorage.removeItem('aerofuel_parsebot_api_key');
-          showToast('🔑 Parse.bot AirNav API Key cleared.');
-        }
-      });
-      keyInput.addEventListener('change', () => {
-        const val = keyInput.value.trim();
-        if (val) {
-          localStorage.setItem('aerofuel_parsebot_api_key', val);
-        } else {
-          localStorage.removeItem('aerofuel_parsebot_api_key');
-        }
-      });
-    }
-
     // Sync AirNav Live Button
     const btnSyncAirNav = document.getElementById('btn-sync-airnav');
     if (btnSyncAirNav) {
@@ -4148,11 +4092,6 @@
         const btn = this;
         btn.disabled = true;
         btn.innerHTML = '<span>⏳ Syncing AirNav...</span>';
-
-        const activeKey = (keyInput ? keyInput.value.trim() : '') || localStorage.getItem('aerofuel_parsebot_api_key') || '';
-        if (activeKey) {
-          localStorage.setItem('aerofuel_parsebot_api_key', activeKey);
-        }
 
         let targetIcaos = STATE.airportsInRadius.map(a => a.icao);
         if (targetIcaos.length === 0) {
@@ -4166,18 +4105,10 @@
             force_refresh: true,
             delay: 0.2
           };
-          if (activeKey) {
-            payload.parsebot_api_key = activeKey;
-          }
-
-          const headers = { 'Content-Type': 'application/json' };
-          if (activeKey) {
-            headers['X-Parsebot-Api-Key'] = activeKey;
-          }
 
           const res = await fetch('/api/airnav/sync', {
             method: 'POST',
-            headers: headers,
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload)
           });
 
@@ -4196,7 +4127,7 @@
                     existing.primary_fuel = scraped.primary_fuel;
                     existing.fuels_available = scraped.fuels_available;
                     existing.last_updated = scraped.last_updated;
-                    existing.source = scraped.source || (activeKey ? "Parse.bot AirNav API" : "AirNav Live Feed");
+                    existing.source = scraped.source || "AirNav Live Feed";
                     usedSource = existing.source;
                     STATE.fetchedAirports.add(icao);
                     if (existing.faa) STATE.fetchedAirports.add(existing.faa.toUpperCase().trim());

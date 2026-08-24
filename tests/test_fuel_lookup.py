@@ -1729,20 +1729,14 @@ class TestFrontendAirNavIntegration(unittest.TestCase):
         self.assertIn(".badge-recommended", content)
 
 
-class TestParsebotAirNavIntegration(unittest.TestCase):
-    """Automated tests for Parse.bot AirNav API integration, JSON normalization, and error fallback."""
+class TestDirectScraperAirNavIntegration(unittest.TestCase):
+    """Automated tests for direct AirNav scraper, fuel type normalization, and cache handling."""
 
     def setUp(self):
         import tempfile
-
-        from airnav_client import (PARSEBOT_AIRNAV_BOT_ID,
-                                   PARSEBOT_API_ENDPOINT,
-                                   PARSEBOT_MARKETPLACE_URL, AirNavClient)
+        from airnav_client import AirNavClient
         self.cache_dir = tempfile.mkdtemp()
         self.client = AirNavClient(cache_dir=self.cache_dir, cache_ttl=10)
-        self.bot_id = PARSEBOT_AIRNAV_BOT_ID
-        self.endpoint = PARSEBOT_API_ENDPOINT
-        self.marketplace_url = PARSEBOT_MARKETPLACE_URL
 
     def tearDown(self):
         import shutil
@@ -1753,152 +1747,9 @@ class TestParsebotAirNavIntegration(unittest.TestCase):
             except Exception:
                 pass
 
-    def test_parsebot_constants_and_urls(self):
-        """Verify Parse.bot bot ID and API endpoints."""
-        self.assertEqual(self.bot_id, "208de514-ca12-4c51-923b-18380d9c6978")
-        self.assertIn("208de514-ca12-4c51-923b-18380d9c6978", self.endpoint)
-        self.assertIn("208de514-ca12-4c51-923b-18380d9c6978", self.marketplace_url)
-        self.assertIn("parse.bot/marketplace", self.marketplace_url)
-
-    def test_parsebot_api_key_initialization(self):
-        """Verify Parse.bot API key initialization via constructor and environment variable."""
-        from airnav_client import AirNavClient
-
-        # 1. Constructor parameter
-        client_explicit = AirNavClient(parsebot_api_key="pb_live_test123", cache_dir=self.cache_dir)
-        self.assertEqual(client_explicit.parsebot_api_key, "pb_live_test123")
-
-        # 2. Environment variable
-        old_env = os.environ.get("PARSEBOT_API_KEY")
-        try:
-            os.environ["PARSEBOT_API_KEY"] = "pb_env_secret_key"
-            client_env = AirNavClient(cache_dir=self.cache_dir)
-            self.assertEqual(client_env.parsebot_api_key, "pb_env_secret_key")
-        finally:
-            if old_env is not None:
-                os.environ["PARSEBOT_API_KEY"] = old_env
-            else:
-                os.environ.pop("PARSEBOT_API_KEY", None)
-
-    def test_normalize_parsebot_structured_json_multi_fbo(self):
-        """Verify normalization of structured multi-FBO Parse.bot JSON with all fuel grades."""
-        raw_parsebot_payload = {
-            "data": {
-                "icao": "KSQL",
-                "name": "San Carlos Airport",
-                "ctaf_freq": "119.0",
-                "unicom_freq": "122.95",
-                "fbos": [
-                    {
-                        "name": "Rabbit Aviation Services",
-                        "phone": "(650) 591-5857",
-                        "notes": "Guaranteed through 25-Aug-2026 • 24/7 self-serve",
-                        "fuels": {
-                            "100LL_SS": 6.15,
-                            "100LL_FS": 6.85,
-                            "94UL_SS": 5.95,
-                            "100UL_SS": 6.40,
-                            "100R_SS": 6.30,
-                            "MOGAS_SS": 5.50,
-                            "SAF": 8.75,
-                            "JET_A": 7.20
-                        }
-                    },
-                    {
-                        "name": "San Carlos Flight Center",
-                        "phone": "650-946-1700",
-                        "notes": "Flight school & aircraft rental",
-                        "fuels": {
-                            "100LL_SS": 6.25,
-                            "JET_A": 7.10
-                        }
-                    }
-                ]
-            }
-        }
-
-        normalized = self.client._normalize_parsebot_data(raw_parsebot_payload, "KSQL")
-        self.assertIsNotNone(normalized)
-        self.assertEqual(normalized["icao"], "KSQL")
-        self.assertEqual(normalized["name"], "San Carlos Airport")
-        self.assertEqual(normalized["ctaf_freq"], 119.0)
-        self.assertEqual(normalized["unicom_freq"], 122.95)
-        self.assertEqual(len(normalized["fbos"]), 2)
-        self.assertEqual(normalized["source"], "Parse.bot AirNav API")
-
-        # FBO 1 checks
-        fbo1 = normalized["fbos"][0]
-        self.assertEqual(fbo1["name"], "Rabbit Aviation Services")
-        self.assertEqual(fbo1["phone"], "(650) 591-5857")
-        self.assertIn("100LL_SS", fbo1["fuels"])
-        self.assertEqual(fbo1["fuels"]["100LL_SS"]["price"], 6.15)
-        self.assertEqual(fbo1["fuels"]["100LL_FS"]["price"], 6.85)
-        self.assertEqual(fbo1["fuels"]["94UL_SS"]["price"], 5.95)
-        self.assertEqual(fbo1["fuels"]["100UL_SS"]["price"], 6.40)
-        self.assertEqual(fbo1["fuels"]["100R_SS"]["price"], 6.30)
-        self.assertEqual(fbo1["fuels"]["MOGAS_SS"]["price"], 5.50)
-        self.assertEqual(fbo1["fuels"]["SAF"]["price"], 8.75)
-        self.assertEqual(fbo1["fuels"]["JET_A"]["price"], 7.20)
-
-        # Best piston price calculation: lowest non-jet/SAF price is $5.50 (Mogas)
-        self.assertEqual(normalized["best_price"], 5.50)
-        self.assertEqual(normalized["primary_fuel"], "100LL")
-        self.assertIn("100LL", normalized["fuels_available"])
-        self.assertIn("94UL", normalized["fuels_available"])
-        self.assertIn("100UL", normalized["fuels_available"])
-        self.assertIn("100R", normalized["fuels_available"])
-        self.assertIn("Mogas", normalized["fuels_available"])
-
-    def test_normalize_parsebot_nested_service_rates_list(self):
-        """Verify normalization of Parse.bot JSON with rates represented as a list of price objects."""
-        raw_payload = {
-            "result": {
-                "airport": "KPAO",
-                "airport_name": "Palo Alto Airport",
-                "ctaf": 118.6,
-                "unicom": 122.95,
-                "providers": [
-                    {
-                        "fbo_name": "Rossi Aircraft",
-                        "telephone": "650-493-3326",
-                        "brand": "Titan",
-                        "prices": [
-                            {"fuel": "100LL", "service": "Self-Serve", "price": "$7.40"},
-                            {"fuel": "100LL", "service": "Full-Serve", "price": "$7.65"},
-                            {"fuel": "UL94", "service": "Full-Serve", "price": "$8.64"},
-                            {"fuel": "Jet A", "service": "Full-Serve", "price": "$7.85"}
-                        ]
-                    }
-                ]
-            }
-        }
-
-        normalized = self.client._normalize_parsebot_data(raw_payload, "KPAO")
-        self.assertIsNotNone(normalized)
-        self.assertEqual(normalized["icao"], "KPAO")
-        self.assertEqual(len(normalized["fbos"]), 1)
-        fbo = normalized["fbos"][0]
-        self.assertEqual(fbo["name"], "Rossi Aircraft")
-        self.assertEqual(fbo["phone"], "650-493-3326")
-        self.assertIn("100LL_SS", fbo["fuels"])
-        self.assertEqual(fbo["fuels"]["100LL_SS"]["price"], 7.40)
-        self.assertEqual(fbo["fuels"]["100LL_FS"]["price"], 7.65)
-        self.assertEqual(fbo["fuels"]["94UL_FS"]["price"], 8.64)
-        self.assertEqual(fbo["fuels"]["JET_A"]["price"], 7.85)
-        self.assertEqual(normalized["best_price"], 7.40)
-
-    def test_parsebot_error_fallback_to_direct_html_scraper(self):
-        """Verify get_airport_fuel automatically falls back to direct HTML scraping when Parse.bot is unavailable."""
+    def test_direct_html_scraper_lookup(self):
+        """Verify get_airport_fuel uses direct HTML scraping when given sample HTML."""
         client = self.client
-        client.parsebot_api_key = "pb_test_key"
-
-        # Mock _fetch_from_parsebot to fail
-        def mock_failing_parsebot(icao, api_key=None):
-            raise RuntimeError("Parse.bot 503 Service Unavailable")
-
-        client._fetch_from_parsebot = mock_failing_parsebot
-
-        # Mock fetch_airport_html to return sample HTML
         sample_html = """
         <html><head><title>AirNav: KSQL - San Carlos</title></head><body>
         <h1>San Carlos Airport</h1>
@@ -1909,51 +1760,11 @@ class TestParsebotAirNavIntegration(unittest.TestCase):
         """
         client.fetch_airport_html = lambda icao: sample_html
 
-        # Calling get_airport_fuel should not crash; it should fall back to HTML parser
         result = client.get_airport_fuel("KSQL", force_refresh=True)
         self.assertIsNotNone(result)
         self.assertEqual(result["icao"], "KSQL")
         self.assertEqual(result["best_price"], 6.15)
         self.assertEqual(result["source"], "AirNav Live Feed")
-
-    def test_server_routes_parsebot_api_key_support(self):
-        """Verify server.py supports parsebot_api_key parameter and X-Parsebot-Api-Key header."""
-        from unittest.mock import MagicMock
-
-        import server
-
-        # 1. Health check includes parsebot fields
-        self.assertTrue(hasattr(server, 'airnav'))
-
-        # 2. Server proxy GET parameter passing
-        captured_keys = []
-        orig_get_fuel = server.airnav.get_airport_fuel
-
-        def mock_get_fuel(icao, force_refresh=False, parsebot_api_key=None):
-            captured_keys.append(parsebot_api_key)
-            return {"icao": icao, "best_price": 5.99, "fbos": [], "source": "Parse.bot AirNav API"}
-
-        server.airnav.get_airport_fuel = mock_get_fuel
-        try:
-            res = server.airnav.get_airport_fuel("KSQL", force_refresh=True, parsebot_api_key="pb_custom_header_key")
-            self.assertEqual(captured_keys[-1], "pb_custom_header_key")
-            self.assertEqual(res["source"], "Parse.bot AirNav API")
-        finally:
-            server.airnav.get_airport_fuel = orig_get_fuel
-
-    def test_frontend_parsebot_ui_and_localstorage_integration(self):
-        """Verify app.js implements Parse.bot API key input, localStorage persistence, and request propagation."""
-        app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
-        self.assertTrue(os.path.exists(app_js_path), "app.js missing")
-        content = get_all_frontend_js_content()
-
-        # Parse.bot marketplace link and input ID
-        self.assertIn("https://parse.bot/marketplace/208de514-ca12-4c51-923b-18380d9c6978/airnav-com-api", content)
-        self.assertIn("input-parsebot-key", content)
-        self.assertIn("btn-save-parsebot-key", content)
-        self.assertIn("aerofuel_parsebot_api_key", content)
-        self.assertIn("X-Parsebot-Api-Key", content)
-        self.assertIn("parsebot_api_key", content)
 
     def test_service_and_fuel_type_normalization_edge_cases(self):
         """Verify service and fuel type normalization handles underscore formats, prefixes, and edge cases."""
@@ -1987,106 +1798,7 @@ class TestParsebotAirNavIntegration(unittest.TestCase):
         self.assertEqual(normalize_fuel_type("ul100_self"), "100UL")
         self.assertEqual(normalize_fuel_type("100R"), "100R")
 
-    def test_normalize_parsebot_nested_wrapper_and_custom_rate_dict(self):
-        """Verify normalization when response has deeply nested wrapper objects and rate dictionaries."""
-        raw_payload = {
-            "result": {
-                "output": {
-                    "airport": "KSQL",
-                    "airport_name": "San Carlos Airport",
-                    "ctaf": 119.0,
-                    "unicom": 122.95,
-                    "fbos": [
-                        {
-                            "name": "Rabbit Aviation",
-                            "telephone": "650-591-5857",
-                            "rates": {
-                                "100LL": {"rate": "$6.15", "service": "self_serve"},
-                                "94UL": {"cost": 5.95, "service": "self_serve"},
-                                "Jet-A": {"amount": 7.20, "service": "full_serve"}
-                            }
-                        }
-                    ]
-                }
-            }
-        }
 
-        normalized = self.client._normalize_parsebot_data(raw_payload, "KSQL")
-        self.assertIsNotNone(normalized)
-        self.assertEqual(normalized["icao"], "KSQL")
-        self.assertEqual(normalized["name"], "San Carlos Airport")
-        self.assertEqual(len(normalized["fbos"]), 1)
-        fbo = normalized["fbos"][0]
-        self.assertEqual(fbo["fuels"]["100LL_SS"]["price"], 6.15)
-        self.assertEqual(fbo["fuels"]["94UL_SS"]["price"], 5.95)
-        self.assertEqual(fbo["fuels"]["JET_A"]["price"], 7.20)
-        self.assertEqual(normalized["best_price"], 5.95)
-
-    def test_parsebot_error_payload_raises_and_triggers_fallback(self):
-        """Verify that when Parse.bot returns an error payload, it triggers fallback to HTML scraper."""
-        client = self.client
-        client.parsebot_api_key = "pb_test_key"
-
-        # Mock _fetch_from_parsebot to simulate an API error payload
-        def mock_error_parsebot(icao, api_key=None):
-            raise RuntimeError("Parse.bot API error: Quota limit reached")
-
-        client._fetch_from_parsebot = mock_error_parsebot
-
-        sample_html = """
-        <html><head><title>AirNav: KSQL - San Carlos</title></head><body>
-        <h1>San Carlos Airport</h1>
-        <h3><a href="/airport/KSQL/RABBIT">Rabbit Aviation</a></h3>
-        <table><tr><td>100LL</td><td>$6.15</td><td>Self service</td></tr></table>
-        </body></html>
-        """
-        client.fetch_airport_html = lambda icao: sample_html
-
-        result = client.get_airport_fuel("KSQL", force_refresh=True)
-        self.assertIsNotNone(result)
-        self.assertEqual(result["icao"], "KSQL")
-        self.assertEqual(result["best_price"], 6.15)
-        self.assertEqual(result["source"], "AirNav Live Feed")
-
-    def test_saf_excluded_from_piston_best_price(self):
-        """Verify SAF (Sustainable Aviation Fuel) is treated as turbine fuel and excluded from piston best price."""
-        raw_payload = {
-            "icao": "KSQL",
-            "name": "San Carlos Airport",
-            "fbos": [
-                {
-                    "name": "Eco Aviation",
-                    "fuels": {
-                        "SAF": 5.00,
-                        "100LL_SS": 6.50
-                    }
-                }
-            ]
-        }
-
-        normalized = self.client._normalize_parsebot_data(raw_payload, "KSQL")
-        self.assertEqual(normalized["best_price"], 6.50)  # Must be 6.50 (100LL), NOT 5.00 (SAF)
-        self.assertEqual(normalized["primary_fuel"], "100LL")
-
-    def test_server_authorization_bearer_header_support(self):
-        """Verify server.py extracts API key from Authorization: Bearer <token> header."""
-        from unittest.mock import MagicMock
-
-        import server
-
-        captured_keys = []
-        orig_get_fuel = server.airnav.get_airport_fuel
-
-        def mock_get_fuel(icao, force_refresh=False, parsebot_api_key=None):
-            captured_keys.append(parsebot_api_key)
-            return {"icao": icao, "best_price": 5.99, "fbos": [], "source": "Parse.bot AirNav API"}
-
-        server.airnav.get_airport_fuel = mock_get_fuel
-        try:
-            res = server.airnav.get_airport_fuel("KSQL", force_refresh=True, parsebot_api_key="pb_bearer_token_123")
-            self.assertEqual(captured_keys[-1], "pb_bearer_token_123")
-        finally:
-            server.airnav.get_airport_fuel = orig_get_fuel
 
     def test_generate_airport_popup_html_structure(self):
         """Verify app.js defines generateAirportPopupHtml with header, specs, FBO fuel breakdown, and Open Full Details button."""
@@ -3126,24 +2838,6 @@ class TestAirNav24HourCacheAndTimestampRecording(unittest.TestCase):
         self.assertIsNotNone(parsed)
         self.assertIn("fetched_at", parsed)
         self.assertRegex(parsed["fetched_at"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
-
-        # Parse.bot normalization check
-        raw_parsebot = {
-            "icao": "KPAO",
-            "name": "Palo Alto Airport",
-            "fbos": [
-                {
-                    "name": "Palo Alto Fuel",
-                    "fuels": {
-                        "100LL_SS": {"price": 6.45, "type": "100LL", "service": "Self-Serve"}
-                    }
-                }
-            ]
-        }
-        normalized = self.client._normalize_parsebot_data(raw_parsebot, icao="KPAO")
-        self.assertIsNotNone(normalized)
-        self.assertIn("fetched_at", normalized)
-        self.assertRegex(normalized["fetched_at"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 
     def test_server_update_stored_fuel_data_persists_fetched_at(self):
         """Verify update_stored_fuel_data persists fetched_at timestamp on disk into fuel_data.json and fuel_data.js."""

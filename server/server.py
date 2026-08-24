@@ -90,7 +90,7 @@ def load_catalog(directory=DATA_DIR, force_reload=False):
     now_human = time.strftime("%b %d, %Y %I:%M %p UTC", time.gmtime())
 
     _catalog_cache = {
-        "version": "2.5.1",
+        "version": "2.5.4",
         "last_synced": now_iso,
         "last_synced_human": now_human,
         "source": "https://ourairports.com/data/",
@@ -477,7 +477,7 @@ class AeroFuelHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header(
             "Access-Control-Allow-Headers",
-            "Content-Type, Authorization, X-Parsebot-Api-Key, X-API-Key",
+            "Content-Type, Authorization, X-API-Key",
         )
         self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
         super().end_headers()
@@ -504,7 +504,7 @@ class AeroFuelHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                 {
                     "status": "ok",
                     "service": "AeroFuel IQ Radar Server",
-                    "version": "2.5.1",
+                    "version": "2.5.4",
                 },
             )
             return
@@ -580,10 +580,6 @@ class AeroFuelHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                     "status": "ok",
                     "service": "AeroFuel AirNav Live Proxy",
                     "airnav_source": "https://www.airnav.com",
-                    "parsebot_marketplace_url": "https://parse.bot/marketplace/208de514-ca12-4c51-923b-18380d9c6978/airnav-com-api",
-                    "parsebot_configured": bool(
-                        airnav.parsebot_api_key or os.environ.get("PARSEBOT_API_KEY")
-                    ),
                     "cache_ttl_seconds": airnav.cache_ttl,
                     "request_delay_seconds": airnav.request_delay,
                 },
@@ -793,18 +789,6 @@ class AeroFuelHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                 "true",
                 "yes",
             )
-            auth_header = self.headers.get("Authorization", "")
-            bearer_token = (
-                auth_header[7:].strip() if auth_header.startswith("Bearer ") else None
-            )
-            parsebot_api_key = (
-                self.headers.get("X-Parsebot-Api-Key")
-                or self.headers.get("X-API-Key")
-                or bearer_token
-                or query.get("parsebot_api_key", [None])[0]
-                or query.get("api_key", [None])[0]
-            )
-
             try:
                 clean_icao = icao.strip().upper()
 
@@ -814,7 +798,6 @@ class AeroFuelHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                     single_target = airnav.get_airport_fuel(
                         clean_icao,
                         force_refresh=force_refresh,
-                        parsebot_api_key=parsebot_api_key,
                     )
                 except Exception as single_err:
                     print(
@@ -829,7 +812,6 @@ class AeroFuelHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                         clean_icao,
                         force_refresh=force_refresh,
                         use_cache=True,
-                        parsebot_api_key=parsebot_api_key,
                     )
                 except Exception as local_err:
                     print(
@@ -913,7 +895,6 @@ class AeroFuelHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                     data = airnav.fetch_airport_fuel(
                         clean_icao,
                         force_refresh=force_refresh,
-                        parsebot_api_key=parsebot_api_key,
                     )
                     if data:
                         updated_stored_icaos = update_stored_fuel_data(
@@ -951,7 +932,6 @@ class AeroFuelHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                     data = airnav.fetch_airport_fuel(
                         clean_icao,
                         force_refresh=force_refresh,
-                        parsebot_api_key=parsebot_api_key,
                     )
                     if data:
                         updated_stored_icaos = update_stored_fuel_data(
@@ -1089,24 +1069,12 @@ class AeroFuelHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
 
             force_refresh = bool(req_data.get("force_refresh", False))
             delay = float(req_data.get("delay", 0.5))
-            auth_header = self.headers.get("Authorization", "")
-            bearer_token = (
-                auth_header[7:].strip() if auth_header.startswith("Bearer ") else None
-            )
-            parsebot_api_key = (
-                self.headers.get("X-Parsebot-Api-Key")
-                or self.headers.get("X-API-Key")
-                or bearer_token
-                or req_data.get("parsebot_api_key")
-                or req_data.get("api_key")
-            )
 
-            # Batch fetch from AirNav / Parse.bot
+            # Batch fetch from AirNav
             results = airnav.batch_get_fuel(
                 icaos,
                 delay=delay,
                 force_refresh=force_refresh,
-                parsebot_api_key=parsebot_api_key,
             )
 
             # Merge with fuel_data.json if requested or by default

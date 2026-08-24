@@ -1,128 +1,158 @@
-# ✈️ AeroFuel IQ — Airport Fuel Price Radar
+# 🛩️ AeroFuel IQ — Aviation Fuel Radar & Operations Dashboard
 
-**AeroFuel IQ** is an interactive, web-based aviation fuel lookup and radar scanning application designed for pilots, aircraft owners, and flight dispatchers. It allows pilots to scan any flight area across the country with a variable search radius circle (10 to 500+ miles/NM) that smoothly follows the cursor, dynamically displays bubble tags with avgas prices over all airports, and automatically highlights the lowest fuel price in the active radius with visual glow effects and radar vectors.
+[![Radar Version](https://img.shields.io/badge/Radar-v2.5.4-sky_blue.svg)](file:///Users/GFahmy/Documents/projects/aerofuel_iq/README.md)
+[![Python Version](https://img.shields.io/badge/Python-3.9%2B-blue.svg)](file:///Users/GFahmy/Documents/projects/aerofuel_iq/server/server.py)
+[![License](https://img.shields.io/badge/License-MIT-green.svg)](file:///Users/GFahmy/Documents/projects/aerofuel_iq/LICENSE)
 
----
-
-## 🌟 Key Features
-
-1. **Interactive Scrollable & Pannable Map**
-   - Built on Leaflet.js with multi-layer map styling: *Aero Midnight (Dark)*, *Aviation VFR (Light)*, *OpenStreetMap*, and *Satellite Imagery*.
-   - Smooth mouse cursor tracking with `requestAnimationFrame` for stutter-free 60+ FPS performance.
-   - **Position Lock / Pin Mode**: Click the map or press `Spacebar` to lock the radius circle over any destination or home base; click again to resume following the mouse.
-
-2. **Variable Search Radius Radar**
-   - Radius slider and direct numeric input from **10 to 500+ miles / Nautical Miles / Kilometers**.
-   - One-click preset chips: **25**, **50**, **100**, **250**, **500**.
-   - Toggle distance units between Statute Miles (`mi`), Nautical Miles (`NM`), and Kilometers (`km`).
-
-3. **Airport Bubble Tags & Out-of-Circle Marker Visibility**
-   - Every airport within the active search radius circle displays a custom badge tag showing the airport code (e.g. `KOSH`, `KSQL`, `KADS`) and current price (`$5.49`).
-   - Airports outside the circle are shown as subtle, unobtrusive dot markers with no fuel prices displayed until swept into the radar circle.
-   - Color-coded by price percentile: Green (economical), Blue/Slate (average), Orange (premium).
-
-4. **Dynamic Lowest Fuel Price Highlighting**
-   - As the radius circle is moved across the map, the airport with the **lowest non-jet fuel price** within the circle is prominently highlighted:
-     - Glowing animated radar pulse ring on its map bubble marker.
-     - `🏆 BEST: $X.XX` ribbon banner pinned to the badge.
-     - Dashed geodesic vector connecting the circle center directly to the lowest-price airport with distance and bearing.
-     - Elevated z-index to stay on top.
-
-5. **Aviation Piston Fuel Filters**
-   - Non-jet fuel selector:
-     - ⛽ **All Avgas (Lowest Available Non-Jet Price)**
-     - **100LL** (Low Lead Avgas)
-     - **94UL / UL94** (Unleaded Avgas)
-     - **100UL** (GAMI G100UL Unleaded)
-     - **100R** (Swift Fuels Unleaded)
-     - **Mogas** (Ethanol-Free Auto Fuel for Rotax / LSAs)
-   - Service mode selector:
-     - **Any Service**
-     - **Self-Serve ($)**
-     - **Full-Serve ($$)**
-
-6. **Floating "Best Deal in Radius" HUD Banner**
-   - Displays lowest price airport name, ICAO code, distance, magnetic bearing (e.g. `245° WSW`), FBO name, and dollar savings calculation (e.g. `Saves $1.42/gal • ~$71.00 on 50 gal fill-up`).
-   - Quick action buttons: **🎯 Center Radar on Airport** and **📋 View Full Specs**.
-
-7. **Collapsible Radar Inspector Sidebar**
-   - Shows live summary stats: Airports in radius, Minimum price, and Average price.
-   - Scrollable ranked list of all airports in radius sorted ascending by price (`#1 🏆`, `#2`, `#3`...).
-   - Clicking any list card immediately flies the camera to the airport and opens full details.
-
-8. **Airport Autocomplete Search**
-   - Instant search by ICAO (`KOSH`), FAA ID (`OSH`), airport name (`Wittman`), city (`Oshkosh`), or state (`WI`).
-   - Selecting a search result automatically flies to the airport and centers the search circle over it.
-
-9. **Comprehensive Airport Detail Modal**
-   - Elevation MSL, coordinates, Towered vs Non-Towered status, CTAF and UNICOM frequencies.
-   - Runway lengths, headings, and surface types (Asphalt, Concrete, Turf, Water).
-   - Complete FBO directory with phone numbers, full fuel price menu (100LL SS/FS, UL94, 100UL, 100R, Mogas, Jet-A), notes, and direct links to **AirNav**, **SkyVector Sectional Charts**, and **FlightAware**.
-
-10. **Data Feeds, Sync, and Static Offline Mode**
-    - **⚡ Sync Prices Button**: Reloads the static dataset `fuel_data.json` with live timestamp.
-    - **Simulate Real-Time Spot Market**: Simulates live market price adjustments across regional FBO fuel islands.
-    - **CSV / JSON Custom File Import**: Upload custom flight club or FBO price logs.
-    - **Export**: Download filtered radius airports and fuel prices as CSV or JSON.
+**AeroFuel IQ Radar** is a real-time aviation fuel intelligence and flight planning dashboard for pilots, fleet operators, and general aviation (GA) aircraft owners. It provides instantaneous nationwide fuel price radar coverage, comprehensive FBO fuel grade breakdowns (100LL Self/Full, UL94, 100UL, 100R, Mogas, SAF, Jet-A), runway dimensions, communication frequencies (Tower, CTAF, UNICOM, Ground, ATIS), and distance vector tracking across statutory miles (`mi`), nautical miles (`NM`), and kilometers (`km`).
 
 ---
 
-## 📁 File Structure
+## 📋 Table of Contents
 
-```
-airport_fuel_lookup/
-├── index.html            # Main web application entry point
-├── app.js                # Core interactive logic, spatial calculations & radar rendering
-├── style.css             # Aviation glassmorphic HUD styling & animations
-├── airnav_client.py      # Robust AirNav scraper, parser, and caching client
-├── fuel_data.json        # Comprehensive static dataset of 5,000+ US public-use airports with multi-fuel prices
-├── fuel_data.js          # Browser-ready window.EMBEDDED_AIRPORTS static feed
-├── airports.csv          # Authoritative OurAirports / FAA NASR dataset
-├── fetch_fuel_data.py    # Python CLI data manager, AirNav live updater, and validator
-├── generate_dataset.py   # Dataset compilation script
-├── server.py             # Lightweight HTTP server & AirNav API Proxy (GET /api/airnav, POST /api/airnav/sync)
-├── test_fuel_lookup.py   # Comprehensive automated unit and integration test suite
-└── README.md             # Project documentation
-```
+- [Features](#-key-features)
+- [Quick Start](#-quick-start)
+- [User Guide](#-user-guide)
+  - [1. Searching Airports](#1-searching-airports)
+  - [2. Setting Origin & Radius Controls](#2-setting-origin--radius-controls)
+  - [3. Minimizable Radar Sidebar](#3-minimizable-radar-sidebar)
+  - [4. Airport Details Modal & Popup](#4-airport-details-modal--popup)
+  - [5. Fuel Feeds & Data Source Sync](#5-fuel-feeds--data-source-sync)
+- [API Reference](#-api-reference)
+- [Project Architecture](#-project-architecture)
+- [Automated Testing](#-automated-testing)
+- [License](#-license)
 
 ---
 
-## 🚀 Quick Start & Execution
+## ⚡ Key Features
 
-### 1. Run the Local Web Server & AirNav API Proxy
+- **🎯 Radius Search & Distance Radar**: Instant radius scanning centered on any origin airport, configurable from 5 to 150+ miles with dynamic distance units (`mi`, `NM`, `km`).
+- **⛽ Real-Time FBO Retail Fuel Pricing**: Direct live AirNav scraping for 100LL (Self & Full-Serve), UL94, 100UL, 100R, Mogas, SAF, and Jet-A.
+- **📡 Master Authoritative Dataset**: Integrated with OurAirports CSV baseline (`airports.csv`, `airport-frequencies.csv`, `runways.csv`) covering 5,000+ US public airports.
+- **⚡ Ultra-Fast Memory Footprint**: Pre-encoded byte catalog (`airports_summary.json`) streams in 8ms with < 60MB browser V8 memory footprint.
+- **📐 Interactive Leaflet Map**: Multi-layer basemap support, distance vector line HUD, interactive circle radar, and unblocked Leaflet controls.
+- **📊 Collapsible Sidebar**: Minimizable and expandable radar list header with clear map clearance.
+
+---
+
+## 🚀 Quick Start
+
+### 1. Requirements
+- Python 3.9 or higher
+- Bash shell (macOS / Linux / WSL)
+
+### 2. Start Local Server
+Run the included startup script:
 ```bash
-python3 server.py 8080
-```
-Then navigate to `http://localhost:8080/` in your browser.
-
-- **AirNav Health & Parse.bot Status**: `GET /api/airnav/health`
-- **AirNav Real-Time Price**: `GET /api/airnav?icao=KSQL` (or with API key: `GET /api/airnav?icao=KSQL&parsebot_api_key=pb_live_...`)
-- **AirNav Radius Batch Sync**: `POST /api/airnav/sync` (payload: `{"icaos": ["KSQL", "KPAO"], "parsebot_api_key": "pb_live_..."}`)
-
-### 2. Parse.bot Managed Scraper Integration
-AeroFuel IQ integrates with [Parse.bot AirNav API](https://parse.bot/marketplace/208de514-ca12-4c51-923b-18380d9c6978/airnav-com-api) for high-speed cloud ingestion of retail FBO rates (100LL SS/FS, UL94, 100UL, 100R, Mogas, SAF, Jet-A).
-- Configure via `PARSEBOT_API_KEY` environment variable or directly in the **⚡ Sync Prices** UI modal.
-- Automatic fallback to the built-in direct HTML scraper if no key is provided or if Parse.bot is unavailable.
-
-### 3. Run Automated Test Suite
-```bash
-python3 test_fuel_lookup.py
+./start_server.sh 8080
 ```
 
-### 4. Update Dataset / Ingest Live Prices from AirNav
-```bash
-# Ingest live AirNav prices for specific airports (optionally via Parse.bot):
-python3 fetch_fuel_data.py --source airnav --airports KSQL,KPAO,KHAF,KCVH --parsebot-api-key pb_live_...
+The server will perform environment checks, verify data files, and launch the application:
+```text
+======================================================================
+ 🛩️  AeroFuel IQ Radar v2.5.4 - Aviation Fuel Operations Dashboard
+======================================================================
+🏷️  Radar Version       : v2.5.4
+🐍 Python Environment   : Python 3.14.3
+----------------------------------------------------------------------
+📂 Authoritative Data Files:
+   • airports.csv           : Present (~85940 rows)
+   • airport-frequencies.csv: Present (~30341 rows)
+   • runways.csv            : Present (~48188 rows)
+   • airports_summary.json  : Ready (2.1M fast catalog)
+----------------------------------------------------------------------
+🚀 Starting AeroFuel IQ Radar Server v2.5.4 on port 8080...
+🌐 Dashboard Web UI       : http://localhost:8080
+📡 Server Health Endpoint : http://localhost:8080/api/health
+```
 
-# Rebuild full 16,000+ airport baseline catalog:
-python3 fetch_fuel_data.py --build
+Open **`http://localhost:8080`** in your browser.
+
+---
+
+## 📖 User Guide
+
+### 1. Searching Airports
+- Type any airport **ICAO** (e.g. `KSQL`, `KBOI`), **FAA** (e.g. `SQL`, `E16`), city name, or airport title into the top search bar.
+- Instant search suggestions display city, state, and lowest fuel quote.
+- Select an airport to center the map and view its detail modal.
+
+### 2. Setting Origin & Radius Controls
+- Click **"Set as Radar Center"** in any airport popup or detail view.
+- Adjust the **Radar Radius** slider (e.g., 25 mi, 50 mi, 75 mi).
+- Toggle distance units between **Statute Miles (`mi`)**, **Nautical Miles (`NM`)**, and **Kilometers (`km`)**.
+- The map draws an interactive radar ring and distance vector lines pointing to nearby airports.
+
+### 3. Minimizable Radar Sidebar
+- Located on the left side of the dashboard.
+- Lists all candidate airports within your current radar radius sorted by lowest fuel price or distance.
+- Click the **Minimize/Expand Toggle (`▼`)** in the sidebar header to collapse the list into a compact header bar when you need full map visibility.
+
+### 4. Airport Details Modal & Popup
+Clicking an airport marker or list item opens the detail view showing:
+- **Runway Dimensions & Surface**: e.g., `12/30: 2,600 ft (Asphalt)`.
+- **Radio Frequencies**: Tower, CTAF, UNICOM, Ground, ATIS frequencies.
+- **FBO Fuel Breakdown**: Full breakdown of all FBO operators, phone numbers, notes, and individual fuel grade prices.
+- **"Refresh Live" Button**: Scrapes fresh live rates from AirNav on demand.
+
+### 5. Fuel Feeds & Data Source Sync
+Click **⚡ Sync Prices** in the header to open the Data Source Sync modal:
+- **🌐 OurAirports Master Directory**: Updates baseline `airports.csv`, `airport-frequencies.csv`, and `runways.csv` from OurAirports.com.
+- **📡 AirNav Live Sync**: Batch fetches live retail fuel quotes for airports in your active search radius.
+
+---
+
+## 🔌 API Reference
+
+| Endpoint | Method | Description |
+| :--- | :--- | :--- |
+| `/api/airports` | `GET` | Streams the compact nationwide catalog summary (`airports_summary.json`). |
+| `/api/airport/<ICAO>` | `GET` | Retrieves full details (runways, frequencies, FBO prices) for a single airport. |
+| `/api/airnav?icao=<ICAO>` | `GET` | Fetches live AirNav fuel pricing and regional survey data for an ICAO. |
+| `/api/airnav/sync` | `POST` | Triggers batch live fuel synchronization for specified airport ICAOs. |
+| `/api/health` | `GET` | Returns server health status and version metadata. |
+
+---
+
+## 🏗️ Project Architecture
+
+```
+aerofuel_iq/
+├── index.html                    # Main HTML single-page dashboard
+├── css/
+│   └── styles.css                # Dark-mode responsive HUD styles
+├── js/
+│   └── app.js                    # Modular Leaflet map, radar engine, and state logic
+├── server/
+│   ├── server.py                 # Fast HTTP server & REST API proxy
+│   ├── airnav_client.py          # AirNav HTML parser & multi-tier cache
+│   ├── build_airport_database.py # OurAirports CSV compiler & catalog generator
+│   └── fetch_fuel_data.py        # Data ingestion and sync CLI
+├── data/
+│   ├── airports.csv              # Authoritative airport locations
+│   ├── airport-frequencies.csv   # Communication frequencies
+│   ├── runways.csv               # Runway dimensions and surface types
+│   └── airports_summary.json     # Pre-encoded fast catalog feed (2.1MB)
+├── tests/
+│   └── test_fuel_lookup.py       # Automated unit test suite (216 tests)
+├── start_server.sh               # Executable startup script
+└── README.md                     # Documentation
 ```
 
 ---
 
-## 🧭 Keyboard & Mouse Shortcuts
+## 🧪 Automated Testing
 
-- **Mouse Move**: Move the radar search circle across the map.
-- **Click Map**: Lock / pin the search circle at the clicked location (or click again to unlock).
-- **Spacebar**: Toggle lock/unlock position.
-- **Scroll / Pinch**: Zoom in and out of the map.
+AeroFuel IQ includes a comprehensive 216-test suite covering HTML parsing, OurAirports CSV compilation, spatial calculations, caching, and REST endpoints.
+
+Run the test suite via:
+```bash
+python3 -m unittest discover -s tests
+```
+
+---
+
+## 📜 License
+
+This project is open source and available under the [MIT License](LICENSE).

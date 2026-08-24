@@ -474,10 +474,10 @@ def print_stats(data):
 
 
 def sync_airnav_prices(
-    target_icaos=None, delay=0.5, dry_run=False, parsebot_api_key=None
+    target_icaos=None, delay=0.5, dry_run=False
 ):
     """
-    Scrapes live fuel rates from AirNav / Parse.bot for specified or top GA airports
+    Scrapes live fuel rates from AirNav for specified or top GA airports
     and updates individual cache files in .airnav_cache/.
     """
     data = build_dataset()
@@ -489,7 +489,7 @@ def sync_airnav_prices(
     if not target_icaos:
         target_icaos = DEFAULT_SYNC_AIRPORTS
 
-    client = AirNavClient(request_delay=delay, parsebot_api_key=parsebot_api_key)
+    client = AirNavClient(request_delay=delay)
     print(f"📡 Fetching live AirNav prices for {len(target_icaos)} airport(s)...")
 
     updated_count = 0
@@ -498,7 +498,7 @@ def sync_airnav_prices(
         try:
             print(f"  -> Scraping AirNav for {clean_icao}...")
             res = client.get_airport_fuel(
-                clean_icao, force_refresh=True, parsebot_api_key=parsebot_api_key
+                clean_icao, force_refresh=True
             )
             target_apt = apt_map.get(clean_icao)
             if res and res.get("fbos"):
@@ -555,12 +555,6 @@ if __name__ == "__main__":
         help="Delay in seconds between consecutive AirNav requests (default: 0.5s)",
     )
     parser.add_argument(
-        "--parsebot-api-key",
-        type=str,
-        default=None,
-        help="Parse.bot AirNav API Key (optional)",
-    )
-    parser.add_argument(
         "--dry-run", action="store_true", help="Fetch prices without writing to disk"
     )
     parser.add_argument(
@@ -581,7 +575,6 @@ if __name__ == "__main__":
             target_icaos=target_list,
             delay=args.delay,
             dry_run=args.dry_run,
-            parsebot_api_key=args.parsebot_api_key,
         )
     else:
         data = build_dataset()

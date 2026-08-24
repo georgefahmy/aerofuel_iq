@@ -28,10 +28,6 @@ DEFAULT_USER_AGENT = (
 DEFAULT_CACHE_TTL = 3600  # 1 hour
 DEFAULT_REQUEST_DELAY = 1.0  # 1 second between requests
 
-PARSEBOT_AIRNAV_BOT_ID = "208de514-ca12-4c51-923b-18380d9c6978"
-PARSEBOT_API_ENDPOINT = f"https://api.parse.bot/v1/bots/{PARSEBOT_AIRNAV_BOT_ID}/run"
-PARSEBOT_MARKETPLACE_URL = f"https://parse.bot/marketplace/{PARSEBOT_AIRNAV_BOT_ID}/airnav-com-api"
-
 NON_FBO_SLUGS = {
     'update-fuel', 'reportlinks', 'comment', 'link', 'subscribe',
     'ratings', 'submitphoto', 'comments', 'weather', 'charts',
@@ -327,13 +323,11 @@ class AirNavClient:
     - Polite rate throttling between sequential requests
     """
 
-    def __init__(self, cache_dir=None, cache_ttl=DEFAULT_CACHE_TTL, request_delay=DEFAULT_REQUEST_DELAY, user_agent=DEFAULT_USER_AGENT, parsebot_api_key=None, parsebot_endpoint=None):
+    def __init__(self, cache_dir=None, cache_ttl=DEFAULT_CACHE_TTL, request_delay=DEFAULT_REQUEST_DELAY, user_agent=DEFAULT_USER_AGENT):
         self.base_url = "https://www.airnav.com"
         self.cache_ttl = cache_ttl
         self.request_delay = request_delay
         self.user_agent = user_agent
-        self.parsebot_api_key = parsebot_api_key or os.environ.get("PARSEBOT_API_KEY")
-        self.parsebot_endpoint = parsebot_endpoint or PARSEBOT_API_ENDPOINT
         self.last_request_time = 0.0
 
         if cache_dir is None:
@@ -968,256 +962,11 @@ class AirNavClient:
             return fuels, fbo
         return {}, None
 
-    def _fetch_from_parsebot(self, icao, api_key=None):
-        """
-        Fetch structured airport fuel and FBO data from Parse.bot AirNav API.
-        Endpoint: https://api.parse.bot/v1/bots/208de514-ca12-4c51-923b-18380d9c6978/run
-        """
-        effective_key = api_key or self.parsebot_api_key or os.environ.get("PARSEBOT_API_KEY")
-        if not effective_key:
-            raise ValueError("Parse.bot API key not provided")
-
-        clean_ident = icao.strip().upper()
-        payload = json.dumps({
-            "url": f"https://www.airnav.com/airport/{clean_ident}",
-            "icao": clean_ident
-        }).encode("utf-8")
-
-        req = urllib.request.Request(
-            self.parsebot_endpoint,
-            data=payload,
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {effective_key}",
-                "X-API-Key": effective_key,
-                "User-Agent": self.user_agent
-            },
-            method="POST"
-        )
-
-        self._throttle()
-
-        try:
-            with _urlopen_with_ssl_fallback(req, timeout=15) as response:
-                raw_bytes = response.read()
-                resp_data = json.loads(raw_bytes.decode("utf-8"))
-                if isinstance(resp_data, dict):
-                    if resp_data.get("status") == "error" or resp_data.get("error") or resp_data.get("success") is False:
-                        err_msg = resp_data.get("error") or resp_data.get("message") or "Parse.bot returned error status"
-                        raise RuntimeError(f"Parse.bot API error: {err_msg}")
-                return self._normalize_parsebot_data(resp_data, clean_ident)
-        except Exception as e:
-            raise RuntimeError(f"Parse.bot API request failed for {clean_ident}: {e}") from e
-
-    def _normalize_parsebot_data(self, raw_data, icao):
-        """
-        Normalize arbitrary Parse.bot JSON formats into the standard AeroFuel IQ schema:
-        - icao, name, ctaf_freq, unicom_freq
-        - fbos: [ { name, phone, notes, fuels: { key: { price, type, service, label } } } ]
-        - best_price, primary_fuel, fuels_available, last_updated, source
-        """
-        if not raw_data:
-            return None
-
-        clean_icao = icao.strip().upper() if icao else "UNKNOWN"
-        root = raw_data
-
-        # Recursively unwrap nested wrapper containers like 'data', 'result', 'response', 'output', 'item', 'results', 'payload', 'body'
-        while isinstance(root, dict):
-            unwrapped = False
-            for wrap_key in ('data', 'result', 'response', 'output', 'item', 'results', 'payload', 'body'):
-                if wrap_key in root and isinstance(root[wrap_key], (dict, list)):
-                    if not any(k in root for k in ('fbos', 'fbo_list', 'providers', 'vendors', 'businesses')) or wrap_key in ('data', 'result', 'response', 'output', 'payload'):
-                        if wrap_key in ('fbos', 'fbo_list', 'providers', 'vendors', 'businesses'):
-                            break
-                        root = root[wrap_key]
-                        unwrapped = True
-                        break
-            if not unwrapped:
-                break
-
-        if isinstance(root, list) and len(root) == 1 and isinstance(root[0], dict) and any(k in root[0] for k in ('fbos', 'providers', 'icao', 'ident', 'airport')):
-            root = root[0]
-
-        # Airport Metadata
-        apt_name = ""
-        ctaf_freq = None
-        unicom_freq = None
-
-        if isinstance(root, dict):
-            cand_airport = root.get("airport")
-            cand_short_ident = cand_airport if (isinstance(cand_airport, str) and len(cand_airport) <= 5 and " " not in cand_airport) else None
-            clean_icao = str(root.get("icao") or root.get("ident") or root.get("airport_code") or root.get("airport_icao") or cand_short_ident or clean_icao).upper()
-            apt_name = clean_text(root.get("name") or root.get("airport_name") or (cand_airport if cand_airport != clean_icao else "") or "")
-
-            raw_ctaf = root.get("ctaf_freq") or root.get("ctaf") or root.get("ctaf_frequency")
-            if raw_ctaf is not None:
-                try:
-                    m = re.search(r'([1-9]\d{2}(?:\.\d{1,3})?)', str(raw_ctaf))
-                    if m:
-                        ctaf_freq = float(m.group(1))
-                except Exception:
-                    pass
-
-            raw_unicom = root.get("unicom_freq") or root.get("unicom") or root.get("unicom_frequency")
-            if raw_unicom is not None:
-                try:
-                    m = re.search(r'([1-9]\d{2}(?:\.\d{1,3})?)', str(raw_unicom))
-                    if m:
-                        unicom_freq = float(m.group(1))
-                except Exception:
-                    pass
-
-        # Extract FBO list
-        raw_fbos = []
-        if isinstance(root, list):
-            raw_fbos = root
-        elif isinstance(root, dict):
-            for fbo_key in ('fbos', 'fbo_list', 'providers', 'vendors', 'businesses', 'items'):
-                if fbo_key in root and isinstance(root[fbo_key], list):
-                    raw_fbos = root[fbo_key]
-                    break
-            if not raw_fbos and any(k in root for k in ('fuels', 'rates', 'prices', 'fuel_prices', '100LL', '100ll', 'Jet-A', 'jeta')):
-                raw_fbos = [root]
-
-        fbos = []
-        piston_prices = []
-        fuels_available_set = set()
-
-        for raw_fbo in raw_fbos:
-            if not isinstance(raw_fbo, dict):
-                continue
-
-            fbo_name = clean_text(
-                raw_fbo.get("name") or
-                raw_fbo.get("fbo_name") or
-                raw_fbo.get("title") or
-                raw_fbo.get("provider") or
-                raw_fbo.get("business_name") or
-                "Airport Fuel Facility"
-            )
-            phone = clean_text(raw_fbo.get("phone") or raw_fbo.get("telephone") or raw_fbo.get("contact") or "N/A")
-            notes = clean_text(
-                raw_fbo.get("notes") or
-                raw_fbo.get("info") or
-                raw_fbo.get("description") or
-                raw_fbo.get("brand") or
-                "Parse.bot AirNav Scraper Feed"
-            )
-
-            fuels_dict = {}
-
-            # Case A: nested 'fuels', 'rates', 'prices', 'fuel_prices'
-            fuels_container = (
-                raw_fbo.get("fuels") or
-                raw_fbo.get("rates") or
-                raw_fbo.get("prices") or
-                raw_fbo.get("fuel_prices")
-            )
-
-            if isinstance(fuels_container, dict):
-                for f_key, f_val in fuels_container.items():
-                    self._ingest_parsebot_fuel_entry(fuels_dict, f_key, f_val)
-            elif isinstance(fuels_container, list):
-                for item in fuels_container:
-                    if isinstance(item, dict):
-                        f_type_cand = item.get("fuel") or item.get("fuel_type") or item.get("type") or item.get("grade") or item.get("name")
-                        f_svc_cand = item.get("service") or item.get("service_type") or item.get("service_mode")
-                        f_price_cand = item.get("price") or item.get("rate") or item.get("cost") or item.get("amount") or item.get("value")
-
-                        f_type = normalize_fuel_type(f_type_cand)
-                        price_val = parse_price_val(f_price_cand)
-                        if f_type and price_val:
-                            svc = normalize_service_type(f_svc_cand, default="Full-Serve" if f_type in ("Jet-A", "SAF") else "Self-Serve")
-                            self._add_fuel_entry(fuels_dict, f_type, svc, price_val)
-
-            # Case B: fuels directly in raw_fbo keys (e.g. 100LL_SS: 6.15, UL94_FS: 6.45, jet_a: 7.20)
-            for f_key, f_val in raw_fbo.items():
-                if f_key.lower() in ('name', 'fbo_name', 'title', 'phone', 'telephone', 'notes', 'info', 'description', 'brand', 'id', 'icao', 'ident', 'url', 'fuels', 'prices', 'rates', 'fuel_prices'):
-                    continue
-                self._ingest_parsebot_fuel_entry(fuels_dict, f_key, f_val)
-
-            if fuels_dict or (fbo_name and fbo_name != "Airport Fuel Facility"):
-                fbos.append({
-                    "name": fbo_name,
-                    "phone": phone,
-                    "notes": notes,
-                    "fuels": fuels_dict
-                })
-                for f_k, f_d in fuels_dict.items():
-                    if f_d.get("type") not in ("Jet-A", "SAF") and f_d.get("price"):
-                        piston_prices.append(f_d["price"])
-                        fuels_available_set.add(f_d["type"])
-
-        best_price = min(piston_prices) if piston_prices else None
-        primary_fuel = "100LL" if "100LL" in fuels_available_set else (
-            next(iter(fuels_available_set)) if fuels_available_set else "None"
-        )
-
-        return {
-            "icao": clean_icao,
-            "name": apt_name,
-            "ctaf_freq": ctaf_freq,
-            "unicom_freq": unicom_freq,
-            "fbos": fbos,
-            "best_price": round(best_price, 2) if best_price else None,
-            "primary_fuel": primary_fuel,
-            "fuels_available": sorted(list(fuels_available_set)),
-            "last_updated": time.strftime("%Y-%m-%d"),
-            "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            "source": "Parse.bot AirNav API"
-        }
-
-    def _ingest_parsebot_fuel_entry(self, fuels_dict, f_key, f_val):
-        """Helper to process a key/val pair from Parse.bot fuel dictionary."""
-        if f_val is None:
-            return
-
-        # If f_val is a dict
-        if isinstance(f_val, dict):
-            if any(k in f_val for k in ("price", "rate", "cost", "amount", "value")):
-                raw_p = f_val.get("price") or f_val.get("rate") or f_val.get("cost") or f_val.get("amount") or f_val.get("value")
-                price_val = parse_price_val(raw_p)
-                f_type = normalize_fuel_type(f_val.get("type") or f_val.get("fuel") or f_val.get("fuel_type") or f_val.get("grade") or f_key)
-                svc_cand = f_val.get("service") or f_val.get("service_type") or f_val.get("service_mode")
-                if not svc_cand and ("_fs" in str(f_key).lower() or "full" in str(f_key).lower() or str(f_key).lower().endswith("fs")):
-                    svc_cand = "Full-Serve"
-                elif not svc_cand and ("_ss" in str(f_key).lower() or "self" in str(f_key).lower() or str(f_key).lower().endswith("ss")):
-                    svc_cand = "Self-Serve"
-                svc = normalize_service_type(svc_cand, default="Full-Serve" if f_type in ("Jet-A", "SAF") else "Self-Serve")
-                if f_type and price_val:
-                    self._add_fuel_entry(fuels_dict, f_type, svc, price_val)
-            else:
-                # Sub-dict mapping service names to prices: {"self_serve": 6.15, "full_serve": 6.85}
-                f_type = normalize_fuel_type(f_key)
-                if f_type:
-                    for sub_svc, sub_p in f_val.items():
-                        price_val = parse_price_val(sub_p)
-                        if price_val:
-                            svc = normalize_service_type(sub_svc, default="Full-Serve" if f_type in ("Jet-A", "SAF") else "Self-Serve")
-                            self._add_fuel_entry(fuels_dict, f_type, svc, price_val)
-            return
-
-        # If f_val is numeric or price string: 6.15 or "$6.15"
-        f_type = normalize_fuel_type(f_key)
-        price_val = parse_price_val(f_val)
-        if f_type and price_val:
-            key_low = str(f_key).lower()
-            if "_fs" in key_low or "full" in key_low or key_low.endswith("fs"):
-                svc = "Full-Serve"
-            elif "_ss" in key_low or "self" in key_low or key_low.endswith("ss"):
-                svc = "Self-Serve"
-            else:
-                svc = "Full-Serve" if f_type in ("Jet-A", "SAF") else "Self-Serve"
-            self._add_fuel_entry(fuels_dict, f_type, svc, price_val)
-
-    def get_airport_fuel(self, icao, force_refresh=False, parsebot_api_key=None):
+    def get_airport_fuel(self, icao, force_refresh=False):
         """
         Fetch real-time fuel data for an airport ICAO.
         Uses cache unless expired or force_refresh is True.
-        Uses the authoritative Regional Fuel Survey as the primary source for fuel pricing and FBOs,
-        and enriches with single airport page details (phone numbers, website links, notes).
-        Falls back to Parse.bot or direct single-airport scraper if regional survey is unavailable.
+        Uses the direct AirNav single-airport HTML scraper.
         """
         clean_icao = icao.strip().upper()
         if not force_refresh:
@@ -1226,20 +975,7 @@ class AirNavClient:
                 cached["from_cache"] = True
                 return cached
 
-        effective_key = parsebot_api_key or self.parsebot_api_key or os.environ.get("PARSEBOT_API_KEY")
-
-        # 1. Try Parse.bot AirNav API if API key is provided
-        if effective_key:
-            try:
-                parsed = self._fetch_from_parsebot(clean_icao, api_key=effective_key)
-                if parsed and (parsed.get("fbos") or parsed.get("name")):
-                    parsed["from_cache"] = False
-                    self.save_to_cache(clean_icao, parsed)
-                    return parsed
-            except Exception as err:
-                print(f"Notice: Parse.bot AirNav API call for {clean_icao} failed ({err}); falling back to direct HTML scraper.", file=sys.stderr)
-
-        # 2. Direct AirNav single-airport HTML scraper
+        # Direct AirNav single-airport HTML scraper
         try:
             html_content = self.fetch_airport_html(clean_icao)
             parsed = self.parse_airport_fuel(html_content, icao=clean_icao)
@@ -1259,9 +995,9 @@ class AirNavClient:
         return None
 
     # Alias fetch_airport_fuel to get_airport_fuel for consistent API parity
-    def fetch_airport_fuel(self, icao, force_refresh=False, parsebot_api_key=None):
+    def fetch_airport_fuel(self, icao, force_refresh=False):
         """Alias for get_airport_fuel to query single-airport fuel prices directly."""
-        return self.get_airport_fuel(icao, force_refresh=force_refresh, parsebot_api_key=parsebot_api_key)
+        return self.get_airport_fuel(icao, force_refresh=force_refresh)
 
     def fetch_local_fuel_html(self, airport_code):
         """
@@ -1988,7 +1724,7 @@ class AirNavClient:
 
         return airports_dict
 
-    def fetch_local_fuel_prices(self, airport_code, force_refresh=False, use_cache=True, parsebot_api_key=None):
+    def fetch_local_fuel_prices(self, airport_code, force_refresh=False, use_cache=True):
         """
         Fetch fuel pricing for the given airport and all airports within its local search radius
         using the AirNav local fuel page (https://www.airnav.com/fuel/local.html?s={airport_code}&submit=true).
@@ -2030,7 +1766,7 @@ class AirNavClient:
 
             # Fallback to single airport get_airport_fuel
             try:
-                single = self.get_airport_fuel(clean_ident, force_refresh=force_refresh, parsebot_api_key=parsebot_api_key)
+                single = self.get_airport_fuel(clean_ident, force_refresh=force_refresh)
                 if single:
                     now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
                     return {
@@ -2051,7 +1787,7 @@ class AirNavClient:
             raise
 
         try:
-            single = self.get_airport_fuel(clean_ident, force_refresh=force_refresh, parsebot_api_key=parsebot_api_key)
+            single = self.get_airport_fuel(clean_ident, force_refresh=force_refresh)
             if single:
                 now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
                 return {
@@ -2072,7 +1808,7 @@ class AirNavClient:
 
         return None
 
-    def batch_get_fuel(self, icaos, delay=None, force_refresh=False, parsebot_api_key=None):
+    def batch_get_fuel(self, icaos, delay=None, force_refresh=False):
         """
         Fetch fuel data for multiple ICAOs in sequential batches with polite throttling.
         """
@@ -2083,7 +1819,7 @@ class AirNavClient:
         results = {}
         for icao in icaos:
             try:
-                data = self.get_airport_fuel(icao, force_refresh=force_refresh, parsebot_api_key=parsebot_api_key)
+                data = self.get_airport_fuel(icao, force_refresh=force_refresh)
                 if data:
                     results[icao.upper()] = data
             except Exception as e:
@@ -2105,21 +1841,20 @@ class AirNavClient:
 # CLI Interface for testing / manual querying
 if __name__ == "__main__":
     import argparse
-    parser = argparse.ArgumentParser(description="AirNav & Parse.bot Aviation Fuel Client")
+    parser = argparse.ArgumentParser(description="AirNav Aviation Fuel Scraper Client")
     parser.add_argument("icaos", nargs="+", help="One or more airport ICAO codes (e.g. KSQL KPAO KHAF)")
     parser.add_argument("--local", action="store_true", help="Fetch all fuel prices within 45-mile radius (fuel/local.html)")
-    parser.add_argument("--api-key", dest="api_key", default=None, help="Parse.bot AirNav API Key (optional)")
     parser.add_argument("--no-cache", dest="force_refresh", action="store_true", help="Bypass local cache")
     args = parser.parse_args()
 
-    client = AirNavClient(parsebot_api_key=args.api_key)
+    client = AirNavClient()
     print(f"📡 Querying fuel data for {len(args.icaos)} airport(s)...")
     for ident in args.icaos:
         try:
             if args.local:
                 res = client.fetch_local_fuel_prices(ident, force_refresh=args.force_refresh)
             else:
-                res = client.get_airport_fuel(ident, force_refresh=args.force_refresh, parsebot_api_key=args.api_key)
+                res = client.get_airport_fuel(ident, force_refresh=args.force_refresh)
             print(json.dumps(res, indent=2))
         except Exception as err:
             print(f"❌ Error fetching {ident}: {err}", file=sys.stderr)
