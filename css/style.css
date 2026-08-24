@@ -865,22 +865,22 @@ html, body {
   color: #fbbf24;
 }
 
-/* Tier 5: Expensive / Premium (80%-100%) - Crimson / Red */
+/* Tier 5: Expensive / Premium (80%-100%) - Magenta / Fuchsia Pink */
 .tier-exp .fuel-price-badge,
 .fuel-price-badge.tier-exp,
 .tier-exp .fuel-price-badge.has-fuel-price,
 .airport-marker-container.tier-exp.has-fuel-price .fuel-price-badge,
 .tier-expensive .fuel-price-badge,
 .fuel-price-badge.tier-expensive {
-  border: 2px solid #ef4444;
-  background: rgba(69, 10, 10, 0.92);
-  box-shadow: 0 0 10px rgba(239, 68, 68, 0.45), 0 2px 6px rgba(0, 0, 0, 0.6);
+  border: 2px solid #ec4899;
+  background: rgba(80, 7, 36, 0.92);
+  box-shadow: 0 0 10px rgba(236, 72, 153, 0.50), 0 2px 6px rgba(0, 0, 0, 0.6);
 }
 .tier-exp .badge-price,
 .fuel-price-badge.tier-exp .badge-price,
 .tier-expensive .badge-price,
 .fuel-price-badge.tier-expensive .badge-price {
-  color: #f87171;
+  color: #f472b6;
 }
 
 /* Badges WITHOUT Fuel Prices: Muted, Neutral Dark/Gray Border */
@@ -1008,8 +1008,8 @@ html, body {
 
 .airport-marker-container.in-radius.tier-exp .marker-dot,
 .airport-marker-container.in-radius.tier-expensive .marker-dot {
-  background: #ef4444;
-  box-shadow: 0 0 6px rgba(239, 68, 68, 0.8);
+  background: #ec4899;
+  box-shadow: 0 0 6px rgba(236, 72, 153, 0.85);
 }
 
 .airport-marker-container.in-radius.tier-ident .marker-dot,
@@ -1841,7 +1841,7 @@ html, body {
 
 .radar-airport-card.tier-exp .card-price,
 .radar-airport-card.tier-expensive .card-price {
-  color: #f87171;
+  color: #f472b6;
 }
 
 .is-lowest-card .card-price {

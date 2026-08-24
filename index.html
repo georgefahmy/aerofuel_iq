@@ -24,7 +24,7 @@
       <div class="brand-section">
         <span class="brand-logo">✈️</span>
         <div class="brand-text">
-          <h1>AeroFuel IQ <span class="brand-badge">Radar v2.5.11</span></h1>
+          <h1>AeroFuel IQ <span class="brand-badge">Radar v2.5.16</span></h1>
         </div>
       </div>
 
@@ -237,16 +237,23 @@
             </div>
           </div>
           <div class="legend-tier-row tier-exp" data-tier="exp" title="Top 20% highest prices in network">
-            <div class="legend-color-dot" style="background: #ef4444; border-color: #f87171; box-shadow: 0 0 8px rgba(239, 68, 68, 0.7);"></div>
+            <div class="legend-color-dot" style="background: #ec4899; border-color: #f472b6; box-shadow: 0 0 8px rgba(236, 72, 153, 0.75);"></div>
             <div class="legend-tier-info">
               <span class="legend-tier-name">Expensive <span class="legend-tier-sub">Premium</span></span>
               <span class="legend-tier-val" id="legend-range-exp">> $7.00</span>
             </div>
           </div>
-          <div class="legend-tier-row tier-unpriced" data-tier="unpriced" title="Airports without live fuel reports">
+          <div class="legend-tier-row tier-no-fuel" data-tier="no-fuel" title="Airports checked on AirNav with no commercial fuel reported">
+            <div class="legend-color-dot" style="background: #475569; border-color: #f43f5e; box-shadow: 0 0 6px rgba(244, 63, 94, 0.6);"></div>
+            <div class="legend-tier-info">
+              <span class="legend-tier-name">No Fuel <span class="legend-tier-sub">Confirmed</span></span>
+              <span class="legend-tier-val" style="color: #f43f5e; font-size: 0.62rem;">No Avgas</span>
+            </div>
+          </div>
+          <div class="legend-tier-row tier-unpriced" data-tier="unpriced" title="Airports not yet searched for live fuel prices">
             <div class="legend-color-dot" style="background: #64748b; border-color: #94a3b8;"></div>
             <div class="legend-tier-info">
-              <span class="legend-tier-name">Unpriced <span class="legend-tier-sub">Unfetched</span></span>
+              <span class="legend-tier-name">Unsearched <span class="legend-tier-sub">On-Demand</span></span>
               <span class="legend-tier-val legend-unpriced-val">Click to fetch</span>
             </div>
           </div>

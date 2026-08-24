@@ -38,7 +38,7 @@ DIRECTORY = PROJECT_ROOT
 # Global AirNav client instance
 airnav = AirNavClient(
     cache_dir=os.path.join(PROJECT_ROOT, ".airnav_cache"),
-    cache_ttl=3600,
+    cache_ttl=259200,  # 3 days (3 * 24 * 3600 seconds)
     request_delay=1.0,
 )
 
@@ -90,7 +90,7 @@ def load_catalog(directory=DATA_DIR, force_reload=False):
     now_human = time.strftime("%b %d, %Y %I:%M %p UTC", time.gmtime())
 
     _catalog_cache = {
-        "version": "2.5.11",
+        "version": "2.5.16",
         "last_synced": now_iso,
         "last_synced_human": now_human,
         "source": "https://ourairports.com/data/",
@@ -504,7 +504,7 @@ class AeroFuelHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                 {
                     "status": "ok",
                     "service": "AeroFuel IQ Radar Server",
-                    "version": "2.5.11",
+                    "version": "2.5.16",
                 },
             )
             return

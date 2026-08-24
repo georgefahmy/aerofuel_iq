@@ -572,10 +572,10 @@ class TestAeroFuelCore(unittest.TestCase):
         # Ensure layer point coordinate projection is used for canvas dots
         self.assertIn("map.latLngToLayerPoint([apt.lat, apt.lon])", app_content)
 
-        # Ensure move, drag, and zoom events all trigger canvas redraw
-        self.assertIn("map.on('move', redrawAirportCanvas);", app_content)
-        self.assertIn("map.on('drag', redrawAirportCanvas);", app_content)
-        self.assertIn("map.on('zoom', redrawAirportCanvas);", app_content)
+        # Ensure move, drag, and zoomanim events trigger hardware-accelerated transforms and RAF scheduled redraws
+        self.assertIn("map.on('move', scheduleRedraw);", app_content)
+        self.assertIn("map.on('drag', scheduleRedraw);", app_content)
+        self.assertIn("map.on('zoomanim', (e) => {", app_content)
 
         # Verify pointer-events and z-index on canvas element (must be > 400 to sit above Leaflet map tiles)
         self.assertIn("airportCanvasEl.style.position = 'absolute';", app_content)
@@ -2668,7 +2668,7 @@ class TestSmoothZoomAndTriUnitScale(unittest.TestCase):
         app_content = get_all_frontend_js_content()
 
         self.assertIn("this._buildDom();\n      this._update();", app_content)
-        self.assertIn("map.on('zoomanim', redrawAirportCanvas);", app_content)
+        self.assertIn("map.on('zoomanim', (e) => {", app_content)
 
 
 class TestMarkerHitTestingAndDomListeners(unittest.TestCase):
@@ -5456,7 +5456,7 @@ class TestAeroFuelTiersAndLegend(unittest.TestCase):
         elif price <= p80:
             return "tier-high", "#f59e0b", True
         else:
-            return "tier-exp", "#ef4444", True
+            return "tier-exp", "#ec4899", True
 
     def format_legend_range(self, low, high):
         """Simulate formatLegendRange from app.js."""
@@ -5533,7 +5533,7 @@ class TestAeroFuelTiersAndLegend(unittest.TestCase):
         # Tier 5: Expensive / Premium (> p80)
         tier, color, has_halo = self.classify_price_tier(8.40, p20, p40, p60, p80)
         self.assertEqual(tier, "tier-exp")
-        self.assertEqual(color, "#ef4444")
+        self.assertEqual(color, "#ec4899")
         self.assertTrue(has_halo)
 
         # Unpriced
@@ -5550,7 +5550,7 @@ class TestAeroFuelTiersAndLegend(unittest.TestCase):
             {"icao": "KBUDGET", "price": 5.50, "expected_color": "#06b6d4"}, # Cyan
             {"icao": "KMOD", "price": 6.10, "expected_color": "#38bdf8"},    # Sky blue
             {"icao": "KHIGH", "price": 6.80, "expected_color": "#f59e0b"},   # Amber
-            {"icao": "KEXP", "price": 7.95, "expected_color": "#ef4444"},    # Crimson
+            {"icao": "KEXP", "price": 7.95, "expected_color": "#ec4899"},    # Fuchsia Pink
         ]
         for item in mock_priced_airports:
             tier, color, has_halo = self.classify_price_tier(item["price"], p20, p40, p60, p80)

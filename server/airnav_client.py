@@ -25,7 +25,7 @@ DEFAULT_USER_AGENT = (
     "(AeroFuel-IQ/2.4; Aviation-Research-Tool)"
 )
 
-DEFAULT_CACHE_TTL = 3600  # 1 hour
+DEFAULT_CACHE_TTL = 259200  # 3 days (3 * 24 * 3600 seconds)
 DEFAULT_REQUEST_DELAY = 1.0  # 1 second between requests
 
 NON_FBO_SLUGS = {

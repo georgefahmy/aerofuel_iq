@@ -1,6 +1,6 @@
 # 🛩️ AeroFuel IQ — Aviation Fuel Radar & Operations Dashboard
 
-[![Radar Version](https://img.shields.io/badge/Radar-v2.5.11-sky_blue.svg)](file:///Users/GFahmy/Documents/projects/aerofuel_iq/README.md)
+[![Radar Version](https://img.shields.io/badge/Radar-v2.5.16-sky_blue.svg)](file:///Users/GFahmy/Documents/projects/aerofuel_iq/README.md)
 [![Python Version](https://img.shields.io/badge/Python-3.9%2B-blue.svg)](file:///Users/GFahmy/Documents/projects/aerofuel_iq/server/server.py)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](file:///Users/GFahmy/Documents/projects/aerofuel_iq/LICENSE)
 

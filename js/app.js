@@ -1000,11 +1000,11 @@
         tierClass: 'tier-exp',
         label: 'Expensive',
         sublabel: 'Premium (80–100%)',
-        color: '#ef4444', // Crimson / Red
-        priceColor: '#f87171',
-        badgeBg: 'rgba(69, 10, 10, 0.92)',
-        badgeBorder: '#ef4444',
-        glow: 'rgba(239, 68, 68, 0.5)',
+        color: '#ec4899', // Vivid Magenta / Fuchsia Pink
+        priceColor: '#f472b6',
+        badgeBg: 'rgba(80, 7, 36, 0.92)',
+        badgeBorder: '#ec4899',
+        glow: 'rgba(236, 72, 153, 0.55)',
         alpha: 0.90
       };
     }
@@ -1184,10 +1184,48 @@
       wheelPxPerZoomLevel: 50,
       wheelDebounceTime: 0,
       zoomSnap: 0,
-      zoomDelta: 0.5
+      zoomDelta: 1.0,
+      zoomAnimation: false,
+      zoomAnimationThreshold: 8
     });
 
-    L.control.zoom({ position: 'topright' }).addTo(map);
+    // Custom zoom control that performs animated zoom transitions for + / - buttons
+    const customZoomControl = L.Control.extend({
+      options: { position: 'topright' },
+      onAdd: function (mapInstance) {
+        const container = L.DomUtil.create('div', 'leaflet-control-zoom leaflet-bar leaflet-control');
+        const zoomInBtn = L.DomUtil.create('a', 'leaflet-control-zoom-in', container);
+        zoomInBtn.href = '#';
+        zoomInBtn.title = 'Zoom in';
+        zoomInBtn.role = 'button';
+        zoomInBtn.ariaLabel = 'Zoom in';
+        zoomInBtn.innerHTML = '<span aria-hidden="true">+</span>';
+
+        const zoomOutBtn = L.DomUtil.create('a', 'leaflet-control-zoom-out', container);
+        zoomOutBtn.href = '#';
+        zoomOutBtn.title = 'Zoom out';
+        zoomOutBtn.role = 'button';
+        zoomOutBtn.ariaLabel = 'Zoom out';
+        zoomOutBtn.innerHTML = '<span aria-hidden="true">&#x2212;</span>';
+
+        L.DomEvent.disableClickPropagation(container);
+        L.DomEvent.disableScrollPropagation(container);
+
+        L.DomEvent.on(zoomInBtn, 'click', function (e) {
+          L.DomEvent.preventDefault(e);
+          mapInstance.zoomIn(mapInstance.options.zoomDelta || 1, { animate: true });
+        });
+
+        L.DomEvent.on(zoomOutBtn, 'click', function (e) {
+          L.DomEvent.preventDefault(e);
+          mapInstance.zoomOut(mapInstance.options.zoomDelta || 1, { animate: true });
+        });
+
+        return container;
+      }
+    });
+
+    new customZoomControl().addTo(map);
 
     // Tri-unit Map Scale Control in bottom-left (Statute Miles, Nautical Miles, Kilometers)
     const aeroScaleControl = L.control.aeroScale({
@@ -1299,9 +1337,11 @@
   }
 
   // --- Canvas Background Layer for Airport Dots (Zero DOM Bloat) ---
+  let canvasBounds = null;
+
   function initAirportCanvas() {
     if (airportCanvasEl) return;
-    airportCanvasEl = L.DomUtil.create('canvas', 'airport-dots-canvas');
+    airportCanvasEl = L.DomUtil.create('canvas', 'airport-dots-canvas leaflet-zoom-animated');
     airportCanvasEl.style.position = 'absolute';
     airportCanvasEl.style.pointerEvents = 'none'; // Clicks handled via map hit-testing
     airportCanvasEl.style.zIndex = '450';
@@ -1315,10 +1355,27 @@
       redrawAirportCanvas();
     };
 
-    map.on('move', redrawAirportCanvas);
-    map.on('drag', redrawAirportCanvas);
-    map.on('zoom', redrawAirportCanvas);
-    map.on('zoomanim', redrawAirportCanvas);
+    let moveRafPending = false;
+    const scheduleRedraw = () => {
+      if (moveRafPending) return;
+      moveRafPending = true;
+      requestAnimationFrame(() => {
+        moveRafPending = false;
+        redrawAirportCanvas();
+      });
+    };
+
+    map.on('move', scheduleRedraw);
+    map.on('drag', scheduleRedraw);
+
+    // During zoom animation: perform zero CPU loops, only GPU CSS transform scaling!
+    map.on('zoomanim', (e) => {
+      if (!airportCanvasEl || !map || !canvasBounds || !e) return;
+      const scale = map.getZoomScale(e.zoom, map.getZoom());
+      const offset = map._latLngToNewLayerPoint(canvasBounds.getNorthWest(), e.zoom, e.center);
+      L.DomUtil.setTransform(airportCanvasEl, offset, scale);
+    });
+
     map.on('moveend', () => {
       redrawAirportCanvas();
       recalculateRadiusAirports();
@@ -1339,10 +1396,12 @@
     const size = map.getSize();
     const pixelRatio = window.devicePixelRatio || 1;
     const bounds = map.getBounds();
+    canvasBounds = bounds;
     const topLeft = map.latLngToLayerPoint(bounds.getNorthWest());
 
     // Position canvas element exactly at current layer top-left point inside overlayPane
     L.DomUtil.setPosition(airportCanvasEl, topLeft);
+    L.DomUtil.setTransform(airportCanvasEl, topLeft, 1);
 
     // Synchronize canvas buffer dimensions with map viewport
     const targetWidth = Math.round(size.x * pixelRatio);
@@ -1357,8 +1416,8 @@
     airportCanvasCtx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
     airportCanvasCtx.clearRect(0, 0, size.x, size.y);
 
-    const padLat = (bounds.getNorth() - bounds.getSouth()) * 0.1;
-    const padLon = (bounds.getEast() - bounds.getWest()) * 0.1;
+    const padLat = (bounds.getNorth() - bounds.getSouth()) * 0.15;
+    const padLon = (bounds.getEast() - bounds.getWest()) * 0.15;
     const minLat = bounds.getSouth() - padLat;
     const maxLat = bounds.getNorth() + padLat;
     const minLon = bounds.getWest() - padLon;
@@ -1390,13 +1449,12 @@
       }
 
       const fuelInfo = getEffectiveFuelInfo(apt);
-      let color = '#64748b'; // Unreported / Unpriced neutral slate
-      let alpha = 0.55;
+      const isSearched = hasFetchedPrice(apt);
 
       if (fuelInfo) {
         const tier = getFuelTierInfo(fuelInfo.price);
-        color = tier.color;
-        alpha = tier.alpha;
+        const color = tier.color;
+        const alpha = tier.alpha;
 
         // Draw outer stroke ring / bright halo for airports with known fuel prices
         airportCanvasCtx.beginPath();
@@ -1405,13 +1463,35 @@
         airportCanvasCtx.lineWidth = 1.4;
         airportCanvasCtx.globalAlpha = 0.50;
         airportCanvasCtx.stroke();
-      }
 
-      airportCanvasCtx.beginPath();
-      airportCanvasCtx.arc(x, y, dotRadius, 0, Math.PI * 2);
-      airportCanvasCtx.fillStyle = color;
-      airportCanvasCtx.globalAlpha = alpha;
-      airportCanvasCtx.fill();
+        airportCanvasCtx.beginPath();
+        airportCanvasCtx.arc(x, y, dotRadius, 0, Math.PI * 2);
+        airportCanvasCtx.fillStyle = color;
+        airportCanvasCtx.globalAlpha = alpha;
+        airportCanvasCtx.fill();
+      } else if (isSearched) {
+        // Searched on AirNav but confirmed NO matching commercial fuel available:
+        // Render with distinct muted charcoal-slate fill and an amber-red "no-fuel" ring indicator
+        airportCanvasCtx.beginPath();
+        airportCanvasCtx.arc(x, y, dotRadius + (zoom >= 8 ? 2.0 : 1.4), 0, Math.PI * 2);
+        airportCanvasCtx.strokeStyle = '#f43f5e'; // Rose-red ring
+        airportCanvasCtx.lineWidth = 1.2;
+        airportCanvasCtx.globalAlpha = 0.70;
+        airportCanvasCtx.stroke();
+
+        airportCanvasCtx.beginPath();
+        airportCanvasCtx.arc(x, y, Math.max(1.0, dotRadius - 0.4), 0, Math.PI * 2);
+        airportCanvasCtx.fillStyle = '#475569'; // Dark slate center
+        airportCanvasCtx.globalAlpha = 0.85;
+        airportCanvasCtx.fill();
+      } else {
+        // Unsearched / Unfetched airport: subtle neutral slate dot
+        airportCanvasCtx.beginPath();
+        airportCanvasCtx.arc(x, y, dotRadius, 0, Math.PI * 2);
+        airportCanvasCtx.fillStyle = '#64748b';
+        airportCanvasCtx.globalAlpha = 0.45;
+        airportCanvasCtx.fill();
+      }
     }
     airportCanvasCtx.globalAlpha = 1.0;
   }
@@ -4411,8 +4491,9 @@
           'budget': 'Budget / Cheap (20%–40% percentile): Below average affordable rates (Cyan / Teal)',
           'avg': 'Moderate / Average (40%–60% percentile): Typical median regional rates (Sky Blue)',
           'high': 'High (60%–80% percentile): Above average fuel rates (Amber / Orange)',
-          'exp': 'Expensive / Premium (80%–100% percentile): Highest rates in network (Crimson / Red)',
-          'unpriced': 'Unpriced / Unfetched: Click any airport dot on map to query live AirNav rate'
+          'exp': 'Expensive / Premium (80%–100% percentile): Highest rates in network (Magenta / Fuchsia Pink)',
+          'no-fuel': 'No Fuel Confirmed: AirNav was searched and confirmed no commercial piston fuel available (Rose-Red Ring)',
+          'unpriced': 'Unsearched / On-Demand: Click any airport dot on map to query live AirNav rate'
         }[tier];
         if (tierInfo) showToast(`ℹ️ ${tierInfo}`);
       });

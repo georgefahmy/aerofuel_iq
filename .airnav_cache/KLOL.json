@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787529060.2815201,
+  "_cached_at": 1787543653.979945,
   "icao": "KLOL",
   "data": {
     "icao": "KLOL",
@@ -56,10 +56,10 @@
     "fbos": [
       {
         "name": "Lovelock Airport",
-        "brand": "Titan",
-        "phone": "775-273-2408",
-        "notes": "Titan \u2022 Quote: 13-Aug-2026",
-        "quote_date": "13-Aug-2026",
+        "brand": "World Fuel Services",
+        "phone": "N/A",
+        "notes": "World Fuel Services \u2022 Quote: 13-Aug",
+        "quote_date": "13-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.1,
@@ -76,7 +76,7 @@
       "100LL"
     ],
     "last_updated": "2026-08-23",
-    "source": "AirNav Live Feed",
-    "fetched_at": "2026-08-23T23:09:38Z"
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-24T03:54:13Z"
   }
 }
