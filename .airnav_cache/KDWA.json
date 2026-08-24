@@ -1,14 +1,46 @@
 {
-  "_cached_at": 1787501720.098804,
+  "_cached_at": 1787543203.599829,
   "icao": "KDWA",
   "data": {
     "icao": "KDWA",
     "faa": "DWA",
-    "name": "Yolo County Airport Davis/Woodland/",
-    "city": "Winters",
+    "iata": "",
+    "name": "Yolo County Davis Woodland Winters Airport",
+    "city": "Davis/Woodland/Winters",
     "state": "CA",
-    "distance_nm": 26.0,
-    "bearing": "NW",
+    "country": "US",
+    "lat": 38.5791,
+    "lon": -121.857,
+    "elevation_ft": 100,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 123.0,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "TRAVIS APP/DEP",
+        "frequency_mhz": 126.6
+      },
+      {
+        "type": "AWOS",
+        "description": "AWOS 3",
+        "frequency_mhz": 125.775
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 123.0
+      }
+    ],
+    "runways": [
+      {
+        "id": "16/34",
+        "length": 6000,
+        "width": 100,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
     "fbos": [
       {
         "name": "Davis Flight Support, LLC",
@@ -39,7 +71,7 @@
       "Jet-A"
     ],
     "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T16:15:20Z",
-    "source": "AirNav Local Fuel"
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-24T03:46:43Z"
   }
 }

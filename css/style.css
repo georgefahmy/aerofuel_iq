@@ -345,6 +345,19 @@ html, body {
   background: #0b1120;
 }
 
+/* Prevent Leaflet base map tiles from flickering or disappearing during zoom */
+.leaflet-tile-container {
+  opacity: 1 !important;
+  will-change: transform;
+}
+.leaflet-tile-loaded {
+  opacity: 1 !important;
+}
+.leaflet-tile {
+  filter: inherit;
+  opacity: 1 !important;
+}
+
 /* Fast Canvas Overlay for Airport Background Dots */
 .airport-dots-canvas {
   position: absolute;

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787526279.946377,
+  "_cached_at": 1787543203.5961401,
   "icao": "KTCY",
   "data": {
     "icao": "KTCY",
@@ -79,6 +79,6 @@
     ],
     "last_updated": "2026-08-23",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:04:39Z"
+    "fetched_at": "2026-08-24T03:46:43Z"
   }
 }

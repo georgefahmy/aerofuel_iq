@@ -566,12 +566,11 @@ class TestAeroFuelCore(unittest.TestCase):
         self.assertTrue(os.path.exists(app_js_path), "app.js missing")
         app_content = get_all_frontend_js_content()
 
-        # Canvas must be appended directly to map.getContainer() to prevent double translation during map drag
-        self.assertIn("map.getContainer().appendChild(airportCanvasEl);", app_content)
-        self.assertNotIn("map.getPanes().overlayPane.appendChild(airportCanvasEl);", app_content)
+        # Canvas must be appended to map.getPanes().overlayPane so it scales and translates in lockstep on the GPU with map tiles
+        self.assertIn("map.getPanes().overlayPane.appendChild(airportCanvasEl);", app_content)
 
-        # Ensure container-relative coordinate projection is used for canvas dots
-        self.assertIn("map.latLngToContainerPoint([apt.lat, apt.lon])", app_content)
+        # Ensure layer point coordinate projection is used for canvas dots
+        self.assertIn("map.latLngToLayerPoint([apt.lat, apt.lon])", app_content)
 
         # Ensure move, drag, and zoom events all trigger canvas redraw
         self.assertIn("map.on('move', redrawAirportCanvas);", app_content)
@@ -2359,30 +2358,19 @@ class TestSmoothZoomAndTriUnitScale(unittest.TestCase):
         self.assertTrue(os.path.exists(app_js_path), "app.js missing")
         app_content = get_all_frontend_js_content()
 
-        # Strictly zoomSnap: 0 for continuous floating-point precision (zero snapping grid)
-        self.assertIn("zoomSnap: 0", app_content, "zoomSnap: 0 missing for zero-snapping continuous zoom")
-        self.assertNotIn("zoomSnap: 0.1", app_content, "zoomSnap: 0.1 must be updated to 0 to eliminate all snapping steps")
-
-        # Built-in debounced wheel handler disabled in favor of custom momentum engine
-        self.assertIn("scrollWheelZoom: false", app_content, "scrollWheelZoom: false missing to prevent discrete timer debounce jumps")
-
-        # Smooth wheel engine invoked in setupMapListeners
-        self.assertIn("setupSmoothWheelZoom();", app_content, "setupSmoothWheelZoom invocation missing in setupMapListeners")
+        # Hardware-accelerated zero-snapping Leaflet wheel zoom options
+        self.assertIn("scrollWheelZoom: true", app_content, "scrollWheelZoom: true missing for native tile scaling")
+        self.assertIn("zoomSnap: 0", app_content, "zoomSnap: 0 missing for continuous zero-jumping zoom")
 
     def test_smooth_wheel_zoom_engine_implementation_in_app_js(self):
-        """Verify app.js implements the 60 FPS momentum-interpolated smooth wheel zoom engine."""
+        """Verify app.js configures Leaflet tile layer options for tile persistence during zoom."""
         app_js_path = os.path.join(PROJECT_ROOT, "js", "app.js") if os.path.exists(os.path.join(PROJECT_ROOT, "js", "app.js")) else os.path.join(PROJECT_ROOT, "js", "app.js")
         self.assertTrue(os.path.exists(app_js_path), "app.js missing")
         app_content = get_all_frontend_js_content()
 
-        self.assertIn("function setupSmoothWheelZoom()", app_content)
-        self.assertIn("mapContainer.addEventListener('wheel'", app_content)
-        self.assertIn("{ passive: false }", app_content)
-        self.assertIn("e.preventDefault()", app_content)
-        self.assertIn("map.mouseEventToLatLng(e)", app_content)
-        self.assertIn("map.setZoomAround(zoomTargetPoint, nextZoom, { animate: false })", app_content)
-        self.assertIn("nextZoom = currentZoom + diff * 0.22", app_content)
-        self.assertIn("redrawAirportCanvas()", app_content)
+        self.assertIn("maxNativeZoom: 19", app_content)
+        self.assertIn("keepBuffer: 8", app_content)
+        self.assertIn("updateWhenZooming: true", app_content)
 
     def test_momentum_interpolation_mathematical_convergence(self):
         """Verify momentum interpolation easing math converges smoothly to targetZoom without overshoot or jitter."""

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787526279.946031,
+  "_cached_at": 1787543203.598024,
   "icao": "O27",
   "data": {
     "icao": "O27",
@@ -15,7 +15,18 @@
     "tower": false,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
-    "frequencies": [],
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "NORCAL APP/DEP",
+        "frequency_mhz": 125.1
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
     "runways": [
       {
         "id": "10/28",
@@ -49,6 +60,6 @@
     ],
     "last_updated": "2026-08-23",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:04:39Z"
+    "fetched_at": "2026-08-24T03:46:43Z"
   }
 }

@@ -1142,34 +1142,49 @@
 
   // --- Map Initialization ---
   function initMap() {
+    const commonTileOptions = {
+      minZoom: 2,
+      maxZoom: 20,
+      maxNativeZoom: 19,
+      keepBuffer: 8,
+      updateWhenZooming: true,
+      updateWhenIdle: false
+    };
+
     const cartoMidnight = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-      attribution: '&copy; CARTO &copy; OpenStreetMap',
-      maxZoom: 19
+      ...commonTileOptions,
+      attribution: '&copy; CARTO &copy; OpenStreetMap'
     });
 
     const cartoDark = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-      attribution: '&copy; <a href="https://carto.com/">CARTO</a>, &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-      maxZoom: 19
+      ...commonTileOptions,
+      attribution: '&copy; <a href="https://carto.com/">CARTO</a>, &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
     });
 
     const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; OpenStreetMap contributors',
-      maxZoom: 19
+      ...commonTileOptions,
+      attribution: '&copy; OpenStreetMap contributors'
     });
 
     const satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
-      attribution: '&copy; Esri, Maxar, Earthstar Geographics',
-      maxZoom: 19
+      ...commonTileOptions,
+      maxNativeZoom: 18,
+      attribution: '&copy; Esri, Maxar, Earthstar Geographics'
     });
 
     map = L.map('map', {
       center: [STATE.circleCenter.lat, STATE.circleCenter.lng],
       zoom: 9,
+      minZoom: 2,
+      maxZoom: 20,
       layers: [cartoMidnight],
       zoomControl: false,
       preferCanvas: true,
+      scrollWheelZoom: true,
+      wheelPxPerZoomLevel: 50,
+      wheelDebounceTime: 0,
       zoomSnap: 0,
-      scrollWheelZoom: false
+      zoomDelta: 0.5
     });
 
     L.control.zoom({ position: 'topright' }).addTo(map);
@@ -1288,22 +1303,15 @@
     if (airportCanvasEl) return;
     airportCanvasEl = L.DomUtil.create('canvas', 'airport-dots-canvas');
     airportCanvasEl.style.position = 'absolute';
-    airportCanvasEl.style.top = '0';
-    airportCanvasEl.style.left = '0';
     airportCanvasEl.style.pointerEvents = 'none'; // Clicks handled via map hit-testing
     airportCanvasEl.style.zIndex = '450';
-    map.getContainer().appendChild(airportCanvasEl);
+
+    // Append to Leaflet's overlayPane so canvas is hardware-transformed with map tiles
+    map.getPanes().overlayPane.appendChild(airportCanvasEl);
     airportCanvasCtx = airportCanvasEl.getContext('2d');
 
-    const updateCanvasSizeAndRedraw = () => {
+    const updateCanvasAndRedraw = () => {
       if (!map || !airportCanvasEl || !airportCanvasCtx) return;
-      const size = map.getSize();
-      const pixelRatio = window.devicePixelRatio || 1;
-      airportCanvasEl.width = size.x * pixelRatio;
-      airportCanvasEl.height = size.y * pixelRatio;
-      airportCanvasEl.style.width = size.x + 'px';
-      airportCanvasEl.style.height = size.y + 'px';
-      airportCanvasCtx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
       redrawAirportCanvas();
     };
 
@@ -1312,25 +1320,43 @@
     map.on('zoom', redrawAirportCanvas);
     map.on('zoomanim', redrawAirportCanvas);
     map.on('moveend', () => {
-      updateCanvasSizeAndRedraw();
+      redrawAirportCanvas();
       recalculateRadiusAirports();
     });
     map.on('zoomend', () => {
-      updateCanvasSizeAndRedraw();
+      redrawAirportCanvas();
       recalculateRadiusAirports();
     });
-    map.on('resize', updateCanvasSizeAndRedraw);
-    map.on('viewreset', updateCanvasSizeAndRedraw);
+    map.on('resize', updateCanvasAndRedraw);
+    map.on('viewreset', updateCanvasAndRedraw);
 
-    updateCanvasSizeAndRedraw();
+    updateCanvasAndRedraw();
   }
 
   function redrawAirportCanvas() {
     if (!airportCanvasCtx || !map || !STATE.airports || STATE.airports.length === 0) return;
+
     const size = map.getSize();
+    const pixelRatio = window.devicePixelRatio || 1;
+    const bounds = map.getBounds();
+    const topLeft = map.latLngToLayerPoint(bounds.getNorthWest());
+
+    // Position canvas element exactly at current layer top-left point inside overlayPane
+    L.DomUtil.setPosition(airportCanvasEl, topLeft);
+
+    // Synchronize canvas buffer dimensions with map viewport
+    const targetWidth = Math.round(size.x * pixelRatio);
+    const targetHeight = Math.round(size.y * pixelRatio);
+    if (airportCanvasEl.width !== targetWidth || airportCanvasEl.height !== targetHeight) {
+      airportCanvasEl.width = targetWidth;
+      airportCanvasEl.height = targetHeight;
+      airportCanvasEl.style.width = size.x + 'px';
+      airportCanvasEl.style.height = size.y + 'px';
+    }
+
+    airportCanvasCtx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
     airportCanvasCtx.clearRect(0, 0, size.x, size.y);
 
-    const bounds = map.getBounds();
     const padLat = (bounds.getNorth() - bounds.getSouth()) * 0.1;
     const padLon = (bounds.getEast() - bounds.getWest()) * 0.1;
     const minLat = bounds.getSouth() - padLat;
@@ -1339,7 +1365,7 @@
     const maxLon = bounds.getEast() + padLon;
 
     const zoom = map.getZoom();
-    const dotRadius = zoom >= 11 ? 4.0 : zoom >= 8 ? 3.0 : zoom >= 6 ? 2.2 : 1.6;
+    const dotRadius = Math.max(1.2, Math.min(4.5, 0.35 * zoom));
 
     const highlightedIcaos = STATE.activeHighlightedIcaos || new Set();
 
@@ -1354,8 +1380,12 @@
         continue;
       }
 
-      const point = map.latLngToContainerPoint([apt.lat, apt.lon]);
-      if (point.x < -10 || point.x > size.x + 10 || point.y < -10 || point.y > size.y + 10) {
+      // Compute exact layer point and offset relative to canvas element top-left
+      const layerPt = map.latLngToLayerPoint([apt.lat, apt.lon]);
+      const x = layerPt.x - topLeft.x;
+      const y = layerPt.y - topLeft.y;
+
+      if (x < -10 || x > size.x + 10 || y < -10 || y > size.y + 10) {
         continue;
       }
 
@@ -1370,7 +1400,7 @@
 
         // Draw outer stroke ring / bright halo for airports with known fuel prices
         airportCanvasCtx.beginPath();
-        airportCanvasCtx.arc(point.x, point.y, dotRadius + (zoom >= 8 ? 2.5 : 1.8), 0, Math.PI * 2);
+        airportCanvasCtx.arc(x, y, dotRadius + (zoom >= 8 ? 2.5 : 1.8), 0, Math.PI * 2);
         airportCanvasCtx.strokeStyle = color;
         airportCanvasCtx.lineWidth = 1.4;
         airportCanvasCtx.globalAlpha = 0.50;
@@ -1378,7 +1408,7 @@
       }
 
       airportCanvasCtx.beginPath();
-      airportCanvasCtx.arc(point.x, point.y, dotRadius, 0, Math.PI * 2);
+      airportCanvasCtx.arc(x, y, dotRadius, 0, Math.PI * 2);
       airportCanvasCtx.fillStyle = color;
       airportCanvasCtx.globalAlpha = alpha;
       airportCanvasCtx.fill();
@@ -1436,94 +1466,6 @@
       }
     }
     return closestApt;
-  }
-
-  // --- High-Performance Momentum-Interpolated Smooth Wheel Zoom Engine ---
-  function setupSmoothWheelZoom() {
-    if (!map) return;
-    const mapContainer = map.getContainer();
-
-    let targetZoom = map.getZoom();
-    let zoomTargetPoint = null;
-    let zoomRafId = null;
-
-    function stepSmoothZoom() {
-      if (!map) {
-        zoomRafId = null;
-        zoomTargetPoint = null;
-        return;
-      }
-
-      const currentZoom = map.getZoom();
-      const diff = targetZoom - currentZoom;
-
-      // Convergence threshold: when within 0.001 zoom levels, snap cleanly to target
-      if (Math.abs(diff) < 0.001) {
-        if (zoomTargetPoint) {
-          map.setZoomAround(zoomTargetPoint, targetZoom, { animate: false });
-        } else {
-          map.setZoom(targetZoom, { animate: false });
-        }
-        zoomRafId = null;
-        zoomTargetPoint = null;
-        redrawAirportCanvas();
-        recalculateRadiusAirports();
-        return;
-      }
-
-      // Continuous 60 FPS momentum interpolation easing (22% per frame for smooth response)
-      const nextZoom = currentZoom + diff * 0.22;
-      if (zoomTargetPoint) {
-        map.setZoomAround(zoomTargetPoint, nextZoom, { animate: false });
-      } else {
-        map.setZoom(nextZoom, { animate: false });
-      }
-
-      // Synchronize canvas dots, scale control, and circle reticle on every frame
-      redrawAirportCanvas();
-      if (!STATE.isLocked && mousePendingPos) {
-        STATE.circleCenter = { lat: mousePendingPos.lat, lng: mousePendingPos.lng };
-        updateCirclePosition(STATE.circleCenter.lat, STATE.circleCenter.lng);
-      }
-
-      zoomRafId = requestAnimationFrame(stepSmoothZoom);
-    }
-
-    mapContainer.addEventListener('wheel', function (e) {
-      e.preventDefault();
-
-      const minZoom = (map.getMinZoom && map.getMinZoom()) || 1;
-      const maxZoom = (map.getMaxZoom && map.getMaxZoom()) || 19;
-
-      // Capture and lock initial target point at start of zoom gesture
-      if (!zoomRafId || !zoomTargetPoint) {
-        targetZoom = map.getZoom();
-        const mouseLatLng = map.mouseEventToLatLng(e);
-        if (mouseLatLng) {
-          zoomTargetPoint = mouseLatLng;
-          if (!STATE.isLocked) {
-            mousePendingPos = mouseLatLng;
-          }
-        }
-      }
-
-      // Normalize wheel delta across pixel modes (touchpads) and line/page modes (discrete mice)
-      let delta = e.deltaY;
-      if (e.deltaMode === 1) {
-        delta *= 16;
-      } else if (e.deltaMode === 2) {
-        delta *= 200;
-      }
-
-      // Clamp single-event delta to prevent trackpad momentum velocity spikes
-      const clampedDelta = Math.max(-45, Math.min(45, delta));
-      const zoomStep = -clampedDelta * 0.0015;
-      targetZoom = Math.max(minZoom, Math.min(maxZoom, targetZoom + zoomStep));
-
-      if (!zoomRafId) {
-        zoomRafId = requestAnimationFrame(stepSmoothZoom);
-      }
-    }, { passive: false });
   }
 
   // --- Map Event Handlers ---
@@ -1602,9 +1544,6 @@
 
   function setupMapListeners() {
     const mapContainer = map.getContainer();
-
-    // High-performance smooth momentum wheel zooming
-    setupSmoothWheelZoom();
 
     // Listen for Leaflet popup lifecycle events for event isolation and state tracking
     map.on('popupopen', function (e) {

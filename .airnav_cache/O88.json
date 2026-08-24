@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787511159.341439,
+  "_cached_at": 1787543203.59475,
   "icao": "O88",
   "data": {
     "icao": "O88",
@@ -14,17 +14,38 @@
     "elevation_ft": 20,
     "tower": false,
     "ctaf_freq": 122.8,
-    "unicom_freq": 122.8,
+    "unicom_freq": 122.725,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "NORCAL APP/DEP",
+        "frequency_mhz": 125.25
+      },
+      {
+        "type": "DEP",
+        "description": "TRAVIS DEP",
+        "frequency_mhz": 119.9
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.725
+      }
+    ],
     "runways": [
       {
         "id": "07/25",
         "length": 4199,
-        "surface": "Asphalt"
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": true
       },
       {
         "id": "15/33",
         "length": 2199,
-        "surface": "Asphalt"
+        "width": 60,
+        "surface": "Asphalt",
+        "lighted": true
       }
     ],
     "fbos": [
@@ -51,7 +72,6 @@
     ],
     "last_updated": "2026-08-23",
     "source": "AirNav Local Fuel",
-    "frequencies": [],
-    "fetched_at": "2026-08-23T18:52:39Z"
+    "fetched_at": "2026-08-24T03:46:43Z"
   }
 }

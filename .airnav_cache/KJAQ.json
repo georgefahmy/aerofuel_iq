@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787529295.293987,
+  "_cached_at": 1787543203.5976682,
   "icao": "KJAQ",
   "data": {
     "icao": "KJAQ",
@@ -72,6 +72,6 @@
     ],
     "last_updated": "2026-08-23",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:54:55Z"
+    "fetched_at": "2026-08-24T03:46:43Z"
   }
 }

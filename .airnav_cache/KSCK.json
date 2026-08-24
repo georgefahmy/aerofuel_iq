@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787511159.3412569,
+  "_cached_at": 1787543203.5942452,
   "icao": "KSCK",
   "data": {
     "icao": "KSCK",
@@ -13,46 +13,8 @@
     "lon": -121.2381,
     "elevation_ft": 33,
     "tower": true,
-    "ctaf_freq": 119.0,
+    "ctaf_freq": 120.3,
     "unicom_freq": 122.95,
-    "runways": [
-      {
-        "id": "17/35",
-        "length": 8280,
-        "surface": "Gravel"
-      }
-    ],
-    "fbos": [
-      {
-        "name": "Atlantic Aviation",
-        "brand": "independent",
-        "phone": "N/A",
-        "notes": "independent \u2022 Quote: 23-Aug",
-        "quote_date": "23-Aug",
-        "fuels": {
-          "100LL_FS": {
-            "price": 7.59,
-            "type": "100LL",
-            "service": "Full-Serve",
-            "label": "100LL Avgas (Full-Serve)"
-          },
-          "JET_A": {
-            "price": 9.34,
-            "type": "Jet-A",
-            "service": "Full-Serve",
-            "label": "Jet-A Turbine Fuel (Full-Serve)"
-          }
-        }
-      }
-    ],
-    "best_price": 7.59,
-    "primary_fuel": "100LL",
-    "fuels_available": [
-      "100LL",
-      "Jet-A"
-    ],
-    "last_updated": "2026-08-23",
-    "source": "AirNav Local Fuel",
     "frequencies": [
       {
         "type": "APP",
@@ -100,6 +62,53 @@
         "frequency_mhz": 122.95
       }
     ],
-    "fetched_at": "2026-08-23T18:52:39Z"
+    "runways": [
+      {
+        "id": "11L/29R",
+        "length": 10245,
+        "width": 150,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "11R/29L",
+        "length": 4448,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": false
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Atlantic Aviation",
+        "brand": "independent",
+        "phone": "N/A",
+        "notes": "independent \u2022 Quote: 23-Aug",
+        "quote_date": "23-Aug",
+        "fuels": {
+          "100LL_FS": {
+            "price": 7.59,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 9.34,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 7.59,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-24T03:46:43Z"
   }
 }
