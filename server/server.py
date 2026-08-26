@@ -90,7 +90,7 @@ def load_catalog(directory=DATA_DIR, force_reload=False):
     now_human = time.strftime("%b %d, %Y %I:%M %p UTC", time.gmtime())
 
     _catalog_cache = {
-        "version": "2.5.18",
+        "version": "2.5.23",
         "last_synced": now_iso,
         "last_synced_human": now_human,
         "source": "https://ourairports.com/data/",
@@ -504,7 +504,7 @@ class AeroFuelHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                 {
                     "status": "ok",
                     "service": "AeroFuel IQ Radar Server",
-                    "version": "2.5.18",
+                    "version": "2.5.23",
                 },
             )
             return

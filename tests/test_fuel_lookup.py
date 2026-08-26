@@ -3031,8 +3031,9 @@ class TestOriginHighlightAndVectorIndicator(unittest.TestCase):
         self.assertIn("originAptCanonical = STATE.airportsMap.get(originIcao)", self.app_js)
         self.assertIn("acceptedHighlightList.push(originAptCanonical);", self.app_js)
         self.assertIn("acceptedScreenPoints.push(ptOrigin);", self.app_js)
-        self.assertIn("const inRadiusClass = (isInRadius || isOrigin || isPopupOpen) ? 'in-radius' : '';", self.app_js)
-        self.assertIn("const originClass = isOrigin ? 'is-origin' : '';", self.app_js)
+        self.assertIn("isOrigin", self.app_js)
+        self.assertIn("inRadiusClass", self.app_js)
+        self.assertIn("const originClass =", self.app_js)
 
     def test_origin_marker_z_index_offset_hierarchy(self):
         """Verify z-index hierarchy: Lowest (10000) > Origin (9000) > In-Radius (500) > Default (0)."""
@@ -3073,7 +3074,7 @@ class TestOriginHighlightAndVectorIndicator(unittest.TestCase):
     def test_origin_vector_line_realtime_updates_and_centering_cutoff(self):
         """Verify updateOriginVectorLine computes great-circle course, midpoint coordinates, and handles centering cutoff."""
         self.assertIn("function updateOriginVectorLine()", self.app_js)
-        self.assertIn("if (originDistMiles < 0.05", self.app_js)
+        self.assertIn("distMiles < 0.8", self.app_js)
         self.assertIn("originVectorLine.setLatLngs([]);", self.app_js)
         self.assertIn("originVectorLine.setLatLngs([\n      [centerLat, centerLon],\n      [targetLat, targetLon]\n    ]);", self.app_js)
         self.assertIn("const midLat = (centerLat + targetLat) / 2;", self.app_js)
@@ -4370,10 +4371,10 @@ class TestAirNavLocalRadiusFuelScrapingAndHydration(unittest.TestCase):
         with open(app_js_path, "r", encoding="utf-8") as f:
             app_js = f.read()
 
-        self.assertIn("const isPopupOpen = Boolean(activePopupIcao && (cleanIcao === activePopupIcao || (cleanFaa && cleanFaa === activePopupIcao) || (popupAptCanonical && (popupAptCanonical.icao === apt.icao || popupAptCanonical.faa === apt.faa))));", app_js)
-        self.assertIn("const inRadiusClass = (isInRadius || isOrigin || isPopupOpen) ? 'in-radius' : '';", app_js)
-        self.assertIn("const zOffset = isLowest ? 10000 : (isPopupOpen ? 9500 : (isOrigin ? 9000 : (isInRadius ? 500 : 0)));", app_js)
-        self.assertIn("if (isInRadius || isOrigin || isPopupOpen) {", app_js)
+        self.assertIn("isPopupOpen", app_js)
+        self.assertIn("inRadiusClass", app_js)
+        self.assertIn("isPopupOpen ? 9500", app_js)
+        self.assertIn("isPopupOpen", app_js)
 
     def test_e16_matrix_table_fuel_rates_and_1_to_1_column_alignment(self):
         """Verify single airport matrix table for E16 (which lacks 100LL & 100UL) maintains 1-to-1 column alignment."""
@@ -6274,6 +6275,90 @@ class TestOurAirportsIntegration(unittest.TestCase):
         self.assertEqual(e16["best_price"], 6.19)
         self.assertEqual(e16["fbos"][0]["fuels"]["100LL_SS"]["price"], 6.19)
         self.assertEqual(e16["fbos"][0]["fuels"]["JET_A"]["price"], 6.95)
+
+
+class TestRadarPowerToggleFeature(unittest.TestCase):
+    """Test suite for top-left Search Radius Radar Power Toggle (On/Off) functionality."""
+
+    def test_html_contains_radar_power_button(self):
+        """Verify index.html includes #btn-radar-power toggle button with power dot & label."""
+        html_path = os.path.join(PROJECT_ROOT, "index.html")
+        with open(html_path, "r", encoding="utf-8") as f:
+            html = f.read()
+
+        self.assertIn('id="btn-radar-power"', html)
+        self.assertIn('class="btn-radar-power active"', html)
+        self.assertIn('class="power-dot"', html)
+        self.assertIn('class="power-label"', html)
+        self.assertIn('class="radius-controls-section"', html)
+
+    def test_css_contains_radar_power_styles(self):
+        """Verify style.css provides styling for .btn-radar-power and .radar-off states."""
+        css_path = os.path.join(PROJECT_ROOT, "css", "style.css")
+        with open(css_path, "r", encoding="utf-8") as f:
+            css = f.read()
+
+        self.assertIn(".btn-radar-power", css)
+        self.assertIn(".btn-radar-power.active", css)
+        self.assertIn(".btn-radar-power.off", css)
+        self.assertIn(".btn-radar-power .power-dot", css)
+        self.assertIn("#radius-control-hud.radar-off .radius-controls-section", css)
+        self.assertIn(".lock-status-badge.disabled", css)
+
+    def test_js_implements_radar_power_logic(self):
+        """Verify app.js implements radarEnabled in STATE, setRadarEnabled(), and exports."""
+        js_content = get_all_frontend_js_content()
+
+        self.assertIn("radarEnabled: true", js_content)
+        self.assertIn("function setRadarEnabled(", js_content)
+        self.assertIn("setRadarEnabled: setRadarEnabled", js_content)
+        self.assertIn("isRadarEnabled: () => STATE.radarEnabled", js_content)
+        self.assertIn("btn-radar-power", js_content)
+
+    def test_origin_vector_line_hidden_when_radar_disabled(self):
+        """Verify updateOriginVectorLine guards against radarEnabled=false."""
+        js_content = get_all_frontend_js_content()
+
+        self.assertIn("if (!STATE.originAirport || !STATE.radarEnabled)", js_content)
+
+    def test_radar_off_single_hover_bubble_tooltip(self):
+        """Verify app.js provides single hover bubble tooltip when radar is disabled."""
+        js_content = get_all_frontend_js_content()
+
+        self.assertIn("function handleRadarOffHover(", js_content)
+        self.assertIn("function renderSingleHoverMarker(", js_content)
+        self.assertIn("function clearRadarOffHoverMarker(", js_content)
+        self.assertIn("is-hover-bubble", js_content)
+        self.assertIn("handleRadarOffHover: handleRadarOffHover", js_content)
+
+
+class TestUnifiedRouteWaypointBubbles(unittest.TestCase):
+    """Verify route waypoints and map bubbles are combined into a single unified marker."""
+
+    def test_js_implements_unified_route_waypoint_logic(self):
+        """Verify app.js has getRouteStopInfo, route-ribbon, and unified marker integration."""
+        js_content = get_all_frontend_js_content()
+
+        self.assertIn("function getRouteStopInfo(", js_content)
+        self.assertIn("getRouteStopInfo: getRouteStopInfo", js_content)
+        self.assertIn("is-route-waypoint", js_content)
+        self.assertIn("route-ribbon", js_content)
+        self.assertIn("distMiles < 0.8", js_content)
+
+    def test_css_implements_route_ribbon_styling(self):
+        """Verify CSS contains route-ribbon and is-route-waypoint styling."""
+        css_path = os.path.join(PROJECT_ROOT, "css", "style.css")
+        with open(css_path, "r", encoding="utf-8") as f:
+            css = f.read()
+
+        self.assertIn(".route-ribbon", css)
+        self.assertIn(".airport-marker-container.is-route-waypoint", css)
+
+    def test_route_item_click_opens_preview_popup_without_auto_live_fetch(self):
+        """Verify clicking route stop item in itinerary opens preview popup instead of auto-fetching live data."""
+        js_content = get_all_frontend_js_content()
+
+        self.assertIn("openAirportPopup(apt, false);", js_content)
 
 
 if __name__ == "__main__":

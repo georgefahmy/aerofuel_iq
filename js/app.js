@@ -18,6 +18,7 @@
     destinationAirport: null, // Destination airport object { icao, faa, name, city, state, lat, lon }
     activeRoute: null, // Active calculated fuel route object
     activePopupIcao: null, // Currently open popup airport identifier (pinned against radius cull/removal)
+    radarEnabled: true, // true = radar search active, false = radar turned off entirely
     radiusValue: 50, // default 50
     radiusUnit: 'mi', // 'mi' (statute miles), 'NM' (nautical miles), 'km'
     isLocked: false, // true = fixed circle, false = follows mouse
@@ -429,8 +430,9 @@
     const btnClear = document.getElementById('btn-clear-route');
     if (btnClear) btnClear.style.display = 'none';
     updateOriginVectorLine(); // Restore vector back to origin airport
+    recalculateRadiusAirports();
+    renderAllAirportMarkers();
   }
-
 
   function renderRouteOnMap(routeData) {
     if (!routeLayerGroup || !map || !routeData || !routeData.stops || routeData.stops.length === 0) return;
@@ -445,7 +447,7 @@
       let lon = stop.lon;
 
       // Fallback coordinate lookup from client DB
-      if (lat === null || lon === null) {
+      if (lat === null || lon === null || lat === undefined || lon === undefined) {
         const apt = STATE.airportsMap.get(stop.airport_code) || STATE.airportsMap.get('K' + stop.airport_code);
         if (apt) {
           lat = apt.lat;
@@ -457,57 +459,6 @@
 
       if (lat !== null && lon !== null && !isNaN(lat) && !isNaN(lon)) {
         latLngs.push([lat, lon]);
-
-        // Create sleek Waypoint DivIcon with fuel price
-        const isFirst = idx === 0;
-        const isLast = idx === stops.length - 1;
-        const priceLabel = stop.price ? stop.price : (isFirst || isLast ? 'Terminal' : '--');
-        const badgeLabel = isFirst ? 'START' : (isLast ? 'END' : `${idx}`);
-
-        const waypointHtml = `
-          <div class="route-waypoint-container" id="waypoint-${stop.airport_code}" title="${stop.airport_code} - ${stop.airport_name || stop.location || ''}">
-            <div class="route-waypoint-badge">
-              <span class="route-waypoint-idx">${badgeLabel}</span>
-              <span class="route-waypoint-code">${stop.airport_code}</span>
-              <span class="route-waypoint-price">${priceLabel}</span>
-            </div>
-            <div class="route-waypoint-dot"></div>
-          </div>
-        `;
-
-        const waypointIcon = L.divIcon({
-          className: 'custom-route-waypoint-icon',
-          html: waypointHtml,
-          iconSize: [0, 0]
-        });
-
-        const marker = L.marker([lat, lon], {
-          icon: waypointIcon,
-          zIndexOffset: 12000 + idx
-        });
-
-        // Hover tooltip with leg info
-        let tooltipText = `<b>${stop.airport_code}</b> - ${stop.airport_name || stop.location || ''}<br>Fuel: <b>${stop.price || 'N/A'}</b>`;
-        if (stop.distance_to_next) {
-          tooltipText += `<br>Next Leg: <b>${stop.distance_to_next}</b> (${stop.heading_to_next || ''})`;
-        }
-        marker.bindTooltip(tooltipText, {
-          direction: 'top',
-          offset: [0, -14],
-          className: 'custom-leaflet-tooltip'
-        });
-
-        marker.on('click', function (e) {
-          if (e) L.DomEvent.stopPropagation(e);
-          const apt = STATE.airportsMap.get(stop.airport_code) || STATE.airportsMap.get('K' + stop.airport_code);
-          if (apt) {
-            fetchAirportFuelAndHighlight(apt, false, true);
-          } else {
-            showToast(`📍 Waypoint: ${stop.airport_code} (${stop.price || 'Fuel N/A'})`);
-          }
-        });
-
-        marker.addTo(routeLayerGroup);
       }
     });
 
@@ -544,10 +495,14 @@
 
       // Smoothly pan & fit bounds to include entire flight path
       map.fitBounds(glowPolyline.getBounds(), {
-        padding: [60, 60],
+        padding: [70, 70],
         maxZoom: 12
       });
     }
+
+    // Refresh markers to render unified route waypoint badges
+    recalculateRadiusAirports();
+    renderAllAirportMarkers();
   }
 
   function renderRouteItinerary(routeData) {
@@ -616,7 +571,7 @@
         const apt = STATE.airportsMap.get(code) || STATE.airportsMap.get('K' + code);
         if (apt) {
           map.flyTo([apt.lat, apt.lon], 10, { duration: 0.8 });
-          fetchAirportFuelAndHighlight(apt, false, true);
+          openAirportPopup(apt, false);
         }
       });
     });
@@ -683,6 +638,37 @@
       originIdent: originIdent,
       originName: STATE.originAirport.name
     };
+  }
+
+  /**
+   * Computes route stop metadata if airport is part of the currently active flight route.
+   * Returns { index, isFirst, isLast, label, price, distance_to_next, heading_to_next } or null.
+   */
+  function getRouteStopInfo(apt) {
+    if (!STATE.activeRoute || !STATE.activeRoute.stops || STATE.activeRoute.stops.length === 0 || !apt) return null;
+    const cleanIcao = (apt.icao || '').toUpperCase().trim();
+    const cleanFaa = (apt.faa || '').toUpperCase().trim();
+    const stops = STATE.activeRoute.stops;
+
+    for (let idx = 0; idx < stops.length; idx++) {
+      const stop = stops[idx];
+      const stopCode = (stop.airport_code || '').toUpperCase().trim();
+      if (cleanIcao === stopCode || cleanFaa === stopCode || (stopCode.startsWith('K') && (cleanFaa === stopCode.slice(1) || cleanIcao === stopCode.slice(1))) || ('K' + cleanFaa === stopCode) || ('K' + cleanIcao === stopCode)) {
+        const isFirst = idx === 0;
+        const isLast = idx === stops.length - 1;
+        const badgeLabel = isFirst ? '🛫 START' : (isLast ? '🛬 END' : `🛑 STOP ${idx}`);
+        return {
+          index: idx,
+          isFirst: isFirst,
+          isLast: isLast,
+          label: badgeLabel,
+          price: stop.price,
+          distance_to_next: stop.distance_to_next,
+          heading_to_next: stop.heading_to_next
+        };
+      }
+    }
+    return null;
   }
 
   // Unit conversion multipliers to meters (for Leaflet circle)
@@ -1641,9 +1627,9 @@
       }
     });
 
-    // Track mouse move for 60 FPS circle repositioning
+    // Track mouse move for 60 FPS circle repositioning or single airport tooltip hover
     mapContainer.addEventListener('mousemove', function (e) {
-      if (STATE.isLocked) return;
+      if (STATE.radarEnabled && STATE.isLocked) return;
       const latlng = map.mouseEventToLatLng(e);
       if (latlng) {
         mousePendingPos = latlng;
@@ -1653,10 +1639,22 @@
       }
     });
 
+    mapContainer.addEventListener('mouseleave', function () {
+      if (!STATE.radarEnabled) {
+        clearRadarOffHoverMarker();
+      }
+    });
+
     // Smooth map panning & dragging without jumping to center
     map.on('move', function () {
       if (!STATE.isLocked && mousePendingPos && map) {
         updateOriginVectorLine();
+      }
+    });
+
+    map.on('movestart zoomstart', function () {
+      if (!STATE.radarEnabled) {
+        clearRadarOffHoverMarker();
       }
     });
 
@@ -1704,13 +1702,213 @@
     });
   }
 
+  let hoveredAirportIcao = null;
+
+  function renderSingleHoverMarker(apt) {
+    if (!apt) return;
+    const cleanIcao = (apt.icao || '').toUpperCase().trim();
+    const cleanFaa = (apt.faa || '').toUpperCase().trim();
+    const originIcao = STATE.originAirport ? (STATE.originAirport.icao || '').toUpperCase().trim() : null;
+    const originFaa = STATE.originAirport ? (STATE.originAirport.faa || '').toUpperCase().trim() : null;
+    const isOrigin = Boolean(originIcao && (cleanIcao === originIcao || (cleanFaa && cleanFaa === originFaa)));
+    const activePopupIcao = STATE.activePopupIcao ? STATE.activePopupIcao.toUpperCase().trim() : null;
+    const isPopupOpen = Boolean(activePopupIcao && (cleanIcao === activePopupIcao || (cleanFaa && cleanFaa === activePopupIcao)));
+
+    const isFetched = hasFetchedPrice(apt);
+    const fuelInfo = isFetched ? getEffectiveFuelInfo(apt) : null;
+    const tierClass = getMarkerTierClass(apt, fuelInfo, isFetched);
+    const hasPriceClass = fuelInfo ? 'has-fuel-price' : 'no-fuel-price';
+    const badgeInnerHtml = getBadgeHtml(apt, fuelInfo, isFetched);
+    const routeInfo = getRouteStopInfo(apt);
+    const isRouteWaypoint = Boolean(routeInfo);
+    const originClass = (isOrigin && !isRouteWaypoint) ? 'is-origin' : '';
+    const routeClass = isRouteWaypoint ? 'is-route-waypoint' : '';
+    const zOffset = isPopupOpen ? 11500 : (isRouteWaypoint ? 11000 : (isOrigin ? 9000 : 1200));
+
+    let markerObj = STATE.markers.get(apt.icao);
+
+    if (!markerObj) {
+      const iconHtml = `
+        <div class="airport-marker-container ${tierClass} ${hasPriceClass} in-radius ${originClass} ${routeClass} is-hover-bubble" id="marker-${apt.icao}" title="${apt.icao} - ${apt.name} (${apt.city}, ${apt.state})">
+          <div class="origin-ribbon" style="${isOrigin && !isRouteWaypoint ? 'display: flex;' : 'display: none;'}">🛫 ORIGIN</div>
+          <div class="origin-pulse-ring" style="${isOrigin ? 'display: block;' : 'display: none;'}"></div>
+          <div class="route-ribbon" style="${isRouteWaypoint ? 'display: flex;' : 'display: none;'}">${routeInfo ? routeInfo.label : ''}</div>
+          <div class="lowest-ribbon" style="display: none;">🏆 LOWEST</div>
+          <div class="pulse-ring" style="display: none;"></div>
+          <div class="fuel-price-badge ${hasPriceClass} ${tierClass}">
+            ${badgeInnerHtml}
+          </div>
+          <div class="marker-dot"></div>
+        </div>
+      `;
+
+      const markerIcon = L.divIcon({
+        className: 'custom-airport-div-icon',
+        html: iconHtml,
+        iconSize: [0, 0]
+      });
+
+      const marker = L.marker([apt.lat, apt.lon], { icon: markerIcon });
+      marker.on('click', function (e) {
+        if (e) {
+          L.DomEvent.stopPropagation(e);
+          if (e.originalEvent) {
+            L.DomEvent.stopPropagation(e.originalEvent);
+          }
+        }
+        fetchAirportFuelAndHighlight(apt);
+      });
+      marker.on('add', function () {
+        attachMarkerDomListeners(apt.icao, apt);
+      });
+
+      marker.addTo(markersLayerGroup);
+      markerObj = { marker, apt, tierClass, fuelInfo };
+      STATE.markers.set(apt.icao, markerObj);
+      marker.setZIndexOffset(zOffset);
+      attachMarkerDomListeners(apt.icao, apt);
+    } else {
+      markerObj.marker.setZIndexOffset(zOffset);
+      const el = document.getElementById(`marker-${apt.icao}`);
+      if (el) {
+        el.classList.add('in-radius', 'is-hover-bubble');
+        updateMarkerBadgeContent(apt);
+        attachMarkerDomListeners(apt.icao, apt, el);
+      }
+    }
+  }
+
+  function clearRadarOffHoverMarker() {
+    if (!hoveredAirportIcao) return;
+    const prevIcao = hoveredAirportIcao;
+    hoveredAirportIcao = null;
+
+    const cleanPrev = prevIcao.toUpperCase().trim();
+    const originIcao = STATE.originAirport ? (STATE.originAirport.icao || '').toUpperCase().trim() : null;
+    const originFaa = STATE.originAirport ? (STATE.originAirport.faa || '').toUpperCase().trim() : null;
+    const isOrigin = Boolean(originIcao && (cleanPrev === originIcao || (originFaa && cleanPrev === originFaa)));
+    const activePopupIcao = STATE.activePopupIcao ? STATE.activePopupIcao.toUpperCase().trim() : null;
+    const isPopupOpen = Boolean(activePopupIcao && (cleanPrev === activePopupIcao || (originFaa && cleanPrev === activePopupIcao)));
+
+    if (!isOrigin && !isPopupOpen) {
+      const markerObj = STATE.markers.get(prevIcao);
+      if (markerObj && markerObj.marker) {
+        markersLayerGroup.removeLayer(markerObj.marker);
+      }
+      STATE.markers.delete(prevIcao);
+    } else {
+      const el = document.getElementById(`marker-${prevIcao}`);
+      if (el) {
+        el.classList.remove('is-hover-bubble');
+      }
+    }
+  }
+
+  function handleRadarOffHover(latlng) {
+    if (!latlng) {
+      clearRadarOffHoverMarker();
+      return;
+    }
+
+    const hoveredApt = findAirportNearPoint(latlng, 20);
+    if (!hoveredApt) {
+      clearRadarOffHoverMarker();
+      return;
+    }
+
+    const cleanIcao = (hoveredApt.icao || '').toUpperCase().trim();
+    if (hoveredAirportIcao && hoveredAirportIcao.toUpperCase().trim() === cleanIcao) {
+      return; // Already hovering on this airport
+    }
+
+    // Switched to another airport
+    clearRadarOffHoverMarker();
+    hoveredAirportIcao = hoveredApt.icao;
+    renderSingleHoverMarker(hoveredApt);
+  }
+
+  function setRadarEnabled(enabled, options = {}) {
+    const silent = Boolean(options.silent);
+    STATE.radarEnabled = Boolean(enabled);
+    clearRadarOffHoverMarker();
+
+    if (STATE.radarEnabled) {
+      if (radiusCircle) {
+        radiusCircle.setStyle({ opacity: 0.85, fillOpacity: 0.12 });
+      }
+      if (centerReticleMarker) {
+        centerReticleMarker.setOpacity(1);
+      }
+      updateOriginVectorLine();
+      recalculateRadiusAirports();
+      if (!silent) {
+        showToast('📡 Search Radar Enabled');
+      }
+    } else {
+      if (radiusCircle) {
+        radiusCircle.setStyle({ opacity: 0, fillOpacity: 0 });
+      }
+      if (centerReticleMarker) {
+        centerReticleMarker.setOpacity(0);
+      }
+      if (vectorLine) {
+        vectorLine.setLatLngs([]);
+      }
+      updateOriginVectorLine();
+      STATE.airportsInRadius = [];
+      STATE.lowestAirport = null;
+      STATE.prevInRadiusIcaos = new Set();
+      STATE.prevLowestIcao = null;
+
+      // Remove in-radius DOM markers (except origin and active popup)
+      const originIcao = STATE.originAirport ? (STATE.originAirport.icao || '').toUpperCase().trim() : null;
+      const originFaa = STATE.originAirport ? (STATE.originAirport.faa || '').toUpperCase().trim() : null;
+      const activePopupIcao = STATE.activePopupIcao ? STATE.activePopupIcao.toUpperCase().trim() : null;
+
+      const keepIcaos = new Set();
+      if (originIcao) keepIcaos.add(originIcao);
+      if (originFaa) keepIcaos.add(originFaa);
+      if (activePopupIcao) keepIcaos.add(activePopupIcao);
+
+      for (const [icao, markerObj] of STATE.markers.entries()) {
+        const cleanKey = (icao || '').toUpperCase().trim();
+        if (!keepIcaos.has(cleanKey)) {
+          if (markerObj && markerObj.marker) {
+            markerObj.marker.setZIndexOffset(0);
+            markersLayerGroup.removeLayer(markerObj.marker);
+          }
+          STATE.markers.delete(icao);
+        } else {
+          const el = document.getElementById(`marker-${icao}`);
+          if (el) {
+            el.classList.remove('in-radius', 'is-lowest');
+          }
+        }
+      }
+
+      redrawAirportCanvas();
+      updateBestDealHUD(null, []);
+      updateSidebarRadarList([], null);
+      if (!silent) {
+        showToast('⚪ Search Radar Disabled');
+      }
+    }
+
+    updateUIControls();
+  }
+
   function handleMouseMoveFrame() {
     animFrameId = null;
-    if (!mousePendingPos || STATE.isLocked) return;
+    if (!mousePendingPos) return;
 
-    STATE.circleCenter = { lat: mousePendingPos.lat, lng: mousePendingPos.lng };
-    updateCirclePosition(STATE.circleCenter.lat, STATE.circleCenter.lng);
-    recalculateRadiusAirports();
+    if (STATE.radarEnabled) {
+      if (STATE.isLocked) return;
+      STATE.circleCenter = { lat: mousePendingPos.lat, lng: mousePendingPos.lng };
+      updateCirclePosition(STATE.circleCenter.lat, STATE.circleCenter.lng);
+      recalculateRadiusAirports();
+    } else {
+      handleRadarOffHover(mousePendingPos);
+    }
   }
 
   function updateCirclePosition(lat, lng) {
@@ -1726,7 +1924,7 @@
   function updateOriginVectorLine() {
     if (!originVectorLine) return;
 
-    if (!STATE.originAirport) {
+    if (!STATE.originAirport || !STATE.radarEnabled) {
       originVectorLine.setLatLngs([]);
       if (originVectorLabel) {
         originVectorLabel.setOpacity(0);
@@ -1746,23 +1944,6 @@
 
     const originDistMiles = haversineMiles(centerLat, centerLon, originLat, originLon);
     const originIdent = STATE.originAirport.faa || STATE.originAirport.icao;
-
-    // Gracefully hide the vector line when circle center is directly centered on origin (< 0.05 mi / ~250 ft)
-    if (originDistMiles < 0.05 && (!STATE.activeRoute || !STATE.activeRoute.stops || STATE.activeRoute.stops.length === 0)) {
-      originVectorLine.setLatLngs([]);
-      if (originVectorLabel) {
-        originVectorLabel.setOpacity(0);
-        originVectorLabel.setLatLng([0, 0]);
-        const el = originVectorLabel.getElement ? originVectorLabel.getElement() : null;
-        if (el) el.style.display = 'none';
-      }
-      const readoutEl = document.getElementById('origin-vector-readout');
-      if (readoutEl) {
-        readoutEl.style.display = 'flex';
-        readoutEl.innerHTML = `<span class="readout-centered">🎯 Centered on Origin (${originIdent})</span>`;
-      }
-      return;
-    }
 
     // --- Determine the target endpoint ---
     // When a route is active, connect to the nearest stop on the route instead of the origin airport
@@ -1799,6 +1980,23 @@
 
     const distMiles = haversineMiles(centerLat, centerLon, targetLat, targetLon);
     const distFormatted = formatDistance(distMiles);
+
+    // Gracefully hide the vector line & label when circle center is directly centered on target (< 0.8 mi)
+    if (distMiles < 0.8) {
+      originVectorLine.setLatLngs([]);
+      if (originVectorLabel) {
+        originVectorLabel.setOpacity(0);
+        originVectorLabel.setLatLng([0, 0]);
+        const el = originVectorLabel.getElement ? originVectorLabel.getElement() : null;
+        if (el) el.style.display = 'none';
+      }
+      const readoutEl = document.getElementById('origin-vector-readout');
+      if (readoutEl) {
+        readoutEl.style.display = 'flex';
+        readoutEl.innerHTML = `<span class="readout-centered">🎯 Centered on ${targetIdent}</span>`;
+      }
+      return;
+    }
 
     // Connect mouse circle center to the target (origin or nearest route stop)
     originVectorLine.setLatLngs([
@@ -1937,6 +2135,16 @@
 
   // --- Fast Radius Calculation, Decluttering & Lowest Price Detection ---
   function recalculateRadiusAirports() {
+    if (!STATE.radarEnabled) {
+      STATE.airportsInRadius = [];
+      STATE.lowestAirport = null;
+      if (vectorLine) vectorLine.setLatLngs([]);
+      updateOriginVectorLine();
+      updateBestDealHUD(null, []);
+      updateSidebarRadarList([], null);
+      return;
+    }
+
     const centerLat = STATE.circleCenter.lat;
     const centerLon = STATE.circleCenter.lng;
     const radiusMilesLimit = getRadiusInMiles();
@@ -2031,6 +2239,21 @@
       }
     }
 
+    // #0.2 Priority: Active Route Stops are ALWAYS accepted and rendered
+    if (STATE.activeRoute && STATE.activeRoute.stops && map) {
+      for (const stop of STATE.activeRoute.stops) {
+        const stopCode = (stop.airport_code || '').toUpperCase().trim();
+        const apt = STATE.airportsMap.get(stopCode) || (stopCode.startsWith('K') ? STATE.airportsMap.get(stopCode.slice(1)) : STATE.airportsMap.get('K' + stopCode));
+        if (apt) {
+          if (!acceptedHighlightList.some(a => (a.icao && a.icao.toUpperCase().trim() === stopCode) || (a.faa && a.faa.toUpperCase().trim() === stopCode))) {
+            const ptRoute = map.latLngToContainerPoint([apt.lat, apt.lon]);
+            acceptedHighlightList.push(apt);
+            acceptedScreenPoints.push(ptRoute);
+          }
+        }
+      }
+    }
+
     // #0.5 Priority: Active Open Popup Airport is ALWAYS accepted and rendered (Pin Open Popup Marker)
     let popupAptCanonical = null;
     const activePopupIcao = STATE.activePopupIcao ? STATE.activePopupIcao.toUpperCase().trim() : null;
@@ -2115,13 +2338,21 @@
     const currentHighlightedIcaos = new Set(acceptedHighlightList.map(a => (a.icao || '').toUpperCase().trim()));
     acceptedHighlightList.forEach(a => {
       if (a.faa) currentHighlightedIcaos.add(a.faa.toUpperCase().trim());
+      if (a.icao && a.icao.startsWith('K')) currentHighlightedIcaos.add(a.icao.slice(1).toUpperCase().trim());
     });
     if (activePopupIcao) {
       currentHighlightedIcaos.add(activePopupIcao);
     }
+    if (STATE.activeRoute && STATE.activeRoute.stops) {
+      for (const stop of STATE.activeRoute.stops) {
+        const stopCode = (stop.airport_code || '').toUpperCase().trim();
+        currentHighlightedIcaos.add(stopCode);
+        if (stopCode.startsWith('K')) currentHighlightedIcaos.add(stopCode.slice(1));
+      }
+    }
     const currentInRadiusIcaos = new Set(inRadiusList.map(a => a.icao));
 
-    // Remove DOM markers for airports no longer in the active highlighted subset (NEVER remove active popup marker)
+    // Remove DOM markers for airports no longer in the active highlighted subset (NEVER remove active popup or route markers)
     for (const [icao, markerObj] of STATE.markers.entries()) {
       const cleanKey = (icao || '').toUpperCase().trim();
       if (activePopupIcao) {
@@ -2154,20 +2385,24 @@
       const hasPriceClass = fuelInfo ? 'has-fuel-price' : 'no-fuel-price';
       const badgeInnerHtml = getBadgeHtml(apt, fuelInfo, isFetched);
       const isInRadius = currentInRadiusIcaos.has(apt.icao);
+      const routeInfo = getRouteStopInfo(apt);
+      const isRouteWaypoint = Boolean(routeInfo);
       const isOrigin = Boolean(originIcao && (cleanIcao === originIcao || (cleanFaa && cleanFaa === originFaa)));
       const isLowest = lowest && (apt.icao === lowest.icao || cleanIcao === lowest.icao);
       const isPopupOpen = Boolean(activePopupIcao && (cleanIcao === activePopupIcao || (cleanFaa && cleanFaa === activePopupIcao) || (popupAptCanonical && (popupAptCanonical.icao === apt.icao || popupAptCanonical.faa === apt.faa))));
-      const inRadiusClass = (isInRadius || isOrigin || isPopupOpen) ? 'in-radius' : '';
-      const originClass = isOrigin ? 'is-origin' : '';
-      const zOffset = isLowest ? 10000 : (isPopupOpen ? 9500 : (isOrigin ? 9000 : (isInRadius ? 500 : 0)));
+      const inRadiusClass = (isInRadius || isOrigin || isPopupOpen || isRouteWaypoint) ? 'in-radius' : '';
+      const originClass = (isOrigin && !isRouteWaypoint) ? 'is-origin' : '';
+      const routeClass = isRouteWaypoint ? 'is-route-waypoint' : '';
+      const zOffset = isLowest ? 12000 : (isPopupOpen ? 9500 : (isRouteWaypoint ? 11000 : (isOrigin ? 9000 : (isInRadius ? 500 : 0))));
 
       let markerObj = STATE.markers.get(apt.icao);
 
       if (!markerObj) {
         const iconHtml = `
-          <div class="airport-marker-container ${tierClass} ${hasPriceClass} ${inRadiusClass} ${originClass}" id="marker-${apt.icao}" title="${apt.icao} - ${apt.name} (${apt.city}, ${apt.state})">
-            <div class="origin-ribbon" style="${isOrigin ? 'display: flex;' : 'display: none;'}">🛫 ORIGIN</div>
+          <div class="airport-marker-container ${tierClass} ${hasPriceClass} ${inRadiusClass} ${originClass} ${routeClass}" id="marker-${apt.icao}" title="${apt.icao} - ${apt.name} (${apt.city}, ${apt.state})">
+            <div class="origin-ribbon" style="${isOrigin && !isRouteWaypoint ? 'display: flex;' : 'display: none;'}">🛫 ORIGIN</div>
             <div class="origin-pulse-ring" style="${isOrigin ? 'display: block;' : 'display: none;'}"></div>
+            <div class="route-ribbon" style="${isRouteWaypoint ? 'display: flex;' : 'display: none;'}">${routeInfo ? routeInfo.label : ''}</div>
             <div class="lowest-ribbon" style="display: none;">🏆 LOWEST</div>
             <div class="pulse-ring" style="display: none;"></div>
             <div class="fuel-price-badge ${hasPriceClass} ${tierClass}">
@@ -2204,6 +2439,8 @@
           markerObj.marker.setZIndexOffset(10000);
         } else if (isPopupOpen) {
           markerObj.marker.setZIndexOffset(9500);
+        } else if (isRouteWaypoint) {
+          markerObj.marker.setZIndexOffset(11000);
         } else if (isOrigin) {
           markerObj.marker.setZIndexOffset(9000);
         } else if (isInRadius) {
@@ -2217,6 +2454,8 @@
           markerObj.marker.setZIndexOffset(10000);
         } else if (isPopupOpen) {
           markerObj.marker.setZIndexOffset(9500);
+        } else if (isRouteWaypoint) {
+          markerObj.marker.setZIndexOffset(11000);
         } else if (isOrigin) {
           markerObj.marker.setZIndexOffset(9000);
         } else if (isInRadius) {
@@ -2229,12 +2468,12 @@
         markerObj.fuelInfo = fuelInfo;
         const el = document.getElementById(`marker-${apt.icao}`);
         if (el) {
-          if (isInRadius || isOrigin || isPopupOpen) {
+          if (isInRadius || isOrigin || isPopupOpen || isRouteWaypoint) {
             el.classList.add('in-radius');
           } else {
             el.classList.remove('in-radius');
           }
-          if (isOrigin) {
+          if (isOrigin && !isRouteWaypoint) {
             el.classList.add('is-origin');
             const oRibbon = el.querySelector('.origin-ribbon');
             const oRing = el.querySelector('.origin-pulse-ring');
@@ -2245,7 +2484,22 @@
             const oRibbon = el.querySelector('.origin-ribbon');
             const oRing = el.querySelector('.origin-pulse-ring');
             if (oRibbon) oRibbon.style.display = 'none';
-            if (oRing) oRing.style.display = 'none';
+            if (oRing) oRing.style.display = isOrigin ? 'block' : 'none';
+          }
+          if (isRouteWaypoint) {
+            el.classList.add('is-route-waypoint');
+            let rRibbon = el.querySelector('.route-ribbon');
+            if (!rRibbon) {
+              rRibbon = document.createElement('div');
+              rRibbon.className = 'route-ribbon';
+              el.insertBefore(rRibbon, el.firstChild);
+            }
+            rRibbon.innerText = routeInfo.label;
+            rRibbon.style.display = 'flex';
+          } else {
+            el.classList.remove('is-route-waypoint');
+            const rRibbon = el.querySelector('.route-ribbon');
+            if (rRibbon) rRibbon.style.display = 'none';
           }
           if (!el.classList.contains('is-loading')) {
             updateMarkerBadgeContent(apt);
@@ -2343,6 +2597,7 @@
   function getBadgeHtml(apt, fuelInfo, isFetched) {
     const ident = apt.faa || apt.icao;
     const originInfo = getOriginDistanceInfo(apt);
+    const routeInfo = getRouteStopInfo(apt);
 
     if (fuelInfo) {
       if (originInfo) {
@@ -2362,6 +2617,13 @@
           <span class="badge-fuel-type">${fuelInfo.type}</span>
         `;
       }
+    } else if (routeInfo && routeInfo.price && routeInfo.price !== '--') {
+      const priceStr = String(routeInfo.price).trim().startsWith('$') ? routeInfo.price : `$${routeInfo.price}`;
+      return `
+        <span class="badge-code">${ident}</span>
+        <span class="badge-sep">•</span>
+        <span class="badge-price">${priceStr}</span>
+      `;
     } else if (isFetched && (!apt.fbos || apt.fbos.length === 0)) {
       if (originInfo) {
         return `
@@ -2469,6 +2731,13 @@
       originRibbon.addEventListener('pointerdown', handlePointerDown);
       originRibbon.addEventListener('touchstart', handlePointerDown, { passive: true });
     }
+
+    const routeRibbon = el.querySelector('.route-ribbon');
+    if (routeRibbon) {
+      routeRibbon.addEventListener('click', handleAirportClick);
+      routeRibbon.addEventListener('pointerdown', handlePointerDown);
+      routeRibbon.addEventListener('touchstart', handlePointerDown, { passive: true });
+    }
   }
 
   function updateMarkerBadgeContent(apt) {
@@ -2487,12 +2756,14 @@
     const fuelInfo = isFetched ? getEffectiveFuelInfo(apt) : null;
     const tierClass = getMarkerTierClass(apt, fuelInfo, isFetched);
     const hasPriceClass = fuelInfo ? 'has-fuel-price' : 'no-fuel-price';
+    const routeInfo = getRouteStopInfo(apt);
+    const isRouteWaypoint = Boolean(routeInfo);
 
     // Reset tier and price classes
     el.classList.remove('tier-ultra-cheap', 'tier-budget', 'tier-cheap', 'tier-avg', 'tier-moderate', 'tier-high', 'tier-exp', 'tier-expensive', 'tier-unreported', 'tier-ident', 'is-loading', 'has-fuel-price', 'no-fuel-price');
     el.classList.add(tierClass, hasPriceClass);
 
-    if (isOrigin) {
+    if (isOrigin && !isRouteWaypoint) {
       el.classList.add('is-origin');
       const oRibbon = el.querySelector('.origin-ribbon');
       const oRing = el.querySelector('.origin-pulse-ring');
@@ -2503,7 +2774,23 @@
       const oRibbon = el.querySelector('.origin-ribbon');
       const oRing = el.querySelector('.origin-pulse-ring');
       if (oRibbon) oRibbon.style.display = 'none';
-      if (oRing) oRing.style.display = 'none';
+      if (oRing) oRing.style.display = isOrigin ? 'block' : 'none';
+    }
+
+    if (isRouteWaypoint) {
+      el.classList.add('is-route-waypoint');
+      let rRibbon = el.querySelector('.route-ribbon');
+      if (!rRibbon) {
+        rRibbon = document.createElement('div');
+        rRibbon.className = 'route-ribbon';
+        el.insertBefore(rRibbon, el.firstChild);
+      }
+      rRibbon.innerText = routeInfo.label;
+      rRibbon.style.display = 'flex';
+    } else {
+      el.classList.remove('is-route-waypoint');
+      const rRibbon = el.querySelector('.route-ribbon');
+      if (rRibbon) rRibbon.style.display = 'none';
     }
 
     badge.className = `fuel-price-badge ${tierClass} ${hasPriceClass}`;
@@ -3112,6 +3399,43 @@
     const minPriceEl = document.getElementById('stat-min-price');
     const avgPriceEl = document.getElementById('stat-avg-price');
     const listContainer = document.getElementById('radar-airports-list');
+    const headerBadge = document.getElementById('sidebar-header-badge');
+
+    if (!STATE.radarEnabled) {
+      if (countEl) {
+        countEl.innerText = '0';
+        countEl.title = 'Search Radar is currently turned off';
+      }
+      if (headerBadge) {
+        headerBadge.innerText = 'OFF';
+        headerBadge.title = 'Search Radar is turned off';
+      }
+      if (minPriceEl) minPriceEl.innerText = '--';
+      if (avgPriceEl) avgPriceEl.innerText = '--';
+
+      if (listContainer) {
+        if (STATE.prevSidebarSignature !== 'radar-off') {
+          STATE.prevSidebarSignature = 'radar-off';
+          listContainer.innerHTML = `
+            <div style="text-align: center; padding: 32px 16px; color: var(--text-dim); font-size: 0.85rem;">
+              <div style="font-size: 2.2rem; margin-bottom: 10px; opacity: 0.6;">📡</div>
+              <p style="font-weight: 700; color: var(--text-bright); margin-bottom: 6px;">Radar Is Turned Off</p>
+              <p style="font-size: 0.75rem; color: var(--text-muted); line-height: 1.4;">Turn on the Search Radar in the top-left pane to scan for nearby airports and live fuel deals.</p>
+              <button id="btn-sidebar-enable-radar" class="btn-hud btn-hud-primary" style="margin-top: 14px; width: 100%; justify-content: center;">
+                <span>📡 Turn Radar ON</span>
+              </button>
+            </div>
+          `;
+          const enableBtn = document.getElementById('btn-sidebar-enable-radar');
+          if (enableBtn) {
+            enableBtn.addEventListener('click', () => {
+              setRadarEnabled(true);
+            });
+          }
+        }
+      }
+      return;
+    }
 
     const priced = inRadiusList.filter(a => a.hasFuel && a.effectiveFuel);
     const unfetched = inRadiusList.filter(a => !a.isFetched);
@@ -3126,7 +3450,6 @@
       }
     }
 
-    const headerBadge = document.getElementById('sidebar-header-badge');
     if (headerBadge) {
       headerBadge.innerText = priced.length;
       headerBadge.title = `${priced.length} reporting fuel (${inRadiusList.length} total in radius)`;
@@ -3300,13 +3623,38 @@
   }
 
   function updateUIControls() {
+    const hud = document.getElementById('radius-control-hud');
+    const radarPowerBtn = document.getElementById('btn-radar-power');
     const slider = document.getElementById('radius-slider');
     const displayNum = document.getElementById('radius-display-num');
     const displayUnit = document.getElementById('radius-display-unit');
     const lockBtn = document.getElementById('btn-lock-toggle');
     const lockBadge = document.getElementById('lock-status-badge');
 
-    if (slider) slider.value = STATE.radiusValue;
+    if (hud) {
+      if (STATE.radarEnabled) {
+        hud.classList.remove('radar-off');
+      } else {
+        hud.classList.add('radar-off');
+      }
+    }
+
+    if (radarPowerBtn) {
+      if (STATE.radarEnabled) {
+        radarPowerBtn.className = 'btn-radar-power active';
+        radarPowerBtn.innerHTML = '<span class="power-dot"></span><span class="power-label">Radar ON</span>';
+        radarPowerBtn.setAttribute('title', 'Click to Turn Radar OFF (Stop scanning search radius)');
+      } else {
+        radarPowerBtn.className = 'btn-radar-power off';
+        radarPowerBtn.innerHTML = '<span class="power-dot"></span><span class="power-label">Radar OFF</span>';
+        radarPowerBtn.setAttribute('title', 'Click to Turn Radar ON (Enable radius scanning)');
+      }
+    }
+
+    if (slider) {
+      slider.value = STATE.radiusValue;
+      slider.disabled = !STATE.radarEnabled;
+    }
     if (displayNum) displayNum.innerText = STATE.radiusValue;
     if (displayUnit) displayUnit.innerText = STATE.radiusUnit;
 
@@ -3317,10 +3665,14 @@
       } else {
         lockBtn.classList.remove('active');
       }
+      lockBtn.disabled = !STATE.radarEnabled;
     }
 
     if (lockBadge) {
-      if (STATE.isLocked) {
+      if (!STATE.radarEnabled) {
+        lockBadge.className = 'lock-status-badge disabled';
+        lockBadge.innerHTML = '<span>⚪ Radar Disabled</span>';
+      } else if (STATE.isLocked) {
         lockBadge.className = 'lock-status-badge locked';
         lockBadge.innerHTML = '<span>📍 Position Locked</span>';
       } else {
@@ -3329,9 +3681,18 @@
       }
     }
 
-    // Radius circle size
+    // Radius circle size & visibility
     if (radiusCircle) {
       radiusCircle.setRadius(getRadiusInMeters());
+      if (STATE.radarEnabled) {
+        radiusCircle.setStyle({ opacity: 0.85, fillOpacity: 0.12 });
+      } else {
+        radiusCircle.setStyle({ opacity: 0, fillOpacity: 0 });
+      }
+    }
+
+    if (centerReticleMarker) {
+      centerReticleMarker.setOpacity(STATE.radarEnabled ? 1 : 0);
     }
 
     // Unit toggle buttons
@@ -3351,6 +3712,7 @@
       } else {
         btn.classList.remove('active');
       }
+      btn.disabled = !STATE.radarEnabled;
     });
   }
 
@@ -4345,6 +4707,14 @@
       });
     });
 
+    // Radar Power Toggle Button
+    const btnRadarPower = document.getElementById('btn-radar-power');
+    if (btnRadarPower) {
+      btnRadarPower.addEventListener('click', function () {
+        setRadarEnabled(!STATE.radarEnabled);
+      });
+    }
+
     // Lock Position Button
     const btnLock = document.getElementById('btn-lock-toggle');
     if (btnLock) {
@@ -4625,6 +4995,7 @@
       getDestinationAirport: () => STATE.destinationAirport,
       planFuelRoute: planFuelRoute,
       clearFuelRoute: clearFuelRoute,
+      getRouteStopInfo: getRouteStopInfo,
       getOriginDistanceInfo: getOriginDistanceInfo,
       getOriginVectorLine: () => originVectorLine,
       getOriginVectorLabel: () => originVectorLabel,
@@ -4637,6 +5008,11 @@
       updatePricePercentiles: updatePricePercentiles,
       updateLegendUI: updateLegendUI,
       initLegendHUD: initLegendHUD,
+      setRadarEnabled: setRadarEnabled,
+      isRadarEnabled: () => STATE.radarEnabled,
+      getHoveredAirportIcao: () => hoveredAirportIcao,
+      handleRadarOffHover: handleRadarOffHover,
+      clearRadarOffHoverMarker: clearRadarOffHoverMarker,
       getNiceScaleNumber: getNiceScaleNumber,
       calculateMetersPerPixel: (lat, zoom) => (40075016.68557849 * Math.cos(lat * Math.PI / 180)) / (256 * Math.pow(2, zoom)),
       getState: () => STATE

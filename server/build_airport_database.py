@@ -312,7 +312,7 @@ def build_database():
     # Save compact lightweight airports_summary.json for 1.2MB ultra-fast initial catalog load
     summary_path = os.path.join(DATA_DIR, "airports_summary.json")
     summary_payload = {
-        "version": "2.5.18",
+        "version": "2.5.23",
         "last_synced": now_iso,
         "last_synced_human": now_human,
         "total_airports": len(summary_airports),

@@ -400,15 +400,80 @@ html, body {
   margin-bottom: 10px;
 }
 
+.hud-header-left {
+  display: flex;
+  align-items: center;
+}
+
 .hud-title {
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   color: var(--accent-cyan);
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+.hud-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Radar Power Toggle Button */
+.btn-radar-power {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(15, 23, 42, 0.7);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-sm);
+  padding: 2px 7px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--text-dim);
+  cursor: pointer;
+  height: 22px;
+  transition: all 0.2s ease;
+  user-select: none;
+}
+
+.btn-radar-power:hover {
+  border-color: var(--accent-cyan);
+  color: var(--text-bright);
+}
+
+.btn-radar-power .power-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #64748b;
+  box-shadow: none;
+  transition: all 0.2s ease;
+}
+
+.btn-radar-power.active {
+  border-color: rgba(16, 185, 129, 0.5);
+  background: rgba(16, 185, 129, 0.12);
+  color: #34d399;
+}
+
+.btn-radar-power.active .power-dot {
+  background: #10b981;
+  box-shadow: 0 0 6px rgba(16, 185, 129, 0.85);
+}
+
+.btn-radar-power.off {
+  border-color: rgba(239, 68, 68, 0.4);
+  background: rgba(239, 68, 68, 0.1);
+  color: #f87171;
+}
+
+.btn-radar-power.off .power-dot {
+  background: #ef4444;
+  box-shadow: 0 0 5px rgba(239, 68, 68, 0.6);
 }
 
 .unit-toggle-group {
@@ -417,6 +482,8 @@ html, body {
   border: 1px solid var(--card-border);
   border-radius: var(--radius-sm);
   padding: 2px;
+  height: 22px;
+  align-items: center;
 }
 
 .unit-btn {
@@ -434,6 +501,17 @@ html, body {
 .unit-btn.active {
   background: var(--primary);
   color: white;
+}
+
+.radius-controls-section {
+  transition: opacity 0.25s ease, filter 0.25s ease;
+}
+
+#radius-control-hud.radar-off .radius-controls-section {
+  opacity: 0.38;
+  filter: grayscale(0.7);
+  pointer-events: none;
+  user-select: none;
 }
 
 /* Origin Airport Selector (Inside Radius Control HUD) */
@@ -599,6 +677,12 @@ html, body {
   background: rgba(245, 158, 11, 0.15);
   color: var(--warning);
   border: 1px solid rgba(245, 158, 11, 0.3);
+}
+
+.lock-status-badge.disabled {
+  background: rgba(100, 116, 139, 0.2);
+  color: var(--text-dim);
+  border: 1px solid rgba(100, 116, 139, 0.35);
 }
 
 /* Slider */
@@ -1085,6 +1169,55 @@ html, body {
 
 .airport-marker-container.is-lowest.is-origin .origin-ribbon {
   top: -36px;
+}
+
+/* Route Waypoint Ribbon & Unified Marker */
+.route-ribbon {
+  display: none;
+  position: absolute;
+  top: -20px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
+  color: #fff;
+  font-size: 0.65rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 1px 7px;
+  border-radius: 4px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6), 0 0 10px rgba(14, 165, 233, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  pointer-events: auto;
+  cursor: pointer;
+  z-index: 3;
+  white-space: nowrap;
+}
+
+.airport-marker-container.is-route-waypoint .route-ribbon {
+  display: flex;
+}
+
+.airport-marker-container.is-route-waypoint.is-lowest .route-ribbon {
+  top: -36px;
+}
+
+.airport-marker-container.is-route-waypoint {
+  z-index: 11000;
+}
+
+.airport-marker-container.is-route-waypoint .fuel-price-badge {
+  display: inline-flex;
+  border-color: #38bdf8;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.7), 0 0 14px rgba(56, 189, 248, 0.7);
+}
+
+.airport-marker-container.is-route-waypoint .marker-dot {
+  width: 9px;
+  height: 9px;
+  background: #38bdf8;
+  border: 2px solid #fff;
+  box-shadow: 0 0 10px #38bdf8;
 }
 
 /* Origin Pulse Rings */
