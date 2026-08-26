@@ -1,0 +1,65 @@
+{
+  "_cached_at": 1787788152.986321,
+  "icao": "F10",
+  "data": {
+    "icao": "F10",
+    "faa": "F10",
+    "iata": "",
+    "name": "Henryetta Municipal Airport",
+    "city": "Henryetta",
+    "state": "OK",
+    "country": "US",
+    "lat": 35.4069,
+    "lon": -96.0158,
+    "elevation_ft": 849,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "CNTR",
+        "description": "FORT WORTH CNTR",
+        "frequency_mhz": 132.2
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
+    "runways": [
+      {
+        "id": "18/36",
+        "length": 3501,
+        "width": 50,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Henryetta Municipal Airport",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 25-Jul",
+        "quote_date": "25-Jul",
+        "fuels": {
+          "100LL_SS": {
+            "price": 5.95,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 5.95,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-26",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T23:49:12Z"
+  }
+}

@@ -1,0 +1,72 @@
+{
+  "_cached_at": 1787788062.1307788,
+  "icao": "D39",
+  "data": {
+    "icao": "D39",
+    "faa": "D39",
+    "iata": "",
+    "name": "Sauk Centre Municipal Airport",
+    "city": "Sauk Centre",
+    "state": "MN",
+    "country": "US",
+    "lat": 45.7066,
+    "lon": -94.9334,
+    "elevation_ft": 1244,
+    "tower": false,
+    "ctaf_freq": 122.9,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "MINNEAPOLIS CNTR",
+        "frequency_mhz": 126.1
+      },
+      {
+        "type": "CTAF",
+        "description": "CTAF",
+        "frequency_mhz": 122.9
+      }
+    ],
+    "runways": [
+      {
+        "id": "14/32",
+        "length": 3296,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "08/26",
+        "length": 2404,
+        "width": 120,
+        "surface": "Turf",
+        "lighted": false
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Sauk Centre Municipal Airport",
+        "brand": "independent",
+        "phone": "N/A",
+        "notes": "independent \u2022 Quote: 12-May",
+        "quote_date": "12-May",
+        "fuels": {
+          "100LL_SS": {
+            "price": 5.78,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 5.78,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-26",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T23:47:42Z"
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "_cached_at": 1787788055.30406,
+  "icao": "9I0",
+  "data": {
+    "icao": "9I0",
+    "faa": "9I0",
+    "iata": "",
+    "name": "Havana Regional Airport",
+    "city": "Havana",
+    "state": "IL",
+    "country": "US",
+    "lat": 40.2227,
+    "lon": -90.0228,
+    "elevation_ft": 499,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [],
+    "runways": [
+      {
+        "id": "09/27",
+        "length": 2235,
+        "width": 100,
+        "surface": "Turf",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Havana Regional Airport",
+        "brand": "independent",
+        "phone": "N/A",
+        "notes": "independent \u2022 Quote: 12-Jun",
+        "quote_date": "12-Jun",
+        "fuels": {
+          "100LL_SS": {
+            "price": 5.85,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 5.85,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-26",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T23:47:35Z"
+  }
+}

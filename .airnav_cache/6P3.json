@@ -1,0 +1,55 @@
+{
+  "_cached_at": 1787787851.1216,
+  "icao": "6P3",
+  "data": {
+    "icao": "6P3",
+    "faa": "6P3",
+    "iata": "",
+    "name": "Waunakee Airport",
+    "city": "Waunakee",
+    "state": "WI",
+    "country": "US",
+    "lat": 43.1787,
+    "lon": -89.4513,
+    "elevation_ft": 954,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [],
+    "runways": [
+      {
+        "id": "09/27",
+        "length": 2223,
+        "width": 30,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Waunakee Airpark, LLC",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 04-Aug",
+        "quote_date": "04-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.29,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.29,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-26",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T23:44:09Z",
+    "from_cache": true
+  }
+}

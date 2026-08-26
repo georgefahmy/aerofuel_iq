@@ -1,0 +1,61 @@
+{
+  "_cached_at": 1787788152.98324,
+  "icao": "O38",
+  "data": {
+    "icao": "O38",
+    "faa": "O38",
+    "iata": "",
+    "name": "Gundys Airport",
+    "city": "Owasso",
+    "state": "OK",
+    "country": "US",
+    "lat": 36.2668,
+    "lon": -95.7836,
+    "elevation_ft": 720,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [],
+    "runways": [
+      {
+        "id": "17L/35R",
+        "length": 2600,
+        "width": 40,
+        "surface": "Asphalt",
+        "lighted": false
+      },
+      {
+        "id": "17R/35L",
+        "length": 1760,
+        "width": 100,
+        "surface": "Turf",
+        "lighted": false
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Gundy's Airport",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 11-Aug",
+        "quote_date": "11-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.25,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.25,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-26",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T23:49:12Z"
+  }
+}

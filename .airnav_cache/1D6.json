@@ -1,0 +1,61 @@
+{
+  "_cached_at": 1787788062.1298912,
+  "icao": "1D6",
+  "data": {
+    "icao": "1D6",
+    "faa": "1D6",
+    "iata": "",
+    "name": "Hector Municipal Airport",
+    "city": "Hector",
+    "state": "MN",
+    "country": "US",
+    "lat": 44.7311,
+    "lon": -94.7147,
+    "elevation_ft": 1077,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [],
+    "runways": [
+      {
+        "id": "12/30",
+        "length": 2776,
+        "width": 50,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "05/23",
+        "length": 2395,
+        "width": 185,
+        "surface": "Turf",
+        "lighted": false
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Hector Municipal Airport",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 10-Aug",
+        "quote_date": "10-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 5.34,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 5.34,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-26",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T23:47:42Z"
+  }
+}

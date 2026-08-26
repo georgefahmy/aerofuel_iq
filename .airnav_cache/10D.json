@@ -1,0 +1,54 @@
+{
+  "_cached_at": 1787788062.131268,
+  "icao": "10D",
+  "data": {
+    "icao": "10D",
+    "faa": "10D",
+    "iata": "",
+    "name": "Winsted Municipal Airport",
+    "city": "Winsted",
+    "state": "MN",
+    "country": "US",
+    "lat": 44.9538,
+    "lon": -94.0651,
+    "elevation_ft": 1030,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [],
+    "runways": [
+      {
+        "id": "09/27",
+        "length": 3248,
+        "width": 200,
+        "surface": "Turf",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "City of Winsted",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 31-Jul",
+        "quote_date": "31-Jul",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.09,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.09,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-26",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T23:47:42Z"
+  }
+}

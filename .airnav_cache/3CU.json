@@ -1,0 +1,77 @@
+{
+  "_cached_at": 1787788108.155313,
+  "icao": "3CU",
+  "data": {
+    "icao": "3CU",
+    "faa": "3CU",
+    "iata": "",
+    "name": "Cable Union Airport",
+    "city": "Cable",
+    "state": "WI",
+    "country": "US",
+    "lat": 46.1942,
+    "lon": -91.2464,
+    "elevation_ft": 1360,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "CNTR",
+        "description": "MINNEAPOLIS CNTR",
+        "frequency_mhz": 126.45
+      },
+      {
+        "type": "RDO",
+        "description": "GREEN BAY RDO",
+        "frequency_mhz": 113.4
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
+    "runways": [
+      {
+        "id": "16/34",
+        "length": 3709,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "08/26",
+        "length": 2194,
+        "width": 150,
+        "surface": "Grs",
+        "lighted": false
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Cable Union Airport",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 21-May",
+        "quote_date": "21-May",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.22,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.22,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-26",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T23:48:28Z"
+  }
+}

@@ -1,0 +1,111 @@
+{
+  "_cached_at": 1787787675.1821702,
+  "icao": "KHFD",
+  "data": {
+    "icao": "KHFD",
+    "faa": "HFD",
+    "iata": "HFD",
+    "name": "Hartford Brainard Airport",
+    "city": "Hartford",
+    "state": "CT",
+    "country": "US",
+    "lat": 41.7367,
+    "lon": -72.6494,
+    "elevation_ft": 18,
+    "tower": true,
+    "ctaf_freq": 119.6,
+    "unicom_freq": 122.95,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "BRADLEY APP/DEP",
+        "frequency_mhz": 127.8
+      },
+      {
+        "type": "ATIS",
+        "description": "ATIS",
+        "frequency_mhz": 126.45
+      },
+      {
+        "type": "CLD",
+        "description": "BRADLEY CLNC DEL",
+        "frequency_mhz": 121.6
+      },
+      {
+        "type": "CTAF",
+        "description": "CTAF",
+        "frequency_mhz": 119.6
+      },
+      {
+        "type": "GND",
+        "description": "GND",
+        "frequency_mhz": 121.6
+      },
+      {
+        "type": "TWR",
+        "description": "BRAINARD TWR",
+        "frequency_mhz": 119.6
+      },
+      {
+        "type": "UNIC",
+        "description": "UNICOM",
+        "frequency_mhz": 122.95
+      }
+    ],
+    "runways": [
+      {
+        "id": "02/20",
+        "length": 4417,
+        "width": 150,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "NE/SW",
+        "length": 2323,
+        "width": 150,
+        "surface": "Turf",
+        "lighted": false
+      },
+      {
+        "id": "11/29",
+        "length": 2314,
+        "width": 71,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Hartford Jet Center",
+        "brand": "AVFUEL",
+        "phone": "N/A",
+        "notes": "AVFUEL \u2022 Guaranteed Price",
+        "quote_date": null,
+        "fuels": {
+          "100LL_FS": {
+            "price": 8.35,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 9.47,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 8.35,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-26",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T23:41:15Z"
+  }
+}

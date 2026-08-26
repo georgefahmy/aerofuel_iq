@@ -1,0 +1,65 @@
+{
+  "_cached_at": 1787787665.925052,
+  "icao": "9G3",
+  "data": {
+    "icao": "9G3",
+    "faa": "9G3",
+    "iata": "",
+    "name": "Akron Airport/Jesson Field",
+    "city": "Akron",
+    "state": "NY",
+    "country": "US",
+    "lat": 43.0211,
+    "lon": -78.4825,
+    "elevation_ft": 840,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.725,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "BUFFALO APP/DEP",
+        "frequency_mhz": 126.15
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.725
+      }
+    ],
+    "runways": [
+      {
+        "id": "07/25",
+        "length": 3270,
+        "width": 50,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Christian Airmen",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 18-May",
+        "quote_date": "18-May",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.75,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.75,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-26",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T23:41:05Z"
+  }
+}

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787786407.90878,
+  "_cached_at": 1787788238.0340009,
   "icao": "KHSR",
   "data": {
     "icao": "KHSR",
@@ -67,6 +67,6 @@
     ],
     "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:20:07Z"
+    "fetched_at": "2026-08-26T23:50:38Z"
   }
 }

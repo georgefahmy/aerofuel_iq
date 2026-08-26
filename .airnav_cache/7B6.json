@@ -1,0 +1,60 @@
+{
+  "_cached_at": 1787787675.183054,
+  "icao": "7B6",
+  "data": {
+    "icao": "7B6",
+    "faa": "7B6",
+    "iata": "",
+    "name": "Skylark Airpark",
+    "city": "Warehouse Point",
+    "state": "CT",
+    "country": "US",
+    "lat": 41.9293,
+    "lon": -72.5745,
+    "elevation_ft": 120,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
+    "runways": [
+      {
+        "id": "10/28",
+        "length": 3242,
+        "width": 60,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Skylark Airpark",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 05-Aug",
+        "quote_date": "05-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 7.61,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 7.61,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-26",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T23:41:15Z"
+  }
+}

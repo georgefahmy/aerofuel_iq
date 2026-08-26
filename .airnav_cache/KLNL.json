@@ -1,0 +1,68 @@
+{
+  "_cached_at": 1787787628.5694451,
+  "icao": "KLNL",
+  "data": {
+    "icao": "KLNL",
+    "faa": "LNL",
+    "iata": "",
+    "name": "Kings Land O' Lakes Airport",
+    "city": "Land O' Lakes",
+    "state": "WI",
+    "country": "US",
+    "lat": 46.154,
+    "lon": -89.2121,
+    "elevation_ft": 1704,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "AWOS",
+        "description": "AWOS 3",
+        "frequency_mhz": 119.525
+      },
+      {
+        "type": "CNTR",
+        "description": "MINNEAPOLIS CNTR",
+        "frequency_mhz": 133.65
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
+    "runways": [
+      {
+        "id": "14/32",
+        "length": 4000,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "05/23",
+        "length": 2577,
+        "width": 130,
+        "surface": "Grs",
+        "lighted": false
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Kings Land O' Lakes Airport",
+        "brand": "",
+        "phone": "715-547-3337",
+        "notes": "Quote: 14-Aug-2026",
+        "quote_date": "14-Aug-2026",
+        "fuels": {}
+      }
+    ],
+    "best_price": null,
+    "primary_fuel": "None",
+    "fuels_available": [],
+    "last_updated": "2026-08-26",
+    "source": "AirNav Live Feed",
+    "fetched_at": "2026-08-26T23:40:27Z"
+  }
+}

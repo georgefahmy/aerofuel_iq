@@ -1,0 +1,61 @@
+{
+  "_cached_at": 1787787849.41138,
+  "icao": "C89",
+  "data": {
+    "icao": "C89",
+    "faa": "C89",
+    "iata": "",
+    "name": "Sylvania Airport",
+    "city": "Sturtevant",
+    "state": "WI",
+    "country": "US",
+    "lat": 42.7033,
+    "lon": -87.959,
+    "elevation_ft": 785,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [],
+    "runways": [
+      {
+        "id": "08L/26R",
+        "length": 2343,
+        "width": 120,
+        "surface": "Turf",
+        "lighted": true
+      },
+      {
+        "id": "08R/26L",
+        "length": 2272,
+        "width": 38,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Sylvania Airport LLC",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 11-Aug",
+        "quote_date": "11-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.54,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.54,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-26",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T23:44:09Z"
+  }
+}

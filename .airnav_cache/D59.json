@@ -1,0 +1,54 @@
+{
+  "_cached_at": 1787787665.923111,
+  "icao": "D59",
+  "data": {
+    "icao": "D59",
+    "faa": "D59",
+    "iata": "",
+    "name": "Gowanda Airport",
+    "city": "Gowanda",
+    "state": "NY",
+    "country": "US",
+    "lat": 42.5015,
+    "lon": -78.9505,
+    "elevation_ft": 830,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [],
+    "runways": [
+      {
+        "id": "09/27",
+        "length": 3430,
+        "width": 100,
+        "surface": "Turf",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Gernatt Asphalt Products",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 15-Sep-2022",
+        "quote_date": "15-Sep-2022",
+        "fuels": {
+          "100LL_FS": {
+            "price": 7.5,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 7.5,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-26",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T23:41:05Z"
+  }
+}

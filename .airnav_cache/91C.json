@@ -1,0 +1,61 @@
+{
+  "_cached_at": 1787787851.122307,
+  "icao": "91C",
+  "data": {
+    "icao": "91C",
+    "faa": "91C",
+    "iata": "",
+    "name": "Sauk-Prairie Airport",
+    "city": "Prairie Du Sac",
+    "state": "WI",
+    "country": "US",
+    "lat": 43.2979,
+    "lon": -89.7558,
+    "elevation_ft": 832,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [],
+    "runways": [
+      {
+        "id": "18/36",
+        "length": 2936,
+        "width": 60,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Blue Sky Flight LLC",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 13-Jun",
+        "quote_date": "13-Jun",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.55,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "94UL_SS": {
+            "price": 6.25,
+            "type": "94UL",
+            "service": "Self-Serve",
+            "label": "94UL Unleaded (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.25,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "94UL"
+    ],
+    "last_updated": "2026-08-26",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T23:44:11Z"
+  }
+}

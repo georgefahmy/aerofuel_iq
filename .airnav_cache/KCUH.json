@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787693120.114887,
+  "_cached_at": 1787788152.979903,
   "icao": "KCUH",
   "data": {
     "icao": "KCUH",
@@ -7,15 +7,15 @@
     "name": "Cushing Municipal Airport",
     "city": "Cushing",
     "state": "OK",
-    "distance_nm": 44.0,
-    "bearing": "NE",
+    "distance_nm": 45.0,
+    "bearing": "WSW",
     "fbos": [
       {
         "name": "Cushing Municipal Airport",
         "brand": "Phillips 66",
         "phone": "N/A",
-        "notes": "Phillips 66 \u2022 Quote: 06-Aug",
-        "quote_date": "06-Aug",
+        "notes": "Phillips 66 \u2022 Quote: 26-Aug",
+        "quote_date": "26-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.09,
@@ -44,8 +44,8 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-25",
-    "fetched_at": "2026-08-25T21:25:20Z",
+    "last_updated": "2026-08-26",
+    "fetched_at": "2026-08-26T23:49:12Z",
     "source": "AirNav Local Fuel"
   }
 }

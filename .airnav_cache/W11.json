@@ -1,0 +1,38 @@
+{
+  "_cached_at": 1787787851.117514,
+  "icao": "W11",
+  "data": {
+    "icao": "W11",
+    "faa": "W11",
+    "name": "Lake Country Airport",
+    "city": "Sullivan",
+    "state": "WI",
+    "distance_nm": 38.0,
+    "bearing": "ESE",
+    "fbos": [
+      {
+        "name": "Lake Country Aviation LLC",
+        "brand": "independent",
+        "phone": "N/A",
+        "notes": "independent \u2022 Guaranteed Price",
+        "quote_date": null,
+        "fuels": {
+          "100LL_SS": {
+            "price": 5.89,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 5.89,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-26",
+    "fetched_at": "2026-08-26T23:44:11Z",
+    "source": "AirNav Local Fuel"
+  }
+}

@@ -1,0 +1,92 @@
+{
+  "_cached_at": 1787788167.874382,
+  "icao": "KBVO",
+  "data": {
+    "icao": "KBVO",
+    "faa": "BVO",
+    "iata": "BVO",
+    "name": "Bartlesville Municipal Airport",
+    "city": "Bartlesville",
+    "state": "OK",
+    "country": "US",
+    "lat": 36.7625,
+    "lon": -96.0112,
+    "elevation_ft": 711,
+    "tower": false,
+    "ctaf_freq": 120.0,
+    "unicom_freq": 123.0,
+    "frequencies": [
+      {
+        "type": "AAS",
+        "description": "ADVSY SVC",
+        "frequency_mhz": 120.0
+      },
+      {
+        "type": "ASOS",
+        "description": "ASOS",
+        "frequency_mhz": 132.675
+      },
+      {
+        "type": "CNTR",
+        "description": "KANSAS CITY CNTR",
+        "frequency_mhz": 128.8
+      },
+      {
+        "type": "CTAF",
+        "description": "CTAF",
+        "frequency_mhz": 120.0
+      },
+      {
+        "type": "RDO",
+        "description": "MC ALESTER RDO",
+        "frequency_mhz": 123.6
+      },
+      {
+        "type": "UNIC",
+        "description": "UNICOM",
+        "frequency_mhz": 123.0
+      }
+    ],
+    "runways": [
+      {
+        "id": "17/35",
+        "length": 6850,
+        "width": 100,
+        "surface": "Pem",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Bartlesville Aviation",
+        "brand": "Phillips 66",
+        "phone": "N/A",
+        "notes": "Phillips 66 \u2022 Quote: 13-Aug",
+        "quote_date": "13-Aug",
+        "fuels": {
+          "100LL_FS": {
+            "price": 6.2,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 5.1,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.2,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-26",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T23:49:27Z"
+  }
+}

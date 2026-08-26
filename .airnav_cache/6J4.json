@@ -1,0 +1,60 @@
+{
+  "_cached_at": 1787787565.6847239,
+  "icao": "6J4",
+  "data": {
+    "icao": "6J4",
+    "faa": "6J4",
+    "iata": "",
+    "name": "Saluda County Airport",
+    "city": "Saluda",
+    "state": "SC",
+    "country": "US",
+    "lat": 33.9268,
+    "lon": -81.7946,
+    "elevation_ft": 555,
+    "tower": false,
+    "ctaf_freq": 122.9,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "CTAF",
+        "description": "CTAF",
+        "frequency_mhz": 122.9
+      }
+    ],
+    "runways": [
+      {
+        "id": "01/19",
+        "length": 3189,
+        "width": 60,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Saluda County Airport",
+        "brand": "Titan",
+        "phone": "N/A",
+        "notes": "Titan \u2022 Guaranteed Price",
+        "quote_date": null,
+        "fuels": {
+          "100LL_SS": {
+            "price": 5.92,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 5.92,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-26",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T23:39:25Z"
+  }
+}

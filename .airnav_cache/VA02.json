@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787786456.865005,
+  "_cached_at": 1787787786.104288,
   "icao": "VA02",
   "data": {
     "icao": "VA02",
@@ -7,8 +7,8 @@
     "name": "Pace Airport",
     "city": "Ridgeway",
     "state": "VA",
-    "distance_nm": 25.0,
-    "bearing": "N",
+    "distance_nm": 49.0,
+    "bearing": "SSW",
     "fbos": [
       {
         "name": "Pace Flying",
@@ -32,7 +32,7 @@
       "100LL"
     ],
     "last_updated": "2026-08-26",
-    "fetched_at": "2026-08-26T23:20:56Z",
+    "fetched_at": "2026-08-26T23:43:06Z",
     "source": "AirNav Local Fuel"
   }
 }

@@ -1,0 +1,81 @@
+{
+  "_cached_at": 1787787849.410229,
+  "icao": "02C",
+  "data": {
+    "icao": "02C",
+    "faa": "02C",
+    "iata": "",
+    "name": "Capitol Drive Airport",
+    "city": "Brookfield",
+    "state": "WI",
+    "country": "US",
+    "lat": 43.0902,
+    "lon": -88.1782,
+    "elevation_ft": 850,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.7,
+    "frequencies": [
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.7
+      }
+    ],
+    "runways": [
+      {
+        "id": "09/27",
+        "length": 3387,
+        "width": 100,
+        "surface": "Turf",
+        "lighted": false
+      },
+      {
+        "id": "03/21",
+        "length": 2994,
+        "width": 45,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "18/36",
+        "length": 1602,
+        "width": 80,
+        "surface": "Turf",
+        "lighted": false
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Brookfield Aero",
+        "brand": "independent",
+        "phone": "N/A",
+        "notes": "independent \u2022 Quote: 13-Aug",
+        "quote_date": "13-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.01,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "MOGAS_SS": {
+            "price": 5.29,
+            "type": "Mogas",
+            "service": "Self-Serve",
+            "label": "Mogas (Ethanol-Free Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 5.29,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Mogas"
+    ],
+    "last_updated": "2026-08-26",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T23:44:09Z"
+  }
+}

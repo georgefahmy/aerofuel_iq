@@ -1,0 +1,54 @@
+{
+  "_cached_at": 1787787640.355082,
+  "icao": "1M7",
+  "data": {
+    "icao": "1M7",
+    "faa": "1M7",
+    "iata": "",
+    "name": "Fulton Airport",
+    "city": "Fulton",
+    "state": "KY",
+    "country": "US",
+    "lat": 36.5259,
+    "lon": -88.9156,
+    "elevation_ft": 400,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [],
+    "runways": [
+      {
+        "id": "09/27",
+        "length": 4001,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Fulton Airport/Virgil Craven Memorial Field",
+        "brand": "Titan",
+        "phone": "N/A",
+        "notes": "Titan \u2022 Quote: 12-Aug",
+        "quote_date": "12-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 5.2,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 5.2,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-26",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T23:40:40Z"
+  }
+}
