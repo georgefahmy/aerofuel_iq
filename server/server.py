@@ -47,6 +47,48 @@ _catalog_cache = None
 _cached_directory = None
 
 
+def load_all_airnav_cache(cache_dir=None):
+    """
+    Scans and indexes all individual airport fuel cache files from .airnav_cache/*.json.
+    Returns a dict mapping clean uppercase ICAO/FAA codes to their cached airport fuel data.
+    """
+    if cache_dir is None:
+        cache_dir = os.path.join(PROJECT_ROOT, ".airnav_cache")
+    if not os.path.exists(cache_dir):
+        return {}
+
+    cache_map = {}
+    for fname in os.listdir(cache_dir):
+        if not fname.endswith(".json"):
+            continue
+        fpath = os.path.join(cache_dir, fname)
+        try:
+            with open(fpath, "r", encoding="utf-8") as f:
+                obj = json.load(f)
+            data = obj.get("data") if isinstance(obj, dict) else None
+            if not data or not isinstance(data, dict):
+                continue
+
+            icao = (data.get("icao") or "").upper().strip()
+            faa = (data.get("faa") or "").upper().strip()
+            iata = (data.get("iata") or "").upper().strip()
+
+            if icao:
+                cache_map[icao] = data
+            if faa and faa not in cache_map:
+                cache_map[faa] = data
+            if iata and iata not in cache_map:
+                cache_map[iata] = data
+            if icao.startswith("K") and len(icao) == 4:
+                short = icao[1:]
+                if short not in cache_map:
+                    cache_map[short] = data
+        except Exception:
+            continue
+
+    return cache_map
+
+
 def load_catalog(directory=DATA_DIR, force_reload=False):
     """
     Load or retrieve cached master public airport catalog directly from OurAirports CSVs in-memory.
@@ -80,6 +122,26 @@ def load_catalog(directory=DATA_DIR, force_reload=False):
         import fetch_fuel_data
 
         airports_list = fetch_fuel_data.build_dataset()
+        cache_map = load_all_airnav_cache()
+        for apt in airports_list:
+            icao = (apt.get("icao") or "").upper().strip()
+            faa = (apt.get("faa") or "").upper().strip()
+            raw_ident = (apt.get("raw_ident") or "").upper().strip()
+            cached_fuel = (
+                cache_map.get(icao)
+                or (cache_map.get(faa) if faa else None)
+                or (cache_map.get(raw_ident) if raw_ident else None)
+                or (cache_map.get(icao[1:]) if icao.startswith("K") else None)
+            )
+            if cached_fuel:
+                apt["fbos"] = cached_fuel.get("fbos", [])
+                apt["best_price"] = cached_fuel.get("best_price")
+                apt["primary_fuel"] = cached_fuel.get("primary_fuel")
+                apt["fuels_available"] = cached_fuel.get("fuels_available", [])
+                apt["last_updated"] = cached_fuel.get("last_updated")
+                apt["fetched_at"] = cached_fuel.get("fetched_at")
+                if cached_fuel.get("source"):
+                    apt["source"] = cached_fuel.get("source")
     except Exception as e:
         print(
             f"Notice: Error building in-memory catalog from CSV: {e}", file=sys.stderr
@@ -90,7 +152,7 @@ def load_catalog(directory=DATA_DIR, force_reload=False):
     now_human = time.strftime("%b %d, %Y %I:%M %p UTC", time.gmtime())
 
     _catalog_cache = {
-        "version": "2.5.23",
+        "version": "2.5.24",
         "last_synced": now_iso,
         "last_synced_human": now_human,
         "source": "https://ourairports.com/data/",
@@ -437,6 +499,8 @@ def update_stored_fuel_data(airport_data, directory=DATA_DIR):
                     updated_icaos.append(new_ident)
 
     if updated_icaos:
+        global _summary_bytes_cache
+        _summary_bytes_cache = None
         if isinstance(catalog, dict):
             catalog["airports"] = airports
             catalog["total_airports"] = len(airports)
@@ -504,7 +568,7 @@ class AeroFuelHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                 {
                     "status": "ok",
                     "service": "AeroFuel IQ Radar Server",
-                    "version": "2.5.23",
+                    "version": "2.5.24",
                 },
             )
             return

@@ -207,33 +207,83 @@ def load_frequencies():
                 freqs_by_ref[ref].append(freq_item)
 
     return freqs_by_ident, freqs_by_ref
+def load_all_airnav_cache(cache_dir=None):
+    """
+    Scans and indexes all individual airport fuel cache files from .airnav_cache/*.json.
+    Returns a dict mapping clean uppercase ICAO/FAA codes to their cached airport fuel data.
+    """
+    if cache_dir is None:
+        cache_dir = os.path.join(PROJECT_ROOT, ".airnav_cache")
+    if not os.path.exists(cache_dir):
+        return {}
+
+    cache_map = {}
+    for fname in os.listdir(cache_dir):
+        if not fname.endswith(".json"):
+            continue
+        fpath = os.path.join(cache_dir, fname)
+        try:
+            with open(fpath, "r", encoding="utf-8") as f:
+                obj = json.load(f)
+            data = obj.get("data") if isinstance(obj, dict) else None
+            if not data or not isinstance(data, dict):
+                continue
+            
+            icao = (data.get("icao") or "").upper().strip()
+            faa = (data.get("faa") or "").upper().strip()
+            iata = (data.get("iata") or "").upper().strip()
+
+            if icao:
+                cache_map[icao] = data
+            if faa and faa not in cache_map:
+                cache_map[faa] = data
+            if iata and iata not in cache_map:
+                cache_map[iata] = data
+            if icao.startswith("K") and len(icao) == 4:
+                short = icao[1:]
+                if short not in cache_map:
+                    cache_map[short] = data
+        except Exception:
+            continue
+
+    return cache_map
 
 
 def build_database():
+    """
+    Builds the consolidated dataset by reading authentic OurAirports CSVs,
+    indexing frequencies and runways, and merging individual .airnav_cache/*.json fuel files.
+    """
     print(f"Loading authoritative frequencies from {FREQUENCIES_CSV}...")
-    freqs_by_ident, freqs_by_ref = load_frequencies()
+    freqs_by_ident, _ = load_frequencies()
     print(f"Indexed frequencies for {len(freqs_by_ident)} airport idents.")
 
     print(f"Loading authoritative runways from {RUNWAYS_CSV}...")
-    runways_by_ident, runways_by_ref = load_runways()
+    runways_by_ident, _ = load_runways()
 
-    # Build curated public dataset
-    base_dataset = fetch_fuel_data.build_dataset()
-    print(f"Built base public dataset with {len(base_dataset)} airports.")
+    print(f"Loading cached fuel rates from .airnav_cache/...")
+    airnav_cache = load_all_airnav_cache()
+    print(f"Indexed {len(airnav_cache)} airport entries from .airnav_cache/.")
+
+    base_airports = fetch_fuel_data.build_dataset()
+    print(f"Built base public dataset with {len(base_airports)} airports.")
 
     airports = []
     summary_airports = []
-    for apt in base_dataset:
-        icao = clean_str(apt.get("icao")).upper()
-        faa = clean_str(apt.get("faa")).upper()
-        raw_ident = clean_str(apt.get("raw_ident", "")).upper()
 
-        # Attach frequencies from airport-frequencies.csv
-        freq_list = freqs_by_ident.get(icao) or freqs_by_ident.get(faa) or []
-        if not freq_list and icao.startswith("K"):
-            freq_list = freqs_by_ident.get(icao[1:]) or []
-        if not freq_list and raw_ident:
-            freq_list = freqs_by_ident.get(raw_ident) or []
+    for apt in base_airports:
+        icao = (apt.get("icao") or "").upper().strip()
+        faa = (apt.get("faa") or "").upper().strip()
+        raw_ident = (apt.get("raw_ident") or "").upper().strip()
+
+        # Look up frequencies by ICAO, FAA, or raw ident
+        freq_list = (
+            freqs_by_ident.get(icao)
+            or freqs_by_ident.get(faa)
+            or freqs_by_ident.get(raw_ident)
+            or (freqs_by_ident.get(icao[1:]) if icao.startswith("K") else [])
+            or []
+        )
 
         has_tower = apt.get("tower", False)
         ctaf_freq = apt.get("ctaf_freq", 122.8)
@@ -264,6 +314,32 @@ def build_database():
         # Use authoritative CSV runways if available, otherwise keep curated/estimated fallback
         resolved_runways = csv_runways if csv_runways else apt.get("runways", [])
 
+        # Check if fuel data is cached in .airnav_cache/
+        cached_fuel = (
+            airnav_cache.get(icao)
+            or (airnav_cache.get(faa) if faa else None)
+            or (airnav_cache.get(raw_ident) if raw_ident else None)
+            or (airnav_cache.get(icao[1:]) if icao.startswith("K") else None)
+        )
+
+        fbos = []
+        best_price = None
+        primary_fuel = None
+        fuels_available = []
+        last_updated = None
+        fetched_at = None
+        source = "FAA National Airspace System Resource (NASR) / OurAirports"
+
+        if cached_fuel:
+            fbos = cached_fuel.get("fbos", [])
+            best_price = cached_fuel.get("best_price")
+            primary_fuel = cached_fuel.get("primary_fuel")
+            fuels_available = cached_fuel.get("fuels_available", [])
+            last_updated = cached_fuel.get("last_updated")
+            fetched_at = cached_fuel.get("fetched_at")
+            if cached_fuel.get("source"):
+                source = cached_fuel.get("source")
+
         apt_obj = {
             **apt,
             "tower": has_tower,
@@ -271,13 +347,13 @@ def build_database():
             "unicom_freq": round(unicom_freq, 3),
             "frequencies": freq_list,
             "runways": resolved_runways,
-            "fbos": [],
-            "best_price": None,
-            "primary_fuel": None,
-            "fuels_available": [],
-            "last_updated": None,
-            "fetched_at": None,
-            "source": "FAA National Airspace System Resource (NASR) / OurAirports",
+            "fbos": fbos,
+            "best_price": best_price,
+            "primary_fuel": primary_fuel,
+            "fuels_available": fuels_available,
+            "last_updated": last_updated,
+            "fetched_at": fetched_at,
+            "source": source,
         }
         summary_obj = {
             "icao": apt_obj["icao"],
@@ -294,9 +370,11 @@ def build_database():
             "ctaf_freq": apt_obj["ctaf_freq"],
             "unicom_freq": apt_obj["unicom_freq"],
             "runways": apt_obj["runways"],
+            "fbos": fbos,
             "best_price": apt_obj.get("best_price"),
             "primary_fuel": apt_obj.get("primary_fuel"),
             "fuels_available": apt_obj.get("fuels_available", []),
+            "last_updated": apt_obj.get("last_updated"),
             "fetched_at": apt_obj.get("fetched_at"),
         }
         airports.append(apt_obj)
@@ -312,7 +390,7 @@ def build_database():
     # Save compact lightweight airports_summary.json for 1.2MB ultra-fast initial catalog load
     summary_path = os.path.join(DATA_DIR, "airports_summary.json")
     summary_payload = {
-        "version": "2.5.23",
+        "version": "2.5.24",
         "last_synced": now_iso,
         "last_synced_human": now_human,
         "total_airports": len(summary_airports),

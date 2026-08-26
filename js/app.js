@@ -838,6 +838,7 @@
       if (cleanFaa && STATE.customPrices[cleanFaa] && Object.keys(STATE.customPrices[cleanFaa]).length > 0) return true;
     }
     if (airport.fbos && airport.fbos.length > 0) return true;
+    if (airport.fetched_at || (airport.best_price !== null && airport.best_price !== undefined)) return true;
     return false;
   }
 
@@ -855,6 +856,16 @@
       return null;
     }
     if (!canonicalApt.fbos || canonicalApt.fbos.length === 0) {
+      if (canonicalApt.best_price && typeof canonicalApt.best_price === 'number' && canonicalApt.best_price > 0) {
+        return {
+          price: canonicalApt.best_price,
+          type: canonicalApt.primary_fuel || '100LL',
+          service: 'Self-Serve',
+          label: `${canonicalApt.primary_fuel || '100LL'}`,
+          fboName: 'Local FBO',
+          phone: ''
+        };
+      }
       return null;
     }
 
@@ -4796,12 +4807,41 @@
         STATE.airports = data.airports || (Array.isArray(data) ? data : []);
         STATE.airportsMap.clear();
         STATE.airports.forEach(a => {
-          if (a.icao) STATE.airportsMap.set(a.icao.toUpperCase().trim(), a);
-          if (a.faa && a.faa !== a.icao) STATE.airportsMap.set(a.faa.toUpperCase().trim(), a);
-          if (a.icao && a.icao.startsWith('K') && a.icao.length === 4) {
-            const faaFromIcao = a.icao.slice(1).toUpperCase().trim();
+          const cleanIcao = (a.icao || '').toUpperCase().trim();
+          const cleanFaa = (a.faa || '').toUpperCase().trim();
+          if (cleanIcao) STATE.airportsMap.set(cleanIcao, a);
+          if (cleanFaa && cleanFaa !== cleanIcao) STATE.airportsMap.set(cleanFaa, a);
+          if (cleanIcao && cleanIcao.startsWith('K') && cleanIcao.length === 4) {
+            const faaFromIcao = cleanIcao.slice(1);
             if (!STATE.airportsMap.has(faaFromIcao)) {
               STATE.airportsMap.set(faaFromIcao, a);
+            }
+          }
+
+          // Hydrate server-cached fuel data from .airnav_cache into session state
+          if ((a.fbos && a.fbos.length > 0) || (a.best_price !== null && a.best_price !== undefined) || a.fetched_at) {
+            if (cleanIcao) STATE.fetchedAirports.add(cleanIcao);
+            if (cleanFaa) STATE.fetchedAirports.add(cleanFaa);
+
+            if (cleanIcao) {
+              if (!STATE.customPrices[cleanIcao]) STATE.customPrices[cleanIcao] = {};
+              if (a.fetched_at) STATE.customPrices[cleanIcao].fetched_at = a.fetched_at;
+            }
+            if (cleanFaa) {
+              if (!STATE.customPrices[cleanFaa]) STATE.customPrices[cleanFaa] = {};
+              if (a.fetched_at) STATE.customPrices[cleanFaa].fetched_at = a.fetched_at;
+            }
+
+            if (a.fbos && a.fbos.length > 0) {
+              for (let f = 0; f < a.fbos.length; f++) {
+                const fbo = a.fbos[f];
+                for (const [fkey, fval] of Object.entries(fbo.fuels || {})) {
+                  if (fval && fval.price !== undefined) {
+                    if (cleanIcao) STATE.customPrices[cleanIcao][fkey] = fval.price;
+                    if (cleanFaa) STATE.customPrices[cleanFaa][fkey] = fval.price;
+                  }
+                }
+              }
             }
           }
         });

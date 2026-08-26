@@ -185,9 +185,9 @@ class TestAeroFuelCore(unittest.TestCase):
             self.assertIn(territory, states, f"Territory {territory} missing from dataset")
 
     def test_unreported_fuel_airports_handling(self):
-        """Verify baseline airports have empty fbos, best_price None, and fuels_available empty."""
+        """Verify unpriced airports have empty fbos, best_price None, and fuels_available empty."""
         unpriced = [a for a in self.airports if a.get("best_price") is None]
-        self.assertEqual(len(unpriced), len(self.airports))
+        self.assertGreater(len(unpriced), 3000)
         for apt in unpriced[:50]:
             self.assertEqual(apt.get("fbos"), [])
             self.assertEqual(apt.get("fuels_available"), [])
@@ -716,16 +716,12 @@ class TestAeroFuelCore(unittest.TestCase):
         self.assertEqual(by_icao["KTCY"]["faa"], "TCY")
 
     def test_baseline_airports_clean_unpriced_catalog(self):
-        """Verify baseline airports have authentic operational metadata but start clean and unpriced."""
+        """Verify baseline airports have authentic operational metadata and respect .airnav_cache."""
         by_icao = {a["icao"]: a for a in self.airports}
 
         for icao in ["KCVH", "E16", "O22", "KRHV", "KHAF", "KSQL", "KPAO", "C83", "KTCY", "O88", "0Q5"]:
             self.assertIn(icao, by_icao, f"Curated airport {icao} must exist in dataset")
             apt = by_icao[icao]
-            self.assertIsNone(apt.get("best_price"), f"{icao} must NOT have baseline default fuel price")
-            self.assertEqual(apt.get("fbos", []), [], f"{icao} must have empty fbos until AirNav on-demand fetch")
-            self.assertEqual(apt.get("fuels_available", []), [])
-            self.assertIsNone(apt.get("primary_fuel"))
             # Operational metadata intact
             self.assertTrue(len(apt.get("name", "")) > 0)
             self.assertIsNotNone(apt.get("lat"))
@@ -2065,17 +2061,16 @@ class TestDirectScraperAirNavIntegration(unittest.TestCase):
         self.assertIn("setOriginAirport: setOriginAirport", js_content)
 
     def test_dataset_zero_default_fuel_prices_pure_airnav(self):
-        """Verify all 5,000+ public-use catalog records start with clean unpriced baseline data."""
+        """Verify public-use catalog integrates .airnav_cache as single source of truth."""
         catalog = server.load_catalog(DATA_DIR)
         airports = catalog.get("airports", [])
         self.assertGreaterEqual(len(airports), 5000)
 
+        # Uncached airports should have clean empty arrays
         for a in airports:
-            self.assertIsNone(a.get("best_price"), f"{a.get('icao')} must not have default best_price")
-            self.assertEqual(a.get("fbos"), [], f"{a.get('icao')} must have empty fbos array")
-            self.assertEqual(a.get("fuels_available"), [], f"{a.get('icao')} must have empty fuels_available")
-            self.assertIsNone(a.get("primary_fuel"), f"{a.get('icao')} must have None primary_fuel")
-            self.assertIsNone(a.get("last_updated"), f"{a.get('icao')} must have None last_updated")
+            if a.get("best_price") is None and not a.get("fetched_at"):
+                self.assertEqual(a.get("fbos"), [], f"{a.get('icao')} must have empty fbos array")
+                self.assertEqual(a.get("fuels_available"), [], f"{a.get('icao')} must have empty fuels_available")
 
     def test_rich_popup_css_styling_rules(self):
         """Verify style.css provides dark glassmorphic styling for the Leaflet popup and Open Details button."""
@@ -6359,6 +6354,38 @@ class TestUnifiedRouteWaypointBubbles(unittest.TestCase):
         js_content = get_all_frontend_js_content()
 
         self.assertIn("openAirportPopup(apt, false);", js_content)
+
+
+class TestAirNavCacheSingleSourceOfTruth(unittest.TestCase):
+    """Verify .airnav_cache is the authoritative single source of truth across server and clients."""
+
+    def test_server_load_all_airnav_cache_populates_entries(self):
+        """Verify server.load_all_airnav_cache scans and returns cached fuel data from .airnav_cache/."""
+        cache_map = server.load_all_airnav_cache()
+        self.assertIsInstance(cache_map, dict)
+        if os.path.exists(os.path.join(PROJECT_ROOT, ".airnav_cache")):
+            self.assertGreater(len(cache_map), 100)
+            if "KSQL" in cache_map:
+                ksql = cache_map["KSQL"]
+                self.assertIn("fbos", ksql)
+                self.assertIn("best_price", ksql)
+
+    def test_summary_catalog_embeds_cached_fuel_prices(self):
+        """Verify data/airports_summary.json embeds authentic cached prices from .airnav_cache/."""
+        summary_bytes = server.get_summary_catalog_bytes(DATA_DIR)
+        summary_obj = json.loads(summary_bytes.decode("utf-8"))
+        airports = summary_obj.get("airports", [])
+        self.assertGreaterEqual(len(airports), 5000)
+
+        priced = [a for a in airports if a.get("best_price") is not None or (a.get("fbos") and len(a["fbos"]) > 0)]
+        self.assertGreater(len(priced), 500)
+
+    def test_app_js_hydrates_server_cached_fuel_into_session_state(self):
+        """Verify app.js loadFuelData hydrates server-cached fuel without relying on client localStorage."""
+        js_content = get_all_frontend_js_content()
+        self.assertIn("STATE.fetchedAirports.add(cleanIcao);", js_content)
+        self.assertIn("STATE.customPrices[cleanIcao]", js_content)
+        self.assertIn("hasFetchedPrice", js_content)
 
 
 if __name__ == "__main__":
