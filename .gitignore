@@ -1,4 +1,2 @@
-__pycache__/
-server/__pycache__/
-.airnav_cache/
+__pycache__
 data/*.csv

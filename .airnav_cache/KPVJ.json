@@ -1,0 +1,77 @@
+{
+  "_cached_at": 1787693120.123307,
+  "icao": "KPVJ",
+  "data": {
+    "icao": "KPVJ",
+    "faa": "PVJ",
+    "iata": "",
+    "name": "Pauls Valley Municipal Airport",
+    "city": "Pauls Valley",
+    "state": "OK",
+    "country": "US",
+    "lat": 34.7111,
+    "lon": -97.2232,
+    "elevation_ft": 971,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "AWOS",
+        "description": "AWOS 3",
+        "frequency_mhz": 118.675
+      },
+      {
+        "type": "CNTR",
+        "description": "FORT WORTH CNTR",
+        "frequency_mhz": 128.1
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
+    "runways": [
+      {
+        "id": "17/35",
+        "length": 5001,
+        "width": 100,
+        "surface": "Con",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Pauls Valley Municipal Airport",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 16-Jan",
+        "quote_date": "16-Jan",
+        "fuels": {
+          "100LL_SS": {
+            "price": 4.69,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "JET_A": {
+            "price": 3.99,
+            "type": "Jet-A",
+            "service": "Self-Serve",
+            "label": "Jet-A Turbine Fuel (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 4.69,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-25",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-25T21:25:20Z"
+  }
+}

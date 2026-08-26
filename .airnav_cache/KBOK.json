@@ -1,0 +1,61 @@
+{
+  "_cached_at": 1787608466.688892,
+  "icao": "KBOK",
+  "data": {
+    "icao": "KBOK",
+    "faa": "BOK",
+    "iata": "BOK",
+    "name": "Brookings Airport",
+    "city": "Brookings",
+    "state": "OR",
+    "country": "US",
+    "lat": 42.0746,
+    "lon": -124.29,
+    "elevation_ft": 459,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [],
+    "runways": [
+      {
+        "id": "12/30",
+        "length": 2901,
+        "width": 60,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Brookings Flying Club",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 28-May",
+        "quote_date": "28-May",
+        "fuels": {
+          "100LL_SS": {
+            "price": 8.0,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "JET_A": {
+            "price": 7.82,
+            "type": "Jet-A",
+            "service": "Self-Serve",
+            "label": "Jet-A Turbine Fuel (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 8.0,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-24",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-24T21:54:26Z"
+  }
+}

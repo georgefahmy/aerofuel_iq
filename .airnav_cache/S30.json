@@ -1,0 +1,61 @@
+{
+  "_cached_at": 1787608540.138114,
+  "icao": "S30",
+  "data": {
+    "icao": "S30",
+    "faa": "S30",
+    "iata": "",
+    "name": "Lebanon State Airport",
+    "city": "Lebanon",
+    "state": "OR",
+    "country": "US",
+    "lat": 44.5298,
+    "lon": -122.93,
+    "elevation_ft": 344,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [],
+    "runways": [
+      {
+        "id": "16/34",
+        "length": 2747,
+        "width": 60,
+        "surface": "Asphalt",
+        "lighted": false
+      }
+    ],
+    "fbos": [
+      {
+        "name": "LebanAir Aviation",
+        "brand": "independent",
+        "phone": "N/A",
+        "notes": "independent \u2022 Quote: 01-Aug",
+        "quote_date": "01-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 7.29,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "MOGAS_SS": {
+            "price": 7.0,
+            "type": "Mogas",
+            "service": "Self-Serve",
+            "label": "Mogas (Ethanol-Free Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 7.0,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Mogas"
+    ],
+    "last_updated": "2026-08-24",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-24T21:55:40Z"
+  }
+}

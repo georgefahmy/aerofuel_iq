@@ -1,0 +1,157 @@
+{
+  "_cached_at": 1787786407.9077802,
+  "icao": "KRAP",
+  "data": {
+    "icao": "KRAP",
+    "faa": "RAP",
+    "iata": "RAP",
+    "name": "Rapid City Regional Airport",
+    "city": "Rapid City",
+    "state": "SD",
+    "country": "US",
+    "lat": 44.0453,
+    "lon": -103.057,
+    "elevation_ft": 3204,
+    "tower": true,
+    "ctaf_freq": 125.85,
+    "unicom_freq": 122.95,
+    "frequencies": [
+      {
+        "type": "APP",
+        "description": "ELLSWORTH APP",
+        "frequency_mhz": 119.5
+      },
+      {
+        "type": "ASOS",
+        "description": "ASOS",
+        "frequency_mhz": 118.525
+      },
+      {
+        "type": "CTAF",
+        "description": "CTAF",
+        "frequency_mhz": 125.85
+      },
+      {
+        "type": "DEP",
+        "description": "ELLSWORTH DEP",
+        "frequency_mhz": 119.5
+      },
+      {
+        "type": "GND",
+        "description": "GND",
+        "frequency_mhz": 121.9
+      },
+      {
+        "type": "OPS",
+        "description": "ARNG OPS",
+        "frequency_mhz": 41.5
+      },
+      {
+        "type": "RDO",
+        "description": "HURON RDO",
+        "frequency_mhz": 122.65
+      },
+      {
+        "type": "TWR",
+        "description": "TWR",
+        "frequency_mhz": 125.85
+      },
+      {
+        "type": "UNIC",
+        "description": "UNICOM",
+        "frequency_mhz": 122.95
+      }
+    ],
+    "runways": [
+      {
+        "id": "14/32",
+        "length": 8701,
+        "width": 150,
+        "surface": "Con",
+        "lighted": true
+      },
+      {
+        "id": "05/23",
+        "length": 3601,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Diamond Aviation",
+        "brand": "Titan",
+        "phone": "605-608-4044",
+        "notes": "Titan",
+        "quote_date": null,
+        "fuels": {
+          "SAF": {
+            "price": 1.0,
+            "type": "SAF",
+            "service": "Self-Serve",
+            "label": "SAF Sustainable Aviation Fuel (Self-Serve)"
+          }
+        }
+      },
+      {
+        "name": "Rapid Fuel, LLC (Self-Service Fueling Facility)",
+        "brand": "Avfuel",
+        "phone": "605-209-5466",
+        "notes": "Avfuel \u2022 Quote: 21-Aug-2026",
+        "quote_date": "21-Aug-2026",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.59,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "JET_A": {
+            "price": 5.59,
+            "type": "Jet-A",
+            "service": "Self-Serve",
+            "label": "Jet-A Turbine Fuel (Self-Serve)"
+          }
+        }
+      },
+      {
+        "name": "Westjet Air Center",
+        "brand": "Phillips 66",
+        "phone": "605-393-2500",
+        "notes": "Phillips 66 \u2022 Quote: 18-Aug-2026",
+        "quote_date": "18-Aug-2026",
+        "fuels": {
+          "100LL_FS": {
+            "price": 7.29,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 7.39,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          },
+          "SAF": {
+            "price": 1.0,
+            "type": "SAF",
+            "service": "Self-Serve",
+            "label": "SAF Sustainable Aviation Fuel (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.59,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A",
+      "SAF"
+    ],
+    "last_updated": "2026-08-26",
+    "source": "AirNav Live Feed",
+    "fetched_at": "2026-08-26T23:20:06Z"
+  }
+}

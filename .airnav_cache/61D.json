@@ -1,0 +1,61 @@
+{
+  "_cached_at": 1787786442.8216279,
+  "icao": "61D",
+  "data": {
+    "icao": "61D",
+    "faa": "61D",
+    "iata": "",
+    "name": "Plainwell Municipal Airport",
+    "city": "Plainwell",
+    "state": "MI",
+    "country": "US",
+    "lat": 42.4678,
+    "lon": -85.648,
+    "elevation_ft": 722,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [],
+    "runways": [
+      {
+        "id": "09/27",
+        "length": 2650,
+        "width": 50,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "01/19",
+        "length": 2550,
+        "width": 100,
+        "surface": "Turf",
+        "lighted": false
+      }
+    ],
+    "fbos": [
+      {
+        "name": "City of Plainwell (self-serve fuel)",
+        "brand": "Phillips 66",
+        "phone": "N/A",
+        "notes": "Phillips 66 \u2022 Quote: 22-Apr",
+        "quote_date": "22-Apr",
+        "fuels": {
+          "100LL_SS": {
+            "price": 5.99,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 5.99,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-26",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T23:20:42Z"
+  }
+}

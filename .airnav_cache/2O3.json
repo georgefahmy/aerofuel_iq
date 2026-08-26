@@ -1,0 +1,60 @@
+{
+  "_cached_at": 1787590116.723228,
+  "icao": "2O3",
+  "data": {
+    "icao": "2O3",
+    "faa": "2O3",
+    "iata": "",
+    "name": "Angwin Airport-Parrett Field",
+    "city": "Angwin",
+    "state": "CA",
+    "country": "US",
+    "lat": 38.5785,
+    "lon": -122.435,
+    "elevation_ft": 1875,
+    "tower": false,
+    "ctaf_freq": 122.725,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "CTAF",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.725
+      }
+    ],
+    "runways": [
+      {
+        "id": "16/34",
+        "length": 3217,
+        "width": 50,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "FBO, Fuel Providers, and Aircraft Ground Support",
+        "brand": "",
+        "phone": "707-965-6219",
+        "notes": "Quote: 20-Aug-2026",
+        "quote_date": "20-Aug-2026",
+        "fuels": {
+          "100LL_SS": {
+            "price": 8.5,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 8.5,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-24",
+    "source": "AirNav Live Feed",
+    "fetched_at": "2026-08-24T16:48:35Z"
+  }
+}

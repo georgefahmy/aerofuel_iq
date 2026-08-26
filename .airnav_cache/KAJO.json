@@ -1,0 +1,70 @@
+{
+  "_cached_at": 1787604227.948931,
+  "icao": "KAJO",
+  "data": {
+    "icao": "KAJO",
+    "faa": "AJO",
+    "iata": "",
+    "name": "Corona Municipal Airport",
+    "city": "Corona",
+    "state": "CA",
+    "country": "US",
+    "lat": 33.8977,
+    "lon": -117.602,
+    "elevation_ft": 533,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.7,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "SOCAL APP/DEP",
+        "frequency_mhz": 135.4
+      },
+      {
+        "type": "AWOS",
+        "description": "AWOS 3",
+        "frequency_mhz": 132.175
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.7
+      }
+    ],
+    "runways": [
+      {
+        "id": "07/25",
+        "length": 3200,
+        "width": 60,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "CW Transportation, LLC",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 17-Aug",
+        "quote_date": "17-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.99,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.99,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-24",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-24T20:43:47Z"
+  }
+}

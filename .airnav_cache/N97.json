@@ -1,0 +1,61 @@
+{
+  "_cached_at": 1787786456.870768,
+  "icao": "N97",
+  "data": {
+    "icao": "N97",
+    "faa": "N97",
+    "iata": "",
+    "name": "Hiatt Airport",
+    "city": "Thomasville",
+    "state": "NC",
+    "country": "US",
+    "lat": 35.8301,
+    "lon": -80.1095,
+    "elevation_ft": 855,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [],
+    "runways": [
+      {
+        "id": "01/19",
+        "length": 2500,
+        "width": 75,
+        "surface": "Turf",
+        "lighted": false
+      },
+      {
+        "id": "09/27",
+        "length": 1160,
+        "width": 50,
+        "surface": "Turf",
+        "lighted": false
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Hiatt Airport",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 11-Aug",
+        "quote_date": "11-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 5.0,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 5.0,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-26",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T23:20:56Z"
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "_cached_at": 1787786456.864655,
+  "icao": "NC74",
+  "data": {
+    "icao": "NC74",
+    "faa": "NC74",
+    "name": "Causey Airport",
+    "city": "Liberty",
+    "state": "NC",
+    "distance_nm": 18.0,
+    "bearing": "SSE",
+    "fbos": [
+      {
+        "name": "Causey Aviation Service",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 06-Aug",
+        "quote_date": "06-Aug",
+        "fuels": {
+          "100LL_FS": {
+            "price": 6.95,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.95,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-26",
+    "fetched_at": "2026-08-26T23:20:56Z",
+    "source": "AirNav Local Fuel"
+  }
+}

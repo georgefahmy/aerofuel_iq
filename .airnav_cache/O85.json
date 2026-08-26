@@ -1,0 +1,61 @@
+{
+  "_cached_at": 1787760805.285761,
+  "icao": "O85",
+  "data": {
+    "icao": "O85",
+    "faa": "O85",
+    "iata": "BZF",
+    "name": "Benton Field",
+    "city": "Redding",
+    "state": "CA",
+    "country": "US",
+    "lat": 40.5749,
+    "lon": -122.408,
+    "elevation_ft": 719,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [],
+    "runways": [
+      {
+        "id": "15/33",
+        "length": 2420,
+        "width": 80,
+        "surface": "Asphalt",
+        "lighted": false
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Cardan Aircraft Services",
+        "brand": "Phillips 66",
+        "phone": "N/A",
+        "notes": "Phillips 66 \u2022 Quote: 24-Aug",
+        "quote_date": "24-Aug",
+        "fuels": {
+          "100LL_FS": {
+            "price": 7.84,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 7.2,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 7.84,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-26",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T16:13:25Z"
+  }
+}

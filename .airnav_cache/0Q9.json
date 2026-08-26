@@ -1,0 +1,54 @@
+{
+  "_cached_at": 1787782783.916717,
+  "icao": "0Q9",
+  "data": {
+    "icao": "0Q9",
+    "faa": "0Q9",
+    "iata": "",
+    "name": "Sonoma Skypark Airport",
+    "city": "Sonoma",
+    "state": "CA",
+    "country": "US",
+    "lat": 38.2577,
+    "lon": -122.434,
+    "elevation_ft": 20,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [],
+    "runways": [
+      {
+        "id": "08/26",
+        "length": 2490,
+        "width": 40,
+        "surface": "Asphalt",
+        "lighted": false
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Sonoma Skypark",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 19-Aug",
+        "quote_date": "19-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.5,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.5,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-26",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T22:19:43Z"
+  }
+}

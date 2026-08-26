@@ -1,0 +1,67 @@
+{
+  "_cached_at": 1787786428.021867,
+  "icao": "6L3",
+  "data": {
+    "icao": "6L3",
+    "faa": "6L3",
+    "iata": "",
+    "name": "Lisbon Municipal Airport",
+    "city": "Lisbon",
+    "state": "ND",
+    "country": "US",
+    "lat": 46.4466,
+    "lon": -97.7273,
+    "elevation_ft": 1232,
+    "tower": false,
+    "ctaf_freq": 122.9,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "CTAF",
+        "description": "CTAF",
+        "frequency_mhz": 122.9
+      }
+    ],
+    "runways": [
+      {
+        "id": "14/32",
+        "length": 3050,
+        "width": 50,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "03/21",
+        "length": 1820,
+        "width": 100,
+        "surface": "Gre",
+        "lighted": false
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Lisbon Airport Authority",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 30-Jun",
+        "quote_date": "30-Jun",
+        "fuels": {
+          "100LL_SS": {
+            "price": 4.9,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 4.9,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-26",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T23:20:28Z"
+  }
+}

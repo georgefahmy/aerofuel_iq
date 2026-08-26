@@ -1,0 +1,68 @@
+{
+  "_cached_at": 1787608568.953752,
+  "icao": "S60",
+  "data": {
+    "icao": "S60",
+    "faa": "S60",
+    "iata": "KEH",
+    "name": "Kenmore Air Harbor LLC Seaplane Base",
+    "city": "Kenmore",
+    "state": "WA",
+    "country": "US",
+    "lat": 47.7548,
+    "lon": -122.259,
+    "elevation_ft": 14,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [],
+    "runways": [
+      {
+        "id": "16/34",
+        "length": 10000,
+        "width": 1000,
+        "surface": "Water",
+        "lighted": false
+      },
+      {
+        "id": "18/36",
+        "length": 3000,
+        "width": 1000,
+        "surface": "Water",
+        "lighted": false
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Kenmore Air Harbor",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 12-Aug",
+        "quote_date": "12-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 8.88,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "JET_A": {
+            "price": 10.88,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 8.88,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-24",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-24T21:56:08Z"
+  }
+}

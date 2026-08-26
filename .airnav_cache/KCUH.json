@@ -1,0 +1,51 @@
+{
+  "_cached_at": 1787693120.114887,
+  "icao": "KCUH",
+  "data": {
+    "icao": "KCUH",
+    "faa": "CUH",
+    "name": "Cushing Municipal Airport",
+    "city": "Cushing",
+    "state": "OK",
+    "distance_nm": 44.0,
+    "bearing": "NE",
+    "fbos": [
+      {
+        "name": "Cushing Municipal Airport",
+        "brand": "Phillips 66",
+        "phone": "N/A",
+        "notes": "Phillips 66 \u2022 Quote: 06-Aug",
+        "quote_date": "06-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.09,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "100LL_FS": {
+            "price": 6.39,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 4.99,
+            "type": "Jet-A",
+            "service": "Self-Serve",
+            "label": "Jet-A Turbine Fuel (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.09,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-25",
+    "fetched_at": "2026-08-25T21:25:20Z",
+    "source": "AirNav Local Fuel"
+  }
+}

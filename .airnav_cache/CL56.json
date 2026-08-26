@@ -1,0 +1,38 @@
+{
+  "_cached_at": 1787606196.7012532,
+  "icao": "CL56",
+  "data": {
+    "icao": "CL56",
+    "faa": "CL56",
+    "name": "Ranchaero Airport",
+    "city": "Chico",
+    "state": "CA",
+    "distance_nm": 45.0,
+    "bearing": "WSW",
+    "fbos": [
+      {
+        "name": "Ranchaero Airport",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 20-Jul",
+        "quote_date": "20-Jul",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.49,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.49,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-24",
+    "fetched_at": "2026-08-24T21:16:36Z",
+    "source": "AirNav Local Fuel"
+  }
+}

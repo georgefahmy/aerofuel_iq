@@ -1,0 +1,107 @@
+{
+  "_cached_at": 1787604227.947576,
+  "icao": "KRIV",
+  "data": {
+    "icao": "KRIV",
+    "faa": "RIV",
+    "iata": "RIV",
+    "name": "March Air Reserve Base",
+    "city": "Riverside",
+    "state": "CA",
+    "country": "US",
+    "lat": 33.8807,
+    "lon": -117.259,
+    "elevation_ft": 1536,
+    "tower": true,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "APP/DEP",
+        "frequency_mhz": 119.25
+      },
+      {
+        "type": "ATIS",
+        "description": "ATIS",
+        "frequency_mhz": 134.75
+      },
+      {
+        "type": "GCCD",
+        "description": "GND/CLNC DEL",
+        "frequency_mhz": 121.75
+      },
+      {
+        "type": "OPS",
+        "description": "ANG OPS",
+        "frequency_mhz": 29.37
+      },
+      {
+        "type": "PMSV",
+        "description": "PMSV METRO",
+        "frequency_mhz": 23.98
+      },
+      {
+        "type": "POST",
+        "description": "COMD POST",
+        "frequency_mhz": 31.1
+      },
+      {
+        "type": "PTD",
+        "description": "PTD",
+        "frequency_mhz": 37.22
+      },
+      {
+        "type": "RDO",
+        "description": "RIVERSIDE RDO",
+        "frequency_mhz": 113.4
+      },
+      {
+        "type": "TWR",
+        "description": "TWR",
+        "frequency_mhz": 127.65
+      }
+    ],
+    "runways": [
+      {
+        "id": "14/32",
+        "length": 13302,
+        "width": 200,
+        "surface": "Con",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Million Air",
+        "brand": "Titan",
+        "phone": "951-247-2111",
+        "notes": "Titan \u2022 Quote: 18-Aug-2026",
+        "quote_date": "18-Aug-2026",
+        "fuels": {
+          "100LL_FS": {
+            "price": 8.43,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 8.1,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 8.43,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-24",
+    "source": "AirNav Live Feed",
+    "fetched_at": "2026-08-24T20:43:46Z"
+  }
+}

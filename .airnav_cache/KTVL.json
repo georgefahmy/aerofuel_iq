@@ -1,0 +1,87 @@
+{
+  "_cached_at": 1787782809.140874,
+  "icao": "KTVL",
+  "data": {
+    "icao": "KTVL",
+    "faa": "TVL",
+    "iata": "TVL",
+    "name": "Lake Tahoe Airport",
+    "city": "South Lake Tahoe",
+    "state": "CA",
+    "country": "US",
+    "lat": 38.8939,
+    "lon": -119.995,
+    "elevation_ft": 6264,
+    "tower": true,
+    "ctaf_freq": 122.85,
+    "unicom_freq": 122.85,
+    "frequencies": [
+      {
+        "type": "ASOS",
+        "description": "ASOS",
+        "frequency_mhz": 124.725
+      },
+      {
+        "type": "CNTR",
+        "description": "OAKLAND CNTR",
+        "frequency_mhz": 127.95
+      },
+      {
+        "type": "CTAF",
+        "description": "CTAF",
+        "frequency_mhz": 122.85
+      },
+      {
+        "type": "RDO",
+        "description": "RENO RDO",
+        "frequency_mhz": 122.25
+      },
+      {
+        "type": "UNIC",
+        "description": "UNICOM",
+        "frequency_mhz": 122.85
+      }
+    ],
+    "runways": [
+      {
+        "id": "18/36",
+        "length": 8541,
+        "width": 100,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Mountain West Aviation",
+        "brand": "Titan",
+        "phone": "N/A",
+        "notes": "Titan \u2022 Guaranteed Price",
+        "quote_date": null,
+        "fuels": {
+          "100LL_FS": {
+            "price": 7.99,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 7.99,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 7.99,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-24T04:00:08Z"
+  }
+}

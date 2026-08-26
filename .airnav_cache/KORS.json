@@ -1,0 +1,70 @@
+{
+  "_cached_at": 1787608578.9218528,
+  "icao": "KORS",
+  "data": {
+    "icao": "KORS",
+    "faa": "ORS",
+    "iata": "ESD",
+    "name": "Orcas Island Airport",
+    "city": "Eastsound",
+    "state": "WA",
+    "country": "US",
+    "lat": 48.7082,
+    "lon": -122.91,
+    "elevation_ft": 31,
+    "tower": true,
+    "ctaf_freq": 128.25,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "AWOS",
+        "description": "AWOS",
+        "frequency_mhz": 135.425
+      },
+      {
+        "type": "CTAF",
+        "description": "CTAF",
+        "frequency_mhz": 128.25
+      },
+      {
+        "type": "WHIDBEY  APP/DEP",
+        "description": "WHIDBEY  APP/DEP",
+        "frequency_mhz": 118.2
+      }
+    ],
+    "runways": [
+      {
+        "id": "16/34",
+        "length": 2901,
+        "width": 60,
+        "surface": "Asphalt",
+        "lighted": false
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Port of Orcas",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 15-May",
+        "quote_date": "15-May",
+        "fuels": {
+          "100LL_SS": {
+            "price": 7.85,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 7.85,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-24",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-24T21:56:18Z"
+  }
+}

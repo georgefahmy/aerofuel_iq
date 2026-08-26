@@ -1,0 +1,150 @@
+{
+  "_cached_at": 1787782783.9142468,
+  "icao": "KSFO",
+  "data": {
+    "icao": "KSFO",
+    "faa": "SFO",
+    "iata": "SFO",
+    "name": "San Francisco International Airport",
+    "city": "San Francisco",
+    "state": "CA",
+    "country": "US",
+    "lat": 37.6198,
+    "lon": -122.3748,
+    "elevation_ft": 13,
+    "tower": true,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.95,
+    "frequencies": [
+      {
+        "type": "APP",
+        "description": "NORCAL APP",
+        "frequency_mhz": 128.325
+      },
+      {
+        "type": "APP",
+        "description": "NORCAL APP SECONDARY",
+        "frequency_mhz": 133.95
+      },
+      {
+        "type": "APP",
+        "description": "NORCAL APP INITIAL CONTACT",
+        "frequency_mhz": 134.5
+      },
+      {
+        "type": "ATIS",
+        "description": "ATIS",
+        "frequency_mhz": 113.7
+      },
+      {
+        "type": "AWOS",
+        "description": "AWOS 1",
+        "frequency_mhz": 118.05
+      },
+      {
+        "type": "CLD",
+        "description": "CLNC DEL",
+        "frequency_mhz": 118.2
+      },
+      {
+        "type": "DEP",
+        "description": "NORCAL DEP NW-EAST",
+        "frequency_mhz": 120.9
+      },
+      {
+        "type": "DEP",
+        "description": "NORCAL DEP SE-WEST",
+        "frequency_mhz": 135.1
+      },
+      {
+        "type": "GND",
+        "description": "GND",
+        "frequency_mhz": 121.8
+      },
+      {
+        "type": "MISC",
+        "description": "USCG",
+        "frequency_mhz": 34.5
+      },
+      {
+        "type": "TWR",
+        "description": "TWR",
+        "frequency_mhz": 120.5
+      },
+      {
+        "type": "UNIC",
+        "description": "UNICOM",
+        "frequency_mhz": 122.95
+      }
+    ],
+    "runways": [
+      {
+        "id": "10L/28R",
+        "length": 11870,
+        "width": 200,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "10R/28L",
+        "length": 11381,
+        "width": 200,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "1R/19L",
+        "length": 8660,
+        "width": 200,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "1L/19R",
+        "length": 7650,
+        "width": 200,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Signature Aviation",
+        "brand": "independent",
+        "phone": "N/A",
+        "notes": "independent \u2022 Quote: 26-Aug",
+        "quote_date": "26-Aug",
+        "fuels": {
+          "100LL_FS": {
+            "price": 9.76,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 11.78,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          },
+          "SAF": {
+            "price": 13.03,
+            "type": "SAF",
+            "service": "Full-Serve",
+            "label": "SAF Sustainable Aviation Fuel (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 9.76,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A",
+      "SAF"
+    ],
+    "last_updated": "2026-08-26",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T22:19:43Z"
+  }
+}

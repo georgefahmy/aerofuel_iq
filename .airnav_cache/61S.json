@@ -1,0 +1,60 @@
+{
+  "_cached_at": 1787608540.138558,
+  "icao": "61S",
+  "data": {
+    "icao": "61S",
+    "faa": "61S",
+    "iata": "",
+    "name": "Cottage Grove State Airport",
+    "city": "Cottage Grove",
+    "state": "OR",
+    "country": "US",
+    "lat": 43.7998,
+    "lon": -123.029,
+    "elevation_ft": 641,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
+    "runways": [
+      {
+        "id": "15/33",
+        "length": 3201,
+        "width": 60,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "81 WSW Cottage Grove State Airport",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 19-Aug",
+        "quote_date": "19-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 7.29,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 7.29,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-24",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-24T21:55:40Z"
+  }
+}

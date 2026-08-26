@@ -1,0 +1,113 @@
+{
+  "_cached_at": 1787604227.94836,
+  "icao": "KSBD",
+  "data": {
+    "icao": "KSBD",
+    "faa": "SBD",
+    "iata": "SBD",
+    "name": "San Bernardino International Airport",
+    "city": "San Bernardino",
+    "state": "CA",
+    "country": "US",
+    "lat": 34.0967,
+    "lon": -117.2366,
+    "elevation_ft": 1159,
+    "tower": true,
+    "ctaf_freq": 119.45,
+    "unicom_freq": 122.975,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "SOCAL A/D N/NE",
+        "frequency_mhz": 127.0
+      },
+      {
+        "type": "A/D",
+        "description": "SOCAL A/D NE/S",
+        "frequency_mhz": 134.0
+      },
+      {
+        "type": "A/D",
+        "description": "SOCAL A/D S/SW",
+        "frequency_mhz": 135.4
+      },
+      {
+        "type": "ATIS",
+        "description": "ATIS",
+        "frequency_mhz": 124.175
+      },
+      {
+        "type": "CTAF",
+        "description": "CTAF",
+        "frequency_mhz": 119.45
+      },
+      {
+        "type": "GND",
+        "description": "SAN BERNARDINO GROUND",
+        "frequency_mhz": 121.8
+      },
+      {
+        "type": "MISC",
+        "description": "TANKER BASE",
+        "frequency_mhz": 123.975
+      },
+      {
+        "type": "TWR",
+        "description": "SAN BERNARDINO TOWER",
+        "frequency_mhz": 119.45
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.975
+      }
+    ],
+    "runways": [
+      {
+        "id": "06/24",
+        "length": 10000,
+        "width": 200,
+        "surface": "Con",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Luxivair SBD",
+        "brand": "Titan",
+        "phone": "N/A",
+        "notes": "Titan \u2022 Quote: 19-Aug",
+        "quote_date": "19-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.6,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "100LL_FS": {
+            "price": 7.3,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 7.0,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.6,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-24",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-24T20:43:47Z"
+  }
+}

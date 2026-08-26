@@ -1,0 +1,65 @@
+{
+  "_cached_at": 1787786450.623955,
+  "icao": "KETC",
+  "data": {
+    "icao": "KETC",
+    "faa": "ETC",
+    "iata": "",
+    "name": "Tarboro Edgecombe Airport",
+    "city": "Tarboro",
+    "state": "NC",
+    "country": "US",
+    "lat": 35.9371,
+    "lon": -77.5466,
+    "elevation_ft": 53,
+    "tower": false,
+    "ctaf_freq": 122.9,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "WASHINGTON APP/DEP",
+        "frequency_mhz": 135.3
+      },
+      {
+        "type": "CTAF",
+        "description": "CTAF",
+        "frequency_mhz": 122.9
+      }
+    ],
+    "runways": [
+      {
+        "id": "09/27",
+        "length": 3999,
+        "width": 60,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Tarboro-Edgecombe Airport Authority",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 05-Aug",
+        "quote_date": "05-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.0,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.0,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-26",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T23:20:50Z"
+  }
+}

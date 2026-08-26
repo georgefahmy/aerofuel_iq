@@ -1,0 +1,54 @@
+{
+  "_cached_at": 1787608478.367691,
+  "icao": "KHES",
+  "data": {
+    "icao": "KHES",
+    "faa": "HES",
+    "iata": "",
+    "name": "Healdsburg Municipal Airport",
+    "city": "Healdsburg",
+    "state": "CA",
+    "country": "US",
+    "lat": 38.6535,
+    "lon": -122.899,
+    "elevation_ft": 278,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [],
+    "runways": [
+      {
+        "id": "13/31",
+        "length": 2652,
+        "width": 60,
+        "surface": "Asphalt",
+        "lighted": false
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Healdsburg Municipal Airport",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 12-Aug",
+        "quote_date": "12-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.95,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.95,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-24",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-24T21:54:38Z"
+  }
+}

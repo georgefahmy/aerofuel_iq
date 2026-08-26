@@ -1,0 +1,54 @@
+{
+  "_cached_at": 1787786456.869736,
+  "icao": "W88",
+  "data": {
+    "icao": "W88",
+    "faa": "W88",
+    "iata": "",
+    "name": "Air Harbor Airport",
+    "city": "Greensboro",
+    "state": "NC",
+    "country": "US",
+    "lat": 36.1736,
+    "lon": -79.8031,
+    "elevation_ft": 822,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [],
+    "runways": [
+      {
+        "id": "09/27",
+        "length": 2460,
+        "width": 65,
+        "surface": "Asphalt",
+        "lighted": false
+      }
+    ],
+    "fbos": [
+      {
+        "name": "FBO, Fuel Providers, and Aircraft Ground Support",
+        "brand": "",
+        "phone": "336-288-4275",
+        "notes": "Quote: 26-Aug-2026",
+        "quote_date": "26-Aug-2026",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.35,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.35,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-26",
+    "source": "AirNav Live Feed",
+    "fetched_at": "2026-08-26T23:20:54Z"
+  }
+}

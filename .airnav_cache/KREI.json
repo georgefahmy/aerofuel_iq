@@ -1,0 +1,65 @@
+{
+  "_cached_at": 1787604227.94857,
+  "icao": "KREI",
+  "data": {
+    "icao": "KREI",
+    "faa": "REI",
+    "iata": "",
+    "name": "Redlands Municipal Airport",
+    "city": "Redlands",
+    "state": "CA",
+    "country": "US",
+    "lat": 34.0853,
+    "lon": -117.146,
+    "elevation_ft": 1571,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 123.05,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "SOCAL APP/DEP",
+        "frequency_mhz": 127.25
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 123.05
+      }
+    ],
+    "runways": [
+      {
+        "id": "08/26",
+        "length": 4504,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Redlands Aviation",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 16-Aug",
+        "quote_date": "16-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.89,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.89,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-24",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-24T20:43:47Z"
+  }
+}

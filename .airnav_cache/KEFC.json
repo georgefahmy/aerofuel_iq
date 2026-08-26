@@ -1,0 +1,79 @@
+{
+  "_cached_at": 1787786407.909041,
+  "icao": "KEFC",
+  "data": {
+    "icao": "KEFC",
+    "faa": "EFC",
+    "iata": "",
+    "name": "Belle Fourche Municipal Airport",
+    "city": "Belle Fourche",
+    "state": "SD",
+    "country": "US",
+    "lat": 44.7342,
+    "lon": -103.862,
+    "elevation_ft": 3191,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "CNTR",
+        "description": "DENVER CNTR",
+        "frequency_mhz": 127.95
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
+    "runways": [
+      {
+        "id": "14/32",
+        "length": 4501,
+        "width": 60,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "18/36",
+        "length": 3639,
+        "width": 120,
+        "surface": "Grs",
+        "lighted": false
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Belle Fourche Flight Center",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 02-Jul",
+        "quote_date": "02-Jul",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.35,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "JET_A": {
+            "price": 6.4,
+            "type": "Jet-A",
+            "service": "Self-Serve",
+            "label": "Jet-A Turbine Fuel (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.35,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-26",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T23:20:07Z"
+  }
+}

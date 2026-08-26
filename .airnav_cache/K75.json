@@ -1,0 +1,67 @@
+{
+  "_cached_at": 1787786389.539893,
+  "icao": "K75",
+  "data": {
+    "icao": "K75",
+    "faa": "K75",
+    "iata": "",
+    "name": "Osborne Municipal Airport",
+    "city": "Osborne",
+    "state": "KS",
+    "country": "US",
+    "lat": 39.4336,
+    "lon": -98.6795,
+    "elevation_ft": 1565,
+    "tower": false,
+    "ctaf_freq": 122.9,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "CTAF",
+        "description": "CTAF",
+        "frequency_mhz": 122.9
+      }
+    ],
+    "runways": [
+      {
+        "id": "02/20",
+        "length": 4206,
+        "width": 60,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "12/30",
+        "length": 2907,
+        "width": 80,
+        "surface": "Grs",
+        "lighted": false
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Curry's Flying Service Inc.",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 13-Aug",
+        "quote_date": "13-Aug",
+        "fuels": {
+          "100LL_FS": {
+            "price": 5.75,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 5.75,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-26",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T23:19:49Z"
+  }
+}
