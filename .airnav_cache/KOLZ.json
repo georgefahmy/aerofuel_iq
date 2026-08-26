@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787549.149068,
+  "_cached_at": 1787788718.534017,
   "icao": "KOLZ",
   "data": {
     "icao": "KOLZ",
@@ -79,6 +79,6 @@
     ],
     "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:39:09Z"
+    "fetched_at": "2026-08-26T23:58:38Z"
   }
 }

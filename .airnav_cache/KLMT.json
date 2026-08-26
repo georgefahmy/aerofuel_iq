@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787698612.755187,
+  "_cached_at": 1787788748.7376661,
   "icao": "KLMT",
   "data": {
     "icao": "KLMT",
@@ -129,8 +129,8 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-25",
+    "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-25T22:56:52Z"
+    "fetched_at": "2026-08-26T23:59:08Z"
   }
 }
