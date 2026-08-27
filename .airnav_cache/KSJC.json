@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787794004.873482,
+  "_cached_at": 1787796205.4576058,
   "icao": "KSJC",
   "data": {
     "icao": "KSJC",
@@ -79,7 +79,7 @@
       "SAF"
     ],
     "last_updated": "2026-08-26",
-    "fetched_at": "2026-08-27T01:26:44Z",
+    "fetched_at": "2026-08-27T02:03:25Z",
     "source": "AirNav Local Fuel"
   }
 }
