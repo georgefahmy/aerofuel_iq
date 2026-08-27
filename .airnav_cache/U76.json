@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787608500.9383628,
+  "_cached_at": 1787793456.521686,
   "icao": "U76",
   "data": {
     "icao": "U76",
@@ -13,8 +13,20 @@
     "lon": -115.73,
     "elevation_ft": 3167,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 124.8,
+    "approach_desc": "APP/DEP",
+    "departure_freq": 124.8,
+    "departure_desc": "APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -70,8 +82,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T21:55:00Z"
+    "raw_ident": "KU76",
+    "airport_ref": "21272",
+    "fetched_at": "2026-08-27T01:17:36Z"
   }
 }

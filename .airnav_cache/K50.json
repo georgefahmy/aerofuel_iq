@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787788183.690899,
+  "_cached_at": 1787793537.796185,
   "icao": "K50",
   "data": {
     "icao": "K50",
@@ -13,8 +13,20 @@
     "lon": -97.1746,
     "elevation_ft": 1345,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [],
     "runways": [
       {
@@ -70,6 +82,8 @@
     ],
     "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:49:43Z"
+    "raw_ident": "K50",
+    "airport_ref": "18863",
+    "fetched_at": "2026-08-27T01:18:57Z"
   }
 }

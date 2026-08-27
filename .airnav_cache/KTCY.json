@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787782790.443207,
+  "_cached_at": 1787792710.459628,
   "icao": "KTCY",
   "data": {
     "icao": "KTCY",
@@ -53,8 +53,8 @@
         "name": "Tracy Municipal Airport",
         "brand": "AVFUEL",
         "phone": "N/A",
-        "notes": "AVFUEL \u2022 Quote: 17-Aug",
-        "quote_date": "17-Aug",
+        "notes": "AVFUEL \u2022 Quote: 26-Aug",
+        "quote_date": "26-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.23,
@@ -63,7 +63,7 @@
             "label": "100LL Avgas (Self-Serve)"
           },
           "JET_A": {
-            "price": 5.83,
+            "price": 5.81,
             "type": "Jet-A",
             "service": "Self-Serve",
             "label": "Jet-A Turbine Fuel (Self-Serve)"
@@ -79,6 +79,6 @@
     ],
     "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T22:19:50Z"
+    "fetched_at": "2026-08-27T01:05:10Z"
   }
 }

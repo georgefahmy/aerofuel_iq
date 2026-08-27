@@ -352,25 +352,74 @@ def build_dataset():
         )
 
         has_tower = False
-        ctaf_freq = 122.8
-        unicom_freq = 122.8
-        ctaf_found = False
-        unicom_found = False
+        tower_freq = None
+        ctaf_freq = None
+        unicom_freq = None
+        weather_freq = None
+        weather_type = None
+        weather_desc = None
+        approach_freq = None
+        approach_desc = None
+        departure_freq = None
+        departure_desc = None
+        ground_freq = None
+        ground_desc = None
+        cld_freq = None
+        cld_desc = None
 
         for f_item in freq_list:
             ftype = f_item["type"]
             fmhz = f_item["frequency_mhz"]
-            if ftype in ("TWR", "TOWER", "TWR/APP", "TWR/CTAF", "TWR 1", "TWR 2"):
+            fdesc = f_item.get("description") or ftype
+            fdesc_upper = fdesc.upper()
+
+            if ftype in ("TWR", "TOWER", "TWR/APP", "TWR/CTAF", "TWR 1", "TWR 2") or "TOWER" in fdesc_upper:
                 has_tower = True
-            if "CTAF" in ftype and not ctaf_found:
-                ctaf_freq = fmhz
-                ctaf_found = True
-            elif "UNIC" in ftype and not unicom_found:
-                unicom_freq = fmhz
-                unicom_found = True
+                if tower_freq is None:
+                    tower_freq = fmhz
+            if ("CTAF" in ftype) or ("CTAF" in fdesc_upper):
+                if ctaf_freq is None:
+                    ctaf_freq = fmhz
+            elif ("UNIC" in ftype) or ("UNICOM" in fdesc_upper):
+                if unicom_freq is None:
+                    unicom_freq = fmhz
+
+            if (ftype in ("ATIS", "AWOS", "ASOS") or "ATIS" in fdesc_upper or "AWOS" in fdesc_upper or "ASOS" in fdesc_upper) and weather_freq is None:
+                weather_freq = fmhz
+                weather_type = "ATIS" if ("ATIS" in ftype or "ATIS" in fdesc_upper) else "AWOS"
+                weather_desc = fdesc
+
+            if (ftype in ("APP", "A/D", "ARR", "RADAR") or "APP" in fdesc_upper) and approach_freq is None:
+                approach_freq = fmhz
+                approach_desc = fdesc
+
+            if (ftype in ("DEP",) or "DEP" in fdesc_upper) and departure_freq is None:
+                departure_freq = fmhz
+                departure_desc = fdesc
+
+            if (ftype in ("GND", "GROUND") or "GND" in fdesc_upper) and ground_freq is None:
+                ground_freq = fmhz
+                ground_desc = fdesc
+
+            if (ftype in ("CLD", "CD", "DELIVERY") or "CLD" in fdesc_upper or "DELIVERY" in fdesc_upper) and cld_freq is None:
+                cld_freq = fmhz
+                cld_desc = fdesc
 
         if not has_tower and raw.get("type") in ("large_airport", "medium_airport"):
             has_tower = True
+
+        # Harmonize CTAF and UNICOM frequencies so there is no artificial divergence
+        if ctaf_freq is None and unicom_freq is not None:
+            ctaf_freq = unicom_freq
+        elif unicom_freq is None and ctaf_freq is not None:
+            unicom_freq = ctaf_freq
+        elif ctaf_freq is None and unicom_freq is None:
+            if has_tower and tower_freq:
+                ctaf_freq = tower_freq
+                unicom_freq = 122.95
+            else:
+                ctaf_freq = 122.8
+                unicom_freq = 122.8
 
         # Fallback runway if missing from runways.csv
         if not csv_runways:
@@ -388,8 +437,20 @@ def build_dataset():
             "lon": raw["lon"],
             "elevation_ft": raw["elevation_ft"],
             "tower": has_tower,
+            "tower_freq": round(tower_freq, 3) if tower_freq else None,
             "ctaf_freq": round(ctaf_freq, 3),
             "unicom_freq": round(unicom_freq, 3),
+            "weather_freq": round(weather_freq, 3) if weather_freq else None,
+            "weather_type": weather_type,
+            "weather_desc": weather_desc,
+            "approach_freq": round(approach_freq, 3) if approach_freq else None,
+            "approach_desc": approach_desc,
+            "departure_freq": round(departure_freq, 3) if departure_freq else None,
+            "departure_desc": departure_desc,
+            "ground_freq": round(ground_freq, 3) if ground_freq else None,
+            "ground_desc": ground_desc,
+            "clearance_freq": round(cld_freq, 3) if cld_freq else None,
+            "clearance_desc": cld_desc,
             "frequencies": freq_list,
             "runways": csv_runways,
             "fbos": [],
@@ -398,6 +459,8 @@ def build_dataset():
             "fuels_available": [],
             "last_updated": None,
             "source": "FAA National Airspace System Resource (NASR) / OurAirports",
+            "raw_ident": raw_ident,
+            "airport_ref": ref,
         }
         dataset.append(entry)
 
@@ -558,12 +621,36 @@ if __name__ == "__main__":
         "--dry-run", action="store_true", help="Fetch prices without writing to disk"
     )
     parser.add_argument(
-        "--build",
+        "--sync-ourairports",
         action="store_true",
-        help="Build full 5,000+ public-use airport baseline dataset from OurAirports/FAA NASR",
+        help="Download fresh airports.csv, airport-frequencies.csv, and runways.csv into the /data folder and rebuild database",
     )
 
     args = parser.parse_args()
+
+    if args.sync_ourairports:
+        print("🌐 Syncing OurAirports data directly into /data/ folder...")
+        import build_airport_database
+        from airnav_client import DEFAULT_USER_AGENT
+
+        urls = {
+            "airports.csv": "https://davidmegginson.github.io/ourairports-data/airports.csv",
+            "airport-frequencies.csv": "https://davidmegginson.github.io/ourairports-data/airport-frequencies.csv",
+            "runways.csv": "https://davidmegginson.github.io/ourairports-data/runways.csv",
+        }
+        for fname, url in urls.items():
+            dest = os.path.join(build_airport_database.DATA_DIR, fname)
+            print(f"  -> Downloading {url} to {dest}...")
+            req = urllib.request.Request(url, headers={"User-Agent": DEFAULT_USER_AGENT})
+            with _urlopen_with_ssl_fallback(req, timeout=60) as resp:
+                with open(dest, "wb") as f_out:
+                    f_out.write(resp.read())
+            print(f"     ✅ Saved {dest} ({os.path.getsize(dest):,} bytes)")
+
+        print("🔨 Rebuilding database with fresh OurAirports data...")
+        build_airport_database.build_database()
+        print("✅ OurAirports sync complete. All files saved to /data/ folder.")
+        sys.exit(0)
 
     if args.source == "airnav":
         target_list = (

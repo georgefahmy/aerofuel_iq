@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787529115.014524,
+  "_cached_at": 1787793507.2423759,
   "icao": "KIML",
   "data": {
     "icao": "KIML",
@@ -13,8 +13,20 @@
     "lon": -101.621,
     "elevation_ft": 3275,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 124.175,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "ASOS",
@@ -70,8 +82,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:51:54Z"
+    "raw_ident": "KIML",
+    "airport_ref": "20174",
+    "fetched_at": "2026-08-27T01:18:27Z"
   }
 }

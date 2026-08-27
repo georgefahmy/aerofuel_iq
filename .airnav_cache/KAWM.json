@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787544201.1443892,
+  "_cached_at": 1787792778.598089,
   "icao": "KAWM",
   "data": {
     "icao": "KAWM",
@@ -56,8 +56,8 @@
         "name": "West Memphis Municipal Airport",
         "brand": "Phillips 66",
         "phone": "N/A",
-        "notes": "Phillips 66 \u2022 Quote: 07-Aug",
-        "quote_date": "07-Aug",
+        "notes": "Phillips 66 \u2022 Quote: 25-Aug",
+        "quote_date": "25-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.0,
@@ -72,7 +72,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 5.5,
+            "price": 6.25,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -86,8 +86,8 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T04:03:21Z"
+    "fetched_at": "2026-08-27T01:06:18Z"
   }
 }

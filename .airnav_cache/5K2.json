@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787529115.0142999,
+  "_cached_at": 1787793418.263529,
   "icao": "5K2",
   "data": {
     "icao": "5K2",
@@ -13,8 +13,20 @@
     "lon": -101.7501,
     "elevation_ft": 3620,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "UNIC",
@@ -53,8 +65,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:51:54Z"
+    "raw_ident": "5K2",
+    "airport_ref": "18909",
+    "fetched_at": "2026-08-27T01:16:58Z"
   }
 }

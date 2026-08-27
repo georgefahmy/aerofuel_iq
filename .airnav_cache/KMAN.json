@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787608500.937881,
+  "_cached_at": 1787793456.521983,
   "icao": "KMAN",
   "data": {
     "icao": "KMAN",
@@ -13,8 +13,20 @@
     "lon": -116.523,
     "elevation_ft": 2537,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 122.7,
     "unicom_freq": 122.7,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 119.6,
+    "approach_desc": "BOISE APP/DEP",
+    "departure_freq": 119.6,
+    "departure_desc": "BOISE APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -83,8 +95,10 @@
       "Jet-A",
       "Mogas"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T21:55:00Z"
+    "raw_ident": "KS67",
+    "airport_ref": "21014",
+    "fetched_at": "2026-08-27T01:17:36Z"
   }
 }

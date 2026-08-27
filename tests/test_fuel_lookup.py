@@ -6388,6 +6388,42 @@ class TestAirNavCacheSingleSourceOfTruth(unittest.TestCase):
         self.assertIn("hasFetchedPrice", js_content)
 
 
+class TestAirportFrequencyHarmonization(unittest.TestCase):
+    """Verify authentic frequency resolution, singular CTAF/UNICOM harmonization, and multi-radio support."""
+
+    def test_6p7_mcville_has_harmonized_unicom_ctaf_123(self):
+        """Verify 6P7 (McVille Airport) resolves authentic UNICOM 123.00 with matching CTAF (no fake 122.80)."""
+        summary_bytes = server.get_summary_catalog_bytes(DATA_DIR)
+        summary_obj = json.loads(summary_bytes.decode("utf-8"))
+        airports = summary_obj.get("airports", [])
+        apt_6p7 = next((a for a in airports if a["icao"] == "6P7" or a.get("faa") == "6P7"), None)
+        self.assertIsNotNone(apt_6p7, "6P7 must be present in catalog")
+        self.assertEqual(apt_6p7.get("ctaf_freq"), 123.0)
+        self.assertEqual(apt_6p7.get("unicom_freq"), 123.0)
+        self.assertFalse(apt_6p7.get("tower"))
+        self.assertGreater(len(apt_6p7.get("frequencies", [])), 0)
+
+    def test_ksql_towered_frequencies_resolved_correctly(self):
+        """Verify KSQL (San Carlos) resolves Tower, CTAF, UNICOM, ATIS, and Approach frequencies."""
+        summary_bytes = server.get_summary_catalog_bytes(DATA_DIR)
+        summary_obj = json.loads(summary_bytes.decode("utf-8"))
+        airports = summary_obj.get("airports", [])
+        ksql = next((a for a in airports if a["icao"] == "KSQL"), None)
+        self.assertIsNotNone(ksql)
+        self.assertTrue(ksql.get("tower"))
+        self.assertEqual(ksql.get("ctaf_freq"), 119.0)
+        self.assertEqual(ksql.get("unicom_freq"), 122.95)
+        self.assertEqual(ksql.get("weather_freq"), 125.9)
+        self.assertGreaterEqual(len(ksql.get("frequencies", [])), 6)
+
+    def test_frontend_modal_and_popup_render_singular_ctaf_unicom(self):
+        """Verify frontend templates render singular CTAF/UNICOM when frequencies are harmonized."""
+        js_content = get_all_frontend_js_content()
+        self.assertIn("isSingleAdvisory", js_content)
+        self.assertIn("CTAF/UNICOM", js_content)
+        self.assertIn("All Radio Communications", js_content)
+
+
 if __name__ == "__main__":
     unittest.main()
 

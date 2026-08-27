@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787705725.768304,
+  "_cached_at": 1787793492.58197,
   "icao": "KLLJ",
   "data": {
     "icao": "KLLJ",
@@ -13,8 +13,20 @@
     "lon": -114.218,
     "elevation_ft": 5072,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 119.275,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "ASOS",
@@ -75,8 +87,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-25",
+    "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T00:55:25Z"
+    "raw_ident": "KLLJ",
+    "airport_ref": "20352",
+    "fetched_at": "2026-08-27T01:18:12Z"
   }
 }

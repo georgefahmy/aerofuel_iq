@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787831.5731761,
+  "_cached_at": 1787793549.428896,
   "icao": "KUBX",
   "data": {
     "icao": "KUBX",
@@ -13,8 +13,20 @@
     "lon": -91.4289,
     "elevation_ft": 1023,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 122.9,
     "unicom_freq": 122.9,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 133.4,
+    "approach_desc": "KANSAS CITY CNTR",
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -60,6 +72,8 @@
     ],
     "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:43:51Z"
+    "raw_ident": "KUBX",
+    "airport_ref": "21283",
+    "fetched_at": "2026-08-27T01:19:09Z"
   }
 }

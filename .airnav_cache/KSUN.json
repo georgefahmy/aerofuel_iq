@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787544900.0183198,
+  "_cached_at": 1787793456.521549,
   "icao": "KSUN",
   "data": {
     "icao": "KSUN",
@@ -13,8 +13,20 @@
     "lon": -114.296,
     "elevation_ft": 5318,
     "tower": true,
+    "tower_freq": 125.6,
     "ctaf_freq": 125.6,
     "unicom_freq": 122.95,
+    "weather_freq": 128.225,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": 121.7,
+    "ground_desc": "GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "ATIS",
@@ -87,7 +99,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 11.02,
+            "price": 11.14,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -101,8 +113,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T04:15:00Z"
+    "raw_ident": "KSUN",
+    "airport_ref": "21118",
+    "fetched_at": "2026-08-27T01:17:36Z"
   }
 }

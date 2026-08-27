@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787528524.691616,
+  "_cached_at": 1787792732.224735,
   "icao": "KMRT",
   "data": {
     "icao": "KMRT",
@@ -70,8 +70,8 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:42:04Z"
+    "fetched_at": "2026-08-27T01:05:32Z"
   }
 }

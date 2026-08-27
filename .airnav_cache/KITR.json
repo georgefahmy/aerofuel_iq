@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787529115.013948,
+  "_cached_at": 1787793418.264098,
   "icao": "KITR",
   "data": {
     "icao": "KITR",
@@ -13,8 +13,20 @@
     "lon": -102.285,
     "elevation_ft": 4219,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 135.225,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "ASOS",
@@ -76,8 +88,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:51:54Z"
+    "raw_ident": "KITR",
+    "airport_ref": "20194",
+    "fetched_at": "2026-08-27T01:16:58Z"
   }
 }

@@ -2829,8 +2829,34 @@
     const elev = canonical.elevation_ft !== undefined ? canonical.elevation_ft : 0;
     const elevText = `${elev.toLocaleString()} ft MSL`;
     const towerStatus = canonical.tower ? '🗼 Towered' : '📻 Non-Towered';
-    const ctafVal = canonical.ctaf_freq ? `${canonical.ctaf_freq.toFixed(2)} MHz` : '122.80 MHz';
-    const unicomVal = canonical.unicom_freq ? `${canonical.unicom_freq.toFixed(2)} MHz` : '122.95 MHz';
+    // Frequency specs
+    const isSingleAdvisory = !canonical.unicom_freq || !canonical.ctaf_freq || Math.abs(canonical.ctaf_freq - canonical.unicom_freq) < 0.001;
+    const advisoryVal = canonical.ctaf_freq ? `${canonical.ctaf_freq.toFixed(2)} MHz` : (canonical.unicom_freq ? `${canonical.unicom_freq.toFixed(2)} MHz` : '122.80 MHz');
+    const weatherVal = canonical.weather_freq ? `${canonical.weather_freq.toFixed(2)} MHz` : null;
+    const weatherLabel = canonical.weather_type || 'AWOS/ATIS';
+    const appVal = canonical.approach_freq ? `${canonical.approach_freq.toFixed(2)} MHz` : null;
+
+    let freqSpecHtml = '';
+    if (isSingleAdvisory) {
+      freqSpecHtml = `
+        <div class="popup-spec-pill" title="CTAF / UNICOM Advisory Radio Frequency">
+          <span class="spec-k">📻 CTAF/UNICOM:</span>
+          <span class="spec-v">${advisoryVal}</span>
+          ${weatherVal ? `<span class="spec-k" style="margin-left: 8px;">🌤️ ${weatherLabel}:</span><span class="spec-v">${weatherVal}</span>` : ''}
+          ${(!weatherVal && appVal) ? `<span class="spec-k" style="margin-left: 8px;">📡 APP:</span><span class="spec-v">${appVal}</span>` : ''}
+        </div>
+      `;
+    } else {
+      freqSpecHtml = `
+        <div class="popup-spec-pill" title="CTAF & UNICOM Radio Frequencies">
+          <span class="spec-k">📻 CTAF:</span>
+          <span class="spec-v">${canonical.ctaf_freq ? canonical.ctaf_freq.toFixed(2) + ' MHz' : '122.80 MHz'}</span>
+          <span class="spec-k" style="margin-left: 8px;">UNICOM:</span>
+          <span class="spec-v">${canonical.unicom_freq ? canonical.unicom_freq.toFixed(2) + ' MHz' : '122.95 MHz'}</span>
+          ${weatherVal ? `<span class="spec-k" style="margin-left: 8px;">🌤️ ${weatherLabel}:</span><span class="spec-v">${weatherVal}</span>` : ''}
+        </div>
+      `;
+    }
 
     // Primary runway specs
     let primaryRunwayText = 'Runway info pending';
@@ -2955,12 +2981,7 @@
             <span class="spec-k">🛫 Runway:</span>
             <span class="spec-v">${primaryRunwayText}</span>
           </div>
-          <div class="popup-spec-pill" title="CTAF & UNICOM Radio Frequencies">
-            <span class="spec-k">📻 CTAF:</span>
-            <span class="spec-v">${ctafVal}</span>
-            <span class="spec-k" style="margin-left: 8px;">UNICOM:</span>
-            <span class="spec-v">${unicomVal}</span>
-          </div>
+          ${freqSpecHtml}
         </div>
 
         <!-- Fuel Breakdown -->
@@ -3875,6 +3896,83 @@
       freshnessBadgeModal = `<span class="modal-freshness-badge" title="Fetched at: ${apt.fetched_at}">⏱️ AirNav Quote: ${rel} ${isCached ? '(Cached)' : '(Stale)'}</span>`;
     }
 
+    const isSingleAdvisoryModal = !apt.unicom_freq || !apt.ctaf_freq || Math.abs(apt.ctaf_freq - apt.unicom_freq) < 0.001;
+    const advisoryValModal = apt.ctaf_freq ? `${apt.ctaf_freq.toFixed(2)} MHz` : (apt.unicom_freq ? `${apt.unicom_freq.toFixed(2)} MHz` : '122.80 MHz');
+    
+    let advisorySpecModal = '';
+    if (isSingleAdvisoryModal) {
+      advisorySpecModal = `
+        <div class="spec-item">
+          <div class="spec-title">CTAF / UNICOM</div>
+          <div class="spec-val">${advisoryValModal}</div>
+        </div>
+      `;
+    } else {
+      advisorySpecModal = `
+        <div class="spec-item">
+          <div class="spec-title">CTAF Frequency</div>
+          <div class="spec-val">${apt.ctaf_freq ? apt.ctaf_freq.toFixed(2) + ' MHz' : '122.80 MHz'}</div>
+        </div>
+        <div class="spec-item">
+          <div class="spec-title">UNICOM / Radio</div>
+          <div class="spec-val">${apt.unicom_freq ? apt.unicom_freq.toFixed(2) + ' MHz' : '122.95 MHz'}</div>
+        </div>
+      `;
+    }
+
+    let weatherSpecModal = '';
+    if (apt.weather_freq) {
+      const wType = apt.weather_type || 'AWOS / ATIS';
+      weatherSpecModal = `
+        <div class="spec-item">
+          <div class="spec-title">${wType} Weather</div>
+          <div class="spec-val">${apt.weather_freq.toFixed(2)} MHz</div>
+        </div>
+      `;
+    }
+
+    let approachSpecModal = '';
+    if (apt.approach_freq) {
+      approachSpecModal = `
+        <div class="spec-item">
+          <div class="spec-title">Approach / Radar</div>
+          <div class="spec-val">${apt.approach_freq.toFixed(2)} MHz</div>
+        </div>
+      `;
+    } else if (apt.ground_freq) {
+      approachSpecModal = `
+        <div class="spec-item">
+          <div class="spec-title">Ground Control</div>
+          <div class="spec-val">${apt.ground_freq.toFixed(2)} MHz</div>
+        </div>
+      `;
+    }
+
+    let frequenciesHtml = '';
+    if (apt.frequencies && apt.frequencies.length > 0) {
+      const freqChips = apt.frequencies.map(f => {
+        const typeLabel = f.type || 'RADIO';
+        const mhz = typeof f.frequency_mhz === 'number' ? f.frequency_mhz.toFixed(2) : f.frequency_mhz;
+        const desc = f.description && f.description !== f.type ? ` title="${f.description}"` : '';
+        return `
+          <div class="popup-fuel-chip" style="padding: 4px 8px; border-radius: var(--radius-sm); font-size: 0.78rem;"${desc}>
+            <span class="popup-fuel-type-label" style="font-weight: 700;">${typeLabel}</span>
+            <span class="popup-fuel-price-val" style="color: #38bdf8; font-family: monospace;">${mhz} MHz</span>
+            ${f.description && f.description !== f.type ? `<span style="font-size: 0.7rem; color: var(--text-muted); margin-left: 4px;">(${f.description})</span>` : ''}
+          </div>
+        `;
+      }).join('');
+
+      frequenciesHtml = `
+        <div style="margin-top: 10px;">
+          <div class="section-heading">📻 All Radio Communications (${apt.frequencies.length})</div>
+          <div style="background: rgba(30, 41, 59, 0.4); border: 1px solid var(--card-border); border-radius: var(--radius-md); padding: 8px 10px; display: flex; flex-wrap: wrap; gap: 6px;">
+            ${freqChips}
+          </div>
+        </div>
+      `;
+    }
+
     modalBackdrop.innerHTML = `
       <div class="modal-card">
         <div class="modal-header">
@@ -3892,14 +3990,9 @@
               <div class="spec-title">Tower / Control</div>
               <div class="spec-val">${apt.tower ? '🗼 Towered' : '📻 Non-Towered'}</div>
             </div>
-            <div class="spec-item">
-              <div class="spec-title">CTAF Frequency</div>
-              <div class="spec-val">${apt.ctaf_freq ? apt.ctaf_freq.toFixed(2) + ' MHz' : '122.80 MHz'}</div>
-            </div>
-            <div class="spec-item">
-              <div class="spec-title">UNICOM / Radio</div>
-              <div class="spec-val">${apt.unicom_freq ? apt.unicom_freq.toFixed(2) + ' MHz' : '122.95 MHz'}</div>
-            </div>
+            ${advisorySpecModal}
+            ${weatherSpecModal}
+            ${approachSpecModal}
             <div class="spec-item">
               <div class="spec-title">Coordinates</div>
               <div class="spec-val">${apt.lat.toFixed(4)}°, ${apt.lon.toFixed(4)}°</div>
@@ -3913,6 +4006,9 @@
               ${runwaysList}
             </div>
           </div>
+
+          <!-- All Radio Communications -->
+          ${frequenciesHtml}
 
           <!-- FBO & Fuel Rates -->
           <div>

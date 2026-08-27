@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787705725.767974,
+  "_cached_at": 1787793492.5815501,
   "icao": "U82",
   "data": {
     "icao": "U82",
@@ -13,8 +13,20 @@
     "lon": -116.4451,
     "elevation_ft": 2963,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "CNTR",
@@ -63,8 +75,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-25",
+    "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T00:55:25Z"
+    "raw_ident": "KU82",
+    "airport_ref": "21277",
+    "fetched_at": "2026-08-27T01:18:12Z"
   }
 }

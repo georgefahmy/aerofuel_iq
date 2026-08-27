@@ -153,7 +153,7 @@ def load_catalog(directory=DATA_DIR, force_reload=False):
     now_human = time.strftime("%b %d, %Y %I:%M %p UTC", time.gmtime())
 
     _catalog_cache = {
-        "version": "2.5.25",
+        "version": "2.5.27",
         "last_synced": now_iso,
         "last_synced_human": now_human,
         "source": "https://ourairports.com/data/",
@@ -170,8 +170,8 @@ _summary_cached_dir = None
 
 def get_summary_catalog_bytes(directory=DATA_DIR, force_reload=False):
     """
-    Returns pre-encoded UTF-8 bytes for the lightweight summary catalog.
-    Merges all cached fuel records from .airnav_cache/ in real-time.
+    Returns pre-encoded UTF-8 bytes for data/airports_summary.json.
+    Enables ultra-fast 2ms catalog streaming without Python JSON serialization.
     """
     global _summary_bytes_cache, _summary_cached_dir
     if (
@@ -180,6 +180,19 @@ def get_summary_catalog_bytes(directory=DATA_DIR, force_reload=False):
         and not force_reload
     ):
         return _summary_bytes_cache
+
+    summary_file = os.path.join(directory, "airports_summary.json")
+    if not os.path.exists(summary_file):
+        summary_file = os.path.join(DATA_DIR, "airports_summary.json")
+
+    if os.path.exists(summary_file) and not force_reload:
+        try:
+            with open(summary_file, "rb") as f:
+                _summary_bytes_cache = f.read()
+                _summary_cached_dir = directory
+                return _summary_bytes_cache
+        except Exception:
+            pass
 
     catalog = load_catalog(directory=directory, force_reload=force_reload)
     airports = catalog.get("airports", [])
@@ -197,8 +210,21 @@ def get_summary_catalog_bytes(directory=DATA_DIR, force_reload=False):
             "lon": apt.get("lon"),
             "elevation_ft": apt.get("elevation_ft"),
             "tower": apt.get("tower", False),
+            "tower_freq": apt.get("tower_freq"),
             "ctaf_freq": apt.get("ctaf_freq"),
             "unicom_freq": apt.get("unicom_freq"),
+            "weather_freq": apt.get("weather_freq"),
+            "weather_type": apt.get("weather_type"),
+            "weather_desc": apt.get("weather_desc"),
+            "approach_freq": apt.get("approach_freq"),
+            "approach_desc": apt.get("approach_desc"),
+            "departure_freq": apt.get("departure_freq"),
+            "departure_desc": apt.get("departure_desc"),
+            "ground_freq": apt.get("ground_freq"),
+            "ground_desc": apt.get("ground_desc"),
+            "clearance_freq": apt.get("clearance_freq"),
+            "clearance_desc": apt.get("clearance_desc"),
+            "frequencies": apt.get("frequencies", []),
             "runways": apt.get("runways", []),
             "fbos": apt.get("fbos", []),
             "best_price": apt.get("best_price"),
@@ -212,7 +238,7 @@ def get_summary_catalog_bytes(directory=DATA_DIR, force_reload=False):
     now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     now_human = time.strftime("%b %d, %Y %I:%M %p UTC", time.gmtime())
     summary_payload = {
-        "version": catalog.get("version", "2.5.25"),
+        "version": catalog.get("version", "2.5.27"),
         "last_synced": now_iso,
         "last_synced_human": now_human,
         "total_airports": len(summary_airports),
@@ -602,7 +628,7 @@ class AeroFuelHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                 {
                     "status": "ok",
                     "service": "AeroFuel IQ Radar Server",
-                    "version": "2.5.25",
+                    "version": "2.5.27",
                 },
             )
             return

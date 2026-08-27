@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787788152.985327,
+  "_cached_at": 1787793537.795319,
   "icao": "H76",
   "data": {
     "icao": "H76",
@@ -13,8 +13,20 @@
     "lon": -96.4056,
     "elevation_ft": 1000,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.9,
-    "unicom_freq": 122.8,
+    "unicom_freq": 122.9,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "CTAF",
@@ -62,6 +74,8 @@
     ],
     "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:49:12Z"
+    "raw_ident": "KH76",
+    "airport_ref": "20016",
+    "fetched_at": "2026-08-27T01:18:57Z"
   }
 }

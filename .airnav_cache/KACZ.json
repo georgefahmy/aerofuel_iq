@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787786450.633695,
+  "_cached_at": 1787793563.8742242,
   "icao": "KACZ",
   "data": {
     "icao": "KACZ",
@@ -13,8 +13,20 @@
     "lon": -78.0036,
     "elevation_ft": 39,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 121.4,
+    "approach_desc": "WILMINGTON APP/DEP",
+    "departure_freq": 121.4,
+    "departure_desc": "WILMINGTON APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -67,6 +79,8 @@
     ],
     "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:20:50Z"
+    "raw_ident": "KACZ",
+    "airport_ref": "19232",
+    "fetched_at": "2026-08-27T01:19:23Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787792557.1613498,
+  "_cached_at": 1787793553.282777,
   "icao": "KHAF",
   "data": {
     "icao": "KHAF",
@@ -40,7 +40,7 @@
       "100LL"
     ],
     "last_updated": "2026-08-22",
-    "fetched_at": "2026-08-27T01:02:37Z",
+    "fetched_at": "2026-08-27T01:19:13Z",
     "source": "AirNav Live Feed"
   }
 }

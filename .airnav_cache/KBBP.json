@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787528396.836902,
+  "_cached_at": 1787793563.87506,
   "icao": "KBBP",
   "data": {
     "icao": "KBBP",
@@ -13,8 +13,20 @@
     "lon": -79.7344,
     "elevation_ft": 147,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 123.825,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 118.6,
+    "approach_desc": "FLORENCE APP/DEP",
+    "departure_freq": 118.6,
+    "departure_desc": "FLORENCE APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -70,8 +82,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:39:56Z"
+    "raw_ident": "KBBP",
+    "airport_ref": "19354",
+    "fetched_at": "2026-08-27T01:19:23Z"
   }
 }

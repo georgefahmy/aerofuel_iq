@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787786450.623384,
+  "_cached_at": 1787793563.8752398,
   "icao": "KDPL",
   "data": {
     "icao": "KDPL",
@@ -13,8 +13,20 @@
     "lon": -77.9817,
     "elevation_ft": 136,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.0,
     "unicom_freq": 123.0,
+    "weather_freq": 120.675,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 119.7,
+    "approach_desc": "SEYMOUR JOHNSON APP",
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -72,6 +84,8 @@
     ],
     "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:20:50Z"
+    "raw_ident": "KDPL",
+    "airport_ref": "19650",
+    "fetched_at": "2026-08-27T01:19:23Z"
   }
 }

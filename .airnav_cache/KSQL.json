@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787792557.16518,
+  "_cached_at": 1787793553.2897458,
   "icao": "KSQL",
   "data": {
     "icao": "KSQL",
@@ -50,6 +50,6 @@
     ],
     "last_updated": "2026-08-22",
     "source": "AirNav Live Feed",
-    "fetched_at": "2026-08-27T01:02:37Z"
+    "fetched_at": "2026-08-27T01:19:13Z"
   }
 }
