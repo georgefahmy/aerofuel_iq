@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793492.58197,
+  "_cached_at": 1787793985.3921978,
   "icao": "KLLJ",
   "data": {
     "icao": "KLLJ",
@@ -91,6 +91,6 @@
     "source": "AirNav Local Fuel",
     "raw_ident": "KLLJ",
     "airport_ref": "20352",
-    "fetched_at": "2026-08-27T01:18:12Z"
+    "fetched_at": "2026-08-27T01:26:25Z"
   }
 }

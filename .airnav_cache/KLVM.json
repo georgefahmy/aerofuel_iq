@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787544560.948877,
+  "_cached_at": 1787793932.8452969,
   "icao": "KLVM",
   "data": {
     "icao": "KLVM",
@@ -13,8 +13,20 @@
     "lon": -110.448,
     "elevation_ft": 4660,
     "tower": true,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.0,
     "unicom_freq": 123.0,
+    "weather_freq": 135.275,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "ASOS",
@@ -90,8 +102,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T04:09:20Z"
+    "raw_ident": "KLVM",
+    "airport_ref": "20386",
+    "fetched_at": "2026-08-27T01:25:32Z"
   }
 }

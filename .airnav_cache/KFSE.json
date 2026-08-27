@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787528235.639329,
+  "_cached_at": 1787793716.7300868,
   "icao": "KFSE",
   "data": {
     "icao": "KFSE",
@@ -13,8 +13,20 @@
     "lon": -95.7735,
     "elevation_ft": 1277,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.9,
-    "unicom_freq": 122.8,
+    "unicom_freq": 122.9,
+    "weather_freq": 22.4,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "AWOS",
@@ -63,8 +75,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:37:15Z"
+    "raw_ident": "KFSE",
+    "airport_ref": "19897",
+    "fetched_at": "2026-08-27T01:21:56Z"
   }
 }

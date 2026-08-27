@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787788258.1874812,
+  "_cached_at": 1787793648.95815,
   "icao": "KDUX",
   "data": {
     "icao": "KDUX",
@@ -13,8 +13,20 @@
     "lon": -102.013,
     "elevation_ft": 3705,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 118.075,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "AWOS",
@@ -52,23 +64,16 @@
       {
         "name": "Moore County Airport",
         "brand": "World Fuel Services",
-        "phone": "806-935-6995",
-        "notes": "World Fuel Services \u2022 Guaranteed Price \u2022 UNICOM: 122.80",
+        "phone": "N/A",
+        "notes": "World Fuel Services \u2022 Guaranteed Price",
         "quote_date": null,
         "fuels": {
-          "JET_A": {
-            "price": 5.27,
-            "type": "Jet-A",
-            "service": "Full-Serve",
-            "label": "Jet-A Turbine Fuel (Full-Serve)"
-          }
-        }
-      },
-      {
-        "name": "AirNav Reported Fuel Island",
-        "phone": "N/A",
-        "notes": "AirNav Public Retail Fuel Feed",
-        "fuels": {
+          "100LL_SS": {
+            "price": 5.49,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
           "JET_A": {
             "price": 5.27,
             "type": "Jet-A",
@@ -78,13 +83,16 @@
         }
       }
     ],
-    "best_price": null,
-    "primary_fuel": "None",
+    "best_price": 5.49,
+    "primary_fuel": "100LL",
     "fuels_available": [
+      "100LL",
       "Jet-A"
     ],
     "last_updated": "2026-08-26",
-    "source": "AirNav Live Feed",
-    "fetched_at": "2026-08-26T23:50:56Z"
+    "source": "AirNav Local Fuel",
+    "raw_ident": "KDUX",
+    "airport_ref": "19666",
+    "fetched_at": "2026-08-27T01:20:48Z"
   }
 }

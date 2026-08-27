@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793553.286386,
+  "_cached_at": 1787794005.4899,
   "icao": "KPAO",
   "data": {
     "icao": "KPAO",
@@ -49,6 +49,6 @@
     ],
     "last_updated": "2026-08-22",
     "source": "Parse.bot AirNav API",
-    "fetched_at": "2026-08-27T01:19:13Z"
+    "fetched_at": "2026-08-27T01:26:45Z"
   }
 }

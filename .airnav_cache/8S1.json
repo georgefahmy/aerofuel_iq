@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787786357.862446,
+  "_cached_at": 1787793943.879596,
   "icao": "8S1",
   "data": {
     "icao": "8S1",
@@ -13,8 +13,20 @@
     "lon": -114.185,
     "elevation_ft": 2941,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 133.4,
+    "approach_desc": "SALT LAKE CNTR",
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "ARR",
@@ -67,6 +79,8 @@
     ],
     "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:19:17Z"
+    "raw_ident": "K8S1",
+    "airport_ref": "19141",
+    "fetched_at": "2026-08-27T01:25:43Z"
   }
 }

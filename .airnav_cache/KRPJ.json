@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787528169.718496,
+  "_cached_at": 1787793867.57686,
   "icao": "KRPJ",
   "data": {
     "icao": "KRPJ",
@@ -13,8 +13,20 @@
     "lon": -89.0783,
     "elevation_ft": 781,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 119.675,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 126.0,
+    "approach_desc": "ROCKFORD APP/DEP",
+    "departure_freq": 126.0,
+    "departure_desc": "ROCKFORD APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -95,8 +107,10 @@
       "Jet-A",
       "Mogas"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:36:09Z"
+    "raw_ident": "KRPJ",
+    "airport_ref": "20955",
+    "fetched_at": "2026-08-27T01:24:27Z"
   }
 }

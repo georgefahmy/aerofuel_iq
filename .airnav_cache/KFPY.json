@@ -1,0 +1,103 @@
+{
+  "_cached_at": 1787793798.7920508,
+  "icao": "KFPY",
+  "data": {
+    "icao": "KFPY",
+    "faa": "FPY",
+    "iata": "FPY",
+    "name": "Perry-Foley Airport",
+    "city": "Perry",
+    "state": "FL",
+    "country": "US",
+    "lat": 30.0693,
+    "lon": -83.5806,
+    "elevation_ft": 44,
+    "tower": false,
+    "tower_freq": null,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "weather_freq": 118.375,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 1",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
+    "frequencies": [
+      {
+        "type": "AWOS",
+        "description": "AWOS 1",
+        "frequency_mhz": 118.375
+      },
+      {
+        "type": "CNTR",
+        "description": "JACKSONVILLE CNTR",
+        "frequency_mhz": 135.325
+      },
+      {
+        "type": "RDO",
+        "description": "GAINESVILLE RDO",
+        "frequency_mhz": 122.45
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
+    "runways": [
+      {
+        "id": "18/36",
+        "length": 5013,
+        "width": 100,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "12/30",
+        "length": 4754,
+        "width": 100,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Perry-Foley Airport",
+        "brand": "Titan",
+        "phone": "850-838-3519",
+        "notes": "Titan \u2022 Quote: 11-Aug-2026",
+        "quote_date": "11-Aug-2026",
+        "fuels": {
+          "100LL_SS": {
+            "price": 5.73,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "JET_A": {
+            "price": 5.76,
+            "type": "Jet-A",
+            "service": "Self-Serve",
+            "label": "Jet-A Turbine Fuel (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 5.73,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-26",
+    "source": "AirNav Live Feed",
+    "raw_ident": "K40J",
+    "airport_ref": "18757",
+    "fetched_at": "2026-08-27T01:23:17Z"
+  }
+}

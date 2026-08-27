@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787528139.3923872,
+  "_cached_at": 1787793867.577405,
   "icao": "1C5",
   "data": {
     "icao": "1C5",
@@ -13,8 +13,20 @@
     "lon": -88.1292,
     "elevation_ft": 670,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.9,
-    "unicom_freq": 122.8,
+    "unicom_freq": 122.9,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 119.35,
+    "approach_desc": "CHICAGO APP/DEP",
+    "departure_freq": 119.35,
+    "departure_desc": "CHICAGO APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -78,8 +90,10 @@
       "Jet-A",
       "Mogas"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:35:39Z"
+    "raw_ident": "K1C5",
+    "airport_ref": "18457",
+    "fetched_at": "2026-08-27T01:24:27Z"
   }
 }

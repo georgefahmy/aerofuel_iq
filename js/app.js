@@ -24,6 +24,7 @@
     isLocked: false, // true = fixed circle, false = follows mouse
     selectedFuelType: 'all', // 'all', '100LL', '94UL', '100UL', '100R', 'Mogas'
     selectedService: 'any', // 'any', 'self', 'full'
+    selectedPriceTier: 'all', // 'all', 'ultra-cheap', 'budget', 'avg', 'high', 'exp', 'priced-only', 'unpriced', 'no-fuel'
     activeAirportModal: null,
     lowestAirport: null,
     airportsInRadius: [],
@@ -917,6 +918,31 @@
   }
 
   /**
+   * Evaluates if an airport/fuel matches the currently selected price quantile filter.
+   */
+  function matchesPriceTier(fuelInfo, isSearched) {
+    const selected = STATE.selectedPriceTier || 'all';
+    if (selected === 'all') return true;
+
+    if (selected === 'priced-only') {
+      return fuelInfo !== null && typeof fuelInfo.price === 'number';
+    }
+    if (selected === 'unpriced') {
+      return fuelInfo === null;
+    }
+    if (selected === 'no-fuel') {
+      return isSearched && fuelInfo === null;
+    }
+
+    if (!fuelInfo || typeof fuelInfo.price !== 'number') {
+      return false;
+    }
+
+    const tierInfo = getFuelTierInfo(fuelInfo.price);
+    return tierInfo && tierInfo.tier === selected;
+  }
+
+  /**
    * Returns comprehensive color, label, and style metadata for a fuel price based on 5-tier quintiles.
    */
   function getFuelTierInfo(price) {
@@ -1447,6 +1473,10 @@
 
       const fuelInfo = getEffectiveFuelInfo(apt);
       const isSearched = hasFetchedPrice(apt);
+
+      if (!matchesPriceTier(fuelInfo, isSearched)) {
+        continue;
+      }
 
       if (fuelInfo) {
         const tier = getFuelTierInfo(fuelInfo.price);
@@ -2174,6 +2204,9 @@
       if (distMiles <= radiusMilesLimit) {
         const isFetched = hasFetchedPrice(apt);
         const fuelInfo = isFetched ? getEffectiveFuelInfo(apt) : null;
+        if (!matchesPriceTier(fuelInfo, isFetched)) {
+          continue;
+        }
         const bearing = calculateBearing(centerLat, centerLon, apt.lat, apt.lon);
         const aptWithDist = {
           ...apt,
@@ -4842,6 +4875,14 @@
       });
     }
 
+    // Price Tier / Quantile Filter Select
+    const priceTierSelect = document.getElementById('price-tier-select');
+    if (priceTierSelect) {
+      priceTierSelect.addEventListener('change', function () {
+        setPriceTierFilter(this.value);
+      });
+    }
+
     // Service Filter Select
     const serviceSelect = document.getElementById('service-type-select');
     if (serviceSelect) {
@@ -4987,25 +5028,68 @@
       toggleBtn.addEventListener('click', toggleCollapse);
     }
 
-    // Interactive click on tier rows to explain / describe tier ranges
+    // Interactive click on tier rows to filter by that quantile (or toggle back to all)
     document.querySelectorAll('.legend-tier-row').forEach(row => {
       row.addEventListener('click', function (e) {
         e.stopPropagation();
         const tier = this.getAttribute('data-tier');
-        const tierInfo = {
-          'ultra-cheap': 'Ultra-Cheap / Best Value (0%–20% percentile): Lowest fuel rates in the network (Emerald Green)',
-          'budget': 'Budget / Cheap (20%–40% percentile): Below average affordable rates (Cyan / Teal)',
-          'avg': 'Moderate / Average (40%–60% percentile): Typical median regional rates (Sky Blue)',
-          'high': 'High (60%–80% percentile): Above average fuel rates (Amber / Orange)',
-          'exp': 'Expensive / Premium (80%–100% percentile): Highest rates in network (Magenta / Fuchsia Pink)',
-          'no-fuel': 'No Fuel Confirmed: AirNav was searched and confirmed no commercial piston fuel available (Rose-Red Ring)',
-          'unpriced': 'Unsearched / On-Demand: Click any airport dot on map to query live AirNav rate'
-        }[tier];
-        if (tierInfo) showToast(`ℹ️ ${tierInfo}`);
+        if (!tier) return;
+        if (STATE.selectedPriceTier === tier) {
+          setPriceTierFilter('all');
+        } else {
+          setPriceTierFilter(tier);
+        }
       });
     });
 
     updateLegendUI();
+  }
+
+  function setPriceTierFilter(tier, notify = true) {
+    STATE.selectedPriceTier = tier || 'all';
+    const priceTierSelect = document.getElementById('price-tier-select');
+    if (priceTierSelect && priceTierSelect.value !== STATE.selectedPriceTier) {
+      priceTierSelect.value = STATE.selectedPriceTier;
+    }
+    updatePriceTierSelectStyle();
+    renderAllAirportMarkers();
+
+    if (notify) {
+      const labels = {
+        'all': 'Showing all price tiers',
+        'ultra-cheap': 'Filtered: Lowest 20% (Ultra-Cheap) 🟢',
+        'budget': 'Filtered: 20%–40% (Budget) 🔵',
+        'avg': 'Filtered: 40%–60% (Moderate) 🔷',
+        'high': 'Filtered: 60%–80% (High) 🟠',
+        'exp': 'Filtered: Top 20% (Expensive) 🔴',
+        'priced-only': 'Filtered: All priced airports ⛽',
+        'unpriced': 'Filtered: Unsearched / No price ⚪',
+        'no-fuel': 'Filtered: Confirmed no commercial fuel'
+      };
+      if (labels[STATE.selectedPriceTier]) {
+        showToast(`🏷️ ${labels[STATE.selectedPriceTier]}`);
+      }
+    }
+  }
+
+  function updatePriceTierSelectStyle() {
+    const priceTierSelect = document.getElementById('price-tier-select');
+    const tier = STATE.selectedPriceTier || 'all';
+    if (priceTierSelect) {
+      priceTierSelect.className = 'hud-select';
+      if (tier !== 'all') {
+        priceTierSelect.classList.add(`tier-active-${tier}`);
+      }
+    }
+
+    // Update active highlight on legend HUD rows
+    document.querySelectorAll('.legend-tier-row').forEach(row => {
+      if (row.getAttribute('data-tier') === tier) {
+        row.classList.add('active-tier');
+      } else {
+        row.classList.remove('active-tier');
+      }
+    });
   }
 
   function formatLegendRange(low, high) {
@@ -5026,26 +5110,40 @@
     const elHigh = document.getElementById('legend-range-high');
     const elExp = document.getElementById('legend-range-exp');
 
-    if (!elUltra || !elBudget || !elAvg || !elHigh || !elExp) return;
-
     const p20 = STATE.p20 ?? 5.20;
     const p40 = STATE.p40 ?? 5.80;
     const p60 = STATE.p60 ?? 6.40;
     const p80 = STATE.p80 ?? 7.00;
 
-    if (p20 === p80) {
-      elUltra.innerText = `≤ $${p20.toFixed(2)}`;
-      elBudget.innerText = `$${p20.toFixed(2)}`;
-      elAvg.innerText = `$${p20.toFixed(2)}`;
-      elHigh.innerText = `$${p20.toFixed(2)}`;
-      elExp.innerText = `> $${p80.toFixed(2)}`;
-    } else {
-      elUltra.innerText = `≤ $${p20.toFixed(2)}`;
-      elBudget.innerText = formatLegendRange(p20, p40);
-      elAvg.innerText = formatLegendRange(p40, p60);
-      elHigh.innerText = formatLegendRange(p60, p80);
-      elExp.innerText = `> $${p80.toFixed(2)}`;
+    const strUltra = `≤ $${p20.toFixed(2)}`;
+    const strBudget = p20 === p80 ? `$${p20.toFixed(2)}` : formatLegendRange(p20, p40);
+    const strAvg = p20 === p80 ? `$${p20.toFixed(2)}` : formatLegendRange(p40, p60);
+    const strHigh = p20 === p80 ? `$${p20.toFixed(2)}` : formatLegendRange(p60, p80);
+    const strExp = `> $${p80.toFixed(2)}`;
+
+    if (elUltra) elUltra.innerText = strUltra;
+    if (elBudget) elBudget.innerText = strBudget;
+    if (elAvg) elAvg.innerText = strAvg;
+    if (elHigh) elHigh.innerText = strHigh;
+    if (elExp) elExp.innerText = strExp;
+
+    // Update options in #price-tier-select dropdown dynamically
+    const priceTierSelect = document.getElementById('price-tier-select');
+    if (priceTierSelect) {
+      const optUltra = priceTierSelect.querySelector('option[value="ultra-cheap"]');
+      const optBudget = priceTierSelect.querySelector('option[value="budget"]');
+      const optAvg = priceTierSelect.querySelector('option[value="avg"]');
+      const optHigh = priceTierSelect.querySelector('option[value="high"]');
+      const optExp = priceTierSelect.querySelector('option[value="exp"]');
+
+      if (optUltra) optUltra.textContent = `🟢 Lowest 20% (${strUltra})`;
+      if (optBudget) optBudget.textContent = `🔵 20%–40% (${strBudget})`;
+      if (optAvg) optAvg.textContent = `🔷 40%–60% (${strAvg})`;
+      if (optHigh) optHigh.textContent = `🟠 60%–80% (${strHigh})`;
+      if (optExp) optExp.textContent = `🔴 Top 20% (${strExp})`;
     }
+
+    updatePriceTierSelectStyle();
   }
 
   // --- App Initialization ---

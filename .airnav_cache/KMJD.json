@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787544590.781143,
+  "_cached_at": 1787793812.099385,
   "icao": "KMJD",
   "data": {
     "icao": "KMJD",
@@ -13,8 +13,20 @@
     "lon": -89.6512,
     "elevation_ft": 55,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 119.075,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 124.6,
+    "approach_desc": "GULFPORT",
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -46,8 +58,8 @@
         "name": "Dispatch Aviation",
         "brand": "Titan",
         "phone": "N/A",
-        "notes": "Titan \u2022 Quote: 18-Aug",
-        "quote_date": "18-Aug",
+        "notes": "Titan \u2022 Quote: 25-Aug",
+        "quote_date": "25-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 7.17,
@@ -56,7 +68,7 @@
             "label": "100LL Avgas (Self-Serve)"
           },
           "JET_A": {
-            "price": 7.36,
+            "price": 7.46,
             "type": "Jet-A",
             "service": "Self-Serve",
             "label": "Jet-A Turbine Fuel (Self-Serve)"
@@ -70,8 +82,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T04:09:50Z"
+    "raw_ident": "KMJD",
+    "airport_ref": "20512",
+    "fetched_at": "2026-08-27T01:23:32Z"
   }
 }

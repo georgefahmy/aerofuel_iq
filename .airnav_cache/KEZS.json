@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787505204.461405,
+  "_cached_at": 1787793896.915992,
   "icao": "KEZS",
   "data": {
     "icao": "KEZS",
@@ -13,13 +13,53 @@
     "lon": -88.5605,
     "elevation_ft": 813,
     "tower": false,
-    "ctaf_freq": 118.3,
-    "unicom_freq": 122.95,
+    "tower_freq": null,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 119.4,
+    "approach_desc": "GREEN BAY APP/DEP",
+    "departure_freq": 119.4,
+    "departure_desc": "GREEN BAY APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "GREEN BAY APP/DEP",
+        "frequency_mhz": 119.4
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
     "runways": [
       {
-        "id": "01/19",
-        "length": 3890,
-        "surface": "Asphalt/Paved"
+        "id": "ALL/WAY",
+        "length": 12000,
+        "width": 1000,
+        "surface": "Water",
+        "lighted": false
+      },
+      {
+        "id": "12/30",
+        "length": 3901,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "17/35",
+        "length": 2225,
+        "width": 60,
+        "surface": "Asphalt",
+        "lighted": false
       }
     ],
     "fbos": [
@@ -44,20 +84,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "frequencies": [
-      {
-        "type": "A/D",
-        "description": "GREEN BAY APP/DEP",
-        "frequency_mhz": 119.4
-      },
-      {
-        "type": "UNIC",
-        "description": "CTAF/UNICOM",
-        "frequency_mhz": 122.8
-      }
-    ],
-    "fetched_at": "2026-08-23T17:13:22Z"
+    "raw_ident": "KEZS",
+    "airport_ref": "18752",
+    "fetched_at": "2026-08-27T01:24:56Z"
   }
 }

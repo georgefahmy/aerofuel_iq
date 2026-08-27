@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787851.124327,
+  "_cached_at": 1787793902.848657,
   "icao": "63C",
   "data": {
     "icao": "63C",
@@ -13,8 +13,20 @@
     "lon": -89.7892,
     "elevation_ft": 976,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.9,
-    "unicom_freq": 122.8,
+    "unicom_freq": 122.9,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 135.25,
+    "approach_desc": "VOLK APP/DEP",
+    "departure_freq": 135.25,
+    "departure_desc": "VOLK APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -67,6 +79,8 @@
     ],
     "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:44:11Z"
+    "raw_ident": "K63C",
+    "airport_ref": "18953",
+    "fetched_at": "2026-08-27T01:25:02Z"
   }
 }

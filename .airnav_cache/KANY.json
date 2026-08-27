@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793537.79497,
+  "_cached_at": 1787794342.7461572,
   "icao": "KANY",
   "data": {
     "icao": "KANY",
@@ -86,6 +86,6 @@
     "source": "AirNav Local Fuel",
     "raw_ident": "KANY",
     "airport_ref": "19287",
-    "fetched_at": "2026-08-27T01:18:57Z"
+    "fetched_at": "2026-08-27T01:32:22Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787786456.8718889,
+  "_cached_at": 1787793835.849914,
   "icao": "KEXX",
   "data": {
     "icao": "KEXX",
@@ -13,8 +13,20 @@
     "lon": -80.3038,
     "elevation_ft": 733,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 119.825,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 118.5,
+    "approach_desc": "GREENSBORO APP/DEP",
+    "departure_freq": 118.5,
+    "departure_desc": "GREENSBORO APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": 135.075,
+    "clearance_desc": "CLNC DEL",
     "frequencies": [
       {
         "type": "A/D",
@@ -83,6 +95,8 @@
     ],
     "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:20:56Z"
+    "raw_ident": "KEXX",
+    "airport_ref": "19785",
+    "fetched_at": "2026-08-27T01:23:55Z"
   }
 }

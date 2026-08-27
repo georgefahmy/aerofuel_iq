@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787628.570233,
+  "_cached_at": 1787793909.26994,
   "icao": "KRHI",
   "data": {
     "icao": "KRHI",
@@ -13,8 +13,20 @@
     "lon": -89.4675,
     "elevation_ft": 1624,
     "tower": true,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.0,
     "unicom_freq": 123.0,
+    "weather_freq": 126.825,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "ASOS",
@@ -90,6 +102,8 @@
     ],
     "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:40:28Z"
+    "raw_ident": "KRHI",
+    "airport_ref": "3846",
+    "fetched_at": "2026-08-27T01:25:09Z"
   }
 }

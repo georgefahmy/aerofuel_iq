@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787693120.121776,
+  "_cached_at": 1787794409.1022341,
   "icao": "KSRE",
   "data": {
     "icao": "KSRE",
@@ -13,8 +13,20 @@
     "lon": -96.6752,
     "elevation_ft": 1024,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 118.625,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "AWOS",
@@ -77,8 +89,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-25",
+    "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-25T21:25:20Z"
+    "raw_ident": "KSRE",
+    "airport_ref": "21108",
+    "fetched_at": "2026-08-27T01:33:29Z"
   }
 }

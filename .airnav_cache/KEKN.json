@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787799.4849641,
+  "_cached_at": 1787793845.6553679,
   "icao": "KEKN",
   "data": {
     "icao": "KEKN",
@@ -13,8 +13,20 @@
     "lon": -79.8577,
     "elevation_ft": 1987,
     "tower": true,
+    "tower_freq": null,
     "ctaf_freq": 123.6,
-    "unicom_freq": 122.8,
+    "unicom_freq": 123.6,
+    "weather_freq": 119.275,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": 121.15,
+    "approach_desc": "CLARKSBURG APP/DEP",
+    "departure_freq": 121.15,
+    "departure_desc": "CLARKSBURG APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -84,6 +96,8 @@
     ],
     "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:43:19Z"
+    "raw_ident": "KEKN",
+    "airport_ref": "3507",
+    "fetched_at": "2026-08-27T01:24:05Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787786456.8705869,
+  "_cached_at": 1787793835.8485372,
   "icao": "KINT",
   "data": {
     "icao": "KINT",
@@ -13,8 +13,20 @@
     "lon": -80.222,
     "elevation_ft": 969,
     "tower": true,
+    "tower_freq": 123.75,
     "ctaf_freq": 123.75,
     "unicom_freq": 122.95,
+    "weather_freq": 121.3,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 124.35,
+    "approach_desc": "GREENSBORO APP/DEP",
+    "departure_freq": 124.35,
+    "departure_desc": "GREENSBORO APP/DEP",
+    "ground_freq": 128.25,
+    "ground_desc": "GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -100,6 +112,8 @@
     ],
     "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:20:56Z"
+    "raw_ident": "KINT",
+    "airport_ref": "3613",
+    "fetched_at": "2026-08-27T01:23:55Z"
   }
 }

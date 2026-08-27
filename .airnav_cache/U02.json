@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787525825.9797041,
+  "_cached_at": 1787794011.07703,
   "icao": "U02",
   "data": {
     "icao": "U02",
@@ -13,8 +13,32 @@
     "lon": -112.3496,
     "elevation_ft": 4488,
     "tower": false,
-    "ctaf_freq": 120.5,
-    "unicom_freq": 122.95,
+    "tower_freq": null,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
+    "frequencies": [
+      {
+        "type": "CNTR",
+        "description": "SALT LAKE CITY CNTR",
+        "frequency_mhz": 128.35
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
     "runways": [
       {
         "id": "01/19",
@@ -46,9 +70,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "frequencies": [],
-    "fetched_at": "2026-08-23T22:57:05Z"
+    "raw_ident": "KU02",
+    "airport_ref": "21246",
+    "fetched_at": "2026-08-27T01:26:51Z"
   }
 }

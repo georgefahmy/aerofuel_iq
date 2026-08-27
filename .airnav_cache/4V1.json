@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787525777.755135,
+  "_cached_at": 1787793643.2471738,
   "icao": "4V1",
   "data": {
     "icao": "4V1",
@@ -13,8 +13,27 @@
     "lon": -104.784,
     "elevation_ft": 6047,
     "tower": false,
-    "ctaf_freq": 125.2,
-    "unicom_freq": 122.95,
+    "tower_freq": null,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
+    "frequencies": [
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
     "runways": [
       {
         "id": "08/26",
@@ -27,7 +46,7 @@
         "id": "03/21",
         "length": 2500,
         "width": 40,
-        "surface": "Grass",
+        "surface": "Grs",
         "lighted": false
       }
     ],
@@ -60,9 +79,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "frequencies": [],
-    "fetched_at": "2026-08-23T22:56:17Z"
+    "raw_ident": "K4V1",
+    "airport_ref": "18858",
+    "fetched_at": "2026-08-27T01:20:42Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787628.570718,
+  "_cached_at": 1787793914.404222,
   "icao": "KIWD",
   "data": {
     "icao": "KIWD",
@@ -13,8 +13,20 @@
     "lon": -90.1316,
     "elevation_ft": 1230,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 125.175,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "AWOS",
@@ -77,6 +89,8 @@
     ],
     "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:40:28Z"
+    "raw_ident": "KIWD",
+    "airport_ref": "20195",
+    "fetched_at": "2026-08-27T01:25:14Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787718600.13852,
+  "_cached_at": 1787793812.093858,
   "icao": "65LA",
   "data": {
     "icao": "65LA",
@@ -7,8 +7,8 @@
     "name": "Southern Seaplane Airport",
     "city": "Belle Chasse",
     "state": "LA",
-    "distance_nm": 43.0,
-    "bearing": "E",
+    "distance_nm": 2.0,
+    "bearing": "N",
     "fbos": [
       {
         "name": "Southern Seaplane",
@@ -31,8 +31,8 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-25",
-    "fetched_at": "2026-08-26T04:30:00Z",
+    "last_updated": "2026-08-26",
+    "fetched_at": "2026-08-27T01:23:32Z",
     "source": "AirNav Local Fuel"
   }
 }

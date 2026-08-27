@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787505204.459946,
+  "_cached_at": 1787793896.915346,
   "icao": "KPCZ",
   "data": {
     "icao": "KPCZ",
@@ -13,13 +13,51 @@
     "lon": -89.0198,
     "elevation_ft": 840,
     "tower": false,
-    "ctaf_freq": 123.0,
-    "unicom_freq": 122.95,
+    "tower_freq": null,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "weather_freq": 118.625,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 124.4,
+    "approach_desc": "MINNEAPOLIS CNTR",
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "MINNEAPOLIS CNTR",
+        "frequency_mhz": 124.4
+      },
+      {
+        "type": "AWOS",
+        "description": "AWOS 3",
+        "frequency_mhz": 118.625
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
     "runways": [
       {
-        "id": "11/29",
-        "length": 6090,
-        "surface": "Asphalt/Paved"
+        "id": "10/28",
+        "length": 5200,
+        "width": 100,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "13/31",
+        "length": 3899,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": true
       }
     ],
     "fbos": [
@@ -27,8 +65,8 @@
         "name": "KlattAero",
         "brand": "AVFUEL",
         "phone": "N/A",
-        "notes": "AVFUEL \u2022 Quote: 07-Aug",
-        "quote_date": "07-Aug",
+        "notes": "AVFUEL \u2022 Quote: 25-Aug",
+        "quote_date": "25-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 5.62,
@@ -51,25 +89,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "frequencies": [
-      {
-        "type": "A/D",
-        "description": "MINNEAPOLIS CNTR",
-        "frequency_mhz": 124.4
-      },
-      {
-        "type": "AWOS",
-        "description": "AWOS 3",
-        "frequency_mhz": 118.625
-      },
-      {
-        "type": "UNIC",
-        "description": "CTAF/UNICOM",
-        "frequency_mhz": 122.8
-      }
-    ],
-    "fetched_at": "2026-08-23T17:13:22Z"
+    "raw_ident": "KPCZ",
+    "airport_ref": "20813",
+    "fetched_at": "2026-08-27T01:24:56Z"
   }
 }

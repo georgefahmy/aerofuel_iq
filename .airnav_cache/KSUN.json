@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793456.521549,
+  "_cached_at": 1787794011.077211,
   "icao": "KSUN",
   "data": {
     "icao": "KSUN",
@@ -117,6 +117,6 @@
     "source": "AirNav Local Fuel",
     "raw_ident": "KSUN",
     "airport_ref": "21118",
-    "fetched_at": "2026-08-27T01:17:36Z"
+    "fetched_at": "2026-08-27T01:26:51Z"
   }
 }

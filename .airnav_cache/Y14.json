@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787513527.497944,
+  "_cached_at": 1787793925.227856,
   "icao": "Y14",
   "data": {
     "icao": "Y14",
@@ -13,13 +13,34 @@
     "lon": -96.8014,
     "elevation_ft": 1515,
     "tower": false,
-    "ctaf_freq": 118.3,
-    "unicom_freq": 122.95,
+    "tower_freq": null,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
+    "frequencies": [
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
     "runways": [
       {
-        "id": "13/31",
-        "length": 5050,
-        "surface": "Asphalt"
+        "id": "16/34",
+        "length": 3650,
+        "width": 60,
+        "surface": "Asphalt",
+        "lighted": true
       }
     ],
     "fbos": [
@@ -57,9 +78,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "frequencies": [],
-    "fetched_at": "2026-08-23T19:32:07Z"
+    "raw_ident": "KY14",
+    "airport_ref": "21414",
+    "fetched_at": "2026-08-27T01:25:25Z"
   }
 }

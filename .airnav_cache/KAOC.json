@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793440.1397471,
+  "_cached_at": 1787794011.076946,
   "icao": "KAOC",
   "data": {
     "icao": "KAOC",
@@ -74,6 +74,6 @@
     "source": "AirNav Local Fuel",
     "raw_ident": "KAOC",
     "airport_ref": "19288",
-    "fetched_at": "2026-08-27T01:17:20Z"
+    "fetched_at": "2026-08-27T01:26:51Z"
   }
 }

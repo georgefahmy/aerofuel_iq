@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787665.925052,
+  "_cached_at": 1787793856.7389178,
   "icao": "9G3",
   "data": {
     "icao": "9G3",
@@ -13,8 +13,20 @@
     "lon": -78.4825,
     "elevation_ft": 840,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 122.725,
     "unicom_freq": 122.725,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 126.15,
+    "approach_desc": "BUFFALO APP/DEP",
+    "departure_freq": 126.15,
+    "departure_desc": "BUFFALO APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -60,6 +72,8 @@
     ],
     "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:41:05Z"
+    "raw_ident": "K9G3",
+    "airport_ref": "19190",
+    "fetched_at": "2026-08-27T01:24:16Z"
   }
 }

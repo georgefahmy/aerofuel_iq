@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787788152.986321,
+  "_cached_at": 1787794409.1033149,
   "icao": "F10",
   "data": {
     "icao": "F10",
@@ -13,8 +13,20 @@
     "lon": -96.0158,
     "elevation_ft": 849,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "CNTR",
@@ -60,6 +72,8 @@
     ],
     "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:49:12Z"
+    "raw_ident": "KF10",
+    "airport_ref": "19799",
+    "fetched_at": "2026-08-27T01:33:29Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787528169.718397,
+  "_cached_at": 1787793867.57812,
   "icao": "KSQI",
   "data": {
     "icao": "KSQI",
@@ -13,8 +13,20 @@
     "lon": -89.6736,
     "elevation_ft": 648,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.0,
     "unicom_freq": 123.0,
+    "weather_freq": 119.175,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 126.0,
+    "approach_desc": "ROCKFORD APP/DEP",
+    "departure_freq": 126.0,
+    "departure_desc": "ROCKFORD APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": 128.0,
+    "clearance_desc": "ROCKFORD CLNC DEL",
     "frequencies": [
       {
         "type": "A/D",
@@ -88,8 +100,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:36:09Z"
+    "raw_ident": "KSQI",
+    "airport_ref": "21104",
+    "fetched_at": "2026-08-27T01:24:27Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787718600.141449,
+  "_cached_at": 1787793812.0991921,
   "icao": "L83",
   "data": {
     "icao": "L83",
@@ -13,8 +13,20 @@
     "lon": -90.8329,
     "elevation_ft": 9,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 118.9,
+    "approach_desc": "NEW ORLEANS APP/DEP",
+    "departure_freq": 118.9,
+    "departure_desc": "NEW ORLEANS APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -38,11 +50,11 @@
     ],
     "fbos": [
       {
-        "name": "FBO, Fuel Providers, and Aircraft Ground Support",
+        "name": "Golden Ranch Aviation",
         "brand": "",
-        "phone": "985-447-6124",
-        "notes": "Quote: 07-Aug-2026",
-        "quote_date": "07-Aug-2026",
+        "phone": "N/A",
+        "notes": "Quote: 07-Aug",
+        "quote_date": "07-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 6.2,
@@ -58,8 +70,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-25",
-    "source": "AirNav Live Feed",
-    "fetched_at": "2026-08-26T04:29:57Z"
+    "last_updated": "2026-08-26",
+    "source": "AirNav Local Fuel",
+    "raw_ident": "KL83",
+    "airport_ref": "20313",
+    "fetched_at": "2026-08-27T01:23:32Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787705574.108236,
+  "_cached_at": 1787793856.739248,
   "icao": "KIUA",
   "data": {
     "icao": "KIUA",
@@ -13,8 +13,20 @@
     "lon": -77.3252,
     "elevation_ft": 814,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 118.675,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 119.55,
+    "approach_desc": "ROCHESTER APP/DEP",
+    "departure_freq": 119.55,
+    "departure_desc": "ROCHESTER APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -70,8 +82,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-25",
+    "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T00:52:54Z"
+    "raw_ident": "D38",
+    "airport_ref": "19598",
+    "fetched_at": "2026-08-27T01:24:16Z"
   }
 }

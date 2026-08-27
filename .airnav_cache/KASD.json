@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787544590.7823749,
+  "_cached_at": 1787793812.098799,
   "icao": "KASD",
   "data": {
     "icao": "KASD",
@@ -13,8 +13,20 @@
     "lon": -89.8208,
     "elevation_ft": 29,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 132.475,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": 133.15,
+    "approach_desc": "NEW ORLEANS APP/DEP",
+    "departure_freq": 133.15,
+    "departure_desc": "NEW ORLEANS APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -81,8 +93,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T04:09:50Z"
+    "raw_ident": "KASD",
+    "airport_ref": "19307",
+    "fetched_at": "2026-08-27T01:23:32Z"
   }
 }

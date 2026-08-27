@@ -6424,6 +6424,29 @@ class TestAirportFrequencyHarmonization(unittest.TestCase):
         self.assertIn("All Radio Communications", js_content)
 
 
+class TestPriceQuantileFilter(unittest.TestCase):
+    """Verify price quantile filter UI, color-coding, and matching logic."""
+
+    def test_html_contains_price_tier_select_with_color_coded_options(self):
+        """Verify index.html contains #price-tier-select positioned next to #fuel-type-select."""
+        with open(os.path.join(PROJECT_ROOT, "index.html"), "r", encoding="utf-8") as f:
+            html = f.read()
+        self.assertIn('id="price-tier-select"', html)
+        self.assertIn('value="ultra-cheap"', html)
+        self.assertIn('value="budget"', html)
+        self.assertIn('value="avg"', html)
+        self.assertIn('value="high"', html)
+        self.assertIn('value="exp"', html)
+
+    def test_app_js_implements_price_quantile_matching_and_filter_state(self):
+        """Verify app.js defines selectedPriceTier and matchesPriceTier filtering logic."""
+        js_content = get_all_frontend_js_content()
+        self.assertIn("selectedPriceTier", js_content)
+        self.assertIn("matchesPriceTier", js_content)
+        self.assertIn("setPriceTierFilter", js_content)
+        self.assertIn("tier-active-", js_content)
+
+
 if __name__ == "__main__":
     unittest.main()
 

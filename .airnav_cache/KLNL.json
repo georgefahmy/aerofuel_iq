@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787628.5694451,
+  "_cached_at": 1787793914.4041128,
   "icao": "KLNL",
   "data": {
     "icao": "KLNL",
@@ -13,8 +13,20 @@
     "lon": -89.2121,
     "elevation_ft": 1704,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 119.525,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "AWOS",
@@ -51,18 +63,36 @@
     "fbos": [
       {
         "name": "Kings Land O' Lakes Airport",
-        "brand": "",
-        "phone": "715-547-3337",
-        "notes": "Quote: 14-Aug-2026",
-        "quote_date": "14-Aug-2026",
-        "fuels": {}
+        "brand": "independent",
+        "phone": "N/A",
+        "notes": "independent \u2022 Quote: 14-Aug",
+        "quote_date": "14-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 5.99,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "MOGAS_SS": {
+            "price": 5.15,
+            "type": "Mogas",
+            "service": "Self-Serve",
+            "label": "Mogas (Ethanol-Free Self-Serve)"
+          }
+        }
       }
     ],
-    "best_price": null,
-    "primary_fuel": "None",
-    "fuels_available": [],
+    "best_price": 5.15,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Mogas"
+    ],
     "last_updated": "2026-08-26",
-    "source": "AirNav Live Feed",
-    "fetched_at": "2026-08-26T23:40:27Z"
+    "source": "AirNav Local Fuel",
+    "raw_ident": "KLNL",
+    "airport_ref": "20360",
+    "fetched_at": "2026-08-27T01:25:14Z"
   }
 }

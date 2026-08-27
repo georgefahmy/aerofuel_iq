@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787705563.2635179,
+  "_cached_at": 1787793721.554198,
   "icao": "KPWC",
   "data": {
     "icao": "KPWC",
@@ -13,8 +13,20 @@
     "lon": -94.3817,
     "elevation_ft": 1295,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.9,
-    "unicom_freq": 122.8,
+    "unicom_freq": 122.9,
+    "weather_freq": 118.525,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "AWOS",
@@ -43,11 +55,11 @@
     ],
     "fbos": [
       {
-        "name": "FBO, Fuel Providers, and Aircraft Ground Support",
+        "name": "City of Pine River",
         "brand": "",
-        "phone": "218-587-2338",
-        "notes": "Quote: 06-Aug-2026",
-        "quote_date": "06-Aug-2026",
+        "phone": "N/A",
+        "notes": "Quote: 06-Aug",
+        "quote_date": "06-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 5.45,
@@ -63,8 +75,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-25",
-    "source": "AirNav Live Feed",
-    "fetched_at": "2026-08-26T00:52:41Z"
+    "last_updated": "2026-08-26",
+    "source": "AirNav Local Fuel",
+    "raw_ident": "KPWC",
+    "airport_ref": "20893",
+    "fetched_at": "2026-08-27T01:22:01Z"
   }
 }

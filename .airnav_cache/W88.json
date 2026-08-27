@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787786456.869736,
+  "_cached_at": 1787793835.8477771,
   "icao": "W88",
   "data": {
     "icao": "W88",
@@ -13,8 +13,20 @@
     "lon": -79.8031,
     "elevation_ft": 822,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [],
     "runways": [
       {
@@ -27,11 +39,11 @@
     ],
     "fbos": [
       {
-        "name": "FBO, Fuel Providers, and Aircraft Ground Support",
+        "name": "Murphy Aviation",
         "brand": "",
-        "phone": "336-288-4275",
-        "notes": "Quote: 26-Aug-2026",
-        "quote_date": "26-Aug-2026",
+        "phone": "N/A",
+        "notes": "Quote: 26-Aug",
+        "quote_date": "26-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.35,
@@ -48,7 +60,9 @@
       "100LL"
     ],
     "last_updated": "2026-08-26",
-    "source": "AirNav Live Feed",
-    "fetched_at": "2026-08-26T23:20:54Z"
+    "source": "AirNav Local Fuel",
+    "raw_ident": "W88",
+    "airport_ref": "25597",
+    "fetched_at": "2026-08-27T01:23:55Z"
   }
 }

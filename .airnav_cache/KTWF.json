@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787544900.017222,
+  "_cached_at": 1787794011.077311,
   "icao": "KTWF",
   "data": {
     "icao": "KTWF",
@@ -13,8 +13,20 @@
     "lon": -114.488,
     "elevation_ft": 4154,
     "tower": true,
+    "tower_freq": 118.2,
     "ctaf_freq": 118.2,
     "unicom_freq": 122.95,
+    "weather_freq": 135.025,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": 126.7,
+    "approach_desc": "TWIN FALLS APP/DEP",
+    "departure_freq": 126.7,
+    "departure_desc": "TWIN FALLS APP/DEP",
+    "ground_freq": 121.7,
+    "ground_desc": "TWIN FALLS GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -103,8 +115,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T04:15:00Z"
+    "raw_ident": "KTWF",
+    "airport_ref": "3935",
+    "fetched_at": "2026-08-27T01:26:51Z"
   }
 }

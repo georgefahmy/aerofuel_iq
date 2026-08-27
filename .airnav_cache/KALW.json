@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787527605.1256902,
+  "_cached_at": 1787793975.030797,
   "icao": "KALW",
   "data": {
     "icao": "KALW",
@@ -13,8 +13,20 @@
     "lon": -118.288,
     "elevation_ft": 1194,
     "tower": true,
+    "tower_freq": 118.5,
     "ctaf_freq": 118.5,
-    "unicom_freq": 122.8,
+    "unicom_freq": 118.5,
+    "weather_freq": 135.875,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": 133.15,
+    "approach_desc": "CHINOOK APP/DEP",
+    "departure_freq": 133.15,
+    "departure_desc": "CHINOOK APP/DEP",
+    "ground_freq": 121.6,
+    "ground_desc": "GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -85,8 +97,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:26:45Z"
+    "raw_ident": "KALW",
+    "airport_ref": "3376",
+    "fetched_at": "2026-08-27T01:26:15Z"
   }
 }

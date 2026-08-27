@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787705563.2639759,
+  "_cached_at": 1787793721.553366,
   "icao": "KXVG",
   "data": {
     "icao": "KXVG",
@@ -13,8 +13,20 @@
     "lon": -94.204,
     "elevation_ft": 1334,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.9,
     "unicom_freq": 122.8,
+    "weather_freq": 39.2,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "AWOS",
@@ -65,6 +77,8 @@
     ],
     "last_updated": "2026-08-25",
     "source": "AirNav Local Fuel",
+    "raw_ident": "KXVG",
+    "airport_ref": "21412",
     "fetched_at": "2026-08-26T00:52:43Z"
   }
 }

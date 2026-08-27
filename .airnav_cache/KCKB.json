@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787534.868065,
+  "_cached_at": 1787793845.655225,
   "icao": "KCKB",
   "data": {
     "icao": "KCKB",
@@ -13,8 +13,20 @@
     "lon": -80.2281,
     "elevation_ft": 1217,
     "tower": true,
+    "tower_freq": 126.7,
     "ctaf_freq": 126.7,
     "unicom_freq": 123.0,
+    "weather_freq": 127.825,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 119.6,
+    "approach_desc": "CLARKSBURG APP/DEP",
+    "departure_freq": 119.6,
+    "departure_desc": "CLARKSBURG APP/DEP",
+    "ground_freq": 121.9,
+    "ground_desc": "GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -97,6 +109,8 @@
     ],
     "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:38:54Z"
+    "raw_ident": "KCKB",
+    "airport_ref": "3453",
+    "fetched_at": "2026-08-27T01:24:05Z"
   }
 }

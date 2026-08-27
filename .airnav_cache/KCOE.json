@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787527592.31891,
+  "_cached_at": 1787793975.030911,
   "icao": "KCOE",
   "data": {
     "icao": "KCOE",
@@ -13,8 +13,20 @@
     "lon": -116.82,
     "elevation_ft": 2320,
     "tower": true,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 135.075,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 132.1,
+    "approach_desc": "SPOKANE APP/DEP",
+    "departure_freq": 132.1,
+    "departure_desc": "SPOKANE APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -93,8 +105,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:26:32Z"
+    "raw_ident": "KCOE",
+    "airport_ref": "19531",
+    "fetched_at": "2026-08-27T01:26:15Z"
   }
 }

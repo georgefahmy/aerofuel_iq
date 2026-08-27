@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787549.149207,
+  "_cached_at": 1787793902.847483,
   "icao": "KONA",
   "data": {
     "icao": "KONA",
@@ -13,8 +13,20 @@
     "lon": -91.7083,
     "elevation_ft": 656,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 111.4,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "AWOS",
@@ -77,6 +89,8 @@
     ],
     "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:39:09Z"
+    "raw_ident": "KONA",
+    "airport_ref": "20748",
+    "fetched_at": "2026-08-27T01:25:02Z"
   }
 }

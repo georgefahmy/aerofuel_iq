@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787665.924045,
+  "_cached_at": 1787793856.7398112,
   "icao": "KBUF",
   "data": {
     "icao": "KBUF",
@@ -13,8 +13,20 @@
     "lon": -78.7322,
     "elevation_ft": 728,
     "tower": true,
-    "ctaf_freq": 122.8,
-    "unicom_freq": 122.8,
+    "tower_freq": 120.5,
+    "ctaf_freq": 120.5,
+    "unicom_freq": 122.95,
+    "weather_freq": 135.35,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 126.15,
+    "approach_desc": "Buffalo APP/DEP",
+    "departure_freq": 126.15,
+    "departure_desc": "Buffalo APP/DEP",
+    "ground_freq": 133.2,
+    "ground_desc": "GND",
+    "clearance_freq": 124.7,
+    "clearance_desc": "CLNC DEL",
     "frequencies": [
       {
         "type": "A/D",
@@ -94,6 +106,8 @@
     ],
     "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:41:05Z"
+    "raw_ident": "KBUF",
+    "airport_ref": "3431",
+    "fetched_at": "2026-08-27T01:24:16Z"
   }
 }

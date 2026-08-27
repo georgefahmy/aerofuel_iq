@@ -251,6 +251,60 @@ html, body {
   border-color: var(--accent-cyan);
 }
 
+.hud-select.tier-active-ultra-cheap {
+  border-color: #10b981 !important;
+  color: #34d399 !important;
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.45);
+}
+.hud-select.tier-active-budget {
+  border-color: #06b6d4 !important;
+  color: #22d3ee !important;
+  box-shadow: 0 0 8px rgba(6, 182, 212, 0.45);
+}
+.hud-select.tier-active-avg {
+  border-color: #38bdf8 !important;
+  color: #38bdf8 !important;
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.45);
+}
+.hud-select.tier-active-high {
+  border-color: #f59e0b !important;
+  color: #fbbf24 !important;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.45);
+}
+.hud-select.tier-active-exp {
+  border-color: #ec4899 !important;
+  color: #f472b6 !important;
+  box-shadow: 0 0 8px rgba(236, 72, 153, 0.45);
+}
+.hud-select.tier-active-priced-only {
+  border-color: #38bdf8 !important;
+  color: #fff !important;
+}
+.hud-select.tier-active-unpriced {
+  border-color: #64748b !important;
+  color: #94a3b8 !important;
+}
+
+.tier-opt-ultra-cheap { color: #34d399; background: #0f172a; }
+.tier-opt-budget { color: #22d3ee; background: #0f172a; }
+.tier-opt-avg { color: #38bdf8; background: #0f172a; }
+.tier-opt-high { color: #fbbf24; background: #0f172a; }
+.tier-opt-exp { color: #f472b6; background: #0f172a; }
+
+.legend-tier-row {
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+  padding: 4px 6px;
+  margin: 1px 0;
+  transition: all 0.2s ease;
+}
+
+.legend-tier-row.active-tier {
+  background: rgba(56, 189, 248, 0.18) !important;
+  border-left: 3px solid var(--accent-cyan) !important;
+  font-weight: 700 !important;
+}
+
 .select-wrapper::after {
   content: "▾";
   position: absolute;

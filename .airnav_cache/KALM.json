@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787543345.141618,
+  "_cached_at": 1787793656.3556962,
   "icao": "KALM",
   "data": {
     "icao": "KALM",
@@ -13,8 +13,20 @@
     "lon": -105.9931,
     "elevation_ft": 4200,
     "tower": true,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 127.825,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 120.6,
+    "approach_desc": "HOLLOMAN APP",
+    "departure_freq": 128.1,
+    "departure_desc": "HOLLOMAN DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "APP",
@@ -80,8 +92,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T03:49:05Z"
+    "raw_ident": "KALM",
+    "airport_ref": "3373",
+    "fetched_at": "2026-08-27T01:20:56Z"
   }
 }

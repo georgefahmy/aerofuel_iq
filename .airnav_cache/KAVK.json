@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787786393.774323,
+  "_cached_at": 1787794342.7453928,
   "icao": "KAVK",
   "data": {
     "icao": "KAVK",
@@ -13,8 +13,20 @@
     "lon": -98.6699,
     "elevation_ft": 1474,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 121.125,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 119.775,
+    "approach_desc": "VANCE APP/DEP",
+    "departure_freq": 119.775,
+    "departure_desc": "VANCE APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -85,6 +97,8 @@
     ],
     "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:19:53Z"
+    "raw_ident": "KAVK",
+    "airport_ref": "19328",
+    "fetched_at": "2026-08-27T01:32:22Z"
   }
 }

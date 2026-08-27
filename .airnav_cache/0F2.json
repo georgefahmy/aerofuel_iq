@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787513154.209858,
+  "_cached_at": 1787794350.165261,
   "icao": "0F2",
   "data": {
     "icao": "0F2",
@@ -13,13 +13,39 @@
     "lon": -97.7756,
     "elevation_ft": 1101,
     "tower": false,
-    "ctaf_freq": 124.8,
+    "tower_freq": null,
+    "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
+    "frequencies": [
+      {
+        "type": "CNTR",
+        "description": "FORT WORTH CNTR",
+        "frequency_mhz": 133.25
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
     "runways": [
       {
-        "id": "06/24",
-        "length": 3340,
-        "surface": "Asphalt/Paved"
+        "id": "17/35",
+        "length": 3603,
+        "width": 60,
+        "surface": "Asphalt",
+        "lighted": true
       }
     ],
     "fbos": [
@@ -51,9 +77,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "frequencies": [],
-    "fetched_at": "2026-08-23T19:25:54Z"
+    "raw_ident": "K0F2",
+    "airport_ref": "18357",
+    "fetched_at": "2026-08-27T01:32:30Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787693120.1185532,
+  "_cached_at": 1787794409.102991,
   "icao": "1K4",
   "data": {
     "icao": "1K4",
@@ -13,8 +13,20 @@
     "lon": -97.4704,
     "elevation_ft": 1168,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 122.7,
     "unicom_freq": 122.7,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 120.45,
+    "approach_desc": "OKE CITY APP/DEP",
+    "departure_freq": 120.45,
+    "departure_desc": "OKE CITY APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -65,8 +77,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-25",
+    "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-25T21:25:20Z"
+    "raw_ident": "K1K4",
+    "airport_ref": "18480",
+    "fetched_at": "2026-08-27T01:33:29Z"
   }
 }

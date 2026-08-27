@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787528235.639223,
+  "_cached_at": 1787793716.729623,
   "icao": "KINL",
   "data": {
     "icao": "KINL",
@@ -13,8 +13,20 @@
     "lon": -93.4031,
     "elevation_ft": 1185,
     "tower": true,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 120.0,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "ASOS",
@@ -58,8 +70,8 @@
         "name": "Einarson Flying Service",
         "brand": "AVFUEL",
         "phone": "N/A",
-        "notes": "AVFUEL \u2022 Quote: 13-Aug",
-        "quote_date": "13-Aug",
+        "notes": "AVFUEL \u2022 Quote: 26-Aug",
+        "quote_date": "26-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 9.99,
@@ -82,8 +94,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:37:15Z"
+    "raw_ident": "KINL",
+    "airport_ref": "3612",
+    "fetched_at": "2026-08-27T01:21:56Z"
   }
 }

@@ -24,7 +24,7 @@
       <div class="brand-section">
         <span class="brand-logo">✈️</span>
         <div class="brand-text">
-          <h1>AeroFuel IQ <span class="brand-badge">Radar v2.5.27</span></h1>
+          <h1>AeroFuel IQ <span class="brand-badge">Radar v2.5.28</span></h1>
         </div>
       </div>
 
@@ -49,6 +49,22 @@
               <option value="100UL">100UL (G100UL Unleaded)</option>
               <option value="100R">100R (Swift Avgas)</option>
               <option value="Mogas">Mogas (Ethanol-Free)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Price Tier / Quantile Selector -->
+        <div class="filter-group">
+          <div class="select-wrapper">
+            <select id="price-tier-select" class="hud-select" title="Filter by Price Quantile">
+              <option value="all">🏷️ All Price Tiers</option>
+              <option value="ultra-cheap" class="tier-opt-ultra-cheap">🟢 Lowest 20% (Ultra-Cheap)</option>
+              <option value="budget" class="tier-opt-budget">🔵 20%–40% (Budget)</option>
+              <option value="avg" class="tier-opt-avg">🔷 40%–60% (Moderate)</option>
+              <option value="high" class="tier-opt-high">🟠 60%–80% (High)</option>
+              <option value="exp" class="tier-opt-exp">🔴 Top 20% (Expensive)</option>
+              <option value="priced-only">⛽ All Priced Only</option>
+              <option value="unpriced">⚪ Unsearched / No Price</option>
             </select>
           </div>
         </div>

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787544581.541466,
+  "_cached_at": 1787793798.7931101,
   "icao": "KTVI",
   "data": {
     "icao": "KTVI",
@@ -13,8 +13,20 @@
     "lon": -83.8813,
     "elevation_ft": 264,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.075,
     "unicom_freq": 123.075,
+    "weather_freq": 119.175,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 119.525,
+    "approach_desc": "VALDOSTA APP/DEP",
+    "departure_freq": 119.525,
+    "departure_desc": "VALDOSTA APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -82,8 +94,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T04:09:41Z"
+    "raw_ident": "KTVI",
+    "airport_ref": "21233",
+    "fetched_at": "2026-08-27T01:23:18Z"
   }
 }

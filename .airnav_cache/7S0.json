@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787786357.862581,
+  "_cached_at": 1787793943.8799129,
   "icao": "7S0",
   "data": {
     "icao": "7S0",
@@ -13,8 +13,20 @@
     "lon": -114.101,
     "elevation_ft": 3086,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "UNIC",
@@ -62,6 +74,8 @@
     ],
     "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:19:17Z"
+    "raw_ident": "K7S0",
+    "airport_ref": "19075",
+    "fetched_at": "2026-08-27T01:25:43Z"
   }
 }

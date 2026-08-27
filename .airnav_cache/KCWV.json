@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787764.860767,
+  "_cached_at": 1787793815.278671,
   "icao": "KCWV",
   "data": {
     "icao": "KCWV",
@@ -13,8 +13,20 @@
     "lon": -81.8696,
     "elevation_ft": 112,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 39.5,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS A",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "AWOS",
@@ -65,6 +77,8 @@
     ],
     "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:42:44Z"
+    "raw_ident": "KCWV",
+    "airport_ref": "19575",
+    "fetched_at": "2026-08-27T01:23:35Z"
   }
 }

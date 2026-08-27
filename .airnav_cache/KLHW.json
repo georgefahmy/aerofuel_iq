@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787764.860489,
+  "_cached_at": 1787793815.2771661,
   "icao": "KLHW",
   "data": {
     "icao": "KLHW",
@@ -13,8 +13,20 @@
     "lon": -81.561,
     "elevation_ft": 45,
     "tower": true,
+    "tower_freq": 38.5,
     "ctaf_freq": 127.35,
-    "unicom_freq": 122.8,
+    "unicom_freq": 127.35,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 120.4,
+    "approach_desc": "SAVANNAH APP",
+    "departure_freq": 118.4,
+    "departure_desc": "SAVANNAH DEP",
+    "ground_freq": 121.7,
+    "ground_desc": "GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "APP",
@@ -124,6 +136,8 @@
     ],
     "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:42:44Z"
+    "raw_ident": "KLHW",
+    "airport_ref": "20342",
+    "fetched_at": "2026-08-27T01:23:35Z"
   }
 }

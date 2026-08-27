@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787718600.141692,
+  "_cached_at": 1787793812.0989199,
   "icao": "KHUM",
   "data": {
     "icao": "KHUM",
@@ -13,8 +13,20 @@
     "lon": -90.6604,
     "elevation_ft": 10,
     "tower": true,
+    "tower_freq": 125.3,
     "ctaf_freq": 125.3,
     "unicom_freq": 122.95,
+    "weather_freq": 120.25,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 118.9,
+    "approach_desc": "NEW ORLEANS APP/DEP",
+    "departure_freq": 118.9,
+    "departure_desc": "NEW ORLEANS APP/DEP",
+    "ground_freq": 121.8,
+    "ground_desc": "GND",
+    "clearance_freq": 118.35,
+    "clearance_desc": "CLNC DEL",
     "frequencies": [
       {
         "type": "A/D",
@@ -118,8 +130,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-25",
+    "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T04:30:00Z"
+    "raw_ident": "KHUM",
+    "airport_ref": "20096",
+    "fetched_at": "2026-08-27T01:23:32Z"
   }
 }

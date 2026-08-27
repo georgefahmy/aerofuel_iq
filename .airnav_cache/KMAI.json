@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787654.051327,
+  "_cached_at": 1787793805.443595,
   "icao": "KMAI",
   "data": {
     "icao": "KMAI",
@@ -13,8 +13,20 @@
     "lon": -85.1819,
     "elevation_ft": 110,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.0,
     "unicom_freq": 123.0,
+    "weather_freq": 133.525,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": 133.75,
+    "approach_desc": "CAIRNS APP/DEP",
+    "departure_freq": 133.75,
+    "departure_desc": "CAIRNS APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -90,6 +102,8 @@
     ],
     "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:40:54Z"
+    "raw_ident": "KMAI",
+    "airport_ref": "20470",
+    "fetched_at": "2026-08-27T01:23:25Z"
   }
 }

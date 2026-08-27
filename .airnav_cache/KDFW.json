@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787513154.210458,
+  "_cached_at": 1787794350.165151,
   "icao": "KDFW",
   "data": {
     "icao": "KDFW",
@@ -13,46 +13,20 @@
     "lon": -97.038,
     "elevation_ft": 607,
     "tower": true,
-    "ctaf_freq": 122.725,
+    "tower_freq": 124.15,
+    "ctaf_freq": 122.95,
     "unicom_freq": 122.95,
-    "runways": [
-      {
-        "id": "12/30",
-        "length": 5470,
-        "surface": "Turf"
-      }
-    ],
-    "fbos": [
-      {
-        "name": "DFW Corporate Aviation",
-        "brand": "",
-        "phone": "N/A",
-        "notes": "Quote: 21-Aug",
-        "quote_date": "21-Aug",
-        "fuels": {
-          "100LL_FS": {
-            "price": 9.55,
-            "type": "100LL",
-            "service": "Full-Serve",
-            "label": "100LL Avgas (Full-Serve)"
-          },
-          "JET_A": {
-            "price": 7.49,
-            "type": "Jet-A",
-            "service": "Full-Serve",
-            "label": "Jet-A Turbine Fuel (Full-Serve)"
-          }
-        }
-      }
-    ],
-    "best_price": 9.55,
-    "primary_fuel": "100LL",
-    "fuels_available": [
-      "100LL",
-      "Jet-A"
-    ],
-    "last_updated": "2026-08-23",
-    "source": "AirNav Local Fuel",
+    "weather_freq": 123.775,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 28.465,
+    "approach_desc": "RGNL APP",
+    "departure_freq": 31.985,
+    "departure_desc": "RGNL DEP",
+    "ground_freq": 121.65,
+    "ground_desc": "RGNL GND",
+    "clearance_freq": 128.25,
+    "clearance_desc": "CLNC DEL",
     "frequencies": [
       {
         "type": "APP",
@@ -100,6 +74,90 @@
         "frequency_mhz": 122.95
       }
     ],
-    "fetched_at": "2026-08-23T19:25:54Z"
+    "runways": [
+      {
+        "id": "18L/36R",
+        "length": 13401,
+        "width": 200,
+        "surface": "Con",
+        "lighted": true
+      },
+      {
+        "id": "17C/35C",
+        "length": 13400,
+        "width": 150,
+        "surface": "Con",
+        "lighted": true
+      },
+      {
+        "id": "17R/35L",
+        "length": 13400,
+        "width": 200,
+        "surface": "Con",
+        "lighted": true
+      },
+      {
+        "id": "18R/36L",
+        "length": 13400,
+        "width": 150,
+        "surface": "Con",
+        "lighted": true
+      },
+      {
+        "id": "13R/31L",
+        "length": 9300,
+        "width": 150,
+        "surface": "Con",
+        "lighted": true
+      },
+      {
+        "id": "13L/31R",
+        "length": 9000,
+        "width": 200,
+        "surface": "Con",
+        "lighted": true
+      },
+      {
+        "id": "17L/35R",
+        "length": 8500,
+        "width": 150,
+        "surface": "Con",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "DFW Corporate Aviation",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 21-Aug",
+        "quote_date": "21-Aug",
+        "fuels": {
+          "100LL_FS": {
+            "price": 9.55,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 7.49,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 9.55,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-26",
+    "source": "AirNav Local Fuel",
+    "raw_ident": "KDFW",
+    "airport_ref": "3488",
+    "fetched_at": "2026-08-27T01:32:30Z"
   }
 }

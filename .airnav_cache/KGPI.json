@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787786357.862263,
+  "_cached_at": 1787793943.879052,
   "icao": "KGPI",
   "data": {
     "icao": "KGPI",
@@ -13,8 +13,20 @@
     "lon": -114.256,
     "elevation_ft": 2977,
     "tower": true,
+    "tower_freq": 124.55,
     "ctaf_freq": 124.55,
     "unicom_freq": 122.95,
+    "weather_freq": 132.625,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": 121.6,
+    "ground_desc": "GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "ATIS",
@@ -105,6 +117,8 @@
     ],
     "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:19:17Z"
+    "raw_ident": "KGPI",
+    "airport_ref": "3527",
+    "fetched_at": "2026-08-27T01:25:43Z"
   }
 }

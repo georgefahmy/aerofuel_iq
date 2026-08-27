@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787786393.773834,
+  "_cached_at": 1787794342.746239,
   "icao": "KPTT",
   "data": {
     "icao": "KPTT",
@@ -13,8 +13,20 @@
     "lon": -98.7469,
     "elevation_ft": 1953,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 118.725,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "AWOS",
@@ -67,6 +79,8 @@
     ],
     "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:19:53Z"
+    "raw_ident": "KPTT",
+    "airport_ref": "20879",
+    "fetched_at": "2026-08-27T01:32:22Z"
   }
 }

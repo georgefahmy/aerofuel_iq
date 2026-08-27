@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787544900.017479,
+  "_cached_at": 1787794011.0771132,
   "icao": "KJER",
   "data": {
     "icao": "KJER",
@@ -13,8 +13,20 @@
     "lon": -114.457,
     "elevation_ft": 4053,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 135.225,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": 126.7,
+    "approach_desc": "TWIN FALLS APP/DEP",
+    "departure_freq": 126.7,
+    "departure_desc": "TWIN FALLS APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -91,8 +103,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-26",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T04:15:00Z"
+    "raw_ident": "KJER",
+    "airport_ref": "20209",
+    "fetched_at": "2026-08-27T01:26:51Z"
   }
 }

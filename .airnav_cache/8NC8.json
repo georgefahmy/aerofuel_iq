@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787786456.867591,
+  "_cached_at": 1787793835.845506,
   "icao": "8NC8",
   "data": {
     "icao": "8NC8",
@@ -7,8 +7,8 @@
     "name": "Lake Ridge Aero Park Airport",
     "city": "Durham",
     "state": "NC",
-    "distance_nm": 50.0,
-    "bearing": "E",
+    "distance_nm": 48.0,
+    "bearing": "ESE",
     "fbos": [
       {
         "name": "Lake Ridge Aero Park",
@@ -32,7 +32,7 @@
       "100LL"
     ],
     "last_updated": "2026-08-26",
-    "fetched_at": "2026-08-26T23:20:56Z",
+    "fetched_at": "2026-08-27T01:23:55Z",
     "source": "AirNav Local Fuel"
   }
 }
