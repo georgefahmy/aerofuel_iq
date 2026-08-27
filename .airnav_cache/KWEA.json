@@ -1,0 +1,52 @@
+{
+  "_cached_at": 1787513154.210363,
+  "icao": "KWEA",
+  "data": {
+    "icao": "KWEA",
+    "faa": "WEA",
+    "iata": "WEA",
+    "name": "Parker County Airport",
+    "city": "Weatherford",
+    "state": "TX",
+    "country": "US",
+    "lat": 32.7463,
+    "lon": -97.6824,
+    "elevation_ft": 990,
+    "tower": false,
+    "ctaf_freq": 124.8,
+    "unicom_freq": 122.8,
+    "runways": [
+      {
+        "id": "06/24",
+        "length": 4940,
+        "surface": "Asphalt/Paved"
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Chief Aero, LLC",
+        "brand": "Titan",
+        "phone": "N/A",
+        "notes": "Titan \u2022 Quote: 23-Jul",
+        "quote_date": "23-Jul",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.55,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.55,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Local Fuel",
+    "frequencies": [],
+    "fetched_at": "2026-08-23T19:25:54Z"
+  }
+}

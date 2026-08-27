@@ -1,0 +1,90 @@
+{
+  "_cached_at": 1787513154.209715,
+  "icao": "KAFW",
+  "data": {
+    "icao": "KAFW",
+    "faa": "AFW",
+    "iata": "AFW",
+    "name": "Perot Field/Fort Worth Alliance Airport",
+    "city": "Fort Worth",
+    "state": "TX",
+    "country": "US",
+    "lat": 32.9904,
+    "lon": -97.3195,
+    "elevation_ft": 722,
+    "tower": true,
+    "ctaf_freq": 124.8,
+    "unicom_freq": 122.8,
+    "runways": [
+      {
+        "id": "06/24",
+        "length": 3220,
+        "surface": "Turf"
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Alliance Aviation Services",
+        "brand": "World Fuel Services",
+        "phone": "N/A",
+        "notes": "World Fuel Services \u2022 Quote: 18-Aug",
+        "quote_date": "18-Aug",
+        "fuels": {
+          "100LL_FS": {
+            "price": 7.55,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 8.15,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 7.55,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Local Fuel",
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "RGNL APP/DEP",
+        "frequency_mhz": 118.1
+      },
+      {
+        "type": "ASOS",
+        "description": "ASOS",
+        "frequency_mhz": 126.925
+      },
+      {
+        "type": "ATIS",
+        "description": "ATIS",
+        "frequency_mhz": 126.925
+      },
+      {
+        "type": "CLD",
+        "description": "CLNC DEL",
+        "frequency_mhz": 128.725
+      },
+      {
+        "type": "GND",
+        "description": "GND",
+        "frequency_mhz": 132.65
+      },
+      {
+        "type": "TWR",
+        "description": "ALLIANCE TWR",
+        "frequency_mhz": 120.825
+      }
+    ],
+    "fetched_at": "2026-08-23T19:25:54Z"
+  }
+}

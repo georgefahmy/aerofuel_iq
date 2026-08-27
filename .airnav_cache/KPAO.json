@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787782783.9147499,
+  "_cached_at": 1787792557.163866,
   "icao": "KPAO",
   "data": {
     "icao": "KPAO",
@@ -10,69 +10,22 @@
     "state": "CA",
     "country": "US",
     "lat": 37.4611,
-    "lon": -122.115,
+    "lon": -122.1151,
     "elevation_ft": 4,
-    "tower": true,
     "ctaf_freq": 118.6,
     "unicom_freq": 122.95,
-    "frequencies": [
-      {
-        "type": "APP",
-        "description": "NORCAL APP",
-        "frequency_mhz": 33.82
-      },
-      {
-        "type": "APP",
-        "description": "NORCAL APP",
-        "frequency_mhz": 121.3
-      },
-      {
-        "type": "ATIS",
-        "description": "ATIS",
-        "frequency_mhz": 135.275
-      },
-      {
-        "type": "CTAF",
-        "description": "CTAF",
-        "frequency_mhz": 118.6
-      },
-      {
-        "type": "DEP",
-        "description": "NORCAL DEP",
-        "frequency_mhz": 121.3
-      },
-      {
-        "type": "GND",
-        "description": "GND",
-        "frequency_mhz": 125.0
-      },
-      {
-        "type": "TWR",
-        "description": "TWR",
-        "frequency_mhz": 118.6
-      },
-      {
-        "type": "UNIC",
-        "description": "UNICOM",
-        "frequency_mhz": 122.95
-      }
-    ],
     "runways": [
       {
         "id": "13/31",
-        "length": 2441,
-        "width": 70,
-        "surface": "Asphalt",
-        "lighted": true
+        "length": 2443,
+        "surface": "Asphalt"
       }
     ],
     "fbos": [
       {
         "name": "Rossi Aircraft",
-        "brand": "Titan",
-        "phone": "N/A",
-        "notes": "Titan \u2022 Guaranteed Price",
-        "quote_date": null,
+        "phone": "650-493-3326",
+        "notes": "Titan",
         "fuels": {
           "100LL_SS": {
             "price": 7.4,
@@ -85,18 +38,6 @@
             "type": "100LL",
             "service": "Full-Serve",
             "label": "100LL Avgas (Full-Serve)"
-          },
-          "94UL_FS": {
-            "price": 8.64,
-            "type": "94UL",
-            "service": "Full-Serve",
-            "label": "94UL Unleaded (Full-Serve)"
-          },
-          "JET_A": {
-            "price": 7.85,
-            "type": "Jet-A",
-            "service": "Full-Serve",
-            "label": "Jet-A Turbine Fuel (Full-Serve)"
           }
         }
       }
@@ -104,12 +45,10 @@
     "best_price": 7.4,
     "primary_fuel": "100LL",
     "fuels_available": [
-      "100LL",
-      "94UL",
-      "Jet-A"
+      "100LL"
     ],
-    "last_updated": "2026-08-26",
-    "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T22:19:43Z"
+    "last_updated": "2026-08-22",
+    "source": "Parse.bot AirNav API",
+    "fetched_at": "2026-08-27T01:02:37Z"
   }
 }

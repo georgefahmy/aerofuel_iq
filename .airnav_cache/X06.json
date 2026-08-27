@@ -1,0 +1,52 @@
+{
+  "_cached_at": 1787523222.9792051,
+  "icao": "X06",
+  "data": {
+    "icao": "X06",
+    "faa": "X06",
+    "iata": "",
+    "name": "Arcadia Municipal Airport",
+    "city": "Arcadia",
+    "state": "FL",
+    "country": "US",
+    "lat": 27.1955,
+    "lon": -81.8373,
+    "elevation_ft": 63,
+    "tower": false,
+    "ctaf_freq": 123.0,
+    "unicom_freq": 122.95,
+    "runways": [
+      {
+        "id": "05/23",
+        "length": 7970,
+        "surface": "Turf"
+      }
+    ],
+    "fbos": [
+      {
+        "name": "City of Arcadia",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 13-Aug",
+        "quote_date": "13-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 5.89,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 5.89,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Local Fuel",
+    "frequencies": [],
+    "fetched_at": "2026-08-23T22:13:42Z"
+  }
+}

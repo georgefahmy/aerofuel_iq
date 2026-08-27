@@ -1,0 +1,174 @@
+{
+  "_cached_at": 1787518900.582743,
+  "icao": "KPHX",
+  "data": {
+    "icao": "KPHX",
+    "faa": "PHX",
+    "iata": "PHX",
+    "name": "Phoenix Sky Harbor International Airport",
+    "city": "Phoenix",
+    "state": "AZ",
+    "country": "US",
+    "lat": 33.4353,
+    "lon": -112.0059,
+    "elevation_ft": 1135,
+    "tower": true,
+    "ctaf_freq": 123.0,
+    "unicom_freq": 122.95,
+    "runways": [
+      {
+        "id": "05/23",
+        "length": 7730,
+        "surface": "Gravel"
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Cutter Aviation",
+        "brand": "Phillips 66",
+        "phone": "602-273-1237",
+        "notes": "Phillips 66 \u2022 Guaranteed Price",
+        "quote_date": null,
+        "fuels": {
+          "100LL_FS": {
+            "price": 8.22,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 9.95,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          },
+          "SAF": {
+            "price": 1.0,
+            "type": "SAF",
+            "service": "Self-Serve",
+            "label": "SAF Sustainable Aviation Fuel (Self-Serve)"
+          }
+        }
+      },
+      {
+        "name": "Jackson Jet Center",
+        "brand": "Titan",
+        "phone": "602-273-3770",
+        "notes": "Titan \u2022 Guaranteed Price",
+        "quote_date": null,
+        "fuels": {
+          "100LL_FS": {
+            "price": 7.75,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 7.63,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          },
+          "SAF": {
+            "price": 1.0,
+            "type": "SAF",
+            "service": "Self-Serve",
+            "label": "SAF Sustainable Aviation Fuel (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 7.75,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A",
+      "SAF"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Live Feed",
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "319-057\u00b0 7500' AND ABOVE",
+        "frequency_mhz": 119.2
+      },
+      {
+        "type": "A/D",
+        "description": "319-057\u00b0 BELOW 7500'",
+        "frequency_mhz": 120.7
+      },
+      {
+        "type": "A/D",
+        "description": "139-191\u00b0 BELOW 8500'",
+        "frequency_mhz": 123.7
+      },
+      {
+        "type": "A/D",
+        "description": "192-263\u00b0 7500-12500'",
+        "frequency_mhz": 124.1
+      },
+      {
+        "type": "A/D",
+        "description": "058-118\u00b0 BELOW 10,500'",
+        "frequency_mhz": 124.9
+      },
+      {
+        "type": "A/D",
+        "description": "119-138\u00b0 ABOVE 14,500'",
+        "frequency_mhz": 126.8
+      },
+      {
+        "type": "A/D",
+        "description": "340-079\u00b0 ABOVE 5500' INITIAL CONTACT",
+        "frequency_mhz": 128.65
+      },
+      {
+        "type": "ATIS",
+        "description": "ATIS",
+        "frequency_mhz": 127.575
+      },
+      {
+        "type": "CLD",
+        "description": "CLNC DEL",
+        "frequency_mhz": 118.1
+      },
+      {
+        "type": "GND",
+        "description": "NORTH",
+        "frequency_mhz": 119.75
+      },
+      {
+        "type": "GND",
+        "description": "SOUTH",
+        "frequency_mhz": 132.55
+      },
+      {
+        "type": "POST",
+        "description": "ANG COMD POST",
+        "frequency_mhz": 140.0
+      },
+      {
+        "type": "RDO",
+        "description": "PRESCOTT RDO",
+        "frequency_mhz": 122.2
+      },
+      {
+        "type": "TWR",
+        "description": "RWAY 08-26",
+        "frequency_mhz": 118.7
+      },
+      {
+        "type": "TWR",
+        "description": "RWAY 07-25",
+        "frequency_mhz": 120.9
+      },
+      {
+        "type": "UNIC",
+        "description": "UNICOM",
+        "frequency_mhz": 122.95
+      }
+    ],
+    "fetched_at": "2026-08-23T21:01:38Z"
+  }
+}

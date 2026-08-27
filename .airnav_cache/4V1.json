@@ -1,0 +1,68 @@
+{
+  "_cached_at": 1787525777.755135,
+  "icao": "4V1",
+  "data": {
+    "icao": "4V1",
+    "faa": "4V1",
+    "iata": "",
+    "name": "Spanish Peaks Airfield",
+    "city": "Walsenburg",
+    "state": "CO",
+    "country": "US",
+    "lat": 37.6966,
+    "lon": -104.784,
+    "elevation_ft": 6047,
+    "tower": false,
+    "ctaf_freq": 125.2,
+    "unicom_freq": 122.95,
+    "runways": [
+      {
+        "id": "08/26",
+        "length": 4896,
+        "width": 60,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "03/21",
+        "length": 2500,
+        "width": 40,
+        "surface": "Grass",
+        "lighted": false
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Huerfano County",
+        "brand": "independent",
+        "phone": "N/A",
+        "notes": "independent \u2022 Quote: 24-Jun",
+        "quote_date": "24-Jun",
+        "fuels": {
+          "100LL_SS": {
+            "price": 5.75,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "JET_A": {
+            "price": 4.6,
+            "type": "Jet-A",
+            "service": "Self-Serve",
+            "label": "Jet-A Turbine Fuel (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 5.75,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Local Fuel",
+    "frequencies": [],
+    "fetched_at": "2026-08-23T22:56:17Z"
+  }
+}

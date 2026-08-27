@@ -1,0 +1,60 @@
+{
+  "_cached_at": 1787528396.836585,
+  "icao": "52J",
+  "data": {
+    "icao": "52J",
+    "faa": "52J",
+    "iata": "",
+    "name": "Lee County Butters Field",
+    "city": "Bishopville",
+    "state": "SC",
+    "country": "US",
+    "lat": 34.2445,
+    "lon": -80.236,
+    "elevation_ft": 211,
+    "tower": false,
+    "ctaf_freq": 122.9,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "CTAF",
+        "description": "CTAF",
+        "frequency_mhz": 122.9
+      }
+    ],
+    "runways": [
+      {
+        "id": "06/24",
+        "length": 3200,
+        "width": 60,
+        "surface": "Asphalt",
+        "lighted": false
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Lee County Airport-Butters Field",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 13-Apr",
+        "quote_date": "13-Apr",
+        "fuels": {
+          "100LL_SS": {
+            "price": 5.5,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 5.5,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-23T23:39:56Z"
+  }
+}

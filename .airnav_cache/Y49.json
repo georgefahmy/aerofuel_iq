@@ -1,0 +1,54 @@
+{
+  "_cached_at": 1787705563.2644238,
+  "icao": "Y49",
+  "data": {
+    "icao": "Y49",
+    "faa": "Y49",
+    "iata": "",
+    "name": "Walker Municipal Airport",
+    "city": "Walker",
+    "state": "MN",
+    "country": "US",
+    "lat": 47.1583,
+    "lon": -94.6461,
+    "elevation_ft": 1364,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [],
+    "runways": [
+      {
+        "id": "15/33",
+        "length": 3220,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Walker Municipal Airport",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 25-Aug",
+        "quote_date": "25-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 5.5,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 5.5,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-25",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T00:52:43Z"
+  }
+}

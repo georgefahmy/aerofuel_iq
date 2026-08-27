@@ -1,0 +1,82 @@
+{
+  "_cached_at": 1787544403.9517708,
+  "icao": "KAKR",
+  "data": {
+    "icao": "KAKR",
+    "faa": "AKR",
+    "iata": "AKC",
+    "name": "Akron Fulton International Airport",
+    "city": "Akron",
+    "state": "OH",
+    "country": "US",
+    "lat": 41.0374,
+    "lon": -81.4678,
+    "elevation_ft": 1067,
+    "tower": true,
+    "ctaf_freq": 123.075,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "APP/DEP",
+        "frequency_mhz": 118.6
+      },
+      {
+        "type": "ASOS",
+        "description": "ASOS",
+        "frequency_mhz": 126.825
+      },
+      {
+        "type": "CTAF",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 123.075
+      },
+      {
+        "type": "RDO",
+        "description": "CLEVELAND RDO",
+        "frequency_mhz": 114.4
+      }
+    ],
+    "runways": [
+      {
+        "id": "07/25",
+        "length": 6336,
+        "width": 150,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Summit Airport Services",
+        "brand": "AVFUEL",
+        "phone": "N/A",
+        "notes": "AVFUEL \u2022 Quote: 19-Aug",
+        "quote_date": "19-Aug",
+        "fuels": {
+          "100LL_FS": {
+            "price": 8.2,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 8.3,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 8.2,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-24T04:06:43Z"
+  }
+}

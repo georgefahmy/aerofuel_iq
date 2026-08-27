@@ -1,0 +1,43 @@
+{
+  "_cached_at": 1787513122.458472,
+  "icao": "52F",
+  "data": {
+    "icao": "52F",
+    "faa": "52F",
+    "iata": "",
+    "name": "Aero Valley Airport",
+    "city": "Roanoke",
+    "state": "TX",
+    "country": "US",
+    "lat": 33.0516,
+    "lon": -97.2321,
+    "elevation_ft": 643,
+    "tower": false,
+    "ctaf_freq": 125.2,
+    "unicom_freq": 122.95,
+    "runways": [
+      {
+        "id": "15/33",
+        "length": 8850,
+        "surface": "Asphalt"
+      }
+    ],
+    "fbos": [
+      {
+        "name": "FBO, Fuel Providers, and Aircraft Ground Support",
+        "brand": "",
+        "phone": "682-237-9039",
+        "notes": "Retail FBO Fuel & Line Services",
+        "quote_date": null,
+        "fuels": {}
+      }
+    ],
+    "best_price": null,
+    "primary_fuel": "None",
+    "fuels_available": [],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Live Feed",
+    "frequencies": [],
+    "fetched_at": "2026-08-23T19:25:20Z"
+  }
+}

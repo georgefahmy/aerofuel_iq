@@ -7,7 +7,7 @@
 set -e
 
 PORT=${1:-8080}
-VERSION="2.5.24"
+VERSION="2.5.25"
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 cd "$PROJECT_DIR"

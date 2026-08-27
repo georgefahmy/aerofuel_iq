@@ -1,0 +1,97 @@
+{
+  "_cached_at": 1787705866.187916,
+  "icao": "TJBQ",
+  "data": {
+    "icao": "TJBQ",
+    "faa": "BQN",
+    "iata": "BQN",
+    "name": "Rafael Hern\u00e1ndez International Airport",
+    "city": "Aguadilla",
+    "state": "PR",
+    "country": "US",
+    "lat": 18.4949,
+    "lon": -67.1294,
+    "elevation_ft": 237,
+    "tower": true,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 123.0,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "SAN JUAN CNTR",
+        "frequency_mhz": 135.7
+      },
+      {
+        "type": "MISC",
+        "description": "AIR CG",
+        "frequency_mhz": 34.5
+      },
+      {
+        "type": "RDO",
+        "description": "SAN JUAN RDO",
+        "frequency_mhz": 113.5
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 123.0
+      }
+    ],
+    "runways": [
+      {
+        "id": "08/26",
+        "length": 11702,
+        "width": 200,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Western Aviation Service Corp.",
+        "brand": "World Fuel Services",
+        "phone": "N/A",
+        "notes": "World Fuel Services \u2022 Guaranteed Price",
+        "quote_date": null,
+        "fuels": {
+          "100LL_FS": {
+            "price": 10.5,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 7.45,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
+      },
+      {
+        "name": "COPECA Paragon Aviation Group",
+        "brand": "World Fuel Services",
+        "phone": "N/A",
+        "notes": "World Fuel Services \u2022 Guaranteed Price",
+        "quote_date": null,
+        "fuels": {
+          "JET_A": {
+            "price": 7.49,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 10.5,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-25",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T00:57:46Z"
+  }
+}

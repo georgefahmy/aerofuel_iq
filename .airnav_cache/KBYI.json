@@ -1,0 +1,87 @@
+{
+  "_cached_at": 1787544900.0179148,
+  "icao": "KBYI",
+  "data": {
+    "icao": "KBYI",
+    "faa": "BYI",
+    "iata": "BYI",
+    "name": "Burley Municipal Airport",
+    "city": "Burley",
+    "state": "ID",
+    "country": "US",
+    "lat": 42.5426,
+    "lon": -113.772,
+    "elevation_ft": 4150,
+    "tower": true,
+    "ctaf_freq": 122.9,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "TWIN FALLS APP/DEP",
+        "frequency_mhz": 126.7
+      },
+      {
+        "type": "ASOS",
+        "description": "ASOS",
+        "frequency_mhz": 135.575
+      },
+      {
+        "type": "CNTR",
+        "description": "SALT LAKE CITY CNTR",
+        "frequency_mhz": 118.05
+      },
+      {
+        "type": "CTAF",
+        "description": "CTAF",
+        "frequency_mhz": 122.9
+      },
+      {
+        "type": "RDO",
+        "description": "BOISE RDO",
+        "frequency_mhz": 122.05
+      }
+    ],
+    "runways": [
+      {
+        "id": "02/20",
+        "length": 4092,
+        "width": 80,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "06/24",
+        "length": 4072,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "The Flight Line, Inc.",
+        "brand": "AVFUEL",
+        "phone": "N/A",
+        "notes": "AVFUEL \u2022 Quote: 23-Jul",
+        "quote_date": "23-Jul",
+        "fuels": {
+          "100LL_FS": {
+            "price": 7.12,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 7.12,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-24T04:15:00Z"
+  }
+}

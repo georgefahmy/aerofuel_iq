@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787782790.4449081,
+  "_cached_at": 1787792556.738611,
   "icao": "KSNS",
   "data": {
     "icao": "KSNS",
@@ -9,63 +9,16 @@
     "city": "Salinas",
     "state": "CA",
     "country": "US",
-    "lat": 36.6628,
-    "lon": -121.606,
+    "lat": 36.662799835205,
+    "lon": -121.60600280762,
     "elevation_ft": 85,
-    "tower": true,
-    "ctaf_freq": 119.4,
-    "unicom_freq": 122.95,
-    "frequencies": [
-      {
-        "type": "A/D",
-        "description": "NORCAL APP/DEP",
-        "frequency_mhz": 127.15
-      },
-      {
-        "type": "ATIS",
-        "description": "ATIS",
-        "frequency_mhz": 124.85
-      },
-      {
-        "type": "CTAF",
-        "description": "CTAF",
-        "frequency_mhz": 119.4
-      },
-      {
-        "type": "GND",
-        "description": "GND",
-        "frequency_mhz": 121.7
-      },
-      {
-        "type": "RDO",
-        "description": "OAKLAND RDO",
-        "frequency_mhz": 122.6
-      },
-      {
-        "type": "TWR",
-        "description": "TWR",
-        "frequency_mhz": 119.4
-      },
-      {
-        "type": "UNIC",
-        "description": "UNICOM",
-        "frequency_mhz": 122.95
-      }
-    ],
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
     "runways": [
       {
-        "id": "08/26",
-        "length": 6004,
-        "width": 150,
-        "surface": "Asphalt",
-        "lighted": true
-      },
-      {
-        "id": "13/31",
-        "length": 4825,
-        "width": 150,
-        "surface": "Asphalt",
-        "lighted": true
+        "id": "01/19",
+        "length": 3000,
+        "surface": "Asphalt"
       }
     ],
     "fbos": [
@@ -89,7 +42,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 7.82,
+            "price": 7.69,
             "type": "Jet-A",
             "service": "Self-Serve",
             "label": "Jet-A Turbine Fuel (Self-Serve)"
@@ -98,10 +51,10 @@
       },
       {
         "name": "gateOne Salinas",
-        "brand": "",
+        "brand": "independent",
         "phone": "N/A",
-        "notes": "Quote: 25-Aug",
-        "quote_date": "25-Aug",
+        "notes": "independent \u2022 Quote: 18-Aug",
+        "quote_date": "18-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.97,
@@ -116,7 +69,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 7.82,
+            "price": 7.69,
             "type": "Jet-A",
             "service": "Self-Serve",
             "label": "Jet-A Turbine Fuel (Self-Serve)"
@@ -131,7 +84,7 @@
       "Jet-A"
     ],
     "last_updated": "2026-08-26",
-    "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T22:19:50Z"
+    "fetched_at": "2026-08-27T01:02:36Z",
+    "source": "AirNav Local Fuel"
   }
 }

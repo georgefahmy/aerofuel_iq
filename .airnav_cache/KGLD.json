@@ -1,0 +1,96 @@
+{
+  "_cached_at": 1787529115.013535,
+  "icao": "KGLD",
+  "data": {
+    "icao": "KGLD",
+    "faa": "GLD",
+    "iata": "GLD",
+    "name": "Goodland Municipal Airport",
+    "city": "Goodland",
+    "state": "KS",
+    "country": "US",
+    "lat": 39.3707,
+    "lon": -101.6998,
+    "elevation_ft": 3656,
+    "tower": true,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.95,
+    "frequencies": [
+      {
+        "type": "ASOS",
+        "description": "ASOS",
+        "frequency_mhz": 121.025
+      },
+      {
+        "type": "CNTR",
+        "description": "DENVER CNTR",
+        "frequency_mhz": 132.5
+      },
+      {
+        "type": "RDO",
+        "description": "WICHITA RDO",
+        "frequency_mhz": 122.4
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.95
+      }
+    ],
+    "runways": [
+      {
+        "id": "12/30",
+        "length": 5499,
+        "width": 100,
+        "surface": "Con",
+        "lighted": true
+      },
+      {
+        "id": "05/23",
+        "length": 4001,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "17/35",
+        "length": 1754,
+        "width": 40,
+        "surface": "Grs",
+        "lighted": false
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Butterfly Aviation Inc",
+        "brand": "Phillips 66",
+        "phone": "785-890-7531",
+        "notes": "Phillips 66 \u2022 Quote: 19-Aug-2026",
+        "quote_date": "19-Aug-2026",
+        "fuels": {
+          "100LL_FS": {
+            "price": 6.24,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 6.29,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.24,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Live Feed",
+    "fetched_at": "2026-08-23T23:51:53Z"
+  }
+}

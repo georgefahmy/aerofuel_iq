@@ -1,0 +1,70 @@
+{
+  "_cached_at": 1787705725.767974,
+  "icao": "U82",
+  "data": {
+    "icao": "U82",
+    "faa": "U82",
+    "iata": "",
+    "name": "Council Municipal Airport",
+    "city": "Council",
+    "state": "ID",
+    "country": "US",
+    "lat": 44.7503,
+    "lon": -116.4451,
+    "elevation_ft": 2963,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "CNTR",
+        "description": "SALT LAKE CITY",
+        "frequency_mhz": 128.05
+      },
+      {
+        "type": "RCO",
+        "description": "CASCADE RCO",
+        "frequency_mhz": 122.35
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
+    "runways": [
+      {
+        "id": "17/35",
+        "length": 3600,
+        "width": 50,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "City of Council",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 01-Jul",
+        "quote_date": "01-Jul",
+        "fuels": {
+          "100LL_SS": {
+            "price": 7.21,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 7.21,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-25",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T00:55:25Z"
+  }
+}

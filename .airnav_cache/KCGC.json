@@ -1,0 +1,84 @@
+{
+  "_cached_at": 1787544331.830784,
+  "icao": "KCGC",
+  "data": {
+    "icao": "KCGC",
+    "faa": "CGC",
+    "iata": "",
+    "name": "Crystal River Airport",
+    "city": "Crystal River",
+    "state": "FL",
+    "country": "US",
+    "lat": 28.8672,
+    "lon": -82.571,
+    "elevation_ft": 9,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.725,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "JACKSONVILLE APP/DEP",
+        "frequency_mhz": 118.6
+      },
+      {
+        "type": "AWOS",
+        "description": "AWOS 3",
+        "frequency_mhz": 118.325
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.725
+      }
+    ],
+    "runways": [
+      {
+        "id": "09/27",
+        "length": 4557,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "18/36",
+        "length": 2666,
+        "width": 100,
+        "surface": "Grs",
+        "lighted": false
+      }
+    ],
+    "fbos": [
+      {
+        "name": "FBO, Fuel Providers, and Aircraft Ground Support",
+        "brand": "",
+        "phone": "352-795-6868",
+        "notes": "Quote: 14-Aug-2026",
+        "quote_date": "14-Aug-2026",
+        "fuels": {
+          "100LL_FS": {
+            "price": 6.9,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 6.8,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.9,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Live Feed",
+    "fetched_at": "2026-08-24T04:05:29Z"
+  }
+}

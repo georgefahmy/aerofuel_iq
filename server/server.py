@@ -61,6 +61,7 @@ def load_all_airnav_cache(cache_dir=None):
     for fname in os.listdir(cache_dir):
         if not fname.endswith(".json"):
             continue
+        ident_from_filename = fname[:-5].upper().strip()
         fpath = os.path.join(cache_dir, fname)
         try:
             with open(fpath, "r", encoding="utf-8") as f:
@@ -73,16 +74,16 @@ def load_all_airnav_cache(cache_dir=None):
             faa = (data.get("faa") or "").upper().strip()
             iata = (data.get("iata") or "").upper().strip()
 
-            if icao:
-                cache_map[icao] = data
-            if faa and faa not in cache_map:
-                cache_map[faa] = data
-            if iata and iata not in cache_map:
-                cache_map[iata] = data
-            if icao.startswith("K") and len(icao) == 4:
-                short = icao[1:]
-                if short not in cache_map:
-                    cache_map[short] = data
+            keys = set(filter(None, [ident_from_filename, icao, faa, iata]))
+            for k in list(keys):
+                if k.startswith("K") and len(k) == 4:
+                    keys.add(k[1:])
+                elif len(k) == 3:
+                    keys.add("K" + k)
+
+            for k in keys:
+                if k not in cache_map:
+                    cache_map[k] = data
         except Exception:
             continue
 
@@ -152,7 +153,7 @@ def load_catalog(directory=DATA_DIR, force_reload=False):
     now_human = time.strftime("%b %d, %Y %I:%M %p UTC", time.gmtime())
 
     _catalog_cache = {
-        "version": "2.5.24",
+        "version": "2.5.25",
         "last_synced": now_iso,
         "last_synced_human": now_human,
         "source": "https://ourairports.com/data/",
@@ -169,8 +170,8 @@ _summary_cached_dir = None
 
 def get_summary_catalog_bytes(directory=DATA_DIR, force_reload=False):
     """
-    Returns pre-encoded UTF-8 bytes for data/airports_summary.json.
-    Enables ultra-fast 2ms catalog streaming without Python JSON serialization.
+    Returns pre-encoded UTF-8 bytes for the lightweight summary catalog.
+    Merges all cached fuel records from .airnav_cache/ in real-time.
     """
     global _summary_bytes_cache, _summary_cached_dir
     if (
@@ -180,23 +181,56 @@ def get_summary_catalog_bytes(directory=DATA_DIR, force_reload=False):
     ):
         return _summary_bytes_cache
 
-    summary_file = os.path.join(directory, "airports_summary.json")
-    if not os.path.exists(summary_file):
-        summary_file = os.path.join(DATA_DIR, "airports_summary.json")
+    catalog = load_catalog(directory=directory, force_reload=force_reload)
+    airports = catalog.get("airports", [])
+    summary_airports = []
+    for apt in airports:
+        summary_obj = {
+            "icao": apt.get("icao"),
+            "faa": apt.get("faa"),
+            "iata": apt.get("iata", ""),
+            "name": apt.get("name"),
+            "city": apt.get("city"),
+            "state": apt.get("state"),
+            "country": "US",
+            "lat": apt.get("lat"),
+            "lon": apt.get("lon"),
+            "elevation_ft": apt.get("elevation_ft"),
+            "tower": apt.get("tower", False),
+            "ctaf_freq": apt.get("ctaf_freq"),
+            "unicom_freq": apt.get("unicom_freq"),
+            "runways": apt.get("runways", []),
+            "fbos": apt.get("fbos", []),
+            "best_price": apt.get("best_price"),
+            "primary_fuel": apt.get("primary_fuel"),
+            "fuels_available": apt.get("fuels_available", []),
+            "last_updated": apt.get("last_updated"),
+            "fetched_at": apt.get("fetched_at"),
+        }
+        summary_airports.append(summary_obj)
 
-    if os.path.exists(summary_file):
+    now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    now_human = time.strftime("%b %d, %Y %I:%M %p UTC", time.gmtime())
+    summary_payload = {
+        "version": catalog.get("version", "2.5.25"),
+        "last_synced": now_iso,
+        "last_synced_human": now_human,
+        "total_airports": len(summary_airports),
+        "airports": summary_airports,
+    }
+
+    _summary_bytes_cache = json.dumps(summary_payload, separators=(",", ":")).encode("utf-8")
+    _summary_cached_dir = directory
+
+    # Also persist to data/airports_summary.json if directory is DATA_DIR
+    if directory == DATA_DIR:
         try:
-            with open(summary_file, "rb") as f:
-                _summary_bytes_cache = f.read()
-                _summary_cached_dir = directory
-                return _summary_bytes_cache
+            summary_file = os.path.join(DATA_DIR, "airports_summary.json")
+            with open(summary_file, "wb") as f:
+                f.write(_summary_bytes_cache)
         except Exception:
             pass
 
-    # Fallback if summary file doesn't exist yet
-    catalog = load_catalog(directory=directory, force_reload=force_reload)
-    _summary_bytes_cache = json.dumps(catalog, separators=(",", ":")).encode("utf-8")
-    _summary_cached_dir = directory
     return _summary_bytes_cache
 
 
@@ -568,7 +602,7 @@ class AeroFuelHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                 {
                     "status": "ok",
                     "service": "AeroFuel IQ Radar Server",
-                    "version": "2.5.24",
+                    "version": "2.5.25",
                 },
             )
             return

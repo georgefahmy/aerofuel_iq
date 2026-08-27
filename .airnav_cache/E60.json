@@ -1,0 +1,59 @@
+{
+  "_cached_at": 1787518900.5846,
+  "icao": "E60",
+  "data": {
+    "icao": "E60",
+    "faa": "E60",
+    "iata": "",
+    "name": "Eloy Municipal Airport",
+    "city": "Eloy",
+    "state": "AZ",
+    "country": "US",
+    "lat": 32.807,
+    "lon": -111.587,
+    "elevation_ft": 1513,
+    "tower": false,
+    "ctaf_freq": 119.0,
+    "unicom_freq": 122.8,
+    "runways": [
+      {
+        "id": "05/23",
+        "length": 3600,
+        "surface": "Asphalt"
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Bel America",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 13-Aug",
+        "quote_date": "13-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.6,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "JET_A": {
+            "price": 5.12,
+            "type": "Jet-A",
+            "service": "Self-Serve",
+            "label": "Jet-A Turbine Fuel (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.6,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Local Fuel",
+    "frequencies": [],
+    "fetched_at": "2026-08-23T21:01:40Z"
+  }
+}

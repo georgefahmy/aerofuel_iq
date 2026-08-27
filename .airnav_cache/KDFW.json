@@ -1,0 +1,105 @@
+{
+  "_cached_at": 1787513154.210458,
+  "icao": "KDFW",
+  "data": {
+    "icao": "KDFW",
+    "faa": "DFW",
+    "iata": "DFW",
+    "name": "Dallas Fort Worth International Airport",
+    "city": "Dallas-Fort Worth",
+    "state": "TX",
+    "country": "US",
+    "lat": 32.8968,
+    "lon": -97.038,
+    "elevation_ft": 607,
+    "tower": true,
+    "ctaf_freq": 122.725,
+    "unicom_freq": 122.95,
+    "runways": [
+      {
+        "id": "12/30",
+        "length": 5470,
+        "surface": "Turf"
+      }
+    ],
+    "fbos": [
+      {
+        "name": "DFW Corporate Aviation",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 21-Aug",
+        "quote_date": "21-Aug",
+        "fuels": {
+          "100LL_FS": {
+            "price": 9.55,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 7.49,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 9.55,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Local Fuel",
+    "frequencies": [
+      {
+        "type": "APP",
+        "description": "RGNL APP",
+        "frequency_mhz": 28.465
+      },
+      {
+        "type": "APP",
+        "description": "RGNL APP",
+        "frequency_mhz": 119.875
+      },
+      {
+        "type": "ATIS",
+        "description": "ATIS",
+        "frequency_mhz": 123.775
+      },
+      {
+        "type": "CLD",
+        "description": "CLNC DEL",
+        "frequency_mhz": 128.25
+      },
+      {
+        "type": "DEP",
+        "description": "RGNL DEP",
+        "frequency_mhz": 31.985
+      },
+      {
+        "type": "DEP",
+        "description": "RGNL DEP",
+        "frequency_mhz": 118.55
+      },
+      {
+        "type": "GND",
+        "description": "RGNL GND",
+        "frequency_mhz": 121.65
+      },
+      {
+        "type": "TWR",
+        "description": "RGNL TWR",
+        "frequency_mhz": 124.15
+      },
+      {
+        "type": "UNIC",
+        "description": "UNICOM",
+        "frequency_mhz": 122.95
+      }
+    ],
+    "fetched_at": "2026-08-23T19:25:54Z"
+  }
+}

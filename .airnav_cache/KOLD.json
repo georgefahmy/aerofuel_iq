@@ -1,0 +1,86 @@
+{
+  "_cached_at": 1787705613.946691,
+  "icao": "KOLD",
+  "data": {
+    "icao": "KOLD",
+    "faa": "OLD",
+    "iata": "OLD",
+    "name": "Dewitt Field - Old Town Municipal Airport",
+    "city": "Old Town",
+    "state": "ME",
+    "country": "US",
+    "lat": 44.9528,
+    "lon": -68.6743,
+    "elevation_ft": 126,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "BANGOR APP/DEP",
+        "frequency_mhz": 124.5
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
+    "runways": [
+      {
+        "id": "17W/35W",
+        "length": 8400,
+        "width": 100,
+        "surface": "Water",
+        "lighted": false
+      },
+      {
+        "id": "12/30",
+        "length": 4001,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "04/22",
+        "length": 2802,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "City Of Old Town",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 06-Jul",
+        "quote_date": "06-Jul",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.85,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "JET_A": {
+            "price": 5.3,
+            "type": "Jet-A",
+            "service": "Self-Serve",
+            "label": "Jet-A Turbine Fuel (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.85,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-25",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T00:53:33Z"
+  }
+}

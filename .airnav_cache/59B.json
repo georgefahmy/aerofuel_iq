@@ -1,0 +1,54 @@
+{
+  "_cached_at": 1787705605.653874,
+  "icao": "59B",
+  "data": {
+    "icao": "59B",
+    "faa": "59B",
+    "iata": "",
+    "name": "Newton Field",
+    "city": "Jackman",
+    "state": "ME",
+    "country": "US",
+    "lat": 45.6328,
+    "lon": -70.2488,
+    "elevation_ft": 1178,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [],
+    "runways": [
+      {
+        "id": "13/31",
+        "length": 3601,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Newton Field Airport",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 12-Aug",
+        "quote_date": "12-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.48,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.48,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-25",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T00:53:25Z"
+  }
+}

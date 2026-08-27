@@ -1,0 +1,133 @@
+{
+  "_cached_at": 1787517326.7831821,
+  "icao": "KCPR",
+  "data": {
+    "icao": "KCPR",
+    "faa": "CPR",
+    "iata": "CPR",
+    "name": "Casper-Natrona County International Airport",
+    "city": "Casper",
+    "state": "WY",
+    "country": "US",
+    "lat": 42.9074,
+    "lon": -106.4616,
+    "elevation_ft": 5350,
+    "tower": true,
+    "ctaf_freq": 123.0,
+    "unicom_freq": 122.95,
+    "runways": [
+      {
+        "id": "17/35",
+        "length": 7810,
+        "surface": "Concrete"
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Aero Center Casper",
+        "brand": "Avfuel",
+        "phone": "307-233-8420",
+        "notes": "Avfuel \u2022 Guaranteed Price",
+        "quote_date": null,
+        "fuels": {
+          "100LL_FS": {
+            "price": 7.2,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 8.1,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          },
+          "100LL_SS": {
+            "price": 6.75,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      },
+      {
+        "name": "Atlantic Aviation",
+        "brand": "",
+        "phone": "307-472-3400",
+        "notes": "Quote: 23-Aug-2026",
+        "quote_date": "23-Aug-2026",
+        "fuels": {
+          "100LL_FS": {
+            "price": 7.67,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 10.09,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          },
+          "100LL_SS": {
+            "price": 6.67,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.67,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Live Feed",
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "CASPER APP/DEP",
+        "frequency_mhz": 119.0
+      },
+      {
+        "type": "AAS",
+        "description": "VFR ADVSY SVC",
+        "frequency_mhz": 118.3
+      },
+      {
+        "type": "ATIS",
+        "description": "ATIS",
+        "frequency_mhz": 126.15
+      },
+      {
+        "type": "CTAF",
+        "description": "CTAF",
+        "frequency_mhz": 118.3
+      },
+      {
+        "type": "GCCD",
+        "description": "CASPER GND/CLNC DEL",
+        "frequency_mhz": 121.9
+      },
+      {
+        "type": "RDO",
+        "description": "CASPER RDO",
+        "frequency_mhz": 122.2
+      },
+      {
+        "type": "TWR",
+        "description": "CASPER TWR",
+        "frequency_mhz": 118.3
+      },
+      {
+        "type": "UNIC",
+        "description": "UNICOM",
+        "frequency_mhz": 122.95
+      }
+    ],
+    "fetched_at": "2026-08-23T20:35:25Z"
+  }
+}

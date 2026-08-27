@@ -1,0 +1,79 @@
+{
+  "_cached_at": 1787705613.947247,
+  "icao": "1B0",
+  "data": {
+    "icao": "1B0",
+    "faa": "1B0",
+    "iata": "",
+    "name": "Dexter Regional Airport",
+    "city": "Dexter",
+    "state": "ME",
+    "country": "US",
+    "lat": 45.0041,
+    "lon": -69.237,
+    "elevation_ft": 533,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "BANGOR APP/DEP",
+        "frequency_mhz": 118.925
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
+    "runways": [
+      {
+        "id": "16/34",
+        "length": 3008,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "07/25",
+        "length": 1249,
+        "width": 120,
+        "surface": "Gre",
+        "lighted": false
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Dexter Regional Airport",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 22-Jul",
+        "quote_date": "22-Jul",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.55,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "MOGAS_SS": {
+            "price": 5.85,
+            "type": "Mogas",
+            "service": "Self-Serve",
+            "label": "Mogas (Ethanol-Free Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 5.85,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Mogas"
+    ],
+    "last_updated": "2026-08-25",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T00:53:33Z"
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "_cached_at": 1787718991.357285,
+  "icao": "90F",
+  "data": {
+    "icao": "90F",
+    "faa": "90F",
+    "iata": "",
+    "name": "Jewel B Callaham Municipal Airport",
+    "city": "Broken Bow",
+    "state": "OK",
+    "country": "US",
+    "lat": 34.014,
+    "lon": -94.7586,
+    "elevation_ft": 404,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.9,
+    "frequencies": [
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.9
+      }
+    ],
+    "runways": [
+      {
+        "id": "17/35",
+        "length": 3200,
+        "width": 50,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Broken Bow Municipal Airport",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 07-Aug",
+        "quote_date": "07-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 5.95,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 5.95,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-25",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T04:36:31Z"
+  }
+}

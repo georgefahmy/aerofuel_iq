@@ -1,0 +1,70 @@
+{
+  "_cached_at": 1787544403.951561,
+  "icao": "7G8",
+  "data": {
+    "icao": "7G8",
+    "faa": "7G8",
+    "iata": "",
+    "name": "Geauga County Airport",
+    "city": "Middlefield",
+    "state": "OH",
+    "country": "US",
+    "lat": 41.4496,
+    "lon": -81.0629,
+    "elevation_ft": 1174,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 123.0,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "CLEVELAND APP/DEP",
+        "frequency_mhz": 125.35
+      },
+      {
+        "type": "FSS",
+        "description": "CLEVELAND RDO",
+        "frequency_mhz": 122.1
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 123.0
+      }
+    ],
+    "runways": [
+      {
+        "id": "11/29",
+        "length": 3500,
+        "width": 65,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Geauga County Airport Authority",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 11-Aug",
+        "quote_date": "11-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 7.57,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 7.57,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-24T04:06:43Z"
+  }
+}

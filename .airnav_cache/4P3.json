@@ -1,0 +1,52 @@
+{
+  "_cached_at": 1787513527.4987168,
+  "icao": "4P3",
+  "data": {
+    "icao": "4P3",
+    "faa": "4P3",
+    "iata": "",
+    "name": "Flandreau Municipal Airport",
+    "city": "Flandreau",
+    "state": "SD",
+    "country": "US",
+    "lat": 44.0039,
+    "lon": -96.5931,
+    "elevation_ft": 1645,
+    "tower": false,
+    "ctaf_freq": 123.0,
+    "unicom_freq": 122.95,
+    "runways": [
+      {
+        "id": "17/35",
+        "length": 8890,
+        "surface": "Asphalt/Paved"
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Flandreau Municipal Airport",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 21-Aug",
+        "quote_date": "21-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.75,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.75,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Local Fuel",
+    "frequencies": [],
+    "fetched_at": "2026-08-23T19:32:07Z"
+  }
+}

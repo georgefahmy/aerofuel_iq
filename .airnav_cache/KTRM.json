@@ -1,0 +1,45 @@
+{
+  "_cached_at": 1787504535.515361,
+  "icao": "KTRM",
+  "data": {
+    "icao": "KTRM",
+    "faa": "TRM",
+    "name": "Jacqueline Cochran Regional Airport",
+    "city": "Palm Springs",
+    "state": "CA",
+    "distance_nm": 40.0,
+    "bearing": "S",
+    "fbos": [
+      {
+        "name": "Thermal Self Serve",
+        "brand": "Phillips 66",
+        "phone": "N/A",
+        "notes": "Phillips 66 \u2022 Guaranteed Price",
+        "quote_date": null,
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.23,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "JET_A": {
+            "price": 5.67,
+            "type": "Jet-A",
+            "service": "Self-Serve",
+            "label": "Jet-A Turbine Fuel (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.23,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-23",
+    "fetched_at": "2026-08-23T17:02:15Z",
+    "source": "AirNav Local Fuel"
+  }
+}

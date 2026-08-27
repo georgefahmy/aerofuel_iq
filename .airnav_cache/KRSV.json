@@ -1,0 +1,84 @@
+{
+  "_cached_at": 1787528585.232418,
+  "icao": "KRSV",
+  "data": {
+    "icao": "KRSV",
+    "faa": "RSV",
+    "iata": "",
+    "name": "Robinson Municipal Airport",
+    "city": "Robinson",
+    "state": "IL",
+    "country": "US",
+    "lat": 39.016,
+    "lon": -87.6498,
+    "elevation_ft": 462,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 123.0,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "HULMAN APP/DEP",
+        "frequency_mhz": 119.25
+      },
+      {
+        "type": "AWOS",
+        "description": "AWOS 3",
+        "frequency_mhz": 120.5
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 123.0
+      }
+    ],
+    "runways": [
+      {
+        "id": "09/27",
+        "length": 5108,
+        "width": 100,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "17/35",
+        "length": 3398,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Sky's the Limit",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 09-Jun",
+        "quote_date": "09-Jun",
+        "fuels": {
+          "100LL_FS": {
+            "price": 5.5,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 5.75,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 5.5,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-23T23:43:05Z"
+  }
+}

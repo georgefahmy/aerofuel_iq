@@ -1,0 +1,94 @@
+{
+  "_cached_at": 1787705574.1083488,
+  "icao": "0G7",
+  "data": {
+    "icao": "0G7",
+    "faa": "0G7",
+    "iata": "",
+    "name": "Finger Lakes Regional Airport",
+    "city": "Seneca Falls",
+    "state": "NY",
+    "country": "US",
+    "lat": 42.8836,
+    "lon": -76.7822,
+    "elevation_ft": 492,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "SYRACUSE APP DEP",
+        "frequency_mhz": 126.125
+      },
+      {
+        "type": "APP",
+        "description": "ROCHESTER APP",
+        "frequency_mhz": 119.55
+      },
+      {
+        "type": "AWOS",
+        "description": "AWOS 3",
+        "frequency_mhz": 120.0
+      },
+      {
+        "type": "MISC",
+        "description": "ELMIRA APP",
+        "frequency_mhz": 124.3
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
+    "runways": [
+      {
+        "id": "01/19",
+        "length": 4592,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "10/28",
+        "length": 1850,
+        "width": 60,
+        "surface": "Turf",
+        "lighted": false
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Finger Lakes Regional Airport",
+        "brand": "AVFUEL",
+        "phone": "N/A",
+        "notes": "AVFUEL \u2022 Quote: 12-Aug",
+        "quote_date": "12-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.5,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "JET_A": {
+            "price": 6.6,
+            "type": "Jet-A",
+            "service": "Self-Serve",
+            "label": "Jet-A Turbine Fuel (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.5,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-25",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T00:52:54Z"
+  }
+}

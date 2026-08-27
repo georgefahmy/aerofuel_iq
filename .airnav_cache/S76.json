@@ -1,0 +1,61 @@
+{
+  "_cached_at": 1787527592.319006,
+  "icao": "S76",
+  "data": {
+    "icao": "S76",
+    "faa": "S76",
+    "iata": "",
+    "name": "Brooks Seaplane Base",
+    "city": "Coeur D'Alene",
+    "state": "ID",
+    "country": "US",
+    "lat": 47.6721,
+    "lon": -116.786,
+    "elevation_ft": 2125,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [],
+    "runways": [
+      {
+        "id": "11/29",
+        "length": 15000,
+        "width": 2000,
+        "surface": "Water",
+        "lighted": false
+      },
+      {
+        "id": "15/33",
+        "length": 15000,
+        "width": 2000,
+        "surface": "Water",
+        "lighted": false
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Brooks Seaplane Service",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 12-Aug",
+        "quote_date": "12-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 12.0,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 12.0,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-23T23:26:32Z"
+  }
+}

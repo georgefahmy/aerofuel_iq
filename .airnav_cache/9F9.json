@@ -1,0 +1,52 @@
+{
+  "_cached_at": 1787513154.210676,
+  "icao": "9F9",
+  "data": {
+    "icao": "9F9",
+    "faa": "9F9",
+    "iata": "",
+    "name": "Sycamore Strip",
+    "city": "Fort Worth",
+    "state": "TX",
+    "country": "US",
+    "lat": 32.6285,
+    "lon": -97.3536,
+    "elevation_ft": 760,
+    "tower": true,
+    "ctaf_freq": 123.0,
+    "unicom_freq": 122.95,
+    "runways": [
+      {
+        "id": "11/29",
+        "length": 8850,
+        "surface": "Asphalt"
+      }
+    ],
+    "fbos": [
+      {
+        "name": "A & W Aircraft",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 30-Jul",
+        "quote_date": "30-Jul",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.5,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.5,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Local Fuel",
+    "frequencies": [],
+    "fetched_at": "2026-08-23T19:25:54Z"
+  }
+}

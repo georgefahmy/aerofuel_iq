@@ -1,0 +1,70 @@
+{
+  "_cached_at": 1787544381.919708,
+  "icao": "9G2",
+  "data": {
+    "icao": "9G2",
+    "faa": "9G2",
+    "iata": "",
+    "name": "Prices Airport",
+    "city": "Linden",
+    "state": "MI",
+    "country": "US",
+    "lat": 42.8076,
+    "lon": -83.7699,
+    "elevation_ft": 920,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 123.0,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "FLINT APP/DEP",
+        "frequency_mhz": 128.55
+      },
+      {
+        "type": "FSS",
+        "description": "FLINT RDO",
+        "frequency_mhz": 122.3
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 123.0
+      }
+    ],
+    "runways": [
+      {
+        "id": "09/27",
+        "length": 4000,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Linden Airport Leasing",
+        "brand": "independent",
+        "phone": "N/A",
+        "notes": "independent \u2022 Quote: 13-Aug",
+        "quote_date": "13-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.69,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.69,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-24T04:06:21Z"
+  }
+}

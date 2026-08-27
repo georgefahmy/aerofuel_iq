@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787782783.913825,
+  "_cached_at": 1787792557.1613498,
   "icao": "KHAF",
   "data": {
     "icao": "KHAF",
@@ -9,43 +9,24 @@
     "city": "Half Moon Bay",
     "state": "CA",
     "country": "US",
-    "lat": 37.5134,
-    "lon": -122.501,
+    "lat": 37.513401031499995,
+    "lon": -122.500999451,
     "elevation_ft": 66,
-    "tower": false,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
-    "frequencies": [
-      {
-        "type": "A/D",
-        "description": "NORCAL APP/DEP",
-        "frequency_mhz": 135.1
-      },
-      {
-        "type": "UNIC",
-        "description": "CTAF/UNICOM",
-        "frequency_mhz": 122.8
-      }
-    ],
     "runways": [
       {
-        "id": "12/30",
-        "length": 5000,
-        "width": 150,
-        "surface": "Asphalt",
-        "lighted": true
+        "id": "01/19",
+        "length": 3000,
+        "surface": "Asphalt"
       }
     ],
     "fbos": [
       {
-        "name": "County of San Mateo (FBO)",
-        "brand": "",
-        "phone": "N/A",
-        "notes": "Quote: 19-Aug",
-        "quote_date": "19-Aug",
+        "name": "Half Moon Bay Fuel Service",
         "fuels": {
           "100LL_SS": {
-            "price": 6.53,
+            "price": 6.89,
             "type": "100LL",
             "service": "Self-Serve",
             "label": "100LL Avgas (Self-Serve)"
@@ -53,13 +34,13 @@
         }
       }
     ],
-    "best_price": 6.53,
+    "best_price": 6.89,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-26",
-    "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T16:13:07Z"
+    "last_updated": "2026-08-22",
+    "fetched_at": "2026-08-27T01:02:37Z",
+    "source": "AirNav Live Feed"
   }
 }

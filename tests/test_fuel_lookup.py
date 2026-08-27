@@ -185,9 +185,9 @@ class TestAeroFuelCore(unittest.TestCase):
             self.assertIn(territory, states, f"Territory {territory} missing from dataset")
 
     def test_unreported_fuel_airports_handling(self):
-        """Verify unpriced airports have empty fbos, best_price None, and fuels_available empty."""
-        unpriced = [a for a in self.airports if a.get("best_price") is None]
-        self.assertGreater(len(unpriced), 3000)
+        """Verify unpriced and unfetched airports have empty fbos, best_price None, and fuels_available empty."""
+        unpriced = [a for a in self.airports if a.get("best_price") is None and not a.get("fetched_at")]
+        self.assertGreater(len(unpriced), 2000)
         for apt in unpriced[:50]:
             self.assertEqual(apt.get("fbos"), [])
             self.assertEqual(apt.get("fuels_available"), [])

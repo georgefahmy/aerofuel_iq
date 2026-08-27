@@ -1,0 +1,97 @@
+{
+  "_cached_at": 1787527408.519226,
+  "icao": "PASI",
+  "data": {
+    "icao": "PASI",
+    "faa": "SIT",
+    "iata": "SIT",
+    "name": "Sitka Rocky Gutierrez Airport",
+    "city": "Sitka",
+    "state": "AK",
+    "country": "US",
+    "lat": 57.0471,
+    "lon": -135.362,
+    "elevation_ft": 21,
+    "tower": true,
+    "ctaf_freq": 123.6,
+    "unicom_freq": 122.95,
+    "frequencies": [
+      {
+        "type": "ATIS",
+        "description": "ATIS",
+        "frequency_mhz": 135.9
+      },
+      {
+        "type": "CNTR",
+        "description": "ANCHORAGE CNTR",
+        "frequency_mhz": 126.1
+      },
+      {
+        "type": "CTAF",
+        "description": "CTAF",
+        "frequency_mhz": 123.6
+      },
+      {
+        "type": "FSS",
+        "description": "RDO",
+        "frequency_mhz": 123.6
+      },
+      {
+        "type": "MISC",
+        "description": "TWEB",
+        "frequency_mhz": 113.8
+      },
+      {
+        "type": "OPS",
+        "description": "SITKA AIR",
+        "frequency_mhz": 34.5
+      },
+      {
+        "type": "UNIC",
+        "description": "UNICOM",
+        "frequency_mhz": 122.95
+      }
+    ],
+    "runways": [
+      {
+        "id": "11/29",
+        "length": 7200,
+        "width": 150,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Aero Services",
+        "brand": "AVFUEL",
+        "phone": "N/A",
+        "notes": "AVFUEL \u2022 Quote: 23-Aug",
+        "quote_date": "23-Aug",
+        "fuels": {
+          "100LL_FS": {
+            "price": 12.9,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 11.53,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 12.9,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-23T23:23:28Z"
+  }
+}

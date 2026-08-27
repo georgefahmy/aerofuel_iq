@@ -1,0 +1,82 @@
+{
+  "_cached_at": 1787705605.654339,
+  "icao": "KCAR",
+  "data": {
+    "icao": "KCAR",
+    "faa": "CAR",
+    "iata": "CAR",
+    "name": "Caribou Municipal Airport",
+    "city": "Caribou",
+    "state": "ME",
+    "country": "US",
+    "lat": 46.8715,
+    "lon": -68.0179,
+    "elevation_ft": 626,
+    "tower": true,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "ASOS",
+        "description": "ASOS",
+        "frequency_mhz": 135.125
+      },
+      {
+        "type": "CNTR",
+        "description": "BOSTON CNTR",
+        "frequency_mhz": 124.75
+      },
+      {
+        "type": "RDO",
+        "description": "BANGOR RDO",
+        "frequency_mhz": 122.3
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
+    "runways": [
+      {
+        "id": "01/19",
+        "length": 4003,
+        "width": 100,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "11/29",
+        "length": 3016,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Caribou Municipal Airport",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 10-Jun-2025",
+        "quote_date": "10-Jun-2025",
+        "fuels": {
+          "100LL_SS": {
+            "price": 5.8,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 5.8,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-25",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T00:53:25Z"
+  }
+}

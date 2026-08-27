@@ -1,0 +1,104 @@
+{
+  "_cached_at": 1787528169.717658,
+  "icao": "KFEP",
+  "data": {
+    "icao": "KFEP",
+    "faa": "FEP",
+    "iata": "FEP",
+    "name": "Albertus Airport",
+    "city": "Freeport",
+    "state": "IL",
+    "country": "US",
+    "lat": 42.2462,
+    "lon": -89.582,
+    "elevation_ft": 859,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "ROCKFORD APP/DEP",
+        "frequency_mhz": 126.0
+      },
+      {
+        "type": "AWOS",
+        "description": "AWOS 3",
+        "frequency_mhz": 119.025
+      },
+      {
+        "type": "CLD",
+        "description": "CLNC DEL",
+        "frequency_mhz": 121.85
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
+    "runways": [
+      {
+        "id": "06/24",
+        "length": 5504,
+        "width": 100,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "18/36",
+        "length": 2404,
+        "width": 150,
+        "surface": "Grs",
+        "lighted": false
+      },
+      {
+        "id": "13/31",
+        "length": 2285,
+        "width": 150,
+        "surface": "Grs",
+        "lighted": false
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Freeport Aviation LLC",
+        "brand": "",
+        "phone": "815-232-1078",
+        "notes": "Quote: 18-Aug-2026",
+        "quote_date": "18-Aug-2026",
+        "fuels": {
+          "JET_A": {
+            "price": 6.49,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          },
+          "100LL_SS": {
+            "price": 5.99,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      },
+      {
+        "name": "Heritage Aero, Inc.",
+        "brand": "",
+        "phone": "815-395-0500",
+        "notes": "Retail FBO Fuel & Line Services",
+        "quote_date": null,
+        "fuels": {}
+      }
+    ],
+    "best_price": 5.99,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Live Feed",
+    "fetched_at": "2026-08-23T23:36:08Z"
+  }
+}

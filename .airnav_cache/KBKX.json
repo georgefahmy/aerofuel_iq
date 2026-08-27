@@ -1,0 +1,81 @@
+{
+  "_cached_at": 1787518838.307864,
+  "icao": "KBKX",
+  "data": {
+    "icao": "KBKX",
+    "faa": "BKX",
+    "iata": "BKX",
+    "name": "Brookings Regional Airport",
+    "city": "Brookings",
+    "state": "SD",
+    "country": "US",
+    "lat": 44.3048,
+    "lon": -96.8169,
+    "elevation_ft": 1648,
+    "tower": false,
+    "ctaf_freq": 122.7,
+    "unicom_freq": 123.0,
+    "runways": [
+      {
+        "id": "01/19",
+        "length": 5360,
+        "surface": "Concrete"
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Pheasant's Fury Aviation",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 07-Aug",
+        "quote_date": "07-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.55,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "100LL_FS": {
+            "price": 6.55,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 6.85,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.55,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Local Fuel",
+    "frequencies": [
+      {
+        "type": "AWOS",
+        "description": "AWOS 3",
+        "frequency_mhz": 108.8
+      },
+      {
+        "type": "RDO",
+        "description": "HURON RDO",
+        "frequency_mhz": 122.65
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 123.0
+      }
+    ],
+    "fetched_at": "2026-08-23T21:00:38Z"
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "_cached_at": 1787511512.803808,
+  "icao": "KTSP",
+  "data": {
+    "icao": "KTSP",
+    "faa": "TSP",
+    "iata": "TSP",
+    "name": "Tehachapi Municipal Airport",
+    "city": "Tehachapi",
+    "state": "CA",
+    "country": "US",
+    "lat": 35.135,
+    "lon": -118.439,
+    "elevation_ft": 4001,
+    "tower": false,
+    "ctaf_freq": 122.9,
+    "unicom_freq": 123.0,
+    "runways": [
+      {
+        "id": "14/32",
+        "length": 3780,
+        "surface": "Gravel"
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Tehachapi Municipal Airport",
+        "brand": "Titan",
+        "phone": "661-822-2200",
+        "notes": "Titan \u2022 Quote: 18-Aug-2026",
+        "quote_date": "18-Aug-2026",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.59,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "JET_A": {
+            "price": 6.22,
+            "type": "Jet-A",
+            "service": "Self-Serve",
+            "label": "Jet-A Turbine Fuel (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.59,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Live Feed",
+    "frequencies": [
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 123.0
+      }
+    ],
+    "fetched_at": "2026-08-23T18:58:31Z"
+  }
+}

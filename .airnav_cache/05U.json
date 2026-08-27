@@ -1,0 +1,45 @@
+{
+  "_cached_at": 1787504987.1480792,
+  "icao": "05U",
+  "data": {
+    "icao": "05U",
+    "faa": "05U",
+    "name": "Eureka Airport",
+    "city": "Eureka",
+    "state": "NV",
+    "distance_nm": 48.0,
+    "bearing": "NNW",
+    "fbos": [
+      {
+        "name": "Eureka Airport",
+        "brand": "AVFUEL",
+        "phone": "N/A",
+        "notes": "AVFUEL \u2022 Quote: 12-Aug",
+        "quote_date": "12-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.88,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "JET_A": {
+            "price": 7.05,
+            "type": "Jet-A",
+            "service": "Self-Serve",
+            "label": "Jet-A Turbine Fuel (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.88,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-23",
+    "fetched_at": "2026-08-23T17:09:47Z",
+    "source": "AirNav Local Fuel"
+  }
+}

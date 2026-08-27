@@ -1,0 +1,60 @@
+{
+  "_cached_at": 1787527605.126954,
+  "icao": "1S5",
+  "data": {
+    "icao": "1S5",
+    "faa": "1S5",
+    "iata": "",
+    "name": "Sunnyside Municipal Airport",
+    "city": "Sunnyside",
+    "state": "WA",
+    "country": "US",
+    "lat": 46.3271,
+    "lon": -119.97,
+    "elevation_ft": 768,
+    "tower": false,
+    "ctaf_freq": 122.9,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "CTAF",
+        "description": "CTAF",
+        "frequency_mhz": 122.9
+      }
+    ],
+    "runways": [
+      {
+        "id": "07/25",
+        "length": 3425,
+        "width": 60,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Port of Sunnyside",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 12-Aug",
+        "quote_date": "12-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.37,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.37,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-23T23:26:45Z"
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "_cached_at": 1787523140.0217412,
+  "icao": "X07",
+  "data": {
+    "icao": "X07",
+    "faa": "X07",
+    "iata": "",
+    "name": "Lake Wales Municipal Airport",
+    "city": "Lake Wales",
+    "state": "FL",
+    "country": "US",
+    "lat": 27.8938,
+    "lon": -81.6204,
+    "elevation_ft": 127,
+    "tower": false,
+    "ctaf_freq": 123.05,
+    "unicom_freq": 122.8,
+    "runways": [
+      {
+        "id": "09/27",
+        "length": 8280,
+        "surface": "Gravel"
+      }
+    ],
+    "fbos": [
+      {
+        "name": "City of Lake Wales",
+        "brand": "Titan",
+        "phone": "N/A",
+        "notes": "Titan \u2022 Quote: 05-Aug",
+        "quote_date": "05-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 5.5,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "100LL_FS": {
+            "price": 6.4,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 5.0,
+            "type": "Jet-A",
+            "service": "Self-Serve",
+            "label": "Jet-A Turbine Fuel (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 5.5,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Local Fuel",
+    "frequencies": [],
+    "fetched_at": "2026-08-23T22:12:20Z"
+  }
+}

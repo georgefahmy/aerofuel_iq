@@ -1,0 +1,70 @@
+{
+  "_cached_at": 1787544396.169929,
+  "icao": "8G1",
+  "data": {
+    "icao": "8G1",
+    "faa": "8G1",
+    "iata": "",
+    "name": "Willard Municipal Airport",
+    "city": "Willard",
+    "state": "OH",
+    "country": "US",
+    "lat": 41.0387,
+    "lon": -82.7246,
+    "elevation_ft": 967,
+    "tower": false,
+    "ctaf_freq": 122.9,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "MANSFIELD APP/DEP",
+        "frequency_mhz": 124.2
+      },
+      {
+        "type": "CTAF",
+        "description": "CTAF",
+        "frequency_mhz": 122.9
+      },
+      {
+        "type": "RDO",
+        "description": "CLEVELAND RDO",
+        "frequency_mhz": 122.6
+      }
+    ],
+    "runways": [
+      {
+        "id": "10/28",
+        "length": 4028,
+        "width": 65,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Willard Aviation",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 29-Jun",
+        "quote_date": "29-Jun",
+        "fuels": {
+          "100LL_SS": {
+            "price": 7.2,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 7.2,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-24T04:06:36Z"
+  }
+}

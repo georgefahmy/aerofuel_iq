@@ -1,0 +1,60 @@
+{
+  "_cached_at": 1787529115.0142999,
+  "icao": "5K2",
+  "data": {
+    "icao": "5K2",
+    "faa": "5K2",
+    "iata": "",
+    "name": "Tribune Municipal Airport",
+    "city": "Tribune",
+    "state": "KS",
+    "country": "US",
+    "lat": 38.4509,
+    "lon": -101.7501,
+    "elevation_ft": 3620,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
+    "runways": [
+      {
+        "id": "17/35",
+        "length": 5007,
+        "width": 60,
+        "surface": "Concrete",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Tribune Municipal Airport",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 25-Jul",
+        "quote_date": "25-Jul",
+        "fuels": {
+          "100LL_FS": {
+            "price": 6.5,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.5,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-23T23:51:54Z"
+  }
+}

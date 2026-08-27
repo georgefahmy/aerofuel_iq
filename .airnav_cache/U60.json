@@ -1,0 +1,45 @@
+{
+  "_cached_at": 1787705725.767414,
+  "icao": "U60",
+  "data": {
+    "icao": "U60",
+    "faa": "U60",
+    "iata": "",
+    "name": "Big Creek Airport",
+    "city": "Big Creek",
+    "state": "ID",
+    "country": "US",
+    "lat": 45.1332,
+    "lon": -115.322,
+    "elevation_ft": 5743,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [],
+    "runways": [
+      {
+        "id": "01/19",
+        "length": 3550,
+        "width": 110,
+        "surface": "Turf",
+        "lighted": false
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Big Creek Lodge",
+        "brand": "Titan",
+        "phone": "208-362-6946",
+        "notes": "Titan",
+        "quote_date": null,
+        "fuels": {}
+      }
+    ],
+    "best_price": null,
+    "primary_fuel": "None",
+    "fuels_available": [],
+    "last_updated": "2026-08-25",
+    "source": "AirNav Live Feed",
+    "fetched_at": "2026-08-26T00:55:24Z"
+  }
+}

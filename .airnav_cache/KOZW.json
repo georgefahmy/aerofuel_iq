@@ -1,0 +1,96 @@
+{
+  "_cached_at": 1787544381.9195142,
+  "icao": "KOZW",
+  "data": {
+    "icao": "KOZW",
+    "faa": "OZW",
+    "iata": "",
+    "name": "Livingston County Spencer J. Hardy Airport",
+    "city": "Howell",
+    "state": "MI",
+    "country": "US",
+    "lat": 42.6292,
+    "lon": -83.9821,
+    "elevation_ft": 962,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 123.0,
+    "frequencies": [
+      {
+        "type": "APP",
+        "description": "DETROIT APP",
+        "frequency_mhz": 127.5
+      },
+      {
+        "type": "AWOS",
+        "description": "AWOS 3",
+        "frequency_mhz": 118.875
+      },
+      {
+        "type": "DEP",
+        "description": "DETROIT DEP",
+        "frequency_mhz": 127.5
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 123.0
+      }
+    ],
+    "runways": [
+      {
+        "id": "13/31",
+        "length": 5002,
+        "width": 100,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Livingston County Airport",
+        "brand": "Avfuel",
+        "phone": "517-546-6675",
+        "notes": "Avfuel \u2022 Quote: 12-Aug-2026",
+        "quote_date": "12-Aug-2026",
+        "fuels": {
+          "100LL_FS": {
+            "price": 7.25,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 6.0,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          },
+          "100LL_SS": {
+            "price": 6.95,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      },
+      {
+        "name": "Crosswinds Aviation",
+        "brand": "",
+        "phone": "517-552-1101",
+        "notes": "Retail FBO Fuel & Line Services",
+        "quote_date": null,
+        "fuels": {}
+      }
+    ],
+    "best_price": 6.95,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Live Feed",
+    "fetched_at": "2026-08-24T04:06:18Z"
+  }
+}

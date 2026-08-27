@@ -221,6 +221,7 @@ def load_all_airnav_cache(cache_dir=None):
     for fname in os.listdir(cache_dir):
         if not fname.endswith(".json"):
             continue
+        ident_from_filename = fname[:-5].upper().strip()
         fpath = os.path.join(cache_dir, fname)
         try:
             with open(fpath, "r", encoding="utf-8") as f:
@@ -233,16 +234,16 @@ def load_all_airnav_cache(cache_dir=None):
             faa = (data.get("faa") or "").upper().strip()
             iata = (data.get("iata") or "").upper().strip()
 
-            if icao:
-                cache_map[icao] = data
-            if faa and faa not in cache_map:
-                cache_map[faa] = data
-            if iata and iata not in cache_map:
-                cache_map[iata] = data
-            if icao.startswith("K") and len(icao) == 4:
-                short = icao[1:]
-                if short not in cache_map:
-                    cache_map[short] = data
+            keys = set(filter(None, [ident_from_filename, icao, faa, iata]))
+            for k in list(keys):
+                if k.startswith("K") and len(k) == 4:
+                    keys.add(k[1:])
+                elif len(k) == 3:
+                    keys.add("K" + k)
+
+            for k in keys:
+                if k not in cache_map:
+                    cache_map[k] = data
         except Exception:
             continue
 
@@ -390,7 +391,7 @@ def build_database():
     # Save compact lightweight airports_summary.json for 1.2MB ultra-fast initial catalog load
     summary_path = os.path.join(DATA_DIR, "airports_summary.json")
     summary_payload = {
-        "version": "2.5.24",
+        "version": "2.5.25",
         "last_synced": now_iso,
         "last_synced_human": now_human,
         "total_airports": len(summary_airports),

@@ -1,0 +1,75 @@
+{
+  "_cached_at": 1787513154.209495,
+  "icao": "KXBP",
+  "data": {
+    "icao": "KXBP",
+    "faa": "XBP",
+    "iata": "",
+    "name": "Bridgeport Municipal Airport",
+    "city": "Bridgeport",
+    "state": "TX",
+    "country": "US",
+    "lat": 33.1753,
+    "lon": -97.8284,
+    "elevation_ft": 852,
+    "tower": false,
+    "ctaf_freq": 123.05,
+    "unicom_freq": 123.0,
+    "runways": [
+      {
+        "id": "15/33",
+        "length": 4720,
+        "surface": "Turf"
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Bridgeport Municipal Airport",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 20-Aug",
+        "quote_date": "20-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 5.79,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "JET_A": {
+            "price": 5.59,
+            "type": "Jet-A",
+            "service": "Self-Serve",
+            "label": "Jet-A Turbine Fuel (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 5.79,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Local Fuel",
+    "frequencies": [
+      {
+        "type": "AWOS",
+        "description": "AWOS 3",
+        "frequency_mhz": 119.225
+      },
+      {
+        "type": "CNTR",
+        "description": "FORT WORTH CNTR",
+        "frequency_mhz": 127.0
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 123.0
+      }
+    ],
+    "fetched_at": "2026-08-23T19:25:54Z"
+  }
+}

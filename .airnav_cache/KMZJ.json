@@ -1,0 +1,70 @@
+{
+  "_cached_at": 1787518884.757783,
+  "icao": "KMZJ",
+  "data": {
+    "icao": "KMZJ",
+    "faa": "MZJ",
+    "iata": "MZJ",
+    "name": "Pinal Airpark",
+    "city": "Marana",
+    "state": "AZ",
+    "country": "US",
+    "lat": 32.5106,
+    "lon": -111.328,
+    "elevation_ft": 1893,
+    "tower": false,
+    "ctaf_freq": 122.975,
+    "unicom_freq": 123.05,
+    "runways": [
+      {
+        "id": "04/22",
+        "length": 3420,
+        "surface": "Turf"
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Ascent Aviation Services",
+        "brand": "independent",
+        "phone": "N/A",
+        "notes": "independent \u2022 Quote: 11-Aug",
+        "quote_date": "11-Aug",
+        "fuels": {
+          "100LL_FS": {
+            "price": 7.0,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 7.5,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 7.0,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Local Fuel",
+    "frequencies": [
+      {
+        "type": "OPS",
+        "description": "GUARD OPS",
+        "frequency_mhz": 41.5
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 123.05
+      }
+    ],
+    "fetched_at": "2026-08-23T21:01:24Z"
+  }
+}

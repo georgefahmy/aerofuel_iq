@@ -1,0 +1,77 @@
+{
+  "_cached_at": 1787527427.5382268,
+  "icao": "PABV",
+  "data": {
+    "icao": "PABV",
+    "faa": "BCV",
+    "iata": "",
+    "name": "Birchwood Airport",
+    "city": "Birchwood",
+    "state": "AK",
+    "country": "US",
+    "lat": 61.4165,
+    "lon": -149.507,
+    "elevation_ft": 83,
+    "tower": true,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 123.0,
+    "frequencies": [
+      {
+        "type": "AWOS",
+        "description": "AWOS 3",
+        "frequency_mhz": 135.55
+      },
+      {
+        "type": "CNTR",
+        "description": "ANCHORAGE CNTR",
+        "frequency_mhz": 132.3
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 123.0
+      }
+    ],
+    "runways": [
+      {
+        "id": "02L/20R",
+        "length": 4012,
+        "width": 100,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "02R/20L",
+        "length": 1802,
+        "width": 50,
+        "surface": "Grv",
+        "lighted": false
+      }
+    ],
+    "fbos": [
+      {
+        "name": "C2 Aviation",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 14-May",
+        "quote_date": "14-May",
+        "fuels": {
+          "100LL_SS": {
+            "price": 7.49,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 7.49,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-23T23:23:47Z"
+  }
+}

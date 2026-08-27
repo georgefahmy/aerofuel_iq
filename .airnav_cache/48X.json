@@ -1,0 +1,52 @@
+{
+  "_cached_at": 1787523222.9778528,
+  "icao": "48X",
+  "data": {
+    "icao": "48X",
+    "faa": "48X",
+    "iata": "",
+    "name": "Airport Manatee Airport",
+    "city": "Palmetto",
+    "state": "FL",
+    "country": "US",
+    "lat": 27.6425,
+    "lon": -82.5209,
+    "elevation_ft": 27,
+    "tower": false,
+    "ctaf_freq": 122.7,
+    "unicom_freq": 122.8,
+    "runways": [
+      {
+        "id": "07/25",
+        "length": 8840,
+        "surface": "Asphalt/Paved"
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Airport Manatee",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 06-Aug",
+        "quote_date": "06-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.36,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.36,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Local Fuel",
+    "frequencies": [],
+    "fetched_at": "2026-08-23T22:13:42Z"
+  }
+}

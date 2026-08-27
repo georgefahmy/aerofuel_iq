@@ -1,0 +1,82 @@
+{
+  "_cached_at": 1787531184.319328,
+  "icao": "PAWG",
+  "data": {
+    "icao": "PAWG",
+    "faa": "WRG",
+    "iata": "WRG",
+    "name": "Wrangell Airport",
+    "city": "Wrangell",
+    "state": "AK",
+    "country": "US",
+    "lat": 56.4843,
+    "lon": -132.37,
+    "elevation_ft": 49,
+    "tower": true,
+    "ctaf_freq": 122.6,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "AWOS",
+        "description": "AWOS 3",
+        "frequency_mhz": 128.5
+      },
+      {
+        "type": "CNTR",
+        "description": "ANCHORAGE CNTR",
+        "frequency_mhz": 118.0
+      },
+      {
+        "type": "CTAF",
+        "description": "CTAF",
+        "frequency_mhz": 122.6
+      },
+      {
+        "type": "FSS",
+        "description": "SITKA RDO",
+        "frequency_mhz": 122.45
+      }
+    ],
+    "runways": [
+      {
+        "id": "10/28",
+        "length": 6000,
+        "width": 150,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Petro Marine Services",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 16-Jun",
+        "quote_date": "16-Jun",
+        "fuels": {
+          "100LL_FS": {
+            "price": 10.43,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 10.25,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 10.43,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-24T00:26:24Z"
+  }
+}

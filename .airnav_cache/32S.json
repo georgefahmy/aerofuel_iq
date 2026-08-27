@@ -1,0 +1,65 @@
+{
+  "_cached_at": 1787544553.60559,
+  "icao": "32S",
+  "data": {
+    "icao": "32S",
+    "faa": "32S",
+    "iata": "",
+    "name": "Stevensville Airport",
+    "city": "Stevensville",
+    "state": "MT",
+    "country": "US",
+    "lat": 46.5251,
+    "lon": -114.053,
+    "elevation_ft": 3610,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "SPOKANE APP/DEP",
+        "frequency_mhz": 124.9
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
+    "runways": [
+      {
+        "id": "12/30",
+        "length": 3809,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Stevensville Airport",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 01-Jul",
+        "quote_date": "01-Jul",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.3,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.3,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-24T04:09:13Z"
+  }
+}

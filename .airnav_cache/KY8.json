@@ -1,0 +1,61 @@
+{
+  "_cached_at": 1787718671.846991,
+  "icao": "KY8",
+  "data": {
+    "icao": "KY8",
+    "faa": "KY8",
+    "iata": "",
+    "name": "Hancock County-Ron Lewis Field",
+    "city": "Lewisport",
+    "state": "KY",
+    "country": "US",
+    "lat": 37.9532,
+    "lon": -86.8572,
+    "elevation_ft": 412,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [],
+    "runways": [
+      {
+        "id": "05/23",
+        "length": 5002,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": false
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Hancock County Airport",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 30-Jun",
+        "quote_date": "30-Jun",
+        "fuels": {
+          "100LL_SS": {
+            "price": 7.0,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "JET_A": {
+            "price": 6.05,
+            "type": "Jet-A",
+            "service": "Self-Serve",
+            "label": "Jet-A Turbine Fuel (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 7.0,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-25",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T04:31:11Z"
+  }
+}

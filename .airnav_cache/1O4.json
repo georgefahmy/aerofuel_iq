@@ -1,0 +1,67 @@
+{
+  "_cached_at": 1787705679.1858912,
+  "icao": "1O4",
+  "data": {
+    "icao": "1O4",
+    "faa": "1O4",
+    "iata": "",
+    "name": "Thomas Municipal Airport",
+    "city": "Thomas",
+    "state": "OK",
+    "country": "US",
+    "lat": 35.7335,
+    "lon": -98.7306,
+    "elevation_ft": 1731,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.9,
+    "frequencies": [
+      {
+        "type": "UNIC",
+        "description": "CTAF",
+        "frequency_mhz": 122.9
+      }
+    ],
+    "runways": [
+      {
+        "id": "17/35",
+        "length": 3771,
+        "width": 60,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Thomas Municipal Airport",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 17-Jun",
+        "quote_date": "17-Jun",
+        "fuels": {
+          "100LL_SS": {
+            "price": 4.8,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "JET_A": {
+            "price": 4.79,
+            "type": "Jet-A",
+            "service": "Self-Serve",
+            "label": "Jet-A Turbine Fuel (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 4.8,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-25",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T00:54:39Z"
+  }
+}

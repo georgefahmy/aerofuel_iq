@@ -1,0 +1,101 @@
+{
+  "_cached_at": 1787517326.7841642,
+  "icao": "KWRL",
+  "data": {
+    "icao": "KWRL",
+    "faa": "WRL",
+    "iata": "WRL",
+    "name": "Worland Municipal Airport",
+    "city": "Worland",
+    "state": "WY",
+    "country": "US",
+    "lat": 43.9657,
+    "lon": -107.951,
+    "elevation_ft": 4227,
+    "tower": true,
+    "ctaf_freq": 119.0,
+    "unicom_freq": 123.05,
+    "runways": [
+      {
+        "id": "05/23",
+        "length": 8040,
+        "surface": "Asphalt/Paved"
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Hellyer Aviation",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 07-Aug",
+        "quote_date": "07-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.43,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "JET_A": {
+            "price": 6.25,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
+      },
+      {
+        "name": "Sky Aviation",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 01-Aug-2025",
+        "quote_date": "01-Aug-2025",
+        "fuels": {
+          "100LL_SS": {
+            "price": 5.45,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "JET_A": {
+            "price": 4.95,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 5.45,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Local Fuel",
+    "frequencies": [
+      {
+        "type": "ASOS",
+        "description": "ASOS",
+        "frequency_mhz": 135.475
+      },
+      {
+        "type": "CNTR",
+        "description": "SALT LAKE CITY CNTR",
+        "frequency_mhz": 133.25
+      },
+      {
+        "type": "RDO",
+        "description": "CASPER RDO",
+        "frequency_mhz": 122.4
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 123.05
+      }
+    ],
+    "fetched_at": "2026-08-23T20:35:26Z"
+  }
+}

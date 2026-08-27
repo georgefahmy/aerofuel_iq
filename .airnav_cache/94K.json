@@ -1,0 +1,65 @@
+{
+  "_cached_at": 1787718366.0329459,
+  "icao": "94K",
+  "data": {
+    "icao": "94K",
+    "faa": "94K",
+    "iata": "",
+    "name": "Cassville Municipal Airport",
+    "city": "Cassville",
+    "state": "MO",
+    "country": "US",
+    "lat": 36.6974,
+    "lon": -93.9005,
+    "elevation_ft": 1482,
+    "tower": false,
+    "ctaf_freq": 123.0,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "SPRINGFIELD APP/DEP",
+        "frequency_mhz": 124.95
+      },
+      {
+        "type": "CTAF",
+        "description": "CTAF",
+        "frequency_mhz": 123.0
+      }
+    ],
+    "runways": [
+      {
+        "id": "09/27",
+        "length": 3599,
+        "width": 60,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "City of Cassville",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 19-Apr",
+        "quote_date": "19-Apr",
+        "fuels": {
+          "100LL_SS": {
+            "price": 5.31,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 5.31,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-25",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T04:26:06Z"
+  }
+}

@@ -1,53 +1,14 @@
 {
-  "_cached_at": 1787782790.442631,
+  "_cached_at": 1787792556.609535,
   "icao": "KCVH",
   "data": {
     "icao": "KCVH",
     "faa": "CVH",
-    "iata": "HLI",
     "name": "Hollister Municipal Airport",
     "city": "Hollister",
     "state": "CA",
-    "country": "US",
-    "lat": 36.8933,
+    "lat": 36.89,
     "lon": -121.41,
-    "elevation_ft": 230,
-    "tower": false,
-    "ctaf_freq": 123.0,
-    "unicom_freq": 122.8,
-    "frequencies": [
-      {
-        "type": "APPR & DEP",
-        "description": "APPR & DEP",
-        "frequency_mhz": 124.525
-      },
-      {
-        "type": "AWOS",
-        "description": "AWOS",
-        "frequency_mhz": 120.425
-      },
-      {
-        "type": "CTAF",
-        "description": "CTAF",
-        "frequency_mhz": 123.0
-      }
-    ],
-    "runways": [
-      {
-        "id": "13/31",
-        "length": 6350,
-        "width": 100,
-        "surface": "Asphalt",
-        "lighted": true
-      },
-      {
-        "id": "06/24",
-        "length": 3149,
-        "width": 100,
-        "surface": "Asphalt",
-        "lighted": true
-      }
-    ],
     "fbos": [
       {
         "name": "Hollister Jet Center, Inc",
@@ -78,13 +39,13 @@
       }
     ],
     "best_price": 7.02,
-    "primary_fuel": "100LL",
     "fuels_available": [
       "100LL",
       "Jet-A"
     ],
+    "primary_fuel": "100LL",
     "last_updated": "2026-08-26",
-    "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T22:19:50Z"
+    "fetched_at": "2026-08-27T01:02:36Z",
+    "source": "AirNav Local Fuel"
   }
 }

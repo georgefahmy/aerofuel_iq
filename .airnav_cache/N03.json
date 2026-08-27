@@ -1,0 +1,97 @@
+{
+  "_cached_at": 1787705574.108552,
+  "icao": "N03",
+  "data": {
+    "icao": "N03",
+    "faa": "N03",
+    "iata": "CTX",
+    "name": "Cortland County Chase Field",
+    "city": "Cortland",
+    "state": "NY",
+    "country": "US",
+    "lat": 42.5926,
+    "lon": -76.2149,
+    "elevation_ft": 1198,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "SYRACUSE APP",
+        "frequency_mhz": 126.125
+      },
+      {
+        "type": "APP",
+        "description": "BINGHAMTON APP",
+        "frequency_mhz": 118.6
+      },
+      {
+        "type": "ARR",
+        "description": "ELMIRA APP",
+        "frequency_mhz": 124.3
+      },
+      {
+        "type": "AWOS",
+        "description": "AWOS 3",
+        "frequency_mhz": 132.225
+      },
+      {
+        "type": "DEP",
+        "description": "SYRACUSE DEP",
+        "frequency_mhz": 126.125
+      },
+      {
+        "type": "RDO",
+        "description": "BUFFALO RDO",
+        "frequency_mhz": 117.8
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
+    "runways": [
+      {
+        "id": "06/24",
+        "length": 3401,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Cortland County Airport-Chase Field",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 10-Aug",
+        "quote_date": "10-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.55,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "JET_A": {
+            "price": 6.25,
+            "type": "Jet-A",
+            "service": "Self-Serve",
+            "label": "Jet-A Turbine Fuel (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.55,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-25",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-26T00:52:54Z"
+  }
+}

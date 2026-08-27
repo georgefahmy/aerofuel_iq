@@ -1,0 +1,85 @@
+{
+  "_cached_at": 1787518864.935804,
+  "icao": "KDAG",
+  "data": {
+    "icao": "KDAG",
+    "faa": "DAG",
+    "iata": "DAG",
+    "name": "Barstow Daggett Airport",
+    "city": "Daggett",
+    "state": "CA",
+    "country": "US",
+    "lat": 34.8537,
+    "lon": -116.787,
+    "elevation_ft": 1930,
+    "tower": true,
+    "ctaf_freq": 119.0,
+    "unicom_freq": 123.0,
+    "runways": [
+      {
+        "id": "11/29",
+        "length": 4760,
+        "surface": "Concrete"
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Daggett Aviation Inc",
+        "brand": "Titan",
+        "phone": "N/A",
+        "notes": "Titan \u2022 Quote: 12-Aug",
+        "quote_date": "12-Aug",
+        "fuels": {
+          "100LL_FS": {
+            "price": 8.25,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 8.0,
+            "type": "Jet-A",
+            "service": "Self-Serve",
+            "label": "Jet-A Turbine Fuel (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 8.25,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Local Fuel",
+    "frequencies": [
+      {
+        "type": "ASOS",
+        "description": "ASOS",
+        "frequency_mhz": 132.175
+      },
+      {
+        "type": "CNTR",
+        "description": "LOS ANGELES CNTR",
+        "frequency_mhz": 132.5
+      },
+      {
+        "type": "MISC",
+        "description": "HAWK 86",
+        "frequency_mhz": 46.7
+      },
+      {
+        "type": "RDO",
+        "description": "RIVERSIDE RDO",
+        "frequency_mhz": 122.2
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 123.0
+      }
+    ],
+    "fetched_at": "2026-08-23T21:01:04Z"
+  }
+}

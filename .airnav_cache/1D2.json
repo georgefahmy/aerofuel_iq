@@ -1,0 +1,54 @@
+{
+  "_cached_at": 1787544388.037534,
+  "icao": "1D2",
+  "data": {
+    "icao": "1D2",
+    "faa": "1D2",
+    "iata": "",
+    "name": "Canton-Plymouth-Mettetal Airport",
+    "city": "Plymouth",
+    "state": "MI",
+    "country": "US",
+    "lat": 42.3482,
+    "lon": -83.4563,
+    "elevation_ft": 696,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [],
+    "runways": [
+      {
+        "id": "18/36",
+        "length": 2302,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "MDOT - Office of Aeronautics",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 20-Aug",
+        "quote_date": "20-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.3,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.3,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-24T04:06:28Z"
+  }
+}

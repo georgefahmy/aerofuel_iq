@@ -1,0 +1,45 @@
+{
+  "_cached_at": 1787525695.964869,
+  "icao": "T57",
+  "data": {
+    "icao": "T57",
+    "faa": "T57",
+    "name": "Garland/",
+    "city": "DFW Heloplex Garland",
+    "state": "TX",
+    "distance_nm": 13.0,
+    "bearing": "WSW",
+    "fbos": [
+      {
+        "name": "Sky Helicopters",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 13-Aug",
+        "quote_date": "13-Aug",
+        "fuels": {
+          "100LL_FS": {
+            "price": 6.39,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 6.29,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.39,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-23",
+    "fetched_at": "2026-08-23T22:54:55Z",
+    "source": "AirNav Local Fuel"
+  }
+}

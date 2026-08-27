@@ -1,0 +1,101 @@
+{
+  "_cached_at": 1787513154.211473,
+  "icao": "KFWS",
+  "data": {
+    "icao": "KFWS",
+    "faa": "FWS",
+    "iata": "",
+    "name": "Fort Worth Spinks Airport",
+    "city": "Fort Worth",
+    "state": "TX",
+    "country": "US",
+    "lat": 32.5652,
+    "lon": -97.3081,
+    "elevation_ft": 700,
+    "tower": true,
+    "ctaf_freq": 120.5,
+    "unicom_freq": 122.95,
+    "runways": [
+      {
+        "id": "02/20",
+        "length": 5270,
+        "surface": "Turf"
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Vesper Aviation",
+        "brand": "Titan",
+        "phone": "N/A",
+        "notes": "Titan \u2022 Quote: 20-Aug",
+        "quote_date": "20-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.49,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "100LL_FS": {
+            "price": 7.89,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 7.89,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.49,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Local Fuel",
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "REGIONAL APP/DEP",
+        "frequency_mhz": 135.975
+      },
+      {
+        "type": "AWOS",
+        "description": "AWOS 3",
+        "frequency_mhz": 120.025
+      },
+      {
+        "type": "CTAF",
+        "description": "CTAF",
+        "frequency_mhz": 124.625
+      },
+      {
+        "type": "FSS",
+        "description": "FORT WORTH RDO",
+        "frequency_mhz": 121.725
+      },
+      {
+        "type": "GND",
+        "description": "GND",
+        "frequency_mhz": 119.475
+      },
+      {
+        "type": "TWR",
+        "description": "TWR",
+        "frequency_mhz": 124.625
+      },
+      {
+        "type": "UNIC",
+        "description": "UNICOM",
+        "frequency_mhz": 122.7
+      }
+    ],
+    "fetched_at": "2026-08-23T19:25:54Z"
+  }
+}

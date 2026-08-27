@@ -1,46 +1,14 @@
 {
-  "_cached_at": 1787782790.443029,
+  "_cached_at": 1787792556.609191,
   "icao": "E16",
   "data": {
     "icao": "E16",
     "faa": "E16",
-    "iata": "",
     "name": "San Martin Airport",
     "city": "San Martin",
     "state": "CA",
-    "country": "US",
-    "lat": 37.0816,
-    "lon": -121.597,
-    "elevation_ft": 281,
-    "tower": false,
-    "ctaf_freq": 122.8,
-    "unicom_freq": 122.7,
-    "frequencies": [
-      {
-        "type": "A/D",
-        "description": "NORCAL APP/DEP",
-        "frequency_mhz": 120.1
-      },
-      {
-        "type": "AWOS",
-        "description": "AWOS",
-        "frequency_mhz": 118.35
-      },
-      {
-        "type": "UNIC",
-        "description": "CTAF/UNICOM",
-        "frequency_mhz": 122.7
-      }
-    ],
-    "runways": [
-      {
-        "id": "14/32",
-        "length": 3095,
-        "width": 75,
-        "surface": "Asphalt",
-        "lighted": true
-      }
-    ],
+    "lat": 37.08,
+    "lon": -121.59,
     "fbos": [
       {
         "name": "San Martin Aviation Corp",
@@ -71,13 +39,13 @@
       }
     ],
     "best_price": 8.39,
-    "primary_fuel": "94UL",
     "fuels_available": [
       "94UL",
       "Jet-A"
     ],
+    "primary_fuel": "94UL",
     "last_updated": "2026-08-26",
-    "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T22:19:50Z"
+    "fetched_at": "2026-08-27T01:02:36Z",
+    "source": "AirNav Local Fuel"
   }
 }

@@ -1,0 +1,60 @@
+{
+  "_cached_at": 1787544331.8315039,
+  "icao": "X05",
+  "data": {
+    "icao": "X05",
+    "faa": "X05",
+    "iata": "",
+    "name": "Pilot Country Airport",
+    "city": "Brooksville",
+    "state": "FL",
+    "country": "US",
+    "lat": 28.3303,
+    "lon": -82.4965,
+    "elevation_ft": 80,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
+    "runways": [
+      {
+        "id": "18/36",
+        "length": 3700,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Pilot Country Airport X05, LLC",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 20-Aug",
+        "quote_date": "20-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 7.0,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 7.0,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-24T04:05:31Z"
+  }
+}

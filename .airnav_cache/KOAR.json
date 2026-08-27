@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787782776.346727,
+  "_cached_at": 1787792556.7387462,
   "icao": "KOAR",
   "data": {
     "icao": "KOAR",
@@ -9,31 +9,16 @@
     "city": "Marina",
     "state": "CA",
     "country": "US",
-    "lat": 36.6819,
-    "lon": -121.762,
+    "lat": 36.68190002,
+    "lon": -121.762001,
     "elevation_ft": 137,
-    "tower": false,
     "ctaf_freq": 122.8,
-    "unicom_freq": 122.7,
-    "frequencies": [
-      {
-        "type": "A/D",
-        "description": "NORCAL APP/DEP",
-        "frequency_mhz": 127.15
-      },
-      {
-        "type": "UNIC",
-        "description": "CTAF/UNICOM",
-        "frequency_mhz": 122.7
-      }
-    ],
+    "unicom_freq": 122.8,
     "runways": [
       {
-        "id": "11/29",
-        "length": 3483,
-        "width": 75,
-        "surface": "Asphalt",
-        "lighted": true
+        "id": "01/19",
+        "length": 3000,
+        "surface": "Asphalt"
       }
     ],
     "fbos": [
@@ -66,7 +51,7 @@
       "Jet-A"
     ],
     "last_updated": "2026-08-26",
-    "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T22:19:36Z"
+    "fetched_at": "2026-08-27T01:02:36Z",
+    "source": "AirNav Local Fuel"
   }
 }

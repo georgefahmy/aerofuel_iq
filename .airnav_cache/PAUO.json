@@ -1,0 +1,54 @@
+{
+  "_cached_at": 1787527427.538346,
+  "icao": "PAUO",
+  "data": {
+    "icao": "PAUO",
+    "faa": "UUO",
+    "iata": "WOW",
+    "name": "Willow Airport",
+    "city": "Willow",
+    "state": "AK",
+    "country": "US",
+    "lat": 61.7542,
+    "lon": -150.052,
+    "elevation_ft": 221,
+    "tower": false,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "frequencies": [],
+    "runways": [
+      {
+        "id": "13/31",
+        "length": 4400,
+        "width": 75,
+        "surface": "Gravel-G",
+        "lighted": false
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Crowley",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 15-Jul",
+        "quote_date": "15-Jul",
+        "fuels": {
+          "100LL_SS": {
+            "price": 8.03,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 8.03,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-23",
+    "source": "AirNav Local Fuel",
+    "fetched_at": "2026-08-23T23:23:47Z"
+  }
+}
