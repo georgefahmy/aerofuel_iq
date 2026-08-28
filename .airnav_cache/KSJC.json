@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787796205.4576058,
+  "_cached_at": 1787849359.590026,
   "icao": "KSJC",
   "data": {
     "icao": "KSJC",
@@ -9,25 +9,89 @@
     "city": "San Jose",
     "state": "CA",
     "country": "US",
-    "lat": 37.362452,
-    "lon": -121.929188,
+    "lat": 37.3625,
+    "lon": -121.9292,
     "elevation_ft": 62,
-    "ctaf_freq": 122.8,
-    "unicom_freq": 122.8,
+    "tower": true,
+    "tower_freq": 124.0,
+    "ctaf_freq": 124.0,
+    "unicom_freq": 124.0,
+    "weather_freq": 126.95,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 33.82,
+    "approach_desc": "NORCAL APP",
+    "departure_freq": 121.3,
+    "departure_desc": "NORCAL DEP",
+    "ground_freq": 121.7,
+    "ground_desc": "GND",
+    "clearance_freq": 118.0,
+    "clearance_desc": "CLNC DEL",
+    "frequencies": [
+      {
+        "type": "APP",
+        "description": "NORCAL APP",
+        "frequency_mhz": 33.82
+      },
+      {
+        "type": "APP",
+        "description": "NORCAL APP",
+        "frequency_mhz": 120.1
+      },
+      {
+        "type": "ATIS",
+        "description": "ATIS",
+        "frequency_mhz": 126.95
+      },
+      {
+        "type": "CLD",
+        "description": "CLNC DEL",
+        "frequency_mhz": 118.0
+      },
+      {
+        "type": "CTAF",
+        "description": "CTAF",
+        "frequency_mhz": 124.0
+      },
+      {
+        "type": "DEP",
+        "description": "NORCAL DEP",
+        "frequency_mhz": 121.3
+      },
+      {
+        "type": "GND",
+        "description": "GND",
+        "frequency_mhz": 121.7
+      },
+      {
+        "type": "TWR",
+        "description": "TWR",
+        "frequency_mhz": 124.0
+      }
+    ],
     "runways": [
       {
-        "id": "01/19",
-        "length": 3000,
-        "surface": "Asphalt"
+        "id": "12L/30R",
+        "length": 11000,
+        "width": 150,
+        "surface": "Con",
+        "lighted": true
+      },
+      {
+        "id": "12R/30L",
+        "length": 11000,
+        "width": 150,
+        "surface": "Con",
+        "lighted": true
       }
     ],
     "fbos": [
       {
-        "name": "Atlantic",
+        "name": "Atlantic Aviation",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 22-Aug",
-        "quote_date": "22-Aug",
+        "notes": "independent \u2022 Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 12.56,
@@ -36,7 +100,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 11.91,
+            "price": 12.06,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -47,8 +111,8 @@
         "name": "Signature Aviation",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 21-Aug",
-        "quote_date": "21-Aug",
+        "notes": "independent \u2022 Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 13.75,
@@ -57,7 +121,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 11.37,
+            "price": 11.5,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -78,8 +142,10 @@
       "Jet-A",
       "SAF"
     ],
-    "last_updated": "2026-08-26",
-    "fetched_at": "2026-08-27T02:03:25Z",
-    "source": "AirNav Local Fuel"
+    "last_updated": "2026-08-27",
+    "source": "AirNav Local Fuel",
+    "raw_ident": "KSJC",
+    "airport_ref": "3883",
+    "fetched_at": "2026-08-27T16:49:18Z"
   }
 }

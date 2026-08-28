@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787788748.737311,
+  "_cached_at": 1787864665.556426,
   "icao": "S21",
   "data": {
     "icao": "S21",
@@ -13,8 +13,20 @@
     "lon": -121.453,
     "elevation_ft": 4164,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "CNTR",
@@ -71,8 +83,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:59:08Z"
+    "raw_ident": "KS21",
+    "airport_ref": "20994",
+    "fetched_at": "2026-08-27T21:04:25Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787782783.91452,
+  "_cached_at": 1787849359.58984,
   "icao": "KOAK",
   "data": {
     "icao": "KOAK",
@@ -13,8 +13,20 @@
     "lon": -122.2212,
     "elevation_ft": 9,
     "tower": true,
-    "ctaf_freq": 122.8,
+    "tower_freq": 118.3,
+    "ctaf_freq": 122.95,
     "unicom_freq": 122.95,
+    "weather_freq": 133.775,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 31.76,
+    "approach_desc": "NORCAL APP",
+    "departure_freq": 120.9,
+    "departure_desc": "NORCAL DEP",
+    "ground_freq": 121.75,
+    "ground_desc": "GND",
+    "clearance_freq": 121.1,
+    "clearance_desc": "CLNC DEL",
     "frequencies": [
       {
         "type": "APP",
@@ -118,8 +130,8 @@
         "name": "Signature Aviation",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 26-Aug",
-        "quote_date": "26-Aug",
+        "notes": "independent \u2022 Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 8.45,
@@ -149,8 +161,10 @@
       "Jet-A",
       "SAF"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T22:19:43Z"
+    "raw_ident": "KOAK",
+    "airport_ref": "3744",
+    "fetched_at": "2026-08-27T16:49:18Z"
   }
 }

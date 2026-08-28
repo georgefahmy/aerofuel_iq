@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787528905.9210281,
+  "_cached_at": 1787863998.415544,
   "icao": "KMHK",
   "data": {
     "icao": "KMHK",
@@ -13,8 +13,20 @@
     "lon": -96.6708,
     "elevation_ft": 1057,
     "tower": true,
+    "tower_freq": 118.55,
     "ctaf_freq": 118.55,
-    "unicom_freq": 122.8,
+    "unicom_freq": 118.55,
+    "weather_freq": 119.075,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": 127.35,
+    "approach_desc": "KANSAS CITY CNTR",
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": 121.85,
+    "ground_desc": "GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -68,8 +80,8 @@
         "name": "Kansas Jet Center",
         "brand": "AEG Fuels",
         "phone": "N/A",
-        "notes": "AEG Fuels \u2022 Quote: 18-Aug",
-        "quote_date": "18-Aug",
+        "notes": "AEG Fuels \u2022 Quote: 25-Aug",
+        "quote_date": "25-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 7.4,
@@ -78,7 +90,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 6.97,
+            "price": 7.48,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -107,8 +119,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:48:25Z"
+    "raw_ident": "KMHK",
+    "airport_ref": "3683",
+    "fetched_at": "2026-08-27T20:53:18Z"
   }
 }

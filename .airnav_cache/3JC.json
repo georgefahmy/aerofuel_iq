@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787528905.920862,
+  "_cached_at": 1787863998.415196,
   "icao": "3JC",
   "data": {
     "icao": "3JC",
@@ -13,8 +13,20 @@
     "lon": -96.8446,
     "elevation_ft": 1101,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 127.35,
+    "approach_desc": "KANSAS CITY CNTR",
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -55,11 +67,11 @@
         "name": "Freeman Field",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 13-Aug",
-        "quote_date": "13-Aug",
+        "notes": "Quote: 22-Aug",
+        "quote_date": "22-Aug",
         "fuels": {
           "100LL_SS": {
-            "price": 6.15,
+            "price": 6.5,
             "type": "100LL",
             "service": "Self-Serve",
             "label": "100LL Avgas (Self-Serve)"
@@ -67,13 +79,15 @@
         }
       }
     ],
-    "best_price": 6.15,
+    "best_price": 6.5,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:48:25Z"
+    "raw_ident": "K3JC",
+    "airport_ref": "18710",
+    "fetched_at": "2026-08-27T20:53:18Z"
   }
 }

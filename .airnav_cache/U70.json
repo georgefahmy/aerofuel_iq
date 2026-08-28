@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793492.581276,
+  "_cached_at": 1787864728.005481,
   "icao": "U70",
   "data": {
     "icao": "U70",
@@ -82,10 +82,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
     "raw_ident": "KU70",
     "airport_ref": "21271",
-    "fetched_at": "2026-08-27T01:18:12Z"
+    "fetched_at": "2026-08-27T21:05:27Z"
   }
 }

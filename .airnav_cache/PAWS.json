@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787527427.538034,
+  "_cached_at": 1787864052.136342,
   "icao": "PAWS",
   "data": {
     "icao": "PAWS",
@@ -13,8 +13,20 @@
     "lon": -149.54,
     "elevation_ft": 354,
     "tower": true,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 135.25,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 119.1,
+    "approach_desc": "ANCHORAGE APP/DEP",
+    "departure_freq": 119.1,
+    "departure_desc": "ANCHORAGE APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -98,8 +110,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:23:47Z"
+    "raw_ident": "PAWS",
+    "airport_ref": "5424",
+    "fetched_at": "2026-08-27T20:54:12Z"
   }
 }

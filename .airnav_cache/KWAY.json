@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793845.6548128,
+  "_cached_at": 1787863971.851815,
   "icao": "KWAY",
   "data": {
     "icao": "KWAY",
@@ -65,10 +65,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
     "raw_ident": "KWAY",
     "airport_ref": "21369",
-    "fetched_at": "2026-08-27T01:24:05Z"
+    "fetched_at": "2026-08-27T20:52:51Z"
   }
 }

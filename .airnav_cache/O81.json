@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787698612.754375,
+  "_cached_at": 1787864627.4342122,
   "icao": "O81",
   "data": {
     "icao": "O81",
@@ -13,8 +13,20 @@
     "lon": -121.359,
     "elevation_ft": 4044,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.9,
-    "unicom_freq": 122.8,
+    "unicom_freq": 122.9,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "CTAF",
@@ -58,8 +70,10 @@
     "fuels_available": [
       "Jet-A"
     ],
-    "last_updated": "2026-08-25",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-25T22:56:52Z"
+    "raw_ident": "KO81",
+    "airport_ref": "20705",
+    "fetched_at": "2026-08-27T21:03:46Z"
   }
 }

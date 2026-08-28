@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787608540.13889,
+  "_cached_at": 1787864665.55739,
   "icao": "S12",
   "data": {
     "icao": "S12",
@@ -13,8 +13,20 @@
     "lon": -123.059,
     "elevation_ft": 226,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 127.5,
+    "approach_desc": "CASCADE APP/DEP",
+    "departure_freq": 127.5,
+    "departure_desc": "CASCADE APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -58,8 +70,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T21:55:40Z"
+    "raw_ident": "KS12",
+    "airport_ref": "20990",
+    "fetched_at": "2026-08-27T21:04:25Z"
   }
 }

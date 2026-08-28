@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787794350.1643882,
+  "_cached_at": 1787864079.027413,
   "icao": "T31",
   "data": {
     "icao": "T31",
@@ -65,10 +65,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
     "raw_ident": "KT31",
     "airport_ref": "21146",
-    "fetched_at": "2026-08-27T01:32:30Z"
+    "fetched_at": "2026-08-27T20:54:39Z"
   }
 }

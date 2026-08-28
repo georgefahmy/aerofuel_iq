@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787608540.139853,
+  "_cached_at": 1787864665.5576398,
   "icao": "KCVO",
   "data": {
     "icao": "KCVO",
@@ -13,8 +13,20 @@
     "lon": -123.29,
     "elevation_ft": 250,
     "tower": true,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.0,
     "unicom_freq": 123.0,
+    "weather_freq": 135.775,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 127.5,
+    "approach_desc": "CASCADE APP/DEP",
+    "departure_freq": 127.5,
+    "departure_desc": "CASCADE APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -83,8 +95,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T21:55:40Z"
+    "raw_ident": "KCVO",
+    "airport_ref": "3472",
+    "fetched_at": "2026-08-27T21:04:25Z"
   }
 }

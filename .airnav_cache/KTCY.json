@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787792710.459628,
+  "_cached_at": 1787849359.590765,
   "icao": "KTCY",
   "data": {
     "icao": "KTCY",
@@ -13,8 +13,20 @@
     "lon": -121.442,
     "elevation_ft": 193,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 118.375,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 123.85,
+    "approach_desc": "NORCAL APP/DEP",
+    "departure_freq": 123.85,
+    "departure_desc": "NORCAL APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -77,8 +89,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-27T01:05:10Z"
+    "raw_ident": "KTCY",
+    "airport_ref": "21181",
+    "fetched_at": "2026-08-27T16:49:18Z"
   }
 }

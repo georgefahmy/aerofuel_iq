@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787608568.952396,
+  "_cached_at": 1787864711.399153,
   "icao": "KSEA",
   "data": {
     "icao": "KSEA",
@@ -13,8 +13,20 @@
     "lon": -122.3103,
     "elevation_ft": 433,
     "tower": true,
+    "tower_freq": 119.9,
     "ctaf_freq": 118.5,
     "unicom_freq": 122.95,
+    "weather_freq": 118.0,
+    "weather_type": "ATIS",
+    "weather_desc": "Digital ATIS",
+    "approach_freq": 119.2,
+    "approach_desc": "APP/DEP",
+    "departure_freq": 119.2,
+    "departure_desc": "APP/DEP",
+    "ground_freq": 121.7,
+    "ground_desc": "Seattle Ground",
+    "clearance_freq": 128.0,
+    "clearance_desc": "CLNC DEL",
     "frequencies": [
       {
         "type": "A/D",
@@ -80,11 +92,11 @@
         "name": "Signature Aviation",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 22-Aug",
-        "quote_date": "22-Aug",
+        "notes": "independent \u2022 Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "JET_A": {
-            "price": 10.61,
+            "price": 10.75,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -97,8 +109,10 @@
     "fuels_available": [
       "Jet-A"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T21:56:08Z"
+    "raw_ident": "KSEA",
+    "airport_ref": "3875",
+    "fetched_at": "2026-08-27T21:05:11Z"
   }
 }

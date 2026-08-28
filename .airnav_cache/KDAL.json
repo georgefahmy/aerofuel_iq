@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787794350.165348,
+  "_cached_at": 1787864079.0265,
   "icao": "KDAL",
   "data": {
     "icao": "KDAL",
@@ -90,8 +90,8 @@
         "name": "Atlantic Aviation",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 26-Aug",
-        "quote_date": "26-Aug",
+        "notes": "independent \u2022 Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 8.07,
@@ -159,8 +159,8 @@
         "name": "Signature Aviation (Terminal 1 at A2)",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 26-Aug",
-        "quote_date": "26-Aug",
+        "notes": "independent \u2022 Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 9.2,
@@ -180,8 +180,8 @@
         "name": "Signature Aviation (Terminal 2 at A1)",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 26-Aug",
-        "quote_date": "26-Aug",
+        "notes": "independent \u2022 Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 9.2,
@@ -201,8 +201,8 @@
         "name": "Signature Aviation (Terminal 3 at A3)",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 26-Aug",
-        "quote_date": "26-Aug",
+        "notes": "independent \u2022 Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 9.2,
@@ -222,8 +222,8 @@
         "name": "Signature Aviation (Terminal 4)",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 26-Aug",
-        "quote_date": "26-Aug",
+        "notes": "independent \u2022 Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 9.2,
@@ -253,10 +253,10 @@
       "Jet-A",
       "SAF"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
     "raw_ident": "KDAL",
     "airport_ref": "3479",
-    "fetched_at": "2026-08-27T01:32:30Z"
+    "fetched_at": "2026-08-27T20:54:39Z"
   }
 }

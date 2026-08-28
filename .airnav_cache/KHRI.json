@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787527605.125403,
+  "_cached_at": 1787864675.905045,
   "icao": "KHRI",
   "data": {
     "icao": "KHRI",
@@ -13,8 +13,20 @@
     "lon": -119.259,
     "elevation_ft": 644,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 135.225,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": 133.15,
+    "approach_desc": "CHINOOK APP/DEP",
+    "departure_freq": 133.15,
+    "departure_desc": "CHINOOK APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -46,17 +58,17 @@
         "name": "Gorge Aviation Services",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 07-Aug",
-        "quote_date": "07-Aug",
+        "notes": "Quote: 25-Aug",
+        "quote_date": "25-Aug",
         "fuels": {
           "100LL_SS": {
-            "price": 6.95,
+            "price": 6.99,
             "type": "100LL",
             "service": "Self-Serve",
             "label": "100LL Avgas (Self-Serve)"
           },
           "JET_A": {
-            "price": 6.5,
+            "price": 7.0,
             "type": "Jet-A",
             "service": "Self-Serve",
             "label": "Jet-A Turbine Fuel (Self-Serve)"
@@ -64,14 +76,16 @@
         }
       }
     ],
-    "best_price": 6.95,
+    "best_price": 6.99,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:26:45Z"
+    "raw_ident": "KHRI",
+    "airport_ref": "20079",
+    "fetched_at": "2026-08-27T21:04:35Z"
   }
 }

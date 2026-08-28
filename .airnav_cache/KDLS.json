@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787608540.139483,
+  "_cached_at": 1787864675.9052072,
   "icao": "KDLS",
   "data": {
     "icao": "KDLS",
@@ -13,8 +13,20 @@
     "lon": -121.1708,
     "elevation_ft": 247,
     "tower": true,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.0,
     "unicom_freq": 123.0,
+    "weather_freq": 135.175,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "ASOS",
@@ -58,8 +70,8 @@
         "name": "Hood Aero",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 12-Aug",
-        "quote_date": "12-Aug",
+        "notes": "Quote: 24-Aug",
+        "quote_date": "24-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 7.35,
@@ -88,8 +100,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T21:55:40Z"
+    "raw_ident": "KDLS",
+    "airport_ref": "19640",
+    "fetched_at": "2026-08-27T21:04:35Z"
   }
 }

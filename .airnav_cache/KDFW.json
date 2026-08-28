@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787794350.165151,
+  "_cached_at": 1787864079.025881,
   "icao": "KDFW",
   "data": {
     "icao": "KDFW",
@@ -154,10 +154,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
     "raw_ident": "KDFW",
     "airport_ref": "3488",
-    "fetched_at": "2026-08-27T01:32:30Z"
+    "fetched_at": "2026-08-27T20:54:39Z"
   }
 }

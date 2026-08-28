@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787608568.951971,
+  "_cached_at": 1787864711.400246,
   "icao": "S50",
   "data": {
     "icao": "S50",
@@ -13,8 +13,20 @@
     "lon": -122.227,
     "elevation_ft": 63,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 122.975,
     "unicom_freq": 122.975,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "UNIC",
@@ -36,8 +48,8 @@
         "name": "Cascade Helicopter Services",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 13-Aug",
-        "quote_date": "13-Aug",
+        "notes": "independent \u2022 Quote: 24-Aug",
+        "quote_date": "24-Aug",
         "fuels": {
           "JET_A": {
             "price": 7.95,
@@ -51,11 +63,11 @@
         "name": "Auburn Airport Administration",
         "brand": "Phillips 66",
         "phone": "N/A",
-        "notes": "Phillips 66 \u2022 Quote: 13-Aug",
-        "quote_date": "13-Aug",
+        "notes": "Phillips 66 \u2022 Quote: 25-Aug",
+        "quote_date": "25-Aug",
         "fuels": {
           "100LL_SS": {
-            "price": 7.8,
+            "price": 7.6,
             "type": "100LL",
             "service": "Self-Serve",
             "label": "100LL Avgas (Self-Serve)"
@@ -63,14 +75,16 @@
         }
       }
     ],
-    "best_price": 7.8,
+    "best_price": 7.6,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T21:56:08Z"
+    "raw_ident": "KS50",
+    "airport_ref": "21010",
+    "fetched_at": "2026-08-27T21:05:11Z"
   }
 }

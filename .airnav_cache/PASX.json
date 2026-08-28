@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787527438.085991,
+  "_cached_at": 1787864058.27549,
   "icao": "PASX",
   "data": {
     "icao": "PASX",
@@ -13,8 +13,20 @@
     "lon": -151.0385,
     "elevation_ft": 113,
     "tower": true,
+    "tower_freq": null,
     "ctaf_freq": 122.5,
-    "unicom_freq": 122.8,
+    "unicom_freq": 122.5,
+    "weather_freq": 135.45,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "AWOS",
@@ -80,8 +92,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:23:58Z"
+    "raw_ident": "PASX",
+    "airport_ref": "5412",
+    "fetched_at": "2026-08-27T20:54:18Z"
   }
 }

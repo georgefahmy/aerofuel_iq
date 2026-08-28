@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793492.582384,
+  "_cached_at": 1787864737.799659,
   "icao": "S73",
   "data": {
     "icao": "S73",
@@ -65,10 +65,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
     "raw_ident": "KS73",
     "airport_ref": "21019",
-    "fetched_at": "2026-08-27T01:18:12Z"
+    "fetched_at": "2026-08-27T21:05:37Z"
   }
 }

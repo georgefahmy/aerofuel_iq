@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787608568.953079,
+  "_cached_at": 1787864711.3999438,
   "icao": "KPWT",
   "data": {
     "icao": "KPWT",
@@ -13,8 +13,20 @@
     "lon": -122.765,
     "elevation_ft": 444,
     "tower": true,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.05,
     "unicom_freq": 123.05,
+    "weather_freq": 121.2,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 127.1,
+    "approach_desc": "SEATTLE APP/DEP",
+    "departure_freq": 127.1,
+    "departure_desc": "SEATTLE APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -46,8 +58,8 @@
         "name": "Avian Flight Center, Inc.",
         "brand": "Titan",
         "phone": "N/A",
-        "notes": "Titan \u2022 Quote: 18-Aug",
-        "quote_date": "18-Aug",
+        "notes": "Titan \u2022 Quote: 26-Aug",
+        "quote_date": "26-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.98,
@@ -62,7 +74,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 8.21,
+            "price": 8.36,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -76,8 +88,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T21:56:08Z"
+    "raw_ident": "KPWT",
+    "airport_ref": "3797",
+    "fetched_at": "2026-08-27T21:05:11Z"
   }
 }

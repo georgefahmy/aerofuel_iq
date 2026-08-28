@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787788748.7376661,
+  "_cached_at": 1787864649.153281,
   "icao": "KLMT",
   "data": {
     "icao": "KLMT",
@@ -13,8 +13,20 @@
     "lon": -121.733,
     "elevation_ft": 4095,
     "tower": true,
+    "tower_freq": 118.2,
     "ctaf_freq": 118.2,
     "unicom_freq": 122.95,
+    "weather_freq": 126.5,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 123.675,
+    "approach_desc": "KINGSLEY APP/DEP",
+    "departure_freq": 123.675,
+    "departure_desc": "KINGSLEY APP/DEP",
+    "ground_freq": 121.9,
+    "ground_desc": "GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -129,8 +141,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:59:08Z"
+    "raw_ident": "KLMT",
+    "airport_ref": "3646",
+    "fetched_at": "2026-08-27T21:04:09Z"
   }
 }

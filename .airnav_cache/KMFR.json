@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787788748.737934,
+  "_cached_at": 1787864649.152598,
   "icao": "KMFR",
   "data": {
     "icao": "KMFR",
@@ -13,8 +13,20 @@
     "lon": -122.873,
     "elevation_ft": 1335,
     "tower": true,
+    "tower_freq": 119.4,
     "ctaf_freq": 119.4,
     "unicom_freq": 122.95,
+    "weather_freq": 127.25,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 124.3,
+    "approach_desc": "CASCADE APP/DEP",
+    "departure_freq": 124.3,
+    "departure_desc": "CASCADE APP/DEP",
+    "ground_freq": 121.8,
+    "ground_desc": "GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -111,8 +123,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:59:08Z"
+    "raw_ident": "KMFR",
+    "airport_ref": "3679",
+    "fetched_at": "2026-08-27T21:04:09Z"
   }
 }

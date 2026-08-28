@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787534.868801,
+  "_cached_at": 1787863971.853607,
   "icao": "KPKB",
   "data": {
     "icao": "KPKB",
@@ -13,8 +13,20 @@
     "lon": -81.4392,
     "elevation_ft": 858,
     "tower": true,
+    "tower_freq": 123.7,
     "ctaf_freq": 123.7,
     "unicom_freq": 122.95,
+    "weather_freq": 124.35,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": 121.7,
+    "ground_desc": "GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "ATIS",
@@ -92,8 +104,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:38:54Z"
+    "raw_ident": "KPKB",
+    "airport_ref": "3779",
+    "fetched_at": "2026-08-27T20:52:51Z"
   }
 }

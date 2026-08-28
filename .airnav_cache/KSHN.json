@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787608568.953424,
+  "_cached_at": 1787864711.400898,
   "icao": "KSHN",
   "data": {
     "icao": "KSHN",
@@ -13,8 +13,20 @@
     "lon": -123.148,
     "elevation_ft": 273,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 119.275,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": 120.1,
+    "approach_desc": "SEATTLE APP/DEP",
+    "departure_freq": 120.1,
+    "departure_desc": "SEATTLE APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -46,8 +58,8 @@
         "name": "Pacific Aero, LLC",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 13-Aug",
-        "quote_date": "13-Aug",
+        "notes": "Quote: 24-Aug",
+        "quote_date": "24-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.9,
@@ -70,8 +82,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T21:56:08Z"
+    "raw_ident": "KSHN",
+    "airport_ref": "21068",
+    "fetched_at": "2026-08-27T21:05:11Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793985.393409,
+  "_cached_at": 1787864737.79846,
   "icao": "KSMN",
   "data": {
     "icao": "KSMN",
@@ -129,10 +129,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
     "raw_ident": "KSMN",
     "airport_ref": "21086",
-    "fetched_at": "2026-08-27T01:26:25Z"
+    "fetched_at": "2026-08-27T21:05:37Z"
   }
 }

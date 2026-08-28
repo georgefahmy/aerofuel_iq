@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787831.573449,
+  "_cached_at": 1787863884.225049,
   "icao": "H17",
   "data": {
     "icao": "H17",
@@ -13,8 +13,20 @@
     "lon": -93.0877,
     "elevation_ft": 1154,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.9,
-    "unicom_freq": 122.8,
+    "unicom_freq": 122.9,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "CTAF",
@@ -53,8 +65,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:43:51Z"
+    "raw_ident": "KH17",
+    "airport_ref": "20005",
+    "fetched_at": "2026-08-27T20:51:24Z"
   }
 }

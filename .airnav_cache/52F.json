@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787513122.458472,
+  "_cached_at": 1787864079.024717,
   "icao": "52F",
   "data": {
     "icao": "52F",
@@ -13,13 +13,34 @@
     "lon": -97.2321,
     "elevation_ft": 643,
     "tower": false,
-    "ctaf_freq": 125.2,
-    "unicom_freq": 122.95,
+    "tower_freq": null,
+    "ctaf_freq": 122.9,
+    "unicom_freq": 122.9,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
+    "frequencies": [
+      {
+        "type": "CTAF",
+        "description": "CTAF",
+        "frequency_mhz": 122.9
+      }
+    ],
     "runways": [
       {
-        "id": "15/33",
-        "length": 8850,
-        "surface": "Asphalt"
+        "id": "17/35",
+        "length": 3500,
+        "width": 40,
+        "surface": "Asphalt",
+        "lighted": true
       }
     ],
     "fbos": [
@@ -35,9 +56,10 @@
     "best_price": null,
     "primary_fuel": "None",
     "fuels_available": [],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-27",
     "source": "AirNav Live Feed",
-    "frequencies": [],
-    "fetched_at": "2026-08-23T19:25:20Z"
+    "raw_ident": "K52F",
+    "airport_ref": "18874",
+    "fetched_at": "2026-08-27T20:54:36Z"
   }
 }

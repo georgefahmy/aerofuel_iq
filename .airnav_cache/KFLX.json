@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787604271.232175,
+  "_cached_at": 1787864187.7148569,
   "icao": "KFLX",
   "data": {
     "icao": "KFLX",
@@ -13,8 +13,20 @@
     "lon": -118.749,
     "elevation_ft": 3963,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 120.85,
+    "approach_desc": "NAVY FALLON APP/DEP",
+    "departure_freq": 120.85,
+    "departure_desc": "NAVY FALLON APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -83,8 +95,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T20:44:31Z"
+    "raw_ident": "KFLX",
+    "airport_ref": "19878",
+    "fetched_at": "2026-08-27T20:56:27Z"
   }
 }

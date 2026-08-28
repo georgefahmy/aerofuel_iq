@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787608540.139091,
+  "_cached_at": 1787864665.5570922,
   "icao": "KEUG",
   "data": {
     "icao": "KEUG",
@@ -13,8 +13,20 @@
     "lon": -123.212,
     "elevation_ft": 374,
     "tower": true,
+    "tower_freq": 118.9,
     "ctaf_freq": 118.9,
     "unicom_freq": 122.95,
+    "weather_freq": 125.225,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 119.6,
+    "approach_desc": "CASCADE APP/DEP",
+    "departure_freq": 119.6,
+    "departure_desc": "CASCADE APP/DEP",
+    "ground_freq": 121.7,
+    "ground_desc": "GND",
+    "clearance_freq": 121.7,
+    "clearance_desc": "EUGENE CLNC DEL",
     "frequencies": [
       {
         "type": "A/D",
@@ -78,8 +90,8 @@
         "name": "Atlantic Aviation",
         "brand": "AVFUEL",
         "phone": "N/A",
-        "notes": "AVFUEL \u2022 Quote: 13-Aug",
-        "quote_date": "13-Aug",
+        "notes": "AVFUEL \u2022 Quote: 24-Aug",
+        "quote_date": "24-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 7.99,
@@ -94,7 +106,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 8.81,
+            "price": 8.93,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -108,8 +120,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T21:55:40Z"
+    "raw_ident": "KEUG",
+    "airport_ref": "3517",
+    "fetched_at": "2026-08-27T21:04:25Z"
   }
 }

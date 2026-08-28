@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787527427.5382268,
+  "_cached_at": 1787864052.135829,
   "icao": "PABV",
   "data": {
     "icao": "PABV",
@@ -13,8 +13,20 @@
     "lon": -149.507,
     "elevation_ft": 83,
     "tower": true,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.0,
     "unicom_freq": 123.0,
+    "weather_freq": 135.55,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "AWOS",
@@ -50,11 +62,11 @@
     ],
     "fbos": [
       {
-        "name": "C2 Aviation",
+        "name": "FBO, Fuel Providers, and Aircraft Ground Support",
         "brand": "",
-        "phone": "N/A",
-        "notes": "Quote: 14-May",
-        "quote_date": "14-May",
+        "phone": "907-444-8844",
+        "notes": "Quote: 14-May-2026",
+        "quote_date": "14-May-2026",
         "fuels": {
           "100LL_SS": {
             "price": 7.49,
@@ -70,8 +82,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-23",
-    "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:23:47Z"
+    "last_updated": "2026-08-27",
+    "source": "AirNav Live Feed",
+    "raw_ident": "PABV",
+    "airport_ref": "5344",
+    "fetched_at": "2026-08-27T20:54:10Z"
   }
 }

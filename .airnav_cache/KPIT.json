@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787718720.539945,
+  "_cached_at": 1787863971.8532832,
   "icao": "KPIT",
   "data": {
     "icao": "KPIT",
@@ -13,8 +13,20 @@
     "lon": -80.2329,
     "elevation_ft": 1203,
     "tower": true,
-    "ctaf_freq": 122.8,
+    "tower_freq": 119.1,
+    "ctaf_freq": 122.95,
     "unicom_freq": 122.95,
+    "weather_freq": 127.25,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 36.08,
+    "approach_desc": "APP",
+    "departure_freq": 118.65,
+    "departure_desc": "DEP",
+    "ground_freq": 121.9,
+    "ground_desc": "GND",
+    "clearance_freq": 126.75,
+    "clearance_desc": "CLNC DEL",
     "frequencies": [
       {
         "type": "APP",
@@ -112,8 +124,8 @@
         "name": "Atlantic Aviation",
         "brand": "Titan",
         "phone": "N/A",
-        "notes": "Titan \u2022 Quote: 25-Aug",
-        "quote_date": "25-Aug",
+        "notes": "Titan \u2022 Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 9.89,
@@ -136,8 +148,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-25",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T04:32:00Z"
+    "raw_ident": "KPIT",
+    "airport_ref": "3778",
+    "fetched_at": "2026-08-27T20:52:51Z"
   }
 }

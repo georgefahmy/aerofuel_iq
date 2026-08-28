@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787782783.9142468,
+  "_cached_at": 1787849359.589092,
   "icao": "KSFO",
   "data": {
     "icao": "KSFO",
@@ -13,8 +13,20 @@
     "lon": -122.3748,
     "elevation_ft": 13,
     "tower": true,
-    "ctaf_freq": 122.8,
+    "tower_freq": 120.5,
+    "ctaf_freq": 122.95,
     "unicom_freq": 122.95,
+    "weather_freq": 113.7,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 128.325,
+    "approach_desc": "NORCAL APP",
+    "departure_freq": 120.9,
+    "departure_desc": "NORCAL DEP NW-EAST",
+    "ground_freq": 121.8,
+    "ground_desc": "GND",
+    "clearance_freq": 118.2,
+    "clearance_desc": "CLNC DEL",
     "frequencies": [
       {
         "type": "APP",
@@ -112,8 +124,8 @@
         "name": "Signature Aviation",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 26-Aug",
-        "quote_date": "26-Aug",
+        "notes": "independent \u2022 Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 9.76,
@@ -143,8 +155,10 @@
       "Jet-A",
       "SAF"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T22:19:43Z"
+    "raw_ident": "KSFO",
+    "airport_ref": "3878",
+    "fetched_at": "2026-08-27T16:49:18Z"
   }
 }

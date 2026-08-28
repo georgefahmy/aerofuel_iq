@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787792710.460475,
+  "_cached_at": 1787849359.590626,
   "icao": "C83",
   "data": {
     "icao": "C83",
@@ -13,8 +13,20 @@
     "lon": -121.6217,
     "elevation_ft": 79,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.05,
     "unicom_freq": 123.05,
+    "weather_freq": 123.775,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 123.85,
+    "approach_desc": "NORCAL APP/DEP",
+    "departure_freq": 123.85,
+    "departure_desc": "NORCAL APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -70,8 +82,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-27T01:05:10Z"
+    "raw_ident": "KC83",
+    "airport_ref": "19456",
+    "fetched_at": "2026-08-27T16:49:18Z"
   }
 }

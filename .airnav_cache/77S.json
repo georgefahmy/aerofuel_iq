@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787788748.739014,
+  "_cached_at": 1787864665.556818,
   "icao": "77S",
   "data": {
     "icao": "77S",
@@ -13,8 +13,20 @@
     "lon": -123.007,
     "elevation_ft": 538,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 122.7,
     "unicom_freq": 122.7,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "UNIC",
@@ -60,8 +72,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:59:08Z"
+    "raw_ident": "K77S",
+    "airport_ref": "19038",
+    "fetched_at": "2026-08-27T21:04:25Z"
   }
 }

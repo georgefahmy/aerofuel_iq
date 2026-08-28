@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787513154.210363,
+  "_cached_at": 1787864079.0277498,
   "icao": "KWEA",
   "data": {
     "icao": "KWEA",
@@ -13,13 +13,28 @@
     "lon": -97.6824,
     "elevation_ft": 990,
     "tower": false,
-    "ctaf_freq": 124.8,
+    "tower_freq": null,
+    "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
+    "frequencies": [],
     "runways": [
       {
-        "id": "06/24",
-        "length": 4940,
-        "surface": "Asphalt/Paved"
+        "id": "18/36",
+        "length": 3298,
+        "width": 40,
+        "surface": "Asphalt",
+        "lighted": false
       }
     ],
     "fbos": [
@@ -27,8 +42,8 @@
         "name": "Chief Aero, LLC",
         "brand": "Titan",
         "phone": "N/A",
-        "notes": "Titan \u2022 Quote: 23-Jul",
-        "quote_date": "23-Jul",
+        "notes": "Titan \u2022 Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.55,
@@ -44,9 +59,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
-    "frequencies": [],
-    "fetched_at": "2026-08-23T19:25:54Z"
+    "raw_ident": "KWEA",
+    "airport_ref": "25695",
+    "fetched_at": "2026-08-27T20:54:39Z"
   }
 }

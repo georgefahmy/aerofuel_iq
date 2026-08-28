@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787604271.2317,
+  "_cached_at": 1787864187.714506,
   "icao": "KLOL",
   "data": {
     "icao": "KLOL",
@@ -13,8 +13,20 @@
     "lon": -118.565,
     "elevation_ft": 3904,
     "tower": true,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 120.675,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "ASOS",
@@ -57,9 +69,9 @@
       {
         "name": "Lovelock Airport",
         "brand": "World Fuel Services",
-        "phone": "N/A",
-        "notes": "World Fuel Services \u2022 Quote: 13-Aug",
-        "quote_date": "13-Aug",
+        "phone": "775-273-2408",
+        "notes": "World Fuel Services \u2022 Quote: 24-Aug-2026",
+        "quote_date": "24-Aug-2026",
         "fuels": {
           "100LL_SS": {
             "price": 6.1,
@@ -75,8 +87,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-24",
-    "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T20:44:31Z"
+    "last_updated": "2026-08-27",
+    "source": "AirNav Live Feed",
+    "raw_ident": "KLOL",
+    "airport_ref": "20364",
+    "fetched_at": "2026-08-27T20:56:26Z"
   }
 }

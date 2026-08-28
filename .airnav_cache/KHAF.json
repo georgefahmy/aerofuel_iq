@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787796206.004985,
+  "_cached_at": 1787849359.589671,
   "icao": "KHAF",
   "data": {
     "icao": "KHAF",
@@ -9,24 +9,55 @@
     "city": "Half Moon Bay",
     "state": "CA",
     "country": "US",
-    "lat": 37.513401031499995,
-    "lon": -122.500999451,
+    "lat": 37.5134,
+    "lon": -122.501,
     "elevation_ft": 66,
+    "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 135.1,
+    "approach_desc": "NORCAL APP/DEP",
+    "departure_freq": 135.1,
+    "departure_desc": "NORCAL APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "NORCAL APP/DEP",
+        "frequency_mhz": 135.1
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
     "runways": [
       {
-        "id": "01/19",
-        "length": 3000,
-        "surface": "Asphalt"
+        "id": "12/30",
+        "length": 5000,
+        "width": 150,
+        "surface": "Asphalt",
+        "lighted": true
       }
     ],
     "fbos": [
       {
-        "name": "Half Moon Bay Fuel Service",
+        "name": "County of San Mateo (FBO)",
+        "brand": "",
+        "phone": "N/A",
+        "notes": "Quote: 19-Aug",
+        "quote_date": "19-Aug",
         "fuels": {
           "100LL_SS": {
-            "price": 6.89,
+            "price": 6.53,
             "type": "100LL",
             "service": "Self-Serve",
             "label": "100LL Avgas (Self-Serve)"
@@ -34,13 +65,15 @@
         }
       }
     ],
-    "best_price": 6.89,
+    "best_price": 6.53,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-22",
-    "fetched_at": "2026-08-27T02:03:26Z",
-    "source": "AirNav Live Feed"
+    "last_updated": "2026-08-27",
+    "source": "AirNav Local Fuel",
+    "raw_ident": "KHAF",
+    "airport_ref": "20023",
+    "fetched_at": "2026-08-27T16:49:18Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787608551.001832,
+  "_cached_at": 1787864665.557792,
   "icao": "KSLE",
   "data": {
     "icao": "KSLE",
@@ -13,8 +13,20 @@
     "lon": -123.003,
     "elevation_ft": 214,
     "tower": true,
+    "tower_freq": 119.1,
     "ctaf_freq": 119.1,
     "unicom_freq": 122.95,
+    "weather_freq": 124.55,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": 121.9,
+    "ground_desc": "GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "ATIS",
@@ -103,8 +115,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T21:55:50Z"
+    "raw_ident": "KSLE",
+    "airport_ref": "3888",
+    "fetched_at": "2026-08-27T21:04:25Z"
   }
 }

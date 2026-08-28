@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787788209.294087,
+  "_cached_at": 1787863998.417099,
   "icao": "KHJH",
   "data": {
     "icao": "KHJH",
@@ -13,8 +13,20 @@
     "lon": -97.584,
     "elevation_ft": 1466,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.9,
-    "unicom_freq": 122.8,
+    "unicom_freq": 122.9,
+    "weather_freq": 118.525,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS3",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "AWOS",
@@ -51,10 +63,10 @@
     "fbos": [
       {
         "name": "Hebron Municipal Airport",
-        "brand": "",
-        "phone": "402-768-1379",
-        "notes": "Quote: 14-Aug-2026",
-        "quote_date": "14-Aug-2026",
+        "brand": "independent",
+        "phone": "N/A",
+        "notes": "independent \u2022 Quote: 14-Aug",
+        "quote_date": "14-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.5,
@@ -77,8 +89,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
-    "source": "AirNav Live Feed",
-    "fetched_at": "2026-08-26T23:50:07Z"
+    "last_updated": "2026-08-27",
+    "source": "AirNav Local Fuel",
+    "raw_ident": "KHJH",
+    "airport_ref": "20055",
+    "fetched_at": "2026-08-27T20:53:18Z"
   }
 }

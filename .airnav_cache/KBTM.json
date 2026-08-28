@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787544553.6039732,
+  "_cached_at": 1787864737.799445,
   "icao": "KBTM",
   "data": {
     "icao": "KBTM",
@@ -13,8 +13,20 @@
     "lon": -112.497,
     "elevation_ft": 5550,
     "tower": true,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.0,
     "unicom_freq": 123.0,
+    "weather_freq": 135.175,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "ASOS",
@@ -57,8 +69,8 @@
       {
         "name": "Butte Aviation Inc",
         "brand": "",
-        "phone": "406-494-6694",
-        "notes": "Guaranteed Price \u2022 UNICOM: 123.00",
+        "phone": "N/A",
+        "notes": "Guaranteed Price",
         "quote_date": null,
         "fuels": {
           "100LL_FS": {
@@ -72,33 +84,20 @@
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
-          },
-          "SAF": {
-            "price": 1.0,
-            "type": "SAF",
-            "service": "Self-Serve",
-            "label": "SAF Sustainable Aviation Fuel (Self-Serve)"
           }
         }
-      },
-      {
-        "name": "RealClean Bozeman",
-        "brand": "",
-        "phone": "406-570-6385",
-        "notes": "Retail FBO Fuel & Line Services",
-        "quote_date": null,
-        "fuels": {}
       }
     ],
     "best_price": 8.0,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL",
-      "Jet-A",
-      "SAF"
+      "Jet-A"
     ],
-    "last_updated": "2026-08-23",
-    "source": "AirNav Live Feed",
-    "fetched_at": "2026-08-24T04:09:11Z"
+    "last_updated": "2026-08-27",
+    "source": "AirNav Local Fuel",
+    "raw_ident": "KBTM",
+    "airport_ref": "3428",
+    "fetched_at": "2026-08-27T21:05:37Z"
   }
 }

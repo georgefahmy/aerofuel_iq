@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787608568.952624,
+  "_cached_at": 1787864711.401151,
   "icao": "KOLM",
   "data": {
     "icao": "KOLM",
@@ -13,8 +13,20 @@
     "lon": -122.903,
     "elevation_ft": 209,
     "tower": true,
+    "tower_freq": 124.4,
     "ctaf_freq": 124.4,
     "unicom_freq": 122.95,
+    "weather_freq": 135.725,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": 121.1,
+    "approach_desc": "SEATTLE APP/DEP",
+    "departure_freq": 121.1,
+    "departure_desc": "SEATTLE APP/DEP",
+    "ground_freq": 121.6,
+    "ground_desc": "GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -118,8 +130,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T21:56:08Z"
+    "raw_ident": "KOLM",
+    "airport_ref": "3749",
+    "fetched_at": "2026-08-27T21:05:11Z"
   }
 }

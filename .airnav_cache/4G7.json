@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793845.65471,
+  "_cached_at": 1787863971.8523278,
   "icao": "4G7",
   "data": {
     "icao": "4G7",
@@ -59,10 +59,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
     "raw_ident": "4G7",
     "airport_ref": "11424",
-    "fetched_at": "2026-08-27T01:24:05Z"
+    "fetched_at": "2026-08-27T20:52:51Z"
   }
 }

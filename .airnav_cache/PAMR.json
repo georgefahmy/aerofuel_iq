@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787527438.086833,
+  "_cached_at": 1787864058.277483,
   "icao": "PAMR",
   "data": {
     "icao": "PAMR",
@@ -13,8 +13,20 @@
     "lon": -149.844,
     "elevation_ft": 137,
     "tower": true,
+    "tower_freq": 126.0,
     "ctaf_freq": 126.0,
     "unicom_freq": 122.95,
+    "weather_freq": 124.25,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 119.1,
+    "approach_desc": "ANCHORAGE APP/DEP",
+    "departure_freq": 119.1,
+    "departure_desc": "ANCHORAGE APP/DEP",
+    "ground_freq": 121.7,
+    "ground_desc": "GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -124,8 +136,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:23:58Z"
+    "raw_ident": "PAMR",
+    "airport_ref": "5386",
+    "fetched_at": "2026-08-27T20:54:18Z"
   }
 }

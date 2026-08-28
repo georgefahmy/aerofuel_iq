@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787831.5718231,
+  "_cached_at": 1787863884.227228,
   "icao": "KLBO",
   "data": {
     "icao": "KLBO",
@@ -13,8 +13,20 @@
     "lon": -92.6524,
     "elevation_ft": 1321,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 118.975,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 121.1,
+    "approach_desc": "SPRINGFIELD APP/DEP",
+    "departure_freq": 121.1,
+    "departure_desc": "SPRINGFIELD APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -81,8 +93,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:43:51Z"
+    "raw_ident": "KLBO",
+    "airport_ref": "20320",
+    "fetched_at": "2026-08-27T20:51:24Z"
   }
 }

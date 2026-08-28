@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787718366.03337,
+  "_cached_at": 1787863884.226582,
   "icao": "KPLK",
   "data": {
     "icao": "KPLK",
@@ -13,8 +13,20 @@
     "lon": -93.2289,
     "elevation_ft": 940,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 122.7,
     "unicom_freq": 122.7,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 126.35,
+    "approach_desc": "SPRINGFIELD APP/DEP",
+    "departure_freq": 126.35,
+    "departure_desc": "SPRINGFIELD APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -70,8 +82,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-25",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T04:26:06Z"
+    "raw_ident": "KPLK",
+    "airport_ref": "20840",
+    "fetched_at": "2026-08-27T20:51:24Z"
   }
 }

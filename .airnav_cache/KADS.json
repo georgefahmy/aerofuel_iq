@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787794350.164864,
+  "_cached_at": 1787864079.026297,
   "icao": "KADS",
   "data": {
     "icao": "KADS",
@@ -78,8 +78,8 @@
         "name": "Atlantic Aviation",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 26-Aug",
-        "quote_date": "26-Aug",
+        "notes": "independent \u2022 Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 8.95,
@@ -144,10 +144,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-27",
     "source": "AirNav Local Fuel",
     "raw_ident": "KADS",
     "airport_ref": "19237",
-    "fetched_at": "2026-08-27T01:32:30Z"
+    "fetched_at": "2026-08-27T20:54:39Z"
   }
 }
