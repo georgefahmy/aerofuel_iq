@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787864052.137441,
+  "_cached_at": 1788014951.1811142,
   "icao": "PAUO",
   "data": {
     "icao": "PAUO",
@@ -42,8 +42,8 @@
         "name": "Crowley",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 15-Jul",
-        "quote_date": "15-Jul",
+        "notes": "Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 8.03,
@@ -59,10 +59,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-27",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
     "raw_ident": "PAUO",
     "airport_ref": "25331",
-    "fetched_at": "2026-08-27T20:54:12Z"
+    "fetched_at": "2026-08-29T14:49:11Z"
   }
 }

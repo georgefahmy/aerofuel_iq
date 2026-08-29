@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787751.998819,
+  "_cached_at": 1788014829.620537,
   "icao": "KLQK",
   "data": {
     "icao": "KLQK",
@@ -13,8 +13,20 @@
     "lon": -82.7029,
     "elevation_ft": 1013,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 120.0,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 118.8,
+    "approach_desc": "GREER APP/DEP",
+    "departure_freq": 118.8,
+    "departure_desc": "GREER APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -76,8 +88,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:42:31Z"
+    "raw_ident": "KLQK",
+    "airport_ref": "20369",
+    "fetched_at": "2026-08-29T14:47:09Z"
   }
 }

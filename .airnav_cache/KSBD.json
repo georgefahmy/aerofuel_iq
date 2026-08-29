@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787604227.94836,
+  "_cached_at": 1788014738.766426,
   "icao": "KSBD",
   "data": {
     "icao": "KSBD",
@@ -13,8 +13,20 @@
     "lon": -117.2366,
     "elevation_ft": 1159,
     "tower": true,
+    "tower_freq": 119.45,
     "ctaf_freq": 119.45,
-    "unicom_freq": 122.975,
+    "unicom_freq": 119.45,
+    "weather_freq": 124.175,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 127.0,
+    "approach_desc": "SOCAL A/D N/NE",
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": 121.8,
+    "ground_desc": "SAN BERNARDINO GROUND",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -76,17 +88,17 @@
         "name": "Luxivair SBD",
         "brand": "Titan",
         "phone": "N/A",
-        "notes": "Titan \u2022 Quote: 19-Aug",
-        "quote_date": "19-Aug",
+        "notes": "Titan \u2022 Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "100LL_SS": {
-            "price": 6.6,
+            "price": 6.85,
             "type": "100LL",
             "service": "Self-Serve",
             "label": "100LL Avgas (Self-Serve)"
           },
           "100LL_FS": {
-            "price": 7.3,
+            "price": 7.55,
             "type": "100LL",
             "service": "Full-Serve",
             "label": "100LL Avgas (Full-Serve)"
@@ -100,14 +112,16 @@
         }
       }
     ],
-    "best_price": 6.6,
+    "best_price": 6.85,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T20:43:47Z"
+    "raw_ident": "KSBD",
+    "airport_ref": "3867",
+    "fetched_at": "2026-08-29T14:45:38Z"
   }
 }

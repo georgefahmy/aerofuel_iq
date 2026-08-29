@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787788081.7763321,
+  "_cached_at": 1788014691.855232,
   "icao": "KPTK",
   "data": {
     "icao": "KPTK",
@@ -13,8 +13,20 @@
     "lon": -83.4201,
     "elevation_ft": 980,
     "tower": true,
+    "tower_freq": 120.5,
     "ctaf_freq": 120.5,
     "unicom_freq": 122.95,
+    "weather_freq": 125.45,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 127.5,
+    "approach_desc": "DETROIT APP/DEP",
+    "departure_freq": 127.5,
+    "departure_desc": "DETROIT APP/DEP",
+    "ground_freq": 121.9,
+    "ground_desc": "GND",
+    "clearance_freq": 118.25,
+    "clearance_desc": "CLNC DEL",
     "frequencies": [
       {
         "type": "A/D",
@@ -85,8 +97,8 @@
         "name": "PremierFBO",
         "brand": "Titan",
         "phone": "N/A",
-        "notes": "Titan \u2022 Quote: 19-Aug",
-        "quote_date": "19-Aug",
+        "notes": "Titan \u2022 Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 7.22,
@@ -127,8 +139,8 @@
         "name": "Pentastar Aviation",
         "brand": "AVFUEL",
         "phone": "N/A",
-        "notes": "AVFUEL \u2022 Quote: 19-Aug",
-        "quote_date": "19-Aug",
+        "notes": "AVFUEL \u2022 Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 7.3,
@@ -169,8 +181,8 @@
         "name": "Elite Jet Center at Contact",
         "brand": "World Fuel Services",
         "phone": "N/A",
-        "notes": "World Fuel Services \u2022 Quote: 18-Aug",
-        "quote_date": "18-Aug",
+        "notes": "World Fuel Services \u2022 Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 7.6,
@@ -214,8 +226,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:48:01Z"
+    "raw_ident": "KPTK",
+    "airport_ref": "3793",
+    "fetched_at": "2026-08-29T14:44:51Z"
   }
 }

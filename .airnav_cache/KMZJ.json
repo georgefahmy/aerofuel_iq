@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787518884.757783,
+  "_cached_at": 1788014731.0798678,
   "icao": "KMZJ",
   "data": {
     "icao": "KMZJ",
@@ -13,13 +13,39 @@
     "lon": -111.328,
     "elevation_ft": 1893,
     "tower": false,
-    "ctaf_freq": 122.975,
+    "tower_freq": null,
+    "ctaf_freq": 123.05,
     "unicom_freq": 123.05,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
+    "frequencies": [
+      {
+        "type": "OPS",
+        "description": "GUARD OPS",
+        "frequency_mhz": 41.5
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 123.05
+      }
+    ],
     "runways": [
       {
-        "id": "04/22",
-        "length": 3420,
-        "surface": "Turf"
+        "id": "12/30",
+        "length": 6849,
+        "width": 150,
+        "surface": "Asphalt",
+        "lighted": true
       }
     ],
     "fbos": [
@@ -51,20 +77,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "frequencies": [
-      {
-        "type": "OPS",
-        "description": "GUARD OPS",
-        "frequency_mhz": 41.5
-      },
-      {
-        "type": "UNIC",
-        "description": "CTAF/UNICOM",
-        "frequency_mhz": 123.05
-      }
-    ],
-    "fetched_at": "2026-08-23T21:01:24Z"
+    "raw_ident": "KMZJ",
+    "airport_ref": "20594",
+    "fetched_at": "2026-08-29T14:45:31Z"
   }
 }

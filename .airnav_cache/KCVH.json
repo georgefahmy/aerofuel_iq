@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787796205.315618,
+  "_cached_at": 1788015524.3481832,
   "icao": "KCVH",
   "data": {
     "icao": "KCVH",
@@ -44,8 +44,8 @@
       "Jet-A"
     ],
     "primary_fuel": "100LL",
-    "last_updated": "2026-08-26",
-    "fetched_at": "2026-08-27T02:03:25Z",
+    "last_updated": "2026-08-29",
+    "fetched_at": "2026-08-29T14:58:44Z",
     "source": "AirNav Local Fuel"
   }
 }

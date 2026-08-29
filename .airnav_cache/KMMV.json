@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787608551.001447,
+  "_cached_at": 1788014753.053631,
   "icao": "KMMV",
   "data": {
     "icao": "KMMV",
@@ -13,8 +13,20 @@
     "lon": -123.136,
     "elevation_ft": 163,
     "tower": true,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.0,
     "unicom_freq": 123.0,
+    "weather_freq": 135.675,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": 126.0,
+    "approach_desc": "PORTLAND APP/DEP",
+    "departure_freq": 126.0,
+    "departure_desc": "PORTLAND APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": 118.35,
+    "clearance_desc": "PORTLAND CLNC DEL",
     "frequencies": [
       {
         "type": "A/D",
@@ -98,8 +110,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T21:55:50Z"
+    "raw_ident": "KMMV",
+    "airport_ref": "3699",
+    "fetched_at": "2026-08-29T14:45:53Z"
   }
 }

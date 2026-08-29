@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787788081.777366,
+  "_cached_at": 1788014701.78087,
   "icao": "KDET",
   "data": {
     "icao": "KDET",
@@ -13,8 +13,20 @@
     "lon": -83.0099,
     "elevation_ft": 626,
     "tower": true,
-    "ctaf_freq": 122.8,
+    "tower_freq": 121.3,
+    "ctaf_freq": 122.95,
     "unicom_freq": 122.95,
+    "weather_freq": 124.875,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 126.85,
+    "approach_desc": "APP/DEP",
+    "departure_freq": 126.85,
+    "departure_desc": "APP/DEP",
+    "ground_freq": 121.85,
+    "ground_desc": "GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -85,8 +97,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:48:01Z"
+    "raw_ident": "KDET",
+    "airport_ref": "3487",
+    "fetched_at": "2026-08-29T14:45:01Z"
   }
 }

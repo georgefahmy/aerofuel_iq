@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787531184.319328,
+  "_cached_at": 1788014981.050522,
   "icao": "PAWG",
   "data": {
     "icao": "PAWG",
@@ -13,8 +13,20 @@
     "lon": -132.37,
     "elevation_ft": 49,
     "tower": true,
+    "tower_freq": null,
     "ctaf_freq": 122.6,
-    "unicom_freq": 122.8,
+    "unicom_freq": 122.6,
+    "weather_freq": 128.5,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "AWOS",
@@ -75,8 +87,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T00:26:24Z"
+    "raw_ident": "PAWG",
+    "airport_ref": "5421",
+    "fetched_at": "2026-08-29T14:49:41Z"
   }
 }

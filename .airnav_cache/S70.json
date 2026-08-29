@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787608558.2905731,
+  "_cached_at": 1788014747.460479,
   "icao": "S70",
   "data": {
     "icao": "S70",
@@ -13,8 +13,20 @@
     "lon": -119.079,
     "elevation_ft": 1139,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.9,
-    "unicom_freq": 122.8,
+    "unicom_freq": 122.9,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "CTAF",
@@ -53,8 +65,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T21:55:58Z"
+    "raw_ident": "KS70",
+    "airport_ref": "21016",
+    "fetched_at": "2026-08-29T14:45:47Z"
   }
 }

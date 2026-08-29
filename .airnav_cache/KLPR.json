@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787544403.951266,
+  "_cached_at": 1788014701.779802,
   "icao": "KLPR",
   "data": {
     "icao": "KLPR",
@@ -13,8 +13,20 @@
     "lon": -82.1776,
     "elevation_ft": 793,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 122.7,
     "unicom_freq": 122.7,
+    "weather_freq": 121.425,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": 126.35,
+    "approach_desc": "CLEVELAND APP/DEP",
+    "departure_freq": 126.35,
+    "departure_desc": "CLEVELAND APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": 125.7,
+    "clearance_desc": "CLEVELAND CLNC DEL",
     "frequencies": [
       {
         "type": "A/D",
@@ -51,8 +63,8 @@
         "name": "MRK Aviation, Inc.",
         "brand": "Titan",
         "phone": "N/A",
-        "notes": "Titan \u2022 Quote: 21-Aug",
-        "quote_date": "21-Aug",
+        "notes": "Titan \u2022 Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 7.21,
@@ -75,8 +87,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T04:06:43Z"
+    "raw_ident": "KLPR",
+    "airport_ref": "20368",
+    "fetched_at": "2026-08-29T14:45:01Z"
   }
 }

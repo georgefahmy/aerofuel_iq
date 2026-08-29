@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787864058.277483,
+  "_cached_at": 1788014951.179882,
   "icao": "PAMR",
   "data": {
     "icao": "PAMR",
@@ -136,10 +136,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-27",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
     "raw_ident": "PAMR",
     "airport_ref": "5386",
-    "fetched_at": "2026-08-27T20:54:18Z"
+    "fetched_at": "2026-08-29T14:49:11Z"
   }
 }

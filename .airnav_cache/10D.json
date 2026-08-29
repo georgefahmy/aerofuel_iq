@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787788062.131268,
+  "_cached_at": 1788014670.640217,
   "icao": "10D",
   "data": {
     "icao": "10D",
@@ -13,8 +13,20 @@
     "lon": -94.0651,
     "elevation_ft": 1030,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [],
     "runways": [
       {
@@ -47,8 +59,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:47:42Z"
+    "raw_ident": "10D",
+    "airport_ref": "7656",
+    "fetched_at": "2026-08-29T14:44:30Z"
   }
 }

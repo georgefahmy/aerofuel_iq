@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787544388.037003,
+  "_cached_at": 1788014701.781007,
   "icao": "KYIP",
   "data": {
     "icao": "KYIP",
@@ -13,8 +13,20 @@
     "lon": -83.5304,
     "elevation_ft": 716,
     "tower": true,
-    "ctaf_freq": 122.8,
-    "unicom_freq": 122.8,
+    "tower_freq": 125.275,
+    "ctaf_freq": 125.275,
+    "unicom_freq": 122.95,
+    "weather_freq": 132.35,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": 118.95,
+    "approach_desc": "DETROIT APP/DEP",
+    "departure_freq": 118.95,
+    "departure_desc": "DETROIT APP/DEP",
+    "ground_freq": 121.75,
+    "ground_desc": "GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -63,8 +75,8 @@
         "name": "Avflight Willow Run",
         "brand": "AVFUEL",
         "phone": "N/A",
-        "notes": "AVFUEL \u2022 Quote: 12-Aug",
-        "quote_date": "12-Aug",
+        "notes": "AVFUEL \u2022 Quote: 25-Aug",
+        "quote_date": "25-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 7.25,
@@ -73,7 +85,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 7.99,
+            "price": 8.13,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -100,7 +112,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 7.85,
+            "price": 7.9,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -114,8 +126,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T04:06:28Z"
+    "raw_ident": "KYIP",
+    "airport_ref": "3957",
+    "fetched_at": "2026-08-29T14:45:01Z"
   }
 }

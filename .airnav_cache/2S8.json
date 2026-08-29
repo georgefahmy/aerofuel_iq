@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787608558.290907,
+  "_cached_at": 1788014747.4602802,
   "icao": "2S8",
   "data": {
     "icao": "2S8",
@@ -13,8 +13,20 @@
     "lon": -118.743,
     "elevation_ft": 2182,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.9,
-    "unicom_freq": 122.8,
+    "unicom_freq": 122.9,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "CTAF",
@@ -60,8 +72,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T21:55:58Z"
+    "raw_ident": "K2S8",
+    "airport_ref": "18624",
+    "fetched_at": "2026-08-29T14:45:47Z"
   }
 }

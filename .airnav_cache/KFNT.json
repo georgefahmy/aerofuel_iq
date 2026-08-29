@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787788081.777,
+  "_cached_at": 1788014685.194104,
   "icao": "KFNT",
   "data": {
     "icao": "KFNT",
@@ -13,8 +13,20 @@
     "lon": -83.7434,
     "elevation_ft": 782,
     "tower": true,
+    "tower_freq": 126.3,
     "ctaf_freq": 126.3,
     "unicom_freq": 122.95,
+    "weather_freq": 133.15,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 118.8,
+    "approach_desc": "FLINT APP/DEP",
+    "departure_freq": 118.8,
+    "departure_desc": "FLINT APP/DEP",
+    "ground_freq": 121.9,
+    "ground_desc": "FLINT GND",
+    "clearance_freq": 121.75,
+    "clearance_desc": "CLNC DEL",
     "frequencies": [
       {
         "type": "A/D",
@@ -108,8 +120,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:48:01Z"
+    "raw_ident": "KFNT",
+    "airport_ref": "3535",
+    "fetched_at": "2026-08-29T14:44:45Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787705542.350394,
+  "_cached_at": 1788014659.516156,
   "icao": "KMIW",
   "data": {
     "icao": "KMIW",
@@ -13,8 +13,20 @@
     "lon": -92.9178,
     "elevation_ft": 974,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 128.325,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": 120.9,
+    "approach_desc": "WATERLOO APP/DEP",
+    "departure_freq": 120.9,
+    "departure_desc": "WATERLOO APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": 120.9,
+    "clearance_desc": "WATERLOO CLNC DEL",
     "frequencies": [
       {
         "type": "A/D",
@@ -82,8 +94,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-25",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T00:52:22Z"
+    "raw_ident": "KMIW",
+    "airport_ref": "20511",
+    "fetched_at": "2026-08-29T14:44:19Z"
   }
 }

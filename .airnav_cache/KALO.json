@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787549.149956,
+  "_cached_at": 1788014659.516646,
   "icao": "KALO",
   "data": {
     "icao": "KALO",
@@ -13,8 +13,20 @@
     "lon": -92.4003,
     "elevation_ft": 873,
     "tower": true,
+    "tower_freq": 118.1,
     "ctaf_freq": 118.1,
     "unicom_freq": 122.95,
+    "weather_freq": 120.65,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 118.9,
+    "approach_desc": "APP/DEP",
+    "departure_freq": 118.9,
+    "departure_desc": "APP/DEP",
+    "ground_freq": 121.9,
+    "ground_desc": "GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -102,8 +114,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:39:09Z"
+    "raw_ident": "KALO",
+    "airport_ref": "3375",
+    "fetched_at": "2026-08-29T14:44:19Z"
   }
 }

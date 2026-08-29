@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787864665.5566552,
+  "_cached_at": 1788014753.0545459,
   "icao": "S30",
   "data": {
     "icao": "S30",
@@ -66,10 +66,10 @@
       "100LL",
       "Mogas"
     ],
-    "last_updated": "2026-08-27",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
     "raw_ident": "S30",
     "airport_ref": "24372",
-    "fetched_at": "2026-08-27T21:04:25Z"
+    "fetched_at": "2026-08-29T14:45:53Z"
   }
 }

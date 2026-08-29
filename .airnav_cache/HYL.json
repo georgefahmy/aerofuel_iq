@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787531183.011281,
+  "_cached_at": 1788014972.667653,
   "icao": "HYL",
   "data": {
     "icao": "HYL",
@@ -10,8 +10,8 @@
     "best_price": null,
     "primary_fuel": "None",
     "fuels_available": [],
-    "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-24T00:26:23Z",
+    "last_updated": "2026-08-29",
+    "fetched_at": "2026-08-29T14:49:32Z",
     "source": "AirNav Live Feed",
     "from_cache": false
   }

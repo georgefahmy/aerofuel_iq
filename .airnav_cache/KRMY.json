@@ -1,0 +1,96 @@
+{
+  "_cached_at": 1788014691.8555799,
+  "icao": "KRMY",
+  "data": {
+    "icao": "KRMY",
+    "faa": "RMY",
+    "iata": "",
+    "name": "Brooks Field",
+    "city": "Marshall",
+    "state": "MI",
+    "country": "US",
+    "lat": 42.2512,
+    "lon": -84.9555,
+    "elevation_ft": 941,
+    "tower": false,
+    "tower_freq": null,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "weather_freq": 120.025,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 119.2,
+    "approach_desc": "KALAMAZOO APP/DEP",
+    "departure_freq": 119.2,
+    "departure_desc": "KALAMAZOO APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "KALAMAZOO APP/DEP",
+        "frequency_mhz": 119.2
+      },
+      {
+        "type": "AWOS",
+        "description": "AWOS 3",
+        "frequency_mhz": 120.025
+      },
+      {
+        "type": "RDO",
+        "description": "LANSING RDO",
+        "frequency_mhz": 122.2
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
+    "runways": [
+      {
+        "id": "10/28",
+        "length": 3501,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "City of Marshall",
+        "brand": "independent",
+        "phone": "N/A",
+        "notes": "independent \u2022 Quote: 13-Aug",
+        "quote_date": "13-Aug",
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.0,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "94UL_SS": {
+            "price": 6.0,
+            "type": "94UL",
+            "service": "Self-Serve",
+            "label": "94UL Unleaded (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.0,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "94UL"
+    ],
+    "last_updated": "2026-08-29",
+    "source": "AirNav Local Fuel",
+    "raw_ident": "KRMY",
+    "airport_ref": "20942",
+    "fetched_at": "2026-08-29T14:44:51Z"
+  }
+}

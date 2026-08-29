@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787544388.037728,
+  "_cached_at": 1788014701.779575,
   "icao": "KONZ",
   "data": {
     "icao": "KONZ",
@@ -13,8 +13,20 @@
     "lon": -83.1615,
     "elevation_ft": 591,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.0,
     "unicom_freq": 123.0,
+    "weather_freq": 119.675,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 134.3,
+    "approach_desc": "DETROIT APP",
+    "departure_freq": 134.3,
+    "departure_desc": "DETROIT DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "APP",
@@ -73,7 +85,7 @@
             "label": "100LL Avgas (Self-Serve)"
           },
           "JET_A": {
-            "price": 6.02,
+            "price": 6.38,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -87,8 +99,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T04:06:28Z"
+    "raw_ident": "KONZ",
+    "airport_ref": "20755",
+    "fetched_at": "2026-08-29T14:45:01Z"
   }
 }

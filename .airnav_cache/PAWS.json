@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787864052.136342,
+  "_cached_at": 1788014951.1808379,
   "icao": "PAWS",
   "data": {
     "icao": "PAWS",
@@ -110,10 +110,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-27",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
     "raw_ident": "PAWS",
     "airport_ref": "5424",
-    "fetched_at": "2026-08-27T20:54:12Z"
+    "fetched_at": "2026-08-29T14:49:11Z"
   }
 }

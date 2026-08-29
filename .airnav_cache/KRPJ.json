@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793867.57686,
+  "_cached_at": 1788014665.322737,
   "icao": "KRPJ",
   "data": {
     "icao": "KRPJ",
@@ -107,10 +107,10 @@
       "Jet-A",
       "Mogas"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
     "raw_ident": "KRPJ",
     "airport_ref": "20955",
-    "fetched_at": "2026-08-27T01:24:27Z"
+    "fetched_at": "2026-08-29T14:44:25Z"
   }
 }

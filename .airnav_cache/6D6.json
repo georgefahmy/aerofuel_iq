@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787788119.320723,
+  "_cached_at": 1788014685.19337,
   "icao": "6D6",
   "data": {
     "icao": "6D6",
@@ -13,8 +13,20 @@
     "lon": -85.2538,
     "elevation_ft": 855,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 124.6,
+    "approach_desc": "GRAND RAPIDS APP/DEP",
+    "departure_freq": 124.6,
+    "departure_desc": "GRAND RAPIDS APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -48,8 +60,8 @@
         "name": "Talon Aviation LLC",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 08-Aug",
-        "quote_date": "08-Aug",
+        "notes": "Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.45,
@@ -72,8 +84,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:48:39Z"
+    "raw_ident": "K6D6",
+    "airport_ref": "18980",
+    "fetched_at": "2026-08-29T14:44:45Z"
   }
 }

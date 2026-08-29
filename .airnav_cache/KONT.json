@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787604227.949412,
+  "_cached_at": 1788014738.766995,
   "icao": "KONT",
   "data": {
     "icao": "KONT",
@@ -13,8 +13,20 @@
     "lon": -117.601,
     "elevation_ft": 944,
     "tower": true,
-    "ctaf_freq": 122.8,
-    "unicom_freq": 122.8,
+    "tower_freq": 120.6,
+    "ctaf_freq": 120.6,
+    "unicom_freq": 122.95,
+    "weather_freq": 124.25,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 119.65,
+    "approach_desc": "SOCAL APP/DEP",
+    "departure_freq": 119.65,
+    "departure_desc": "SOCAL APP/DEP",
+    "ground_freq": 121.9,
+    "ground_desc": "GND",
+    "clearance_freq": 118.1,
+    "clearance_desc": "CLNC DEL",
     "frequencies": [
       {
         "type": "A/D",
@@ -63,8 +75,8 @@
         "name": "Guardian Jet Center",
         "brand": "Titan",
         "phone": "N/A",
-        "notes": "Titan \u2022 Quote: 19-Aug",
-        "quote_date": "19-Aug",
+        "notes": "Titan \u2022 Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 9.05,
@@ -73,7 +85,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 8.66,
+            "price": 8.03,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -87,8 +99,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T20:43:47Z"
+    "raw_ident": "KONT",
+    "airport_ref": "3752",
+    "fetched_at": "2026-08-29T14:45:38Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787786442.8216279,
+  "_cached_at": 1788014685.194947,
   "icao": "61D",
   "data": {
     "icao": "61D",
@@ -13,8 +13,20 @@
     "lon": -85.648,
     "elevation_ft": 722,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [],
     "runways": [
       {
@@ -54,8 +66,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:20:42Z"
+    "raw_ident": "61D",
+    "airport_ref": "12812",
+    "fetched_at": "2026-08-29T14:44:45Z"
   }
 }

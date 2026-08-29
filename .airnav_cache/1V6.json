@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787525777.754965,
+  "_cached_at": 1788014628.858089,
   "icao": "1V6",
   "data": {
     "icao": "1V6",
@@ -13,8 +13,37 @@
     "lon": -105.1086,
     "elevation_ft": 5439,
     "tower": false,
-    "ctaf_freq": 122.9,
+    "tower_freq": null,
+    "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 120.025,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 120.1,
+    "approach_desc": "PUEBLO APP/DEP",
+    "departure_freq": 120.1,
+    "departure_desc": "PUEBLO APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "PUEBLO APP/DEP",
+        "frequency_mhz": 120.1
+      },
+      {
+        "type": "AWOS",
+        "description": "AWOS 3",
+        "frequency_mhz": 120.025
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
     "runways": [
       {
         "id": "11/29",
@@ -66,9 +95,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "frequencies": [],
-    "fetched_at": "2026-08-23T22:56:17Z"
+    "raw_ident": "K1V6",
+    "airport_ref": "18522",
+    "fetched_at": "2026-08-29T14:43:48Z"
   }
 }

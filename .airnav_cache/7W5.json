@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787544396.168431,
+  "_cached_at": 1788014691.855146,
   "icao": "7W5",
   "data": {
     "icao": "7W5",
@@ -13,8 +13,20 @@
     "lon": -84.0679,
     "elevation_ft": 683,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.0,
     "unicom_freq": 123.0,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 134.35,
+    "approach_desc": "TOLEDO APP/DEP",
+    "departure_freq": 134.35,
+    "departure_desc": "TOLEDO APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -58,8 +70,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T04:06:36Z"
+    "raw_ident": "K7W5",
+    "airport_ref": "19090",
+    "fetched_at": "2026-08-29T14:44:51Z"
   }
 }

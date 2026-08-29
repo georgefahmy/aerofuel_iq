@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787705557.435596,
+  "_cached_at": 1788014670.639661,
   "icao": "8Y4",
   "data": {
     "icao": "8Y4",
@@ -13,8 +13,20 @@
     "lon": -93.1169,
     "elevation_ft": 880,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [],
     "runways": [
       {
@@ -37,11 +49,11 @@
         "name": "Surfside Seaplane Training, LLC",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 05-Aug",
-        "quote_date": "05-Aug",
+        "notes": "Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "100LL_SS": {
-            "price": 6.3,
+            "price": 6.5,
             "type": "100LL",
             "service": "Self-Serve",
             "label": "100LL Avgas (Self-Serve)"
@@ -49,13 +61,15 @@
         }
       }
     ],
-    "best_price": 6.3,
+    "best_price": 6.5,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-25",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T00:52:37Z"
+    "raw_ident": "8Y4",
+    "airport_ref": "15269",
+    "fetched_at": "2026-08-29T14:44:30Z"
   }
 }

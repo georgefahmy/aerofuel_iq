@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787794342.7461572,
+  "_cached_at": 1788015609.782549,
   "icao": "KANY",
   "data": {
     "icao": "KANY",
@@ -65,8 +65,8 @@
         "name": "City of Anthony",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 07-Aug",
-        "quote_date": "07-Aug",
+        "notes": "Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.5,
@@ -82,10 +82,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
     "raw_ident": "KANY",
     "airport_ref": "19287",
-    "fetched_at": "2026-08-27T01:32:22Z"
+    "fetched_at": "2026-08-29T15:00:09Z"
   }
 }

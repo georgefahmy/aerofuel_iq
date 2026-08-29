@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787544396.170048,
+  "_cached_at": 1788014701.7802198,
   "icao": "KDUH",
   "data": {
     "icao": "KDUH",
@@ -13,8 +13,20 @@
     "lon": -83.6554,
     "elevation_ft": 669,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 122.7,
     "unicom_freq": 122.7,
+    "weather_freq": 119.175,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 134.35,
+    "approach_desc": "APP/DEP",
+    "departure_freq": 134.35,
+    "departure_desc": "APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -68,8 +80,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T04:06:36Z"
+    "raw_ident": "KDUH",
+    "airport_ref": "19665",
+    "fetched_at": "2026-08-29T14:45:01Z"
   }
 }

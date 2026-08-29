@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787518900.582743,
+  "_cached_at": 1788014731.0791261,
   "icao": "KPHX",
   "data": {
     "icao": "KPHX",
@@ -13,80 +13,20 @@
     "lon": -112.0059,
     "elevation_ft": 1135,
     "tower": true,
-    "ctaf_freq": 123.0,
+    "tower_freq": 118.7,
+    "ctaf_freq": 122.95,
     "unicom_freq": 122.95,
-    "runways": [
-      {
-        "id": "05/23",
-        "length": 7730,
-        "surface": "Gravel"
-      }
-    ],
-    "fbos": [
-      {
-        "name": "Cutter Aviation",
-        "brand": "Phillips 66",
-        "phone": "602-273-1237",
-        "notes": "Phillips 66 \u2022 Guaranteed Price",
-        "quote_date": null,
-        "fuels": {
-          "100LL_FS": {
-            "price": 8.22,
-            "type": "100LL",
-            "service": "Full-Serve",
-            "label": "100LL Avgas (Full-Serve)"
-          },
-          "JET_A": {
-            "price": 9.95,
-            "type": "Jet-A",
-            "service": "Full-Serve",
-            "label": "Jet-A Turbine Fuel (Full-Serve)"
-          },
-          "SAF": {
-            "price": 1.0,
-            "type": "SAF",
-            "service": "Self-Serve",
-            "label": "SAF Sustainable Aviation Fuel (Self-Serve)"
-          }
-        }
-      },
-      {
-        "name": "Jackson Jet Center",
-        "brand": "Titan",
-        "phone": "602-273-3770",
-        "notes": "Titan \u2022 Guaranteed Price",
-        "quote_date": null,
-        "fuels": {
-          "100LL_FS": {
-            "price": 7.75,
-            "type": "100LL",
-            "service": "Full-Serve",
-            "label": "100LL Avgas (Full-Serve)"
-          },
-          "JET_A": {
-            "price": 7.63,
-            "type": "Jet-A",
-            "service": "Full-Serve",
-            "label": "Jet-A Turbine Fuel (Full-Serve)"
-          },
-          "SAF": {
-            "price": 1.0,
-            "type": "SAF",
-            "service": "Self-Serve",
-            "label": "SAF Sustainable Aviation Fuel (Self-Serve)"
-          }
-        }
-      }
-    ],
-    "best_price": 7.75,
-    "primary_fuel": "100LL",
-    "fuels_available": [
-      "100LL",
-      "Jet-A",
-      "SAF"
-    ],
-    "last_updated": "2026-08-23",
-    "source": "AirNav Live Feed",
+    "weather_freq": 127.575,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 119.2,
+    "approach_desc": "319-057\u00b0 7500' AND ABOVE",
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": 119.75,
+    "ground_desc": "NORTH",
+    "clearance_freq": 118.1,
+    "clearance_desc": "CLNC DEL",
     "frequencies": [
       {
         "type": "A/D",
@@ -169,6 +109,83 @@
         "frequency_mhz": 122.95
       }
     ],
-    "fetched_at": "2026-08-23T21:01:38Z"
+    "runways": [
+      {
+        "id": "08/26",
+        "length": 11489,
+        "width": 150,
+        "surface": "Con",
+        "lighted": true
+      },
+      {
+        "id": "07L/25R",
+        "length": 10300,
+        "width": 150,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "07R/25L",
+        "length": 7800,
+        "width": 150,
+        "surface": "Con",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Cutter Aviation",
+        "brand": "Phillips 66",
+        "phone": "N/A",
+        "notes": "Phillips 66 \u2022 Guaranteed Price \u2022 Airboss",
+        "quote_date": null,
+        "fuels": {
+          "100LL_FS": {
+            "price": 8.25,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 10.05,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
+      },
+      {
+        "name": "Jackson Jet Center",
+        "brand": "World Fuel Services",
+        "phone": "N/A",
+        "notes": "World Fuel Services \u2022 Guaranteed Price \u2022 Airboss",
+        "quote_date": null,
+        "fuels": {
+          "100LL_FS": {
+            "price": 7.75,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 9.35,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 7.75,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-29",
+    "source": "AirNav Local Fuel",
+    "raw_ident": "KPHX",
+    "airport_ref": "3772",
+    "fetched_at": "2026-08-29T14:45:31Z"
   }
 }

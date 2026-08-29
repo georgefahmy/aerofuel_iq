@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787518900.583835,
+  "_cached_at": 1788014731.081367,
   "icao": "KDVT",
   "data": {
     "icao": "KDVT",
@@ -13,61 +13,20 @@
     "lon": -112.083,
     "elevation_ft": 1478,
     "tower": true,
+    "tower_freq": 118.4,
     "ctaf_freq": 118.4,
     "unicom_freq": 122.95,
-    "runways": [
-      {
-        "id": "07R/25L",
-        "length": 8196,
-        "surface": "Asphalt"
-      }
-    ],
-    "fbos": [
-      {
-        "name": "Cutter Aviation",
-        "brand": "Phillips 66",
-        "phone": "N/A",
-        "notes": "Phillips 66 \u2022 Guaranteed Price \u2022 Airboss",
-        "quote_date": null,
-        "fuels": {
-          "100LL_FS": {
-            "price": 9.19,
-            "type": "100LL",
-            "service": "Full-Serve",
-            "label": "100LL Avgas (Full-Serve)"
-          },
-          "JET_A": {
-            "price": 9.98,
-            "type": "Jet-A",
-            "service": "Full-Serve",
-            "label": "Jet-A Turbine Fuel (Full-Serve)"
-          }
-        }
-      },
-      {
-        "name": "Sibran - Deer Valley",
-        "brand": "World Fuel Services",
-        "phone": "N/A",
-        "notes": "World Fuel Services \u2022 Guaranteed Price",
-        "quote_date": null,
-        "fuels": {
-          "100LL_SS": {
-            "price": 7.09,
-            "type": "100LL",
-            "service": "Self-Serve",
-            "label": "100LL Avgas (Self-Serve)"
-          }
-        }
-      }
-    ],
-    "best_price": 7.09,
-    "primary_fuel": "100LL",
-    "fuels_available": [
-      "100LL",
-      "Jet-A"
-    ],
-    "last_updated": "2026-08-23",
-    "source": "AirNav Local Fuel",
+    "weather_freq": 126.5,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 120.7,
+    "approach_desc": "APP/DEP",
+    "departure_freq": 120.7,
+    "departure_desc": "APP/DEP",
+    "ground_freq": 121.8,
+    "ground_desc": "GND",
+    "clearance_freq": 123.9,
+    "clearance_desc": "CLNC DEL",
     "frequencies": [
       {
         "type": "A/D",
@@ -110,6 +69,70 @@
         "frequency_mhz": 122.95
       }
     ],
-    "fetched_at": "2026-08-23T21:01:40Z"
+    "runways": [
+      {
+        "id": "07R/25L",
+        "length": 8196,
+        "width": 100,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "07L/25R",
+        "length": 4500,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Cutter Aviation",
+        "brand": "Phillips 66",
+        "phone": "N/A",
+        "notes": "Phillips 66 \u2022 Guaranteed Price \u2022 Airboss",
+        "quote_date": null,
+        "fuels": {
+          "100LL_FS": {
+            "price": 9.22,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 9.98,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
+      },
+      {
+        "name": "Sibran - Deer Valley",
+        "brand": "World Fuel Services",
+        "phone": "N/A",
+        "notes": "World Fuel Services \u2022 Guaranteed Price",
+        "quote_date": null,
+        "fuels": {
+          "100LL_SS": {
+            "price": 7.09,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 7.09,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-29",
+    "source": "AirNav Local Fuel",
+    "raw_ident": "KDVT",
+    "airport_ref": "19672",
+    "fetched_at": "2026-08-29T14:45:31Z"
   }
 }

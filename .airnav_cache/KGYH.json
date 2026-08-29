@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787752.000818,
+  "_cached_at": 1788014829.6198049,
   "icao": "KGYH",
   "data": {
     "icao": "KGYH",
@@ -13,8 +13,20 @@
     "lon": -82.3764,
     "elevation_ft": 955,
     "tower": true,
-    "ctaf_freq": 122.8,
+    "tower_freq": 133.325,
+    "ctaf_freq": 133.325,
     "unicom_freq": 133.325,
+    "weather_freq": 127.325,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 118.8,
+    "approach_desc": "GREER APP/DEP",
+    "departure_freq": 118.8,
+    "departure_desc": "GREER APP/DEP",
+    "ground_freq": 121.4,
+    "ground_desc": "GND",
+    "clearance_freq": 121.4,
+    "clearance_desc": "CLNC DEL",
     "frequencies": [
       {
         "type": "A/D",
@@ -88,11 +100,11 @@
         "name": "Stevens Aerospace and Defense Systems LLC",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 14-Aug",
-        "quote_date": "14-Aug",
+        "notes": "Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "JET_A": {
-            "price": 7.36,
+            "price": 7.83,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -106,8 +118,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:42:31Z"
+    "raw_ident": "KGYH",
+    "airport_ref": "19996",
+    "fetched_at": "2026-08-29T14:47:09Z"
   }
 }

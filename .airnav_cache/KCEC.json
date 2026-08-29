@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787608466.688388,
+  "_cached_at": 1788014757.213353,
   "icao": "KCEC",
   "data": {
     "icao": "KCEC",
@@ -13,8 +13,20 @@
     "lon": -124.2364,
     "elevation_ft": 61,
     "tower": true,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 119.925,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "ASOS",
@@ -87,8 +99,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T21:54:26Z"
+    "raw_ident": "KCEC",
+    "airport_ref": "3443",
+    "fetched_at": "2026-08-29T14:45:57Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787523153.50066,
+  "_cached_at": 1788014935.870508,
   "icao": "KISM",
   "data": {
     "icao": "KISM",
@@ -13,74 +13,20 @@
     "lon": -81.4371,
     "elevation_ft": 82,
     "tower": true,
-    "ctaf_freq": 124.8,
+    "tower_freq": 124.45,
+    "ctaf_freq": 124.45,
     "unicom_freq": 122.95,
-    "runways": [
-      {
-        "id": "18/36",
-        "length": 3700,
-        "surface": "Asphalt"
-      }
-    ],
-    "fbos": [
-      {
-        "name": "Signature Aviation",
-        "brand": "independent",
-        "phone": "N/A",
-        "notes": "independent \u2022 Quote: 21-Aug",
-        "quote_date": "21-Aug",
-        "fuels": {
-          "100LL_FS": {
-            "price": 7.26,
-            "type": "100LL",
-            "service": "Full-Serve",
-            "label": "100LL Avgas (Full-Serve)"
-          },
-          "JET_A": {
-            "price": 8.15,
-            "type": "Jet-A",
-            "service": "Full-Serve",
-            "label": "Jet-A Turbine Fuel (Full-Serve)"
-          },
-          "SAF": {
-            "price": 12.85,
-            "type": "SAF",
-            "service": "Full-Serve",
-            "label": "SAF Sustainable Aviation Fuel (Full-Serve)"
-          }
-        }
-      },
-      {
-        "name": "Velocity Aviation Kissimmee AEG Connect Network",
-        "brand": "AEG Fuels",
-        "phone": "N/A",
-        "notes": "AEG Fuels \u2022 Guaranteed Price",
-        "quote_date": null,
-        "fuels": {
-          "100LL_FS": {
-            "price": 7.0,
-            "type": "100LL",
-            "service": "Full-Serve",
-            "label": "100LL Avgas (Full-Serve)"
-          },
-          "JET_A": {
-            "price": 7.95,
-            "type": "Jet-A",
-            "service": "Full-Serve",
-            "label": "Jet-A Turbine Fuel (Full-Serve)"
-          }
-        }
-      }
-    ],
-    "best_price": 7.0,
-    "primary_fuel": "100LL",
-    "fuels_available": [
-      "100LL",
-      "Jet-A",
-      "SAF"
-    ],
-    "last_updated": "2026-08-23",
-    "source": "AirNav Local Fuel",
+    "weather_freq": 128.775,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 119.4,
+    "approach_desc": "ORLANDO APP/DEP",
+    "departure_freq": 119.4,
+    "departure_desc": "ORLANDO APP/DEP",
+    "ground_freq": 121.7,
+    "ground_desc": "GND",
+    "clearance_freq": 119.95,
+    "clearance_desc": "ORLANDO CLNC DEL",
     "frequencies": [
       {
         "type": "A/D",
@@ -118,6 +64,83 @@
         "frequency_mhz": 122.95
       }
     ],
-    "fetched_at": "2026-08-23T22:12:33Z"
+    "runways": [
+      {
+        "id": "15/33",
+        "length": 6001,
+        "width": 100,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "06/24",
+        "length": 5001,
+        "width": 100,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Signature Aviation",
+        "brand": "independent",
+        "phone": "N/A",
+        "notes": "independent \u2022 Quote: 28-Aug",
+        "quote_date": "28-Aug",
+        "fuels": {
+          "100LL_FS": {
+            "price": 7.16,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 8.25,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          },
+          "SAF": {
+            "price": 12.85,
+            "type": "SAF",
+            "service": "Full-Serve",
+            "label": "SAF Sustainable Aviation Fuel (Full-Serve)"
+          }
+        }
+      },
+      {
+        "name": "Velocity Aviation Kissimmee AEG Connect Network",
+        "brand": "AEG Fuels",
+        "phone": "N/A",
+        "notes": "AEG Fuels \u2022 Guaranteed Price",
+        "quote_date": null,
+        "fuels": {
+          "100LL_FS": {
+            "price": 7.0,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 8.0,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 7.0,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A",
+      "SAF"
+    ],
+    "last_updated": "2026-08-29",
+    "source": "AirNav Local Fuel",
+    "raw_ident": "KISM",
+    "airport_ref": "20187",
+    "fetched_at": "2026-08-29T14:48:55Z"
   }
 }

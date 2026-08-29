@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787849359.589524,
+  "_cached_at": 1788015524.4852748,
   "icao": "KNUQ",
   "data": {
     "icao": "KNUQ",
@@ -10,101 +10,27 @@
     "state": "CA",
     "country": "US",
     "lat": 37.4161,
-    "lon": -122.049,
+    "lon": -122.049004,
     "elevation_ft": 32,
-    "tower": true,
-    "tower_freq": 119.55,
-    "ctaf_freq": 119.55,
-    "unicom_freq": 119.55,
-    "weather_freq": 124.175,
-    "weather_type": "ATIS",
-    "weather_desc": "ATIS/ASOS",
-    "approach_freq": 31.76,
-    "approach_desc": "NORCAL APP",
-    "departure_freq": 121.3,
-    "departure_desc": "NORCAL DEP",
-    "ground_freq": 121.85,
-    "ground_desc": "GND",
-    "clearance_freq": 38.08,
-    "clearance_desc": "CLNC DEL",
-    "frequencies": [
-      {
-        "type": "APP",
-        "description": "NORCAL APP",
-        "frequency_mhz": 31.76
-      },
-      {
-        "type": "APP",
-        "description": "NORCAL APP",
-        "frequency_mhz": 120.1
-      },
-      {
-        "type": "ATIS",
-        "description": "ATIS/ASOS",
-        "frequency_mhz": 124.175
-      },
-      {
-        "type": "CLD",
-        "description": "CLNC DEL",
-        "frequency_mhz": 38.08
-      },
-      {
-        "type": "CTAF",
-        "description": "CTAF",
-        "frequency_mhz": 119.55
-      },
-      {
-        "type": "DEP",
-        "description": "NORCAL DEP",
-        "frequency_mhz": 121.3
-      },
-      {
-        "type": "GND",
-        "description": "GND",
-        "frequency_mhz": 121.85
-      },
-      {
-        "type": "MISC",
-        "description": "ANG",
-        "frequency_mhz": 39.09
-      },
-      {
-        "type": "OPS",
-        "description": "BASE OPS",
-        "frequency_mhz": 25.17
-      },
-      {
-        "type": "TWR",
-        "description": "TWR",
-        "frequency_mhz": 119.55
-      }
-    ],
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
     "runways": [
       {
-        "id": "14L/32R",
-        "length": 9197,
-        "width": 200,
-        "surface": "Con",
-        "lighted": true
-      },
-      {
-        "id": "14R/32L",
-        "length": 8121,
-        "width": 200,
-        "surface": "Asphalt",
-        "lighted": true
+        "id": "01/19",
+        "length": 3000,
+        "surface": "Asphalt"
       }
     ],
     "fbos": [
       {
         "name": "Avports Moffett Field",
-        "brand": "World Fuel Services",
+        "brand": "World Fuel",
         "phone": "N/A",
-        "notes": "World Fuel Services \u2022 Guaranteed Price",
+        "notes": "World Fuel \u2022 Guaranteed Price",
         "quote_date": null,
         "fuels": {
           "JET_A": {
-            "price": 10.33,
+            "price": 10.2,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -117,10 +43,8 @@
     "fuels_available": [
       "Jet-A"
     ],
-    "last_updated": "2026-08-27",
-    "source": "AirNav Local Fuel",
-    "raw_ident": "KNUQ",
-    "airport_ref": "3741",
-    "fetched_at": "2026-08-27T16:49:18Z"
+    "last_updated": "2026-08-29",
+    "fetched_at": "2026-08-29T14:58:44Z",
+    "source": "AirNav Local Fuel"
   }
 }

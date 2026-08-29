@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787523140.021072,
+  "_cached_at": 1788014935.870157,
   "icao": "KGIF",
   "data": {
     "icao": "KGIF",
@@ -13,66 +13,20 @@
     "lon": -81.7533,
     "elevation_ft": 145,
     "tower": false,
-    "ctaf_freq": 118.3,
-    "unicom_freq": 122.95,
-    "runways": [
-      {
-        "id": "07/25",
-        "length": 5850,
-        "surface": "Asphalt"
-      }
-    ],
-    "fbos": [
-      {
-        "name": "Winter Haven Regional Airport",
-        "brand": "Titan",
-        "phone": "863-298-4551",
-        "notes": "Titan \u2022 Guaranteed Price",
-        "quote_date": null,
-        "fuels": {
-          "100LL_FS": {
-            "price": 6.42,
-            "type": "100LL",
-            "service": "Full-Serve",
-            "label": "100LL Avgas (Full-Serve)"
-          },
-          "JET_A": {
-            "price": 5.64,
-            "type": "Jet-A",
-            "service": "Full-Serve",
-            "label": "Jet-A Turbine Fuel (Full-Serve)"
-          },
-          "100LL_SS": {
-            "price": 5.52,
-            "type": "100LL",
-            "service": "Self-Serve",
-            "label": "100LL Avgas (Self-Serve)"
-          },
-          "MOGAS_SS": {
-            "price": 5.85,
-            "type": "Mogas",
-            "service": "Self-Serve",
-            "label": "Mogas (Ethanol-Free Self-Serve)"
-          },
-          "SAF": {
-            "price": 1.0,
-            "type": "SAF",
-            "service": "Self-Serve",
-            "label": "SAF Sustainable Aviation Fuel (Self-Serve)"
-          }
-        }
-      }
-    ],
-    "best_price": 5.52,
-    "primary_fuel": "100LL",
-    "fuels_available": [
-      "100LL",
-      "Jet-A",
-      "Mogas",
-      "SAF"
-    ],
-    "last_updated": "2026-08-23",
-    "source": "AirNav Live Feed",
+    "tower_freq": null,
+    "ctaf_freq": 123.05,
+    "unicom_freq": 123.05,
+    "weather_freq": 133.675,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": 120.65,
+    "approach_desc": "TAMPA APP/DEP",
+    "departure_freq": 120.65,
+    "departure_desc": "TAMPA APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -90,6 +44,68 @@
         "frequency_mhz": 123.05
       }
     ],
-    "fetched_at": "2026-08-23T22:12:17Z"
+    "runways": [
+      {
+        "id": "05/23",
+        "length": 5005,
+        "width": 100,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "11/29",
+        "length": 4001,
+        "width": 60,
+        "surface": "Asphalt",
+        "lighted": false
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Winter Haven Regional Airport",
+        "brand": "Phillips 66",
+        "phone": "N/A",
+        "notes": "Phillips 66 \u2022 Guaranteed Price",
+        "quote_date": null,
+        "fuels": {
+          "100LL_SS": {
+            "price": 5.86,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "100LL_FS": {
+            "price": 6.76,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 5.64,
+            "type": "Jet-A",
+            "service": "Self-Serve",
+            "label": "Jet-A Turbine Fuel (Self-Serve)"
+          },
+          "MOGAS_SS": {
+            "price": 5.72,
+            "type": "Mogas",
+            "service": "Self-Serve",
+            "label": "Mogas (Ethanol-Free Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 5.72,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A",
+      "Mogas"
+    ],
+    "last_updated": "2026-08-29",
+    "source": "AirNav Local Fuel",
+    "raw_ident": "KGIF",
+    "airport_ref": "19952",
+    "fetched_at": "2026-08-29T14:48:55Z"
   }
 }

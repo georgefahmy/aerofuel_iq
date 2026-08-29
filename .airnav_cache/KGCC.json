@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787517326.784449,
+  "_cached_at": 1788014637.4180832,
   "icao": "KGCC",
   "data": {
     "icao": "KGCC",
@@ -13,52 +13,20 @@
     "lon": -105.539,
     "elevation_ft": 4365,
     "tower": true,
-    "ctaf_freq": 118.3,
+    "tower_freq": 118.5,
+    "ctaf_freq": 118.5,
     "unicom_freq": 122.95,
-    "runways": [
-      {
-        "id": "07/25",
-        "length": 6290,
-        "surface": "Asphalt/Paved"
-      }
-    ],
-    "fbos": [
-      {
-        "name": "Thunder Basin FBO",
-        "brand": "AVFUEL",
-        "phone": "N/A",
-        "notes": "AVFUEL \u2022 Guaranteed Price",
-        "quote_date": null,
-        "fuels": {
-          "100LL_SS": {
-            "price": 6.95,
-            "type": "100LL",
-            "service": "Self-Serve",
-            "label": "100LL Avgas (Self-Serve)"
-          },
-          "100LL_FS": {
-            "price": 7.35,
-            "type": "100LL",
-            "service": "Full-Serve",
-            "label": "100LL Avgas (Full-Serve)"
-          },
-          "JET_A": {
-            "price": 7.75,
-            "type": "Jet-A",
-            "service": "Full-Serve",
-            "label": "Jet-A Turbine Fuel (Full-Serve)"
-          }
-        }
-      }
-    ],
-    "best_price": 6.95,
-    "primary_fuel": "100LL",
-    "fuels_available": [
-      "100LL",
-      "Jet-A"
-    ],
-    "last_updated": "2026-08-23",
-    "source": "AirNav Local Fuel",
+    "weather_freq": 124.175,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": 121.7,
+    "ground_desc": "GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "ASOS",
@@ -96,6 +64,61 @@
         "frequency_mhz": 122.95
       }
     ],
-    "fetched_at": "2026-08-23T20:35:26Z"
+    "runways": [
+      {
+        "id": "16/34",
+        "length": 7501,
+        "width": 150,
+        "surface": "Con",
+        "lighted": true
+      },
+      {
+        "id": "03/21",
+        "length": 5804,
+        "width": 75,
+        "surface": "Con",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Thunder Basin FBO",
+        "brand": "AVFUEL",
+        "phone": "N/A",
+        "notes": "AVFUEL \u2022 Guaranteed Price",
+        "quote_date": null,
+        "fuels": {
+          "100LL_SS": {
+            "price": 6.95,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "100LL_FS": {
+            "price": 7.35,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 7.75,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.95,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-29",
+    "source": "AirNav Local Fuel",
+    "raw_ident": "KGCC",
+    "airport_ref": "19929",
+    "fetched_at": "2026-08-29T14:43:57Z"
   }
 }

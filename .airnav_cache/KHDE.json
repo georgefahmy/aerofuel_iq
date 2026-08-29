@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787705746.302055,
+  "_cached_at": 1788015040.883004,
   "icao": "KHDE",
   "data": {
     "icao": "KHDE",
@@ -13,8 +13,20 @@
     "lon": -99.3365,
     "elevation_ft": 2313,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 121.325,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "AWOS",
@@ -77,8 +89,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-25",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T00:55:46Z"
+    "raw_ident": "KHDE",
+    "airport_ref": "20036",
+    "fetched_at": "2026-08-29T14:50:40Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793716.73023,
+  "_cached_at": 1788014640.396853,
   "icao": "KROX",
   "data": {
     "icao": "KROX",
@@ -94,10 +94,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
     "raw_ident": "KROX",
     "airport_ref": "20951",
-    "fetched_at": "2026-08-27T01:21:56Z"
+    "fetched_at": "2026-08-29T14:44:00Z"
   }
 }

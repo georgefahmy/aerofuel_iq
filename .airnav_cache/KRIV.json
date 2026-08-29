@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787604227.947576,
+  "_cached_at": 1788014738.767922,
   "icao": "KRIV",
   "data": {
     "icao": "KRIV",
@@ -13,8 +13,20 @@
     "lon": -117.259,
     "elevation_ft": 1536,
     "tower": true,
-    "ctaf_freq": 122.8,
-    "unicom_freq": 122.8,
+    "tower_freq": 127.65,
+    "ctaf_freq": 127.65,
+    "unicom_freq": 122.95,
+    "weather_freq": 134.75,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 119.25,
+    "approach_desc": "APP/DEP",
+    "departure_freq": 119.25,
+    "departure_desc": "APP/DEP",
+    "ground_freq": 121.75,
+    "ground_desc": "GND/CLNC DEL",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -74,19 +86,19 @@
     "fbos": [
       {
         "name": "Million Air",
-        "brand": "Titan",
-        "phone": "951-247-2111",
-        "notes": "Titan \u2022 Quote: 18-Aug-2026",
-        "quote_date": "18-Aug-2026",
+        "brand": "World Fuel Services",
+        "phone": "N/A",
+        "notes": "World Fuel Services \u2022 Quote: 25-Aug",
+        "quote_date": "25-Aug",
         "fuels": {
           "100LL_FS": {
-            "price": 8.43,
+            "price": 8.36,
             "type": "100LL",
             "service": "Full-Serve",
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 8.1,
+            "price": 8.36,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -94,14 +106,16 @@
         }
       }
     ],
-    "best_price": 8.43,
+    "best_price": 8.36,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-24",
-    "source": "AirNav Live Feed",
-    "fetched_at": "2026-08-24T20:43:46Z"
+    "last_updated": "2026-08-29",
+    "source": "AirNav Local Fuel",
+    "raw_ident": "KRIV",
+    "airport_ref": "3849",
+    "fetched_at": "2026-08-29T14:45:38Z"
   }
 }

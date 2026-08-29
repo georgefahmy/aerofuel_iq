@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793537.793941,
+  "_cached_at": 1788015609.7831209,
   "icao": "KWDG",
   "data": {
     "icao": "KWDG",
@@ -115,10 +115,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
     "raw_ident": "KWDG",
     "airport_ref": "21371",
-    "fetched_at": "2026-08-27T01:18:57Z"
+    "fetched_at": "2026-08-29T15:00:09Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787794342.746318,
+  "_cached_at": 1788015609.782943,
   "icao": "8K2",
   "data": {
     "icao": "8K2",
@@ -60,8 +60,8 @@
         "name": "City of Harper",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 05-Aug",
-        "quote_date": "05-Aug",
+        "notes": "Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 5.75,
@@ -77,10 +77,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
     "raw_ident": "K8K2",
     "airport_ref": "19134",
-    "fetched_at": "2026-08-27T01:32:22Z"
+    "fetched_at": "2026-08-29T15:00:09Z"
   }
 }

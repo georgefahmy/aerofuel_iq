@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787796205.457885,
+  "_cached_at": 1788015524.485186,
   "icao": "KOAR",
   "data": {
     "icao": "KOAR",
@@ -50,8 +50,8 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
-    "fetched_at": "2026-08-27T02:03:25Z",
+    "last_updated": "2026-08-29",
+    "fetched_at": "2026-08-29T14:58:44Z",
     "source": "AirNav Local Fuel"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787518900.583701,
+  "_cached_at": 1788014731.080248,
   "icao": "KGEU",
   "data": {
     "icao": "KGEU",
@@ -13,52 +13,20 @@
     "lon": -112.295,
     "elevation_ft": 1071,
     "tower": true,
+    "tower_freq": 121.0,
     "ctaf_freq": 121.0,
     "unicom_freq": 122.95,
-    "runways": [
-      {
-        "id": "16/34",
-        "length": 6070,
-        "surface": "Turf"
-      }
-    ],
-    "fbos": [
-      {
-        "name": "Glendale Aero Services",
-        "brand": "Titan",
-        "phone": "N/A",
-        "notes": "Titan \u2022 Guaranteed Price",
-        "quote_date": null,
-        "fuels": {
-          "100LL_SS": {
-            "price": 7.79,
-            "type": "100LL",
-            "service": "Self-Serve",
-            "label": "100LL Avgas (Self-Serve)"
-          },
-          "100LL_FS": {
-            "price": 7.99,
-            "type": "100LL",
-            "service": "Full-Serve",
-            "label": "100LL Avgas (Full-Serve)"
-          },
-          "JET_A": {
-            "price": 7.77,
-            "type": "Jet-A",
-            "service": "Full-Serve",
-            "label": "Jet-A Turbine Fuel (Full-Serve)"
-          }
-        }
-      }
-    ],
-    "best_price": 7.79,
-    "primary_fuel": "100LL",
-    "fuels_available": [
-      "100LL",
-      "Jet-A"
-    ],
-    "last_updated": "2026-08-23",
-    "source": "AirNav Local Fuel",
+    "weather_freq": 119.425,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 120.5,
+    "approach_desc": "LUKE APP/DEP",
+    "departure_freq": 120.5,
+    "departure_desc": "LUKE APP/DEP",
+    "ground_freq": 118.0,
+    "ground_desc": "GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -101,6 +69,54 @@
         "frequency_mhz": 122.95
       }
     ],
-    "fetched_at": "2026-08-23T21:01:40Z"
+    "runways": [
+      {
+        "id": "01/19",
+        "length": 7150,
+        "width": 100,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Glendale Aero Services",
+        "brand": "Titan",
+        "phone": "N/A",
+        "notes": "Titan \u2022 Guaranteed Price",
+        "quote_date": null,
+        "fuels": {
+          "100LL_SS": {
+            "price": 7.79,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "100LL_FS": {
+            "price": 7.99,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 7.77,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 7.79,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-29",
+    "source": "AirNav Local Fuel",
+    "raw_ident": "KGEU",
+    "airport_ref": "19940",
+    "fetched_at": "2026-08-29T14:45:31Z"
   }
 }

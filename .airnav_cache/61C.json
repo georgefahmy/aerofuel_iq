@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787851.122854,
+  "_cached_at": 1788014665.3210702,
   "icao": "61C",
   "data": {
     "icao": "61C",
@@ -13,8 +13,20 @@
     "lon": -88.8176,
     "elevation_ft": 800,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.9,
-    "unicom_freq": 122.8,
+    "unicom_freq": 122.9,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 120.1,
+    "approach_desc": "MADISON APP/DEP",
+    "departure_freq": 120.1,
+    "departure_desc": "MADISON APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -41,8 +53,8 @@
         "name": "Fort Atkinson Municipal Airport",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 07-Aug",
-        "quote_date": "07-Aug",
+        "notes": "independent \u2022 Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.25,
@@ -65,8 +77,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:44:11Z"
+    "raw_ident": "K61C",
+    "airport_ref": "18946",
+    "fetched_at": "2026-08-29T14:44:25Z"
   }
 }

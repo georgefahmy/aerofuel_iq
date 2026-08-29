@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787604227.9481878,
+  "_cached_at": 1788014738.767276,
   "icao": "KRAL",
   "data": {
     "icao": "KRAL",
@@ -13,8 +13,20 @@
     "lon": -117.445,
     "elevation_ft": 819,
     "tower": true,
+    "tower_freq": 121.0,
     "ctaf_freq": 121.0,
     "unicom_freq": 122.95,
+    "weather_freq": 128.8,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 135.4,
+    "approach_desc": "SOCAL APP/DEP",
+    "departure_freq": 135.4,
+    "departure_desc": "SOCAL APP/DEP",
+    "ground_freq": 121.7,
+    "ground_desc": "GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -93,17 +105,17 @@
         "name": "RAS JETPORT - Riverside",
         "brand": "AVFUEL",
         "phone": "N/A",
-        "notes": "AVFUEL \u2022 Quote: 14-Aug",
-        "quote_date": "14-Aug",
+        "notes": "AVFUEL \u2022 Quote: 25-Aug",
+        "quote_date": "25-Aug",
         "fuels": {
           "100LL_SS": {
-            "price": 6.85,
+            "price": 6.84,
             "type": "100LL",
             "service": "Self-Serve",
             "label": "100LL Avgas (Self-Serve)"
           },
           "100LL_FS": {
-            "price": 7.15,
+            "price": 7.14,
             "type": "100LL",
             "service": "Full-Serve",
             "label": "100LL Avgas (Full-Serve)"
@@ -123,8 +135,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T20:43:47Z"
+    "raw_ident": "KRAL",
+    "airport_ref": "3837",
+    "fetched_at": "2026-08-29T14:45:38Z"
   }
 }

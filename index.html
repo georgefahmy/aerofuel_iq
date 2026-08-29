@@ -28,6 +28,13 @@
         </div>
       </div>
 
+      <!-- Header Stat Badge: Fuel Reported -->
+      <div class="header-fuel-stat-badge" id="header-fuel-stat" title="Total airports with commercial fuel reported">
+        <span class="header-fuel-icon">⛽</span>
+        <span class="header-fuel-label">Fuel Reported:</span>
+        <span class="header-fuel-val" id="header-fuel-count">--</span>
+      </div>
+
       <!-- Quick Search Bar with Autocomplete -->
       <div class="search-container">
         <div class="search-input-wrapper">
@@ -239,49 +246,49 @@
           <div class="legend-tier-row tier-ultra-cheap" data-tier="ultra-cheap" title="Bottom 20% lowest prices in network">
             <div class="legend-color-dot" style="background: #10b981; border-color: #34d399; box-shadow: 0 0 8px rgba(16, 185, 129, 0.7);"></div>
             <div class="legend-tier-info">
-              <span class="legend-tier-name">Ultra-Cheap <span class="legend-tier-sub">Best Value</span></span>
+              <span class="legend-tier-name">Ultra-Cheap <span class="legend-tier-sub">Best Value</span> <span class="legend-tier-count" id="legend-count-ultra-cheap">(--)</span></span>
               <span class="legend-tier-val" id="legend-range-ultra-cheap">≤ $5.20</span>
             </div>
           </div>
           <div class="legend-tier-row tier-budget" data-tier="budget" title="20%–40% price range">
             <div class="legend-color-dot" style="background: #06b6d4; border-color: #22d3ee; box-shadow: 0 0 8px rgba(6, 182, 212, 0.7);"></div>
             <div class="legend-tier-info">
-              <span class="legend-tier-name">Budget <span class="legend-tier-sub">Cheap</span></span>
+              <span class="legend-tier-name">Budget <span class="legend-tier-sub">Cheap</span> <span class="legend-tier-count" id="legend-count-budget">(--)</span></span>
               <span class="legend-tier-val" id="legend-range-budget">$5.21 – $5.80</span>
             </div>
           </div>
           <div class="legend-tier-row tier-avg" data-tier="avg" title="40%–60% median price range">
             <div class="legend-color-dot" style="background: #38bdf8; border-color: #7dd3fc; box-shadow: 0 0 8px rgba(56, 189, 248, 0.6);"></div>
             <div class="legend-tier-info">
-              <span class="legend-tier-name">Moderate <span class="legend-tier-sub">Average</span></span>
+              <span class="legend-tier-name">Moderate <span class="legend-tier-sub">Average</span> <span class="legend-tier-count" id="legend-count-avg">(--)</span></span>
               <span class="legend-tier-val" id="legend-range-avg">$5.81 – $6.40</span>
             </div>
           </div>
           <div class="legend-tier-row tier-high" data-tier="high" title="60%–80% price range">
             <div class="legend-color-dot" style="background: #f59e0b; border-color: #fbbf24; box-shadow: 0 0 8px rgba(245, 158, 11, 0.7);"></div>
             <div class="legend-tier-info">
-              <span class="legend-tier-name">High <span class="legend-tier-sub">Above Avg</span></span>
+              <span class="legend-tier-name">High <span class="legend-tier-sub">Above Avg</span> <span class="legend-tier-count" id="legend-count-high">(--)</span></span>
               <span class="legend-tier-val" id="legend-range-high">$6.41 – $7.00</span>
             </div>
           </div>
           <div class="legend-tier-row tier-exp" data-tier="exp" title="Top 20% highest prices in network">
             <div class="legend-color-dot" style="background: #ec4899; border-color: #f472b6; box-shadow: 0 0 8px rgba(236, 72, 153, 0.75);"></div>
             <div class="legend-tier-info">
-              <span class="legend-tier-name">Expensive <span class="legend-tier-sub">Premium</span></span>
+              <span class="legend-tier-name">Expensive <span class="legend-tier-sub">Premium</span> <span class="legend-tier-count" id="legend-count-exp">(--)</span></span>
               <span class="legend-tier-val" id="legend-range-exp">> $7.00</span>
             </div>
           </div>
           <div class="legend-tier-row tier-no-fuel" data-tier="no-fuel" title="Airports checked on AirNav with no commercial fuel reported">
             <div class="legend-color-dot" style="background: #475569; border-color: #f43f5e; box-shadow: 0 0 6px rgba(244, 63, 94, 0.6);"></div>
             <div class="legend-tier-info">
-              <span class="legend-tier-name">No Fuel <span class="legend-tier-sub">Confirmed</span></span>
+              <span class="legend-tier-name">No Fuel <span class="legend-tier-sub">Confirmed</span> <span class="legend-tier-count" id="legend-count-no-fuel">(--)</span></span>
               <span class="legend-tier-val" style="color: #f43f5e; font-size: 0.62rem;">No Avgas</span>
             </div>
           </div>
           <div class="legend-tier-row tier-unpriced" data-tier="unpriced" title="Airports not yet searched for live fuel prices">
             <div class="legend-color-dot" style="background: #64748b; border-color: #94a3b8;"></div>
             <div class="legend-tier-info">
-              <span class="legend-tier-name">Unsearched <span class="legend-tier-sub">On-Demand</span></span>
+              <span class="legend-tier-name">Unsearched <span class="legend-tier-sub">On-Demand</span> <span class="legend-tier-count" id="legend-count-unpriced">(--)</span></span>
               <span class="legend-tier-val legend-unpriced-val">Click to fetch</span>
             </div>
           </div>

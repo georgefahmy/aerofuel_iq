@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787786442.823288,
+  "_cached_at": 1788014685.194216,
   "icao": "KBTL",
   "data": {
     "icao": "KBTL",
@@ -13,8 +13,20 @@
     "lon": -85.2515,
     "elevation_ft": 952,
     "tower": true,
+    "tower_freq": 126.825,
     "ctaf_freq": 118.5,
     "unicom_freq": 122.95,
+    "weather_freq": 128.325,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 119.2,
+    "approach_desc": "KALAMAZOO APP/DEP",
+    "departure_freq": 119.2,
+    "departure_desc": "KALAMAZOO APP/DEP",
+    "ground_freq": 121.7,
+    "ground_desc": "GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -109,8 +121,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:20:42Z"
+    "raw_ident": "KBTL",
+    "airport_ref": "3427",
+    "fetched_at": "2026-08-29T14:44:45Z"
   }
 }

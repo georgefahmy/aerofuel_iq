@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793716.7303581,
+  "_cached_at": 1788014640.3969421,
   "icao": "KTVF",
   "data": {
     "icao": "KTVF",
@@ -63,8 +63,8 @@
         "name": "Thief River Aviation",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 13-Aug",
-        "quote_date": "13-Aug",
+        "notes": "Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 5.79,
@@ -73,7 +73,7 @@
             "label": "100LL Avgas (Self-Serve)"
           },
           "JET_A": {
-            "price": 5.99,
+            "price": 6.09,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -87,10 +87,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
     "raw_ident": "KTVF",
     "airport_ref": "21232",
-    "fetched_at": "2026-08-27T01:21:56Z"
+    "fetched_at": "2026-08-29T14:44:00Z"
   }
 }

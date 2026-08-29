@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787851.1221251,
+  "_cached_at": 1788014665.321856,
   "icao": "KMSN",
   "data": {
     "icao": "KMSN",
@@ -13,8 +13,20 @@
     "lon": -89.3375,
     "elevation_ft": 887,
     "tower": true,
+    "tower_freq": 119.3,
     "ctaf_freq": 119.3,
     "unicom_freq": 122.95,
+    "weather_freq": 124.65,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 120.1,
+    "approach_desc": "MADISON APP",
+    "departure_freq": 126.85,
+    "departure_desc": "MADISON DEP",
+    "ground_freq": 121.9,
+    "ground_desc": "MADISON GND",
+    "clearance_freq": 121.62,
+    "clearance_desc": "MADISON CLNC DEL",
     "frequencies": [
       {
         "type": "APP",
@@ -124,8 +136,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:44:11Z"
+    "raw_ident": "KMSN",
+    "airport_ref": "3707",
+    "fetched_at": "2026-08-29T14:44:25Z"
   }
 }

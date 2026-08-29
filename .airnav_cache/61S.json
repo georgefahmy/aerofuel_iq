@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787864665.556963,
+  "_cached_at": 1788014757.213114,
   "icao": "61S",
   "data": {
     "icao": "61S",
@@ -45,7 +45,7 @@
     ],
     "fbos": [
       {
-        "name": "47 WSW Cottage Grove State Airport",
+        "name": "74 NE Cottage Grove State Airport",
         "brand": "",
         "phone": "N/A",
         "notes": "Quote: 19-Aug",
@@ -65,10 +65,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-27",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
     "raw_ident": "K61S",
     "airport_ref": "18948",
-    "fetched_at": "2026-08-27T21:04:25Z"
+    "fetched_at": "2026-08-29T14:45:57Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787528235.638967,
+  "_cached_at": 1788014640.39615,
   "icao": "KHCO",
   "data": {
     "icao": "KHCO",
@@ -13,8 +13,20 @@
     "lon": -96.943,
     "elevation_ft": 819,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 126.475,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 132.15,
+    "approach_desc": "MINNEAPOLIS APP/DEP",
+    "departure_freq": 132.15,
+    "departure_desc": "MINNEAPOLIS APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -43,11 +55,11 @@
     ],
     "fbos": [
       {
-        "name": "Two River Air Services LLC",
+        "name": "FBO, Fuel Providers, and Aircraft Ground Support",
         "brand": "",
-        "phone": "N/A",
-        "notes": "Quote: 12-Aug",
-        "quote_date": "12-Aug",
+        "phone": "218-843-2076",
+        "notes": "Quote: 12-Aug-2026",
+        "quote_date": "12-Aug-2026",
         "fuels": {
           "100LL_SS": {
             "price": 5.6,
@@ -70,8 +82,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
-    "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:37:15Z"
+    "last_updated": "2026-08-29",
+    "source": "AirNav Live Feed",
+    "raw_ident": "KHCO",
+    "airport_ref": "20034",
+    "fetched_at": "2026-08-29T14:43:58Z"
   }
 }

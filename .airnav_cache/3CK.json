@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787528139.3926241,
+  "_cached_at": 1788014665.322437,
   "icao": "3CK",
   "data": {
     "icao": "3CK",
@@ -13,8 +13,20 @@
     "lon": -88.323,
     "elevation_ft": 888,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.05,
     "unicom_freq": 123.05,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 120.55,
+    "approach_desc": "CHICAGO APP/DEP",
+    "departure_freq": 120.55,
+    "departure_desc": "CHICAGO APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -71,8 +83,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:35:39Z"
+    "raw_ident": "K3CK",
+    "airport_ref": "18679",
+    "fetched_at": "2026-08-29T14:44:25Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787531184.319045,
+  "_cached_at": 1788014974.162156,
   "icao": "PAKT",
   "data": {
     "icao": "PAKT",
@@ -13,8 +13,20 @@
     "lon": -131.714,
     "elevation_ft": 89,
     "tower": true,
+    "tower_freq": null,
     "ctaf_freq": 123.6,
     "unicom_freq": 122.95,
+    "weather_freq": 119.9,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "ATIS",
@@ -56,8 +68,8 @@
         "name": "Aero Services",
         "brand": "AVFUEL",
         "phone": "N/A",
-        "notes": "AVFUEL \u2022 Quote: 23-Aug",
-        "quote_date": "23-Aug",
+        "notes": "AVFUEL \u2022 Quote: 29-Aug",
+        "quote_date": "29-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 12.12,
@@ -66,7 +78,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 10.92,
+            "price": 11.08,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -81,7 +93,7 @@
         "quote_date": null,
         "fuels": {
           "JET_A": {
-            "price": 10.61,
+            "price": 10.73,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -95,8 +107,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T00:26:24Z"
+    "raw_ident": "PAKT",
+    "airport_ref": "5382",
+    "fetched_at": "2026-08-29T14:49:34Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787705557.435806,
+  "_cached_at": 1788014670.6397572,
   "icao": "KMIC",
   "data": {
     "icao": "KMIC",
@@ -13,8 +13,20 @@
     "lon": -93.3539,
     "elevation_ft": 869,
     "tower": true,
+    "tower_freq": 120.7,
     "ctaf_freq": 120.7,
     "unicom_freq": 122.95,
+    "weather_freq": 124.475,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 126.5,
+    "approach_desc": "MINNEAPOLIS APP/DEP",
+    "departure_freq": 126.5,
+    "departure_desc": "MINNEAPOLIS APP/DEP",
+    "ground_freq": 121.6,
+    "ground_desc": "GND",
+    "clearance_freq": 121.6,
+    "clearance_desc": "CLNC DEL",
     "frequencies": [
       {
         "type": "A/D",
@@ -104,8 +116,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-25",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T00:52:37Z"
+    "raw_ident": "KMIC",
+    "airport_ref": "20508",
+    "fetched_at": "2026-08-29T14:44:30Z"
   }
 }

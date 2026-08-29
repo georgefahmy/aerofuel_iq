@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787864688.8169029,
+  "_cached_at": 1788014747.459435,
   "icao": "KELN",
   "data": {
     "icao": "KELN",
@@ -63,8 +63,8 @@
         "name": "Mt. Stuart Aviation",
         "brand": "Phillips 66",
         "phone": "N/A",
-        "notes": "Phillips 66 \u2022 Quote: 17-Aug",
-        "quote_date": "17-Aug",
+        "notes": "Phillips 66 \u2022 Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 7.2,
@@ -87,10 +87,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-27",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
     "raw_ident": "KELN",
     "airport_ref": "19752",
-    "fetched_at": "2026-08-27T21:04:48Z"
+    "fetched_at": "2026-08-29T14:45:47Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787788119.321641,
+  "_cached_at": 1788014685.193275,
   "icao": "24C",
   "data": {
     "icao": "24C",
@@ -13,8 +13,20 @@
     "lon": -85.3439,
     "elevation_ft": 681,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [],
     "runways": [
       {
@@ -68,8 +80,10 @@
       "100LL",
       "Mogas"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:48:39Z"
+    "raw_ident": "24C",
+    "airport_ref": "8988",
+    "fetched_at": "2026-08-29T14:44:45Z"
   }
 }

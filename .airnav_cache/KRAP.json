@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787788238.03427,
+  "_cached_at": 1788014637.4179578,
   "icao": "KRAP",
   "data": {
     "icao": "KRAP",
@@ -13,8 +13,20 @@
     "lon": -103.057,
     "elevation_ft": 3204,
     "tower": true,
+    "tower_freq": 125.85,
     "ctaf_freq": 125.85,
     "unicom_freq": 122.95,
+    "weather_freq": 118.525,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": 119.5,
+    "approach_desc": "ELLSWORTH APP",
+    "departure_freq": 119.5,
+    "departure_desc": "ELLSWORTH DEP",
+    "ground_freq": 121.9,
+    "ground_desc": "GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "APP",
@@ -104,8 +116,8 @@
         "name": "Westjet Air Center",
         "brand": "Phillips 66",
         "phone": "N/A",
-        "notes": "Phillips 66 \u2022 Quote: 18-Aug",
-        "quote_date": "18-Aug",
+        "notes": "Phillips 66 \u2022 Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 7.29,
@@ -128,8 +140,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:50:38Z"
+    "raw_ident": "KRAP",
+    "airport_ref": "3838",
+    "fetched_at": "2026-08-29T14:43:57Z"
   }
 }

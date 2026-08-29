@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787788108.1564999,
+  "_cached_at": 1788014670.640349,
   "icao": "KOEO",
   "data": {
     "icao": "KOEO",
@@ -13,8 +13,20 @@
     "lon": -92.6919,
     "elevation_ft": 903,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.9,
-    "unicom_freq": 122.8,
+    "unicom_freq": 122.9,
+    "weather_freq": 119.925,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 121.2,
+    "approach_desc": "MINNEAPOLIS APP",
+    "departure_freq": 121.2,
+    "departure_desc": "MINNEAPOLIS DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "APP",
@@ -82,8 +94,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:48:28Z"
+    "raw_ident": "KOEO",
+    "airport_ref": "20721",
+    "fetched_at": "2026-08-29T14:44:30Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787788088.752813,
+  "_cached_at": 1788014628.161794,
   "icao": "KCFO",
   "data": {
     "icao": "KCFO",
@@ -7,8 +7,8 @@
     "name": "Colorado Air and Space Port Airport",
     "city": "Denver",
     "state": "CO",
-    "distance_nm": 21.0,
-    "bearing": "SSE",
+    "distance_nm": 59.0,
+    "bearing": "N",
     "fbos": [
       {
         "name": "Colorado Air and Space Port",
@@ -44,8 +44,8 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
-    "fetched_at": "2026-08-26T23:48:08Z",
+    "last_updated": "2026-08-29",
+    "fetched_at": "2026-08-29T14:43:48Z",
     "source": "AirNav Local Fuel"
   }
 }

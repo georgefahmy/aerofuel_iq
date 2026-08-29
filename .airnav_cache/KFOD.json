@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787788095.46577,
+  "_cached_at": 1788014659.517698,
   "icao": "KFOD",
   "data": {
     "icao": "KFOD",
@@ -13,8 +13,20 @@
     "lon": -94.1912,
     "elevation_ft": 1156,
     "tower": true,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 122.95,
     "unicom_freq": 122.95,
+    "weather_freq": 118.775,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "AWOS",
@@ -58,8 +70,8 @@
         "name": "Fort Dodge Flight Support",
         "brand": "Phillips 66",
         "phone": "N/A",
-        "notes": "Phillips 66 \u2022 Quote: 13-Aug",
-        "quote_date": "13-Aug",
+        "notes": "Phillips 66 \u2022 Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 5.84,
@@ -88,8 +100,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:48:15Z"
+    "raw_ident": "KFOD",
+    "airport_ref": "3536",
+    "fetched_at": "2026-08-29T14:44:19Z"
   }
 }

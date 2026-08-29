@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787788288.232832,
+  "_cached_at": 1788014798.668712,
   "icao": "3R4",
   "data": {
     "icao": "3R4",
@@ -13,8 +13,20 @@
     "lon": -93.4865,
     "elevation_ft": 319,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 123.7,
+    "approach_desc": "POLK APP/DEP",
+    "departure_freq": 123.7,
+    "departure_desc": "POLK APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -65,8 +77,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:51:28Z"
+    "raw_ident": "K3R4",
+    "airport_ref": "18732",
+    "fetched_at": "2026-08-29T14:46:38Z"
   }
 }

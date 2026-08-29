@@ -1052,7 +1052,7 @@
 
   const AeroScaleControl = L.Control.extend({
     options: {
-      position: 'bottomleft',
+      position: 'bottomright',
       maxWidth: 110,
       updateWhenIdle: false
     },
@@ -1250,9 +1250,9 @@
 
     new customZoomControl().addTo(map);
 
-    // Tri-unit Map Scale Control in bottom-left (Statute Miles, Nautical Miles, Kilometers)
+    // Tri-unit Map Scale Control in bottom-right (Statute Miles, Nautical Miles, Kilometers)
     const aeroScaleControl = L.control.aeroScale({
-      position: 'bottomleft',
+      position: 'bottomright',
       maxWidth: 110
     }).addTo(map);
 
@@ -5126,6 +5126,61 @@
     if (elAvg) elAvg.innerText = strAvg;
     if (elHigh) elHigh.innerText = strHigh;
     if (elExp) elExp.innerText = strExp;
+
+    // Calculate total airports with fuel reported and per-tier counts
+    let totalFuelReported = 0;
+    const tierCounts = {
+      'ultra-cheap': 0,
+      'budget': 0,
+      'avg': 0,
+      'high': 0,
+      'exp': 0,
+      'no-fuel': 0,
+      'unpriced': 0
+    };
+
+    if (STATE.airports && STATE.airports.length > 0) {
+      for (let i = 0; i < STATE.airports.length; i++) {
+        const apt = STATE.airports[i];
+        const fuelInfo = getEffectiveFuelInfo(apt);
+        const isFetched = hasFetchedPrice(apt);
+
+        if (fuelInfo && typeof fuelInfo.price === 'number' && !isNaN(fuelInfo.price)) {
+          totalFuelReported++;
+          const tInfo = getFuelTierInfo(fuelInfo.price);
+          if (tInfo && tierCounts[tInfo.tier] !== undefined) {
+            tierCounts[tInfo.tier]++;
+          }
+        } else if (isFetched) {
+          tierCounts['no-fuel']++;
+        } else {
+          tierCounts['unpriced']++;
+        }
+      }
+    }
+
+    // Update Top Header Bar Stat
+    const headerFuelCountEl = document.getElementById('header-fuel-count');
+    if (headerFuelCountEl) {
+      headerFuelCountEl.textContent = totalFuelReported.toLocaleString();
+    }
+
+    // Update Per-Tier Counts in Legend HUD
+    const countUltra = document.getElementById('legend-count-ultra-cheap');
+    const countBudget = document.getElementById('legend-count-budget');
+    const countAvg = document.getElementById('legend-count-avg');
+    const countHigh = document.getElementById('legend-count-high');
+    const countExp = document.getElementById('legend-count-exp');
+    const countNoFuel = document.getElementById('legend-count-no-fuel');
+    const countUnpriced = document.getElementById('legend-count-unpriced');
+
+    if (countUltra) countUltra.innerText = `(${tierCounts['ultra-cheap'].toLocaleString()})`;
+    if (countBudget) countBudget.innerText = `(${tierCounts['budget'].toLocaleString()})`;
+    if (countAvg) countAvg.innerText = `(${tierCounts['avg'].toLocaleString()})`;
+    if (countHigh) countHigh.innerText = `(${tierCounts['high'].toLocaleString()})`;
+    if (countExp) countExp.innerText = `(${tierCounts['exp'].toLocaleString()})`;
+    if (countNoFuel) countNoFuel.innerText = `(${tierCounts['no-fuel'].toLocaleString()})`;
+    if (countUnpriced) countUnpriced.innerText = `(${tierCounts['unpriced'].toLocaleString()})`;
 
     // Update options in #price-tier-select dropdown dynamically
     const priceTierSelect = document.getElementById('price-tier-select');

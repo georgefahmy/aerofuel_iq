@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793648.958739,
+  "_cached_at": 1788014778.784586,
   "icao": "E42",
   "data": {
     "icao": "E42",
@@ -70,10 +70,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
     "raw_ident": "KE42",
     "airport_ref": "19698",
-    "fetched_at": "2026-08-27T01:20:48Z"
+    "fetched_at": "2026-08-29T14:46:18Z"
   }
 }

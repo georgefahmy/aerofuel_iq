@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787544381.9195142,
+  "_cached_at": 1788014691.854753,
   "icao": "KOZW",
   "data": {
     "icao": "KOZW",
@@ -13,8 +13,20 @@
     "lon": -83.9821,
     "elevation_ft": 962,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.0,
     "unicom_freq": 123.0,
+    "weather_freq": 118.875,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 127.5,
+    "approach_desc": "DETROIT APP",
+    "departure_freq": 127.5,
+    "departure_desc": "DETROIT DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "APP",
@@ -49,11 +61,17 @@
     "fbos": [
       {
         "name": "Livingston County Airport",
-        "brand": "Avfuel",
-        "phone": "517-546-6675",
-        "notes": "Avfuel \u2022 Quote: 12-Aug-2026",
-        "quote_date": "12-Aug-2026",
+        "brand": "AVFUEL",
+        "phone": "N/A",
+        "notes": "AVFUEL \u2022 Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
+          "100LL_SS": {
+            "price": 6.95,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
           "100LL_FS": {
             "price": 7.25,
             "type": "100LL",
@@ -63,24 +81,10 @@
           "JET_A": {
             "price": 6.0,
             "type": "Jet-A",
-            "service": "Full-Serve",
-            "label": "Jet-A Turbine Fuel (Full-Serve)"
-          },
-          "100LL_SS": {
-            "price": 6.95,
-            "type": "100LL",
             "service": "Self-Serve",
-            "label": "100LL Avgas (Self-Serve)"
+            "label": "Jet-A Turbine Fuel (Self-Serve)"
           }
         }
-      },
-      {
-        "name": "Crosswinds Aviation",
-        "brand": "",
-        "phone": "517-552-1101",
-        "notes": "Retail FBO Fuel & Line Services",
-        "quote_date": null,
-        "fuels": {}
       }
     ],
     "best_price": 6.95,
@@ -89,8 +93,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
-    "source": "AirNav Live Feed",
-    "fetched_at": "2026-08-24T04:06:18Z"
+    "last_updated": "2026-08-29",
+    "source": "AirNav Local Fuel",
+    "raw_ident": "KOZW",
+    "airport_ref": "20790",
+    "fetched_at": "2026-08-29T14:44:51Z"
   }
 }

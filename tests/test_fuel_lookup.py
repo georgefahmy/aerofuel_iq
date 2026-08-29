@@ -2453,8 +2453,8 @@ class TestSmoothZoomAndTriUnitScale(unittest.TestCase):
         self.assertIn("const AeroScaleControl = L.Control.extend({", app_content)
         self.assertIn("L.control.aeroScale =", app_content)
 
-        # Check position: bottomleft
-        self.assertIn("position: 'bottomleft'", app_content)
+        # Check position: bottomright
+        self.assertIn("position: 'bottomright'", app_content)
 
         # Check DOM element IDs for all 3 units and latitude indicator
         self.assertIn('id="aero-scale-lat-ind"', app_content)
@@ -5587,6 +5587,15 @@ class TestAeroFuelTiersAndLegend(unittest.TestCase):
         self.assertIn('id="legend-range-avg"', html_text)
         self.assertIn('id="legend-range-high"', html_text)
         self.assertIn('id="legend-range-exp"', html_text)
+        self.assertIn('id="header-fuel-stat"', html_text)
+        self.assertIn('id="header-fuel-count"', html_text)
+        self.assertIn('id="legend-count-ultra-cheap"', html_text)
+        self.assertIn('id="legend-count-budget"', html_text)
+        self.assertIn('id="legend-count-avg"', html_text)
+        self.assertIn('id="legend-count-high"', html_text)
+        self.assertIn('id="legend-count-exp"', html_text)
+        self.assertIn('id="legend-count-no-fuel"', html_text)
+        self.assertIn('id="legend-count-unpriced"', html_text)
 
         # Verify #fuel-legend-hud comes after #radar-sidebar for sibling selector support
         sidebar_idx = html_text.find('id="radar-sidebar"')

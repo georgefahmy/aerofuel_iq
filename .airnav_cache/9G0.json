@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793856.7399108,
+  "_cached_at": 1788014712.9941719,
   "icao": "9G0",
   "data": {
     "icao": "9G0",
@@ -42,8 +42,8 @@
         "name": "Lindsay Aviation",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 05-Aug",
-        "quote_date": "05-Aug",
+        "notes": "Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.99,
@@ -66,10 +66,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
     "raw_ident": "9G0",
     "airport_ref": "15710",
-    "fetched_at": "2026-08-27T01:24:16Z"
+    "fetched_at": "2026-08-29T14:45:12Z"
   }
 }

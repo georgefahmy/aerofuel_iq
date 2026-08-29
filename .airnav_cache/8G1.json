@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787544396.169929,
+  "_cached_at": 1788014701.7799182,
   "icao": "8G1",
   "data": {
     "icao": "8G1",
@@ -13,8 +13,20 @@
     "lon": -82.7246,
     "elevation_ft": 967,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.9,
-    "unicom_freq": 122.8,
+    "unicom_freq": 122.9,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 124.2,
+    "approach_desc": "MANSFIELD APP/DEP",
+    "departure_freq": 124.2,
+    "departure_desc": "MANSFIELD APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -63,8 +75,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T04:06:36Z"
+    "raw_ident": "K8G1",
+    "airport_ref": "19129",
+    "fetched_at": "2026-08-29T14:45:01Z"
   }
 }

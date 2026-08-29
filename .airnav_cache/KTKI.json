@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787794350.1645792,
+  "_cached_at": 1788014788.9686651,
   "icao": "KTKI",
   "data": {
     "icao": "KTKI",
@@ -108,10 +108,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
     "raw_ident": "KTKI",
     "airport_ref": "21198",
-    "fetched_at": "2026-08-27T01:32:30Z"
+    "fetched_at": "2026-08-29T14:46:28Z"
   }
 }

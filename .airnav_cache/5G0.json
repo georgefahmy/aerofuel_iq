@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793856.738732,
+  "_cached_at": 1788014712.994532,
   "icao": "5G0",
   "data": {
     "icao": "5G0",
@@ -42,8 +42,8 @@
         "name": "Le Roy Aviation Services, Inc.",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 05-Aug",
-        "quote_date": "05-Aug",
+        "notes": "independent \u2022 Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 7.12,
@@ -59,10 +59,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
     "raw_ident": "5G0",
     "airport_ref": "12358",
-    "fetched_at": "2026-08-27T01:24:16Z"
+    "fetched_at": "2026-08-29T14:45:12Z"
   }
 }

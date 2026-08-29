@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787523222.978931,
+  "_cached_at": 1788014935.871176,
   "icao": "KCHN",
   "data": {
     "icao": "KCHN",
@@ -13,39 +13,20 @@
     "lon": -81.8805,
     "elevation_ft": 106,
     "tower": false,
-    "ctaf_freq": 122.975,
-    "unicom_freq": 122.8,
-    "runways": [
-      {
-        "id": "10/28",
-        "length": 3820,
-        "surface": "Turf"
-      }
-    ],
-    "fbos": [
-      {
-        "name": "Wauchula Municipal Airport",
-        "brand": "Phillips 66",
-        "phone": "N/A",
-        "notes": "Phillips 66 \u2022 Guaranteed Price",
-        "quote_date": null,
-        "fuels": {
-          "100LL_SS": {
-            "price": 6.49,
-            "type": "100LL",
-            "service": "Self-Serve",
-            "label": "100LL Avgas (Self-Serve)"
-          }
-        }
-      }
-    ],
-    "best_price": 6.49,
-    "primary_fuel": "100LL",
-    "fuels_available": [
-      "100LL"
-    ],
-    "last_updated": "2026-08-23",
-    "source": "AirNav Local Fuel",
+    "tower_freq": null,
+    "ctaf_freq": 122.9,
+    "unicom_freq": 122.9,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "CNTR",
@@ -58,6 +39,41 @@
         "frequency_mhz": 122.9
       }
     ],
-    "fetched_at": "2026-08-23T22:13:42Z"
+    "runways": [
+      {
+        "id": "18/36",
+        "length": 4005,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Wauchula Municipal Airport",
+        "brand": "Phillips 66",
+        "phone": "N/A",
+        "notes": "Phillips 66 \u2022 Guaranteed Price",
+        "quote_date": null,
+        "fuels": {
+          "100LL_SS": {
+            "price": 5.99,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 5.99,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL"
+    ],
+    "last_updated": "2026-08-29",
+    "source": "AirNav Local Fuel",
+    "raw_ident": "KCHN",
+    "airport_ref": "19494",
+    "fetched_at": "2026-08-29T14:48:55Z"
   }
 }

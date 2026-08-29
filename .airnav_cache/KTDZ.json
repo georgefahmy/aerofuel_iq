@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787544396.1686668,
+  "_cached_at": 1788014701.779457,
   "icao": "KTDZ",
   "data": {
     "icao": "KTDZ",
@@ -13,8 +13,20 @@
     "lon": -83.4823,
     "elevation_ft": 623,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.05,
     "unicom_freq": 123.05,
+    "weather_freq": 121.575,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": 126.1,
+    "approach_desc": "TOLEDO APP/DEP",
+    "departure_freq": 126.1,
+    "departure_desc": "TOLEDO APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": 125.6,
+    "clearance_desc": "CLNC DEL",
     "frequencies": [
       {
         "type": "A/D",
@@ -88,8 +100,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T04:06:36Z"
+    "raw_ident": "KTDZ",
+    "airport_ref": "21185",
+    "fetched_at": "2026-08-29T14:45:01Z"
   }
 }

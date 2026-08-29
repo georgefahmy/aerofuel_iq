@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787523153.500331,
+  "_cached_at": 1788014935.8712919,
   "icao": "KMCO",
   "data": {
     "icao": "KMCO",
@@ -13,74 +13,20 @@
     "lon": -81.309,
     "elevation_ft": 96,
     "tower": true,
-    "ctaf_freq": 125.2,
+    "tower_freq": 118.45,
+    "ctaf_freq": 122.95,
     "unicom_freq": 122.95,
-    "runways": [
-      {
-        "id": "09/27",
-        "length": 5090,
-        "surface": "Asphalt/Paved"
-      }
-    ],
-    "fbos": [
-      {
-        "name": "Atlantic Aviation",
-        "brand": "independent",
-        "phone": "N/A",
-        "notes": "independent \u2022 Quote: 23-Aug",
-        "quote_date": "23-Aug",
-        "fuels": {
-          "100LL_FS": {
-            "price": 7.7,
-            "type": "100LL",
-            "service": "Full-Serve",
-            "label": "100LL Avgas (Full-Serve)"
-          },
-          "JET_A": {
-            "price": 9.47,
-            "type": "Jet-A",
-            "service": "Full-Serve",
-            "label": "Jet-A Turbine Fuel (Full-Serve)"
-          }
-        }
-      },
-      {
-        "name": "Signature Aviation",
-        "brand": "independent",
-        "phone": "N/A",
-        "notes": "independent \u2022 Quote: 21-Aug",
-        "quote_date": "21-Aug",
-        "fuels": {
-          "100LL_FS": {
-            "price": 6.9,
-            "type": "100LL",
-            "service": "Full-Serve",
-            "label": "100LL Avgas (Full-Serve)"
-          },
-          "JET_A": {
-            "price": 9.37,
-            "type": "Jet-A",
-            "service": "Full-Serve",
-            "label": "Jet-A Turbine Fuel (Full-Serve)"
-          },
-          "SAF": {
-            "price": 12.42,
-            "type": "SAF",
-            "service": "Full-Serve",
-            "label": "SAF Sustainable Aviation Fuel (Full-Serve)"
-          }
-        }
-      }
-    ],
-    "best_price": 6.9,
-    "primary_fuel": "100LL",
-    "fuels_available": [
-      "100LL",
-      "Jet-A",
-      "SAF"
-    ],
-    "last_updated": "2026-08-23",
-    "source": "AirNav Local Fuel",
+    "weather_freq": 121.25,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 119.4,
+    "approach_desc": "APP/DEP",
+    "departure_freq": 119.4,
+    "departure_desc": "APP/DEP",
+    "ground_freq": 121.8,
+    "ground_desc": "GND",
+    "clearance_freq": 134.7,
+    "clearance_desc": "CLNC DEL",
     "frequencies": [
       {
         "type": "A/D",
@@ -128,6 +74,97 @@
         "frequency_mhz": 122.95
       }
     ],
-    "fetched_at": "2026-08-23T22:12:33Z"
+    "runways": [
+      {
+        "id": "18L/36R",
+        "length": 12005,
+        "width": 200,
+        "surface": "Pem",
+        "lighted": true
+      },
+      {
+        "id": "18R/36L",
+        "length": 12004,
+        "width": 200,
+        "surface": "Con",
+        "lighted": true
+      },
+      {
+        "id": "17R/35L",
+        "length": 10000,
+        "width": 150,
+        "surface": "Con",
+        "lighted": true
+      },
+      {
+        "id": "17L/35R",
+        "length": 9001,
+        "width": 150,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Atlantic Aviation",
+        "brand": "independent",
+        "phone": "N/A",
+        "notes": "independent \u2022 Quote: 29-Aug",
+        "quote_date": "29-Aug",
+        "fuels": {
+          "100LL_FS": {
+            "price": 7.7,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 9.58,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
+      },
+      {
+        "name": "Signature Aviation",
+        "brand": "independent",
+        "phone": "N/A",
+        "notes": "independent \u2022 Quote: 28-Aug",
+        "quote_date": "28-Aug",
+        "fuels": {
+          "100LL_FS": {
+            "price": 6.9,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 9.48,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          },
+          "SAF": {
+            "price": 12.42,
+            "type": "SAF",
+            "service": "Full-Serve",
+            "label": "SAF Sustainable Aviation Fuel (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 6.9,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A",
+      "SAF"
+    ],
+    "last_updated": "2026-08-29",
+    "source": "AirNav Local Fuel",
+    "raw_ident": "KMCO",
+    "airport_ref": "3670",
+    "fetched_at": "2026-08-29T14:48:55Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787851.117514,
+  "_cached_at": 1788014665.31558,
   "icao": "W11",
   "data": {
     "icao": "W11",
@@ -7,8 +7,8 @@
     "name": "Lake Country Airport",
     "city": "Sullivan",
     "state": "WI",
-    "distance_nm": 38.0,
-    "bearing": "ESE",
+    "distance_nm": 30.0,
+    "bearing": "NE",
     "fbos": [
       {
         "name": "Lake Country Aviation LLC",
@@ -31,8 +31,8 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-26",
-    "fetched_at": "2026-08-26T23:44:11Z",
+    "last_updated": "2026-08-29",
+    "fetched_at": "2026-08-29T14:44:25Z",
     "source": "AirNav Local Fuel"
   }
 }

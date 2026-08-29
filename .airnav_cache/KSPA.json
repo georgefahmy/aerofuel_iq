@@ -1,0 +1,107 @@
+{
+  "_cached_at": 1788014829.619061,
+  "icao": "KSPA",
+  "data": {
+    "icao": "KSPA",
+    "faa": "SPA",
+    "iata": "SPA",
+    "name": "Spartanburg Downtown Memorial Airport",
+    "city": "Spartanburg",
+    "state": "SC",
+    "country": "US",
+    "lat": 34.9157,
+    "lon": -81.9565,
+    "elevation_ft": 801,
+    "tower": false,
+    "tower_freq": null,
+    "ctaf_freq": 123.0,
+    "unicom_freq": 123.0,
+    "weather_freq": 133.925,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 119.4,
+    "approach_desc": "GREER APP/DEP",
+    "departure_freq": 119.4,
+    "departure_desc": "GREER APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": 120.55,
+    "clearance_desc": "CLNC DEL",
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "GREER APP/DEP",
+        "frequency_mhz": 119.4
+      },
+      {
+        "type": "AWOS",
+        "description": "AWOS 3",
+        "frequency_mhz": 133.925
+      },
+      {
+        "type": "CLD",
+        "description": "CLNC DEL",
+        "frequency_mhz": 120.55
+      },
+      {
+        "type": "RDO",
+        "description": "ANDERSON RDO",
+        "frequency_mhz": 115.7
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 123.0
+      }
+    ],
+    "runways": [
+      {
+        "id": "05/23",
+        "length": 5852,
+        "width": 100,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "City of Spartanburg (FBO)",
+        "brand": "World Fuel Services",
+        "phone": "864-574-8552",
+        "notes": "World Fuel Services \u2022 Quote: 28-Aug-2026",
+        "quote_date": "28-Aug-2026",
+        "fuels": {
+          "100LL_FS": {
+            "price": 7.5,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 6.9,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          },
+          "100LL_SS": {
+            "price": 7.0,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 7.0,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-29",
+    "source": "AirNav Live Feed",
+    "raw_ident": "KSPA",
+    "airport_ref": "3896",
+    "fetched_at": "2026-08-29T14:47:07Z"
+  }
+}

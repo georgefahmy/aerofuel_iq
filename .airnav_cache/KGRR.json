@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787788119.3222132,
+  "_cached_at": 1788014685.19382,
   "icao": "KGRR",
   "data": {
     "icao": "KGRR",
@@ -13,8 +13,20 @@
     "lon": -85.5228,
     "elevation_ft": 794,
     "tower": true,
+    "tower_freq": 135.65,
     "ctaf_freq": 135.65,
     "unicom_freq": 122.95,
+    "weather_freq": 118.725,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 124.6,
+    "approach_desc": "GRAND RAPIDS APP/DEP N",
+    "departure_freq": 124.6,
+    "departure_desc": "GRAND RAPIDS APP/DEP N",
+    "ground_freq": 121.8,
+    "ground_desc": "GND",
+    "clearance_freq": 119.3,
+    "clearance_desc": "CLNC DEL",
     "frequencies": [
       {
         "type": "A/D",
@@ -90,11 +102,11 @@
         "name": "Avflight Grand Rapids",
         "brand": "AVFUEL",
         "phone": "N/A",
-        "notes": "AVFUEL \u2022 Quote: 25-Aug",
-        "quote_date": "25-Aug",
+        "notes": "AVFUEL \u2022 Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "100LL_FS": {
-            "price": 6.0,
+            "price": 7.05,
             "type": "100LL",
             "service": "Full-Serve",
             "label": "100LL Avgas (Full-Serve)"
@@ -111,8 +123,8 @@
         "name": "Signature Aviation",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 26-Aug",
-        "quote_date": "26-Aug",
+        "notes": "independent \u2022 Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 8.12,
@@ -129,14 +141,16 @@
         }
       }
     ],
-    "best_price": 6.0,
+    "best_price": 7.05,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:48:39Z"
+    "raw_ident": "KGRR",
+    "airport_ref": "3566",
+    "fetched_at": "2026-08-29T14:44:45Z"
   }
 }

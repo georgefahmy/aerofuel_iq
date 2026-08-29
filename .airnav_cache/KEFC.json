@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787786407.909041,
+  "_cached_at": 1788014637.417842,
   "icao": "KEFC",
   "data": {
     "icao": "KEFC",
@@ -13,8 +13,20 @@
     "lon": -103.862,
     "elevation_ft": 3191,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "CNTR",
@@ -48,17 +60,17 @@
         "name": "Belle Fourche Flight Center",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 02-Jul",
-        "quote_date": "02-Jul",
+        "notes": "Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "100LL_SS": {
-            "price": 6.35,
+            "price": 6.99,
             "type": "100LL",
             "service": "Self-Serve",
             "label": "100LL Avgas (Self-Serve)"
           },
           "JET_A": {
-            "price": 6.4,
+            "price": 7.17,
             "type": "Jet-A",
             "service": "Self-Serve",
             "label": "Jet-A Turbine Fuel (Self-Serve)"
@@ -66,14 +78,16 @@
         }
       }
     ],
-    "best_price": 6.35,
+    "best_price": 6.99,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:20:07Z"
+    "raw_ident": "KEFC",
+    "airport_ref": "19730",
+    "fetched_at": "2026-08-29T14:43:57Z"
   }
 }

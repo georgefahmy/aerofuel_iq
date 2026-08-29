@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787544396.16859,
+  "_cached_at": 1788014701.779026,
   "icao": "S24",
   "data": {
     "icao": "S24",
@@ -13,8 +13,20 @@
     "lon": -83.0372,
     "elevation_ft": 665,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.05,
     "unicom_freq": 123.05,
+    "weather_freq": 119.575,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 126.1,
+    "approach_desc": "APP/DEP",
+    "departure_freq": 126.1,
+    "departure_desc": "APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -76,8 +88,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T04:06:36Z"
+    "raw_ident": "KS24",
+    "airport_ref": "20996",
+    "fetched_at": "2026-08-29T14:45:01Z"
   }
 }

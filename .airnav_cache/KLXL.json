@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787705563.265323,
+  "_cached_at": 1788014670.640054,
   "icao": "KLXL",
   "data": {
     "icao": "KLXL",
@@ -13,8 +13,20 @@
     "lon": -94.3474,
     "elevation_ft": 1123,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 35.9,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "AWOS",
@@ -77,8 +89,10 @@
       "100LL",
       "Mogas"
     ],
-    "last_updated": "2026-08-25",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T00:52:43Z"
+    "raw_ident": "KLXL",
+    "airport_ref": "20395",
+    "fetched_at": "2026-08-29T14:44:30Z"
   }
 }

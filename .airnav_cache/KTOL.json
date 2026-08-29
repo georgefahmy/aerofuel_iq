@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787544396.168962,
+  "_cached_at": 1788014701.780573,
   "icao": "KTOL",
   "data": {
     "icao": "KTOL",
@@ -13,8 +13,20 @@
     "lon": -83.8078,
     "elevation_ft": 683,
     "tower": true,
-    "ctaf_freq": 122.8,
+    "tower_freq": 118.1,
+    "ctaf_freq": 122.95,
     "unicom_freq": 122.95,
+    "weather_freq": 118.75,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 123.975,
+    "approach_desc": "APP/DEP",
+    "departure_freq": 123.975,
+    "departure_desc": "APP/DEP",
+    "ground_freq": 121.9,
+    "ground_desc": "GND",
+    "clearance_freq": 121.75,
+    "clearance_desc": "CLNC DEL",
     "frequencies": [
       {
         "type": "A/D",
@@ -118,8 +130,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T04:06:36Z"
+    "raw_ident": "KTOL",
+    "airport_ref": "3925",
+    "fetched_at": "2026-08-29T14:45:01Z"
   }
 }

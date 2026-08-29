@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787544388.035799,
+  "_cached_at": 1788014691.854193,
   "icao": "KJYM",
   "data": {
     "icao": "KJYM",
@@ -13,8 +13,20 @@
     "lon": -84.5858,
     "elevation_ft": 1182,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 121.025,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 134.35,
+    "approach_desc": "TOLEDO APP/DEP",
+    "departure_freq": 134.35,
+    "departure_desc": "TOLEDO APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -75,8 +87,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T04:06:28Z"
+    "raw_ident": "KJYM",
+    "airport_ref": "20231",
+    "fetched_at": "2026-08-29T14:44:51Z"
   }
 }

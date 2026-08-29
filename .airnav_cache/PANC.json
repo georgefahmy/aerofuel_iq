@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787864058.276816,
+  "_cached_at": 1788014951.180363,
   "icao": "PANC",
   "data": {
     "icao": "PANC",
@@ -117,8 +117,8 @@
         "name": "Atlantic Aviation",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 27-Aug",
-        "quote_date": "27-Aug",
+        "notes": "independent \u2022 Quote: 29-Aug",
+        "quote_date": "29-Aug",
         "fuels": {
           "JET_A": {
             "price": 9.29,
@@ -147,8 +147,8 @@
         "name": "Signature Aviation",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 27-Aug",
-        "quote_date": "27-Aug",
+        "notes": "independent \u2022 Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "JET_A": {
             "price": 9.08,
@@ -186,10 +186,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-27",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
     "raw_ident": "PANC",
     "airport_ref": "5388",
-    "fetched_at": "2026-08-27T20:54:18Z"
+    "fetched_at": "2026-08-29T14:49:11Z"
   }
 }

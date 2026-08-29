@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787518864.935804,
+  "_cached_at": 1788014738.768369,
   "icao": "KDAG",
   "data": {
     "icao": "KDAG",
@@ -13,46 +13,20 @@
     "lon": -116.787,
     "elevation_ft": 1930,
     "tower": true,
-    "ctaf_freq": 119.0,
+    "tower_freq": null,
+    "ctaf_freq": 123.0,
     "unicom_freq": 123.0,
-    "runways": [
-      {
-        "id": "11/29",
-        "length": 4760,
-        "surface": "Concrete"
-      }
-    ],
-    "fbos": [
-      {
-        "name": "Daggett Aviation Inc",
-        "brand": "Titan",
-        "phone": "N/A",
-        "notes": "Titan \u2022 Quote: 12-Aug",
-        "quote_date": "12-Aug",
-        "fuels": {
-          "100LL_FS": {
-            "price": 8.25,
-            "type": "100LL",
-            "service": "Full-Serve",
-            "label": "100LL Avgas (Full-Serve)"
-          },
-          "JET_A": {
-            "price": 8.0,
-            "type": "Jet-A",
-            "service": "Self-Serve",
-            "label": "Jet-A Turbine Fuel (Self-Serve)"
-          }
-        }
-      }
-    ],
-    "best_price": 8.25,
-    "primary_fuel": "100LL",
-    "fuels_available": [
-      "100LL",
-      "Jet-A"
-    ],
-    "last_updated": "2026-08-23",
-    "source": "AirNav Local Fuel",
+    "weather_freq": 132.175,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "ASOS",
@@ -80,6 +54,55 @@
         "frequency_mhz": 123.0
       }
     ],
-    "fetched_at": "2026-08-23T21:01:04Z"
+    "runways": [
+      {
+        "id": "08/26",
+        "length": 6402,
+        "width": 150,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "04/22",
+        "length": 5123,
+        "width": 100,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Daggett Aviation Inc",
+        "brand": "Titan",
+        "phone": "N/A",
+        "notes": "Titan \u2022 Quote: 24-Aug",
+        "quote_date": "24-Aug",
+        "fuels": {
+          "100LL_FS": {
+            "price": 8.25,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 8.0,
+            "type": "Jet-A",
+            "service": "Self-Serve",
+            "label": "Jet-A Turbine Fuel (Self-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 8.25,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A"
+    ],
+    "last_updated": "2026-08-29",
+    "source": "AirNav Local Fuel",
+    "raw_ident": "KDAG",
+    "airport_ref": "19615",
+    "fetched_at": "2026-08-29T14:45:38Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787751.9986181,
+  "_cached_at": 1788014829.621773,
   "icao": "KAND",
   "data": {
     "icao": "KAND",
@@ -13,8 +13,20 @@
     "lon": -82.7094,
     "elevation_ft": 782,
     "tower": true,
+    "tower_freq": null,
     "ctaf_freq": 123.6,
     "unicom_freq": 122.95,
+    "weather_freq": 120.675,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": 118.8,
+    "approach_desc": "GREER APP/DEP",
+    "departure_freq": 118.8,
+    "departure_desc": "GREER APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -79,7 +91,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 7.59,
+            "price": 7.7,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -93,8 +105,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:42:31Z"
+    "raw_ident": "KAND",
+    "airport_ref": "3379",
+    "fetched_at": "2026-08-29T14:47:09Z"
   }
 }

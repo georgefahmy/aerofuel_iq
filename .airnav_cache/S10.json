@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787608558.28992,
+  "_cached_at": 1788014747.458324,
   "icao": "S10",
   "data": {
     "icao": "S10",
@@ -13,8 +13,20 @@
     "lon": -119.943,
     "elevation_ft": 1263,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.9,
-    "unicom_freq": 122.8,
+    "unicom_freq": 122.9,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "CTAF",
@@ -60,8 +72,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T21:55:58Z"
+    "raw_ident": "KS10",
+    "airport_ref": "20989",
+    "fetched_at": "2026-08-29T14:45:47Z"
   }
 }

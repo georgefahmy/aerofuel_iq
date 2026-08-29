@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787788718.5311732,
+  "_cached_at": 1788014659.5175822,
   "icao": "KVTI",
   "data": {
     "icao": "KVTI",
@@ -13,8 +13,20 @@
     "lon": -92.0259,
     "elevation_ft": 842,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 120.075,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 134.05,
+    "approach_desc": "CEDAR RAPIDS APP/DEP",
+    "departure_freq": 134.05,
+    "departure_desc": "CEDAR RAPIDS APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -53,8 +65,8 @@
         "name": "City of Vinton",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 15-Jul",
-        "quote_date": "15-Jul",
+        "notes": "Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 5.6,
@@ -84,8 +96,10 @@
       "Jet-A",
       "Mogas"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:58:38Z"
+    "raw_ident": "KVTI",
+    "airport_ref": "21338",
+    "fetched_at": "2026-08-29T14:44:19Z"
   }
 }

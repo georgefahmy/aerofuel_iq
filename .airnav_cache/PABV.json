@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787864052.135829,
+  "_cached_at": 1788014951.180562,
   "icao": "PABV",
   "data": {
     "icao": "PABV",
@@ -62,11 +62,11 @@
     ],
     "fbos": [
       {
-        "name": "FBO, Fuel Providers, and Aircraft Ground Support",
+        "name": "C2 Aviation",
         "brand": "",
-        "phone": "907-444-8844",
-        "notes": "Quote: 14-May-2026",
-        "quote_date": "14-May-2026",
+        "phone": "N/A",
+        "notes": "Quote: 14-May",
+        "quote_date": "14-May",
         "fuels": {
           "100LL_SS": {
             "price": 7.49,
@@ -82,10 +82,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-27",
-    "source": "AirNav Live Feed",
+    "last_updated": "2026-08-29",
+    "source": "AirNav Local Fuel",
     "raw_ident": "PABV",
     "airport_ref": "5344",
-    "fetched_at": "2026-08-27T20:54:10Z"
+    "fetched_at": "2026-08-29T14:49:11Z"
   }
 }

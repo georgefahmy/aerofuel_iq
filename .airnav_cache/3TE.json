@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787544388.03531,
+  "_cached_at": 1788014691.853207,
   "icao": "3TE",
   "data": {
     "icao": "3TE",
@@ -13,8 +13,20 @@
     "lon": -83.9392,
     "elevation_ft": 815,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [],
     "runways": [
       {
@@ -37,8 +49,8 @@
         "name": "Meyers-Diver's Airport",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 06-Aug",
-        "quote_date": "06-Aug",
+        "notes": "Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 6.5,
@@ -54,8 +66,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T04:06:28Z"
+    "raw_ident": "3TE",
+    "airport_ref": "10798",
+    "fetched_at": "2026-08-29T14:44:51Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787518900.584519,
+  "_cached_at": 1788014731.0789068,
   "icao": "P08",
   "data": {
     "icao": "P08",
@@ -13,13 +13,46 @@
     "lon": -111.427,
     "elevation_ft": 1574,
     "tower": false,
-    "ctaf_freq": 122.9,
-    "unicom_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.075,
+    "unicom_freq": 123.075,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
+    "frequencies": [
+      {
+        "type": "CNTR",
+        "description": "ALBUQUERQUE CNTR",
+        "frequency_mhz": 125.4
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 123.075
+      }
+    ],
     "runways": [
       {
-        "id": "02/20",
-        "length": 8460,
-        "surface": "Concrete"
+        "id": "05/23",
+        "length": 5564,
+        "width": 150,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "17/35",
+        "length": 3872,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": false
       }
     ],
     "fbos": [
@@ -37,7 +70,7 @@
             "label": "100LL Avgas (Self-Serve)"
           },
           "JET_A": {
-            "price": 5.54,
+            "price": 6.1,
             "type": "Jet-A",
             "service": "Self-Serve",
             "label": "Jet-A Turbine Fuel (Self-Serve)"
@@ -51,9 +84,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "frequencies": [],
-    "fetched_at": "2026-08-23T21:01:40Z"
+    "raw_ident": "KP08",
+    "airport_ref": "20794",
+    "fetched_at": "2026-08-29T14:45:31Z"
   }
 }

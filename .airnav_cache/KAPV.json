@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787518864.9365492,
+  "_cached_at": 1788014738.766261,
   "icao": "KAPV",
   "data": {
     "icao": "KAPV",
@@ -13,13 +13,51 @@
     "lon": -117.186,
     "elevation_ft": 3062,
     "tower": false,
-    "ctaf_freq": 125.2,
-    "unicom_freq": 122.95,
+    "tower_freq": null,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 124.55,
+    "approach_desc": "JOSHUA APP/DEP",
+    "departure_freq": 124.55,
+    "departure_desc": "JOSHUA APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "JOSHUA APP/DEP",
+        "frequency_mhz": 124.55
+      },
+      {
+        "type": "RDO",
+        "description": "RIVERSIDE RDO",
+        "frequency_mhz": 122.3
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
     "runways": [
       {
-        "id": "03/21",
-        "length": 4730,
-        "surface": "Gravel"
+        "id": "18/36",
+        "length": 6498,
+        "width": 150,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "08/26",
+        "length": 4100,
+        "width": 60,
+        "surface": "Asphalt",
+        "lighted": true
       }
     ],
     "fbos": [
@@ -27,8 +65,8 @@
         "name": "Apple Valley Airport",
         "brand": "Titan",
         "phone": "N/A",
-        "notes": "Titan \u2022 Quote: 12-Aug",
-        "quote_date": "12-Aug",
+        "notes": "Titan \u2022 Quote: 24-Aug",
+        "quote_date": "24-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.63,
@@ -57,25 +95,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "frequencies": [
-      {
-        "type": "A/D",
-        "description": "JOSHUA APP/DEP",
-        "frequency_mhz": 124.55
-      },
-      {
-        "type": "RDO",
-        "description": "RIVERSIDE RDO",
-        "frequency_mhz": 122.3
-      },
-      {
-        "type": "UNIC",
-        "description": "CTAF/UNICOM",
-        "frequency_mhz": 122.8
-      }
-    ],
-    "fetched_at": "2026-08-23T21:01:04Z"
+    "raw_ident": "KAPV",
+    "airport_ref": "19296",
+    "fetched_at": "2026-08-29T14:45:38Z"
   }
 }

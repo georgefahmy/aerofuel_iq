@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787794342.746239,
+  "_cached_at": 1788015609.784269,
   "icao": "KPTT",
   "data": {
     "icao": "KPTT",
@@ -77,10 +77,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
     "raw_ident": "KPTT",
     "airport_ref": "20879",
-    "fetched_at": "2026-08-27T01:32:22Z"
+    "fetched_at": "2026-08-29T15:00:09Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793867.577041,
+  "_cached_at": 1788014665.322876,
   "icao": "KDKB",
   "data": {
     "icao": "KDKB",
@@ -65,8 +65,8 @@
         "name": "DeKalb Taylor Municipal Airport",
         "brand": "Phillips 66",
         "phone": "N/A",
-        "notes": "Phillips 66 \u2022 Quote: 25-Aug",
-        "quote_date": "25-Aug",
+        "notes": "Phillips 66 \u2022 Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.75,
@@ -95,10 +95,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
     "raw_ident": "KDKB",
     "airport_ref": "19632",
-    "fetched_at": "2026-08-27T01:24:27Z"
+    "fetched_at": "2026-08-29T14:44:25Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787788088.75869,
+  "_cached_at": 1788014628.8582962,
   "icao": "KAPA",
   "data": {
     "icao": "KAPA",
@@ -13,8 +13,20 @@
     "lon": -104.849,
     "elevation_ft": 5885,
     "tower": true,
-    "ctaf_freq": 122.8,
+    "tower_freq": 118.9,
+    "ctaf_freq": 122.95,
     "unicom_freq": 122.95,
+    "weather_freq": 120.3,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 132.75,
+    "approach_desc": "DENVER APP/DEP",
+    "departure_freq": 132.75,
+    "departure_desc": "DENVER APP/DEP",
+    "ground_freq": 121.8,
+    "ground_desc": "GND",
+    "clearance_freq": 128.6,
+    "clearance_desc": "CLNC DEL",
     "frequencies": [
       {
         "type": "A/D",
@@ -128,8 +140,8 @@
         "name": "Signature Aviation - North",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 26-Aug",
-        "quote_date": "26-Aug",
+        "notes": "independent \u2022 Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 8.85,
@@ -155,8 +167,8 @@
         "name": "Signature Aviation - South",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 26-Aug",
-        "quote_date": "26-Aug",
+        "notes": "independent \u2022 Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 9.85,
@@ -195,8 +207,10 @@
       "94UL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:48:08Z"
+    "raw_ident": "KAPA",
+    "airport_ref": "19291",
+    "fetched_at": "2026-08-29T14:43:48Z"
   }
 }

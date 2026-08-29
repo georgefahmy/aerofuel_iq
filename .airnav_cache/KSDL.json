@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787518900.583255,
+  "_cached_at": 1788014731.080545,
   "icao": "KSDL",
   "data": {
     "icao": "KSDL",
@@ -13,101 +13,20 @@
     "lon": -111.911,
     "elevation_ft": 1510,
     "tower": true,
+    "tower_freq": 119.9,
     "ctaf_freq": 119.9,
-    "unicom_freq": 122.95,
-    "runways": [
-      {
-        "id": "03/21",
-        "length": 8249,
-        "surface": "Asphalt"
-      }
-    ],
-    "fbos": [
-      {
-        "name": "Jet Aviation Scottsdale, LLC",
-        "brand": "AEG Fuels",
-        "phone": "N/A",
-        "notes": "AEG Fuels \u2022 Guaranteed Price \u2022 Airboss",
-        "quote_date": null,
-        "fuels": {
-          "100LL_FS": {
-            "price": 8.95,
-            "type": "100LL",
-            "service": "Full-Serve",
-            "label": "100LL Avgas (Full-Serve)"
-          },
-          "JET_A": {
-            "price": 8.9,
-            "type": "Jet-A",
-            "service": "Full-Serve",
-            "label": "Jet-A Turbine Fuel (Full-Serve)"
-          },
-          "SAF": {
-            "price": 11.2,
-            "type": "SAF",
-            "service": "Full-Serve",
-            "label": "SAF Sustainable Aviation Fuel (Full-Serve)"
-          }
-        }
-      },
-      {
-        "name": "Atlantic Aviation",
-        "brand": "independent",
-        "phone": "N/A",
-        "notes": "independent \u2022 Quote: 23-Aug",
-        "quote_date": "23-Aug",
-        "fuels": {
-          "100LL_FS": {
-            "price": 9.7,
-            "type": "100LL",
-            "service": "Full-Serve",
-            "label": "100LL Avgas (Full-Serve)"
-          },
-          "JET_A": {
-            "price": 9.72,
-            "type": "Jet-A",
-            "service": "Full-Serve",
-            "label": "Jet-A Turbine Fuel (Full-Serve)"
-          }
-        }
-      },
-      {
-        "name": "Signature Aviation",
-        "brand": "independent",
-        "phone": "N/A",
-        "notes": "independent \u2022 Quote: 21-Aug",
-        "quote_date": "21-Aug",
-        "fuels": {
-          "100LL_FS": {
-            "price": 9.1,
-            "type": "100LL",
-            "service": "Full-Serve",
-            "label": "100LL Avgas (Full-Serve)"
-          },
-          "JET_A": {
-            "price": 9.25,
-            "type": "Jet-A",
-            "service": "Full-Serve",
-            "label": "Jet-A Turbine Fuel (Full-Serve)"
-          },
-          "SAF": {
-            "price": 11.32,
-            "type": "SAF",
-            "service": "Full-Serve",
-            "label": "SAF Sustainable Aviation Fuel (Full-Serve)"
-          }
-        }
-      }
-    ],
-    "best_price": 8.95,
-    "primary_fuel": "100LL",
-    "fuels_available": [
-      "100LL",
-      "Jet-A",
-      "SAF"
-    ],
-    "last_updated": "2026-08-23",
-    "source": "AirNav Local Fuel",
+    "unicom_freq": 119.9,
+    "weather_freq": 118.6,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 120.7,
+    "approach_desc": "PHOENIX APP/DEP",
+    "departure_freq": 120.7,
+    "departure_desc": "PHOENIX APP/DEP",
+    "ground_freq": 121.6,
+    "ground_desc": "GND",
+    "clearance_freq": 124.8,
+    "clearance_desc": "CLNC DEL",
     "frequencies": [
       {
         "type": "A/D",
@@ -145,6 +64,103 @@
         "frequency_mhz": 119.9
       }
     ],
-    "fetched_at": "2026-08-23T21:01:40Z"
+    "runways": [
+      {
+        "id": "03/21",
+        "length": 8249,
+        "width": 100,
+        "surface": "Asphalt",
+        "lighted": true
+      }
+    ],
+    "fbos": [
+      {
+        "name": "Jet Aviation Scottsdale, LLC",
+        "brand": "AEG Fuels",
+        "phone": "N/A",
+        "notes": "AEG Fuels \u2022 Guaranteed Price \u2022 Airboss",
+        "quote_date": null,
+        "fuels": {
+          "100LL_FS": {
+            "price": 8.95,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 9.0,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          },
+          "SAF": {
+            "price": 11.3,
+            "type": "SAF",
+            "service": "Full-Serve",
+            "label": "SAF Sustainable Aviation Fuel (Full-Serve)"
+          }
+        }
+      },
+      {
+        "name": "Atlantic Aviation",
+        "brand": "independent",
+        "phone": "N/A",
+        "notes": "independent \u2022 Quote: 29-Aug",
+        "quote_date": "29-Aug",
+        "fuels": {
+          "100LL_FS": {
+            "price": 9.7,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 9.83,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          }
+        }
+      },
+      {
+        "name": "Signature Aviation",
+        "brand": "independent",
+        "phone": "N/A",
+        "notes": "independent \u2022 Quote: 28-Aug",
+        "quote_date": "28-Aug",
+        "fuels": {
+          "100LL_FS": {
+            "price": 9.1,
+            "type": "100LL",
+            "service": "Full-Serve",
+            "label": "100LL Avgas (Full-Serve)"
+          },
+          "JET_A": {
+            "price": 9.57,
+            "type": "Jet-A",
+            "service": "Full-Serve",
+            "label": "Jet-A Turbine Fuel (Full-Serve)"
+          },
+          "SAF": {
+            "price": 11.52,
+            "type": "SAF",
+            "service": "Full-Serve",
+            "label": "SAF Sustainable Aviation Fuel (Full-Serve)"
+          }
+        }
+      }
+    ],
+    "best_price": 8.95,
+    "primary_fuel": "100LL",
+    "fuels_available": [
+      "100LL",
+      "Jet-A",
+      "SAF"
+    ],
+    "last_updated": "2026-08-29",
+    "source": "AirNav Local Fuel",
+    "raw_ident": "KSDL",
+    "airport_ref": "21045",
+    "fetched_at": "2026-08-29T14:45:31Z"
   }
 }

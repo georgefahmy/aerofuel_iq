@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787544331.8317592,
+  "_cached_at": 1788014935.8716311,
   "icao": "KZPH",
   "data": {
     "icao": "KZPH",
@@ -13,8 +13,20 @@
     "lon": -82.1559,
     "elevation_ft": 90,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.075,
     "unicom_freq": 123.075,
+    "weather_freq": 118.975,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": 119.9,
+    "approach_desc": "TAMPA APP/DEP",
+    "departure_freq": 119.9,
+    "departure_desc": "TAMPA APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -53,8 +65,8 @@
         "name": "City of Zephyrhills (FBO)",
         "brand": "Titan",
         "phone": "N/A",
-        "notes": "Titan \u2022 Quote: 12-Aug",
-        "quote_date": "12-Aug",
+        "notes": "Titan \u2022 Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 5.85,
@@ -83,8 +95,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T04:05:31Z"
+    "raw_ident": "KZPH",
+    "airport_ref": "21442",
+    "fetched_at": "2026-08-29T14:48:55Z"
   }
 }

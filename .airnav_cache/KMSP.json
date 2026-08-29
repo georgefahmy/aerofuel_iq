@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787705557.4353411,
+  "_cached_at": 1788014670.640647,
   "icao": "KMSP",
   "data": {
     "icao": "KMSP",
@@ -13,8 +13,20 @@
     "lon": -93.2217,
     "elevation_ft": 841,
     "tower": true,
-    "ctaf_freq": 122.8,
+    "tower_freq": 123.675,
+    "ctaf_freq": 122.95,
     "unicom_freq": 122.95,
+    "weather_freq": 120.8,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 118.72,
+    "approach_desc": "APP",
+    "departure_freq": 132.975,
+    "departure_desc": "DEP",
+    "ground_freq": 121.8,
+    "ground_desc": "GND",
+    "clearance_freq": 133.2,
+    "clearance_desc": "CLNC DEL",
     "frequencies": [
       {
         "type": "APP",
@@ -112,8 +124,8 @@
         "name": "Signature Aviation",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 25-Aug",
-        "quote_date": "25-Aug",
+        "notes": "independent \u2022 Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 7.4,
@@ -122,7 +134,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 10.23,
+            "price": 10.34,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -136,8 +148,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-25",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T00:52:37Z"
+    "raw_ident": "KMSP",
+    "airport_ref": "3709",
+    "fetched_at": "2026-08-29T14:44:30Z"
   }
 }

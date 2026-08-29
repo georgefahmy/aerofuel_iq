@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787527408.519226,
+  "_cached_at": 1788014981.0498712,
   "icao": "PASI",
   "data": {
     "icao": "PASI",
@@ -13,8 +13,20 @@
     "lon": -135.362,
     "elevation_ft": 21,
     "tower": true,
+    "tower_freq": null,
     "ctaf_freq": 123.6,
     "unicom_freq": 122.95,
+    "weather_freq": 135.9,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "ATIS",
@@ -66,8 +78,8 @@
         "name": "Aero Services",
         "brand": "AVFUEL",
         "phone": "N/A",
-        "notes": "AVFUEL \u2022 Quote: 23-Aug",
-        "quote_date": "23-Aug",
+        "notes": "AVFUEL \u2022 Quote: 29-Aug",
+        "quote_date": "29-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 12.9,
@@ -76,7 +88,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 11.53,
+            "price": 11.72,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -90,8 +102,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:23:28Z"
+    "raw_ident": "PASI",
+    "airport_ref": "5408",
+    "fetched_at": "2026-08-29T14:49:41Z"
   }
 }

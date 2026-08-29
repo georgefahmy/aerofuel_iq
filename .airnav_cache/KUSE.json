@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787544396.169558,
+  "_cached_at": 1788014691.8543518,
   "icao": "KUSE",
   "data": {
     "icao": "KUSE",
@@ -13,8 +13,20 @@
     "lon": -84.1272,
     "elevation_ft": 779,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.0,
     "unicom_freq": 123.0,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 134.35,
+    "approach_desc": "TOLEDO APP/DEP",
+    "departure_freq": 134.35,
+    "departure_desc": "TOLEDO APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -48,8 +60,8 @@
         "name": "Fulton County Airport",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 06-Aug",
-        "quote_date": "06-Aug",
+        "notes": "Quote: 26-Aug",
+        "quote_date": "26-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.09,
@@ -79,8 +91,10 @@
       "94UL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T04:06:36Z"
+    "raw_ident": "KUSE",
+    "airport_ref": "21302",
+    "fetched_at": "2026-08-29T14:44:51Z"
   }
 }

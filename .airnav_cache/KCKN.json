@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787528235.639454,
+  "_cached_at": 1788014646.948815,
   "icao": "KCKN",
   "data": {
     "icao": "KCKN",
@@ -13,8 +13,20 @@
     "lon": -96.6216,
     "elevation_ft": 899,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 122.7,
     "unicom_freq": 122.7,
+    "weather_freq": 40.0,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 118.1,
+    "approach_desc": "GRAND FORKS APP/DEP",
+    "departure_freq": 118.1,
+    "departure_desc": "GRAND FORKS APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": 118.15,
+    "clearance_desc": "CLNC DEL",
     "frequencies": [
       {
         "type": "A/D",
@@ -82,8 +94,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:37:15Z"
+    "raw_ident": "KCKN",
+    "airport_ref": "19508",
+    "fetched_at": "2026-08-29T14:44:06Z"
   }
 }

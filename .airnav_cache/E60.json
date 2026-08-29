@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787518900.5846,
+  "_cached_at": 1788014731.0785742,
   "icao": "E60",
   "data": {
     "icao": "E60",
@@ -13,13 +13,34 @@
     "lon": -111.587,
     "elevation_ft": 1513,
     "tower": false,
-    "ctaf_freq": 119.0,
+    "tower_freq": null,
+    "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
+    "frequencies": [
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
     "runways": [
       {
-        "id": "05/23",
-        "length": 3600,
-        "surface": "Asphalt"
+        "id": "02/20",
+        "length": 3901,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": true
       }
     ],
     "fbos": [
@@ -27,8 +48,8 @@
         "name": "Bel America",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 13-Aug",
-        "quote_date": "13-Aug",
+        "notes": "Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.6,
@@ -51,9 +72,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-29",
     "source": "AirNav Local Fuel",
-    "frequencies": [],
-    "fetched_at": "2026-08-23T21:01:40Z"
+    "raw_ident": "KE60",
+    "airport_ref": "19704",
+    "fetched_at": "2026-08-29T14:45:31Z"
   }
 }
