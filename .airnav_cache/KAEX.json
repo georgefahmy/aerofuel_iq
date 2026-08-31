@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788014798.66737,
+  "_cached_at": 1788218563.544289,
   "icao": "KAEX",
   "data": {
     "icao": "KAEX",
@@ -103,10 +103,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-29",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KAEX",
     "airport_ref": "3365",
-    "fetched_at": "2026-08-29T14:46:38Z"
+    "fetched_at": "2026-08-31T23:22:43Z"
   }
 }

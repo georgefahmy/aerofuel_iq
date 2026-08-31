@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788015040.883151,
+  "_cached_at": 1788218527.341025,
   "icao": "KOIN",
   "data": {
     "icao": "KOIN",
@@ -77,10 +77,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-29",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KOIN",
     "airport_ref": "20729",
-    "fetched_at": "2026-08-29T14:50:40Z"
+    "fetched_at": "2026-08-31T23:22:07Z"
   }
 }

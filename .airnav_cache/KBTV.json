@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787527385.151384,
+  "_cached_at": 1788218363.54219,
   "icao": "KBTV",
   "data": {
     "icao": "KBTV",
@@ -13,8 +13,20 @@
     "lon": -73.1533,
     "elevation_ft": 335,
     "tower": true,
+    "tower_freq": 118.3,
     "ctaf_freq": 118.3,
     "unicom_freq": 122.95,
+    "weather_freq": 123.8,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 121.1,
+    "approach_desc": "APP/DEP",
+    "departure_freq": 121.1,
+    "departure_desc": "APP/DEP",
+    "ground_freq": 121.9,
+    "ground_desc": "GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -93,7 +105,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 7.4,
+            "price": 7.55,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -107,8 +119,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:23:05Z"
+    "raw_ident": "KBTV",
+    "airport_ref": "3430",
+    "fetched_at": "2026-08-31T23:19:23Z"
   }
 }

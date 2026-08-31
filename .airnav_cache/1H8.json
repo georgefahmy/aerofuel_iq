@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787528585.233957,
+  "_cached_at": 1788202484.328799,
   "icao": "1H8",
   "data": {
     "icao": "1H8",
@@ -13,8 +13,20 @@
     "lon": -88.0041,
     "elevation_ft": 654,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 125.45,
+    "approach_desc": "HULMAN APP/DEP",
+    "departure_freq": 125.45,
+    "departure_desc": "HULMAN APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -65,8 +77,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:43:05Z"
+    "raw_ident": "K1H8",
+    "airport_ref": "18474",
+    "fetched_at": "2026-08-31T18:54:44Z"
   }
 }

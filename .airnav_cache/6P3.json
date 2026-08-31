@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788014665.322326,
+  "_cached_at": 1788202536.241264,
   "icao": "6P3",
   "data": {
     "icao": "6P3",
@@ -59,10 +59,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-29",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "6P3",
     "airport_ref": "13498",
-    "fetched_at": "2026-08-29T14:44:25Z"
+    "fetched_at": "2026-08-31T18:55:36Z"
   }
 }

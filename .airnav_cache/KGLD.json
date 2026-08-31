@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787529115.013535,
+  "_cached_at": 1788218538.787023,
   "icao": "KGLD",
   "data": {
     "icao": "KGLD",
@@ -13,8 +13,20 @@
     "lon": -101.6998,
     "elevation_ft": 3656,
     "tower": true,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 122.95,
     "unicom_freq": 122.95,
+    "weather_freq": 121.025,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "ASOS",
@@ -64,9 +76,9 @@
       {
         "name": "Butterfly Aviation Inc",
         "brand": "Phillips 66",
-        "phone": "785-890-7531",
-        "notes": "Phillips 66 \u2022 Quote: 19-Aug-2026",
-        "quote_date": "19-Aug-2026",
+        "phone": "N/A",
+        "notes": "Phillips 66 \u2022 Quote: 19-Aug",
+        "quote_date": "19-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 6.24,
@@ -89,8 +101,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
-    "source": "AirNav Live Feed",
-    "fetched_at": "2026-08-23T23:51:53Z"
+    "last_updated": "2026-08-31",
+    "source": "AirNav Local Fuel",
+    "raw_ident": "KGLD",
+    "airport_ref": "19956",
+    "fetched_at": "2026-08-31T23:22:18Z"
   }
 }

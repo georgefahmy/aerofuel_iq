@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793914.4039838,
+  "_cached_at": 1788202591.764918,
   "icao": "KSAW",
   "data": {
     "icao": "KSAW",
@@ -108,10 +108,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KSAW",
     "airport_ref": "3865",
-    "fetched_at": "2026-08-27T01:25:14Z"
+    "fetched_at": "2026-08-31T18:56:31Z"
   }
 }

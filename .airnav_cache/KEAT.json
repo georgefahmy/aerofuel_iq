@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788014747.458729,
+  "_cached_at": 1788202714.772907,
   "icao": "KEAT",
   "data": {
     "icao": "KEAT",
@@ -63,17 +63,17 @@
         "name": "Pangborn Aviation Services",
         "brand": "AVFUEL",
         "phone": "N/A",
-        "notes": "AVFUEL \u2022 Quote: 27-Aug",
-        "quote_date": "27-Aug",
+        "notes": "AVFUEL \u2022 Quote: 29-Aug",
+        "quote_date": "29-Aug",
         "fuels": {
           "100LL_SS": {
-            "price": 7.36,
+            "price": 7.45,
             "type": "100LL",
             "service": "Self-Serve",
             "label": "100LL Avgas (Self-Serve)"
           },
           "JET_A": {
-            "price": 7.91,
+            "price": 8.16,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -81,16 +81,16 @@
         }
       }
     ],
-    "best_price": 7.36,
+    "best_price": 7.45,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-29",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KEAT",
     "airport_ref": "19717",
-    "fetched_at": "2026-08-29T14:45:47Z"
+    "fetched_at": "2026-08-31T18:58:34Z"
   }
 }

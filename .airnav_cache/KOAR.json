@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788015524.485186,
+  "_cached_at": 1788201581.500135,
   "icao": "KOAR",
   "data": {
     "icao": "KOAR",
@@ -9,16 +9,43 @@
     "city": "Marina",
     "state": "CA",
     "country": "US",
-    "lat": 36.68190002,
-    "lon": -121.762001,
+    "lat": 36.6819,
+    "lon": -121.762,
     "elevation_ft": 137,
-    "ctaf_freq": 122.8,
-    "unicom_freq": 122.8,
+    "tower": false,
+    "tower_freq": null,
+    "ctaf_freq": 122.7,
+    "unicom_freq": 122.7,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 127.15,
+    "approach_desc": "NORCAL APP/DEP",
+    "departure_freq": 127.15,
+    "departure_desc": "NORCAL APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "NORCAL APP/DEP",
+        "frequency_mhz": 127.15
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.7
+      }
+    ],
     "runways": [
       {
-        "id": "01/19",
-        "length": 3000,
-        "surface": "Asphalt"
+        "id": "11/29",
+        "length": 3483,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": true
       }
     ],
     "fbos": [
@@ -30,7 +57,7 @@
         "quote_date": null,
         "fuels": {
           "100LL_SS": {
-            "price": 7.24,
+            "price": 6.7,
             "type": "100LL",
             "service": "Self-Serve",
             "label": "100LL Avgas (Self-Serve)"
@@ -44,14 +71,16 @@
         }
       }
     ],
-    "best_price": 7.24,
+    "best_price": 6.7,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-29",
-    "fetched_at": "2026-08-29T14:58:44Z",
-    "source": "AirNav Local Fuel"
+    "last_updated": "2026-08-31",
+    "source": "AirNav Local Fuel",
+    "raw_ident": "KOAR",
+    "airport_ref": "20710",
+    "fetched_at": "2026-08-31T18:39:40Z"
   }
 }

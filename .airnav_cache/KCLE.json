@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788014701.780716,
+  "_cached_at": 1788218347.3949828,
   "icao": "KCLE",
   "data": {
     "icao": "KCLE",
@@ -117,8 +117,8 @@
         "name": "Atlantic Aviation",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 29-Aug",
-        "quote_date": "29-Aug",
+        "notes": "independent \u2022 Quote: 31-Aug",
+        "quote_date": "31-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 9.99,
@@ -141,10 +141,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-29",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KCLE",
     "airport_ref": "3454",
-    "fetched_at": "2026-08-29T14:45:01Z"
+    "fetched_at": "2026-08-31T23:19:07Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787718691.362102,
+  "_cached_at": 1788202477.8979871,
   "icao": "KLAF",
   "data": {
     "icao": "KLAF",
@@ -13,8 +13,20 @@
     "lon": -86.9394,
     "elevation_ft": 606,
     "tower": true,
+    "tower_freq": 119.6,
     "ctaf_freq": 119.6,
     "unicom_freq": 122.95,
+    "weather_freq": 127.75,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 123.85,
+    "approach_desc": "GRISSOM A/D",
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": 121.9,
+    "ground_desc": "GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -102,8 +114,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-25",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T04:31:31Z"
+    "raw_ident": "KLAF",
+    "airport_ref": "3627",
+    "fetched_at": "2026-08-31T18:54:37Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788014685.19382,
+  "_cached_at": 1788202512.626318,
   "icao": "KGRR",
   "data": {
     "icao": "KGRR",
@@ -123,8 +123,8 @@
         "name": "Signature Aviation",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 28-Aug",
-        "quote_date": "28-Aug",
+        "notes": "independent \u2022 Quote: 29-Aug",
+        "quote_date": "29-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 8.12,
@@ -147,10 +147,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-29",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KGRR",
     "airport_ref": "3566",
-    "fetched_at": "2026-08-29T14:44:45Z"
+    "fetched_at": "2026-08-31T18:55:12Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787788152.9843469,
+  "_cached_at": 1788202662.861853,
   "icao": "H71",
   "data": {
     "icao": "H71",
@@ -13,8 +13,20 @@
     "lon": -95.3301,
     "elevation_ft": 622,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 119.1,
+    "approach_desc": "TULSA APP/DEP",
+    "departure_freq": 119.1,
+    "departure_desc": "TULSA APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -65,8 +77,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:49:12Z"
+    "raw_ident": "KH71",
+    "airport_ref": "20015",
+    "fetched_at": "2026-08-31T18:57:42Z"
   }
 }

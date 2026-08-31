@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787544201.1438131,
+  "_cached_at": 1788202644.5813088,
   "icao": "4M9",
   "data": {
     "icao": "4M9",
@@ -13,8 +13,20 @@
     "lon": -90.6479,
     "elevation_ft": 293,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.0,
     "unicom_freq": 123.0,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "CNTR",
@@ -65,8 +77,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T04:03:21Z"
+    "raw_ident": "K4M9",
+    "airport_ref": "18837",
+    "fetched_at": "2026-08-31T18:57:24Z"
   }
 }

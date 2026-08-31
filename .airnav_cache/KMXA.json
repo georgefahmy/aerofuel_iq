@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787544201.1422231,
+  "_cached_at": 1788202644.579479,
   "icao": "KMXA",
   "data": {
     "icao": "KMXA",
@@ -13,8 +13,20 @@
     "lon": -90.1546,
     "elevation_ft": 242,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "CNTR",
@@ -39,10 +51,10 @@
     "fbos": [
       {
         "name": "City of Manila (FBO)",
-        "brand": "Titan",
-        "phone": "479-757-0722",
-        "notes": "Titan \u2022 Quote: 21-Aug-2026",
-        "quote_date": "21-Aug-2026",
+        "brand": "independent",
+        "phone": "N/A",
+        "notes": "independent \u2022 Quote: 21-Aug",
+        "quote_date": "21-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 5.99,
@@ -58,8 +70,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-23",
-    "source": "AirNav Live Feed",
-    "fetched_at": "2026-08-24T04:03:19Z"
+    "last_updated": "2026-08-31",
+    "source": "AirNav Local Fuel",
+    "raw_ident": "KMXA",
+    "airport_ref": "20586",
+    "fetched_at": "2026-08-31T18:57:24Z"
   }
 }

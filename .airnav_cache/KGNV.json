@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787544313.481488,
+  "_cached_at": 1788218600.305002,
   "icao": "KGNV",
   "data": {
     "icao": "KGNV",
@@ -13,8 +13,20 @@
     "lon": -82.2718,
     "elevation_ft": 152,
     "tower": true,
+    "tower_freq": 119.55,
     "ctaf_freq": 119.55,
     "unicom_freq": 122.95,
+    "weather_freq": 127.15,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 118.175,
+    "approach_desc": "JACKSONVILLE APP/DEP",
+    "departure_freq": 118.175,
+    "departure_desc": "JACKSONVILLE APP/DEP",
+    "ground_freq": 121.7,
+    "ground_desc": "GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -94,7 +106,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 7.13,
+            "price": 7.24,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -108,8 +120,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T04:05:13Z"
+    "raw_ident": "KGNV",
+    "airport_ref": "3559",
+    "fetched_at": "2026-08-31T23:23:20Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787788690.002956,
+  "_cached_at": 1788202564.126108,
   "icao": "MO8",
   "data": {
     "icao": "MO8",
@@ -13,8 +13,20 @@
     "lon": -93.0127,
     "elevation_ft": 843,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.9,
-    "unicom_freq": 122.8,
+    "unicom_freq": 122.9,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 125.25,
+    "approach_desc": "KANSAS CITY CNTR",
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -65,8 +77,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:58:09Z"
+    "raw_ident": "KMO8",
+    "airport_ref": "20542",
+    "fetched_at": "2026-08-31T18:56:04Z"
   }
 }

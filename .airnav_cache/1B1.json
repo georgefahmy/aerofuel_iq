@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787723.8630521,
+  "_cached_at": 1788218381.6017191,
   "icao": "1B1",
   "data": {
     "icao": "1B1",
@@ -13,8 +13,20 @@
     "lon": -73.7103,
     "elevation_ft": 198,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 133.525,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 125.0,
+    "approach_desc": "ALBANY APP/DEP",
+    "departure_freq": 125.0,
+    "departure_desc": "ALBANY APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -70,8 +82,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:42:03Z"
+    "raw_ident": "K1B1",
+    "airport_ref": "18451",
+    "fetched_at": "2026-08-31T23:19:41Z"
   }
 }

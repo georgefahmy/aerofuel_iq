@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787718366.032792,
+  "_cached_at": 1788202662.866553,
   "icao": "KSLG",
   "data": {
     "icao": "KSLG",
@@ -13,8 +13,20 @@
     "lon": -94.49,
     "elevation_ft": 1191,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 118.375,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 121.0,
+    "approach_desc": "RAZORBACK APP/DEP",
+    "departure_freq": 121.0,
+    "departure_desc": "RAZORBACK APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -76,8 +88,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-25",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T04:26:06Z"
+    "raw_ident": "KSLG",
+    "airport_ref": "21079",
+    "fetched_at": "2026-08-31T18:57:42Z"
   }
 }

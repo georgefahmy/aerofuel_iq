@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787863884.2240262,
+  "_cached_at": 1788202652.259542,
   "icao": "KSGF",
   "data": {
     "icao": "KSGF",
@@ -127,10 +127,10 @@
       "Jet-A",
       "SAF"
     ],
-    "last_updated": "2026-08-27",
+    "last_updated": "2026-08-31",
     "source": "AirNav Live Feed",
     "raw_ident": "KSGF",
     "airport_ref": "3879",
-    "fetched_at": "2026-08-27T20:51:22Z"
+    "fetched_at": "2026-08-31T18:57:31Z"
   }
 }

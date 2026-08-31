@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793925.227187,
+  "_cached_at": 1788215025.0792398,
   "icao": "KHON",
   "data": {
     "icao": "KHON",
@@ -104,10 +104,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KHON",
     "airport_ref": "3585",
-    "fetched_at": "2026-08-27T01:25:25Z"
+    "fetched_at": "2026-08-31T22:23:45Z"
   }
 }

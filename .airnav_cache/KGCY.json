@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787528443.418547,
+  "_cached_at": 1788218326.4388878,
   "icao": "KGCY",
   "data": {
     "icao": "KGCY",
@@ -13,8 +13,20 @@
     "lon": -82.8115,
     "elevation_ft": 1608,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 122.7,
     "unicom_freq": 122.7,
+    "weather_freq": 128.425,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 119.25,
+    "approach_desc": "TRI CITY APP/DEP",
+    "departure_freq": 119.25,
+    "departure_desc": "TRI CITY APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -46,8 +58,8 @@
         "name": "Greeneville Municipal Airport",
         "brand": "Phillips 66",
         "phone": "N/A",
-        "notes": "Phillips 66 \u2022 Quote: 12-Aug",
-        "quote_date": "12-Aug",
+        "notes": "Phillips 66 \u2022 Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.9,
@@ -76,8 +88,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:40:43Z"
+    "raw_ident": "KGCY",
+    "airport_ref": "19932",
+    "fetched_at": "2026-08-31T23:18:46Z"
   }
 }

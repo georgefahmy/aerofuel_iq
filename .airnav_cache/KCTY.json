@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793798.792635,
+  "_cached_at": 1788218600.303909,
   "icao": "KCTY",
   "data": {
     "icao": "KCTY",
@@ -69,7 +69,7 @@
         "quote_date": null,
         "fuels": {
           "100LL_SS": {
-            "price": 5.73,
+            "price": 5.95,
             "type": "100LL",
             "service": "Self-Serve",
             "label": "100LL Avgas (Self-Serve)"
@@ -83,16 +83,16 @@
         }
       }
     ],
-    "best_price": 5.73,
+    "best_price": 5.95,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KCTY",
     "airport_ref": "19562",
-    "fetched_at": "2026-08-27T01:23:18Z"
+    "fetched_at": "2026-08-31T23:23:20Z"
   }
 }

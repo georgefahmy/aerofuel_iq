@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787788081.7749991,
+  "_cached_at": 1788202520.758362,
   "icao": "KPHN",
   "data": {
     "icao": "KPHN",
@@ -13,8 +13,20 @@
     "lon": -82.5289,
     "elevation_ft": 650,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.05,
     "unicom_freq": 123.05,
+    "weather_freq": 118.375,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 119.6,
+    "approach_desc": "SELFRIDGE APP/DEP",
+    "departure_freq": 119.6,
+    "departure_desc": "SELFRIDGE APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -83,8 +95,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:48:01Z"
+    "raw_ident": "KPHN",
+    "airport_ref": "20830",
+    "fetched_at": "2026-08-31T18:55:20Z"
   }
 }

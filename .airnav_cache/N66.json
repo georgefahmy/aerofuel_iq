@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787720.296791,
+  "_cached_at": 1788218662.8550751,
   "icao": "N66",
   "data": {
     "icao": "N66",
@@ -13,8 +13,20 @@
     "lon": -75.0644,
     "elevation_ft": 1763,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 119.575,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "AWOS",
@@ -51,8 +63,8 @@
         "name": "Hawkeye Aviation LLC",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 07-Aug",
-        "quote_date": "07-Aug",
+        "notes": "Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 7.52,
@@ -75,8 +87,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:42:00Z"
+    "raw_ident": "KN66",
+    "airport_ref": "20616",
+    "fetched_at": "2026-08-31T23:24:22Z"
   }
 }

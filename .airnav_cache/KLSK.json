@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787517326.7843149,
+  "_cached_at": 1788214958.999638,
   "icao": "KLSK",
   "data": {
     "icao": "KLSK",
@@ -13,13 +13,34 @@
     "lon": -104.405,
     "elevation_ft": 4964,
     "tower": false,
-    "ctaf_freq": 120.5,
-    "unicom_freq": 122.95,
+    "tower_freq": null,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
+    "frequencies": [
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
     "runways": [
       {
-        "id": "08/26",
-        "length": 3270,
-        "surface": "Turf"
+        "id": "10/28",
+        "length": 5058,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": true
       }
     ],
     "fbos": [
@@ -44,15 +65,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "frequencies": [
-      {
-        "type": "UNIC",
-        "description": "CTAF/UNICOM",
-        "frequency_mhz": 122.8
-      }
-    ],
-    "fetched_at": "2026-08-23T20:35:26Z"
+    "raw_ident": "KLSK",
+    "airport_ref": "20376",
+    "fetched_at": "2026-08-31T22:22:38Z"
   }
 }

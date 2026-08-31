@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788014665.32218,
+  "_cached_at": 1788202536.2414458,
   "icao": "C29",
   "data": {
     "icao": "C29",
@@ -97,10 +97,10 @@
       "94UL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-29",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KC29",
     "airport_ref": "19444",
-    "fetched_at": "2026-08-29T14:44:25Z"
+    "fetched_at": "2026-08-31T18:55:36Z"
   }
 }

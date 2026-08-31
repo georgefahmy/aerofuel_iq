@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787527385.152412,
+  "_cached_at": 1788218363.541179,
   "icao": "KSLK",
   "data": {
     "icao": "KSLK",
@@ -13,8 +13,20 @@
     "lon": -74.2046,
     "elevation_ft": 1663,
     "tower": true,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.0,
     "unicom_freq": 123.0,
+    "weather_freq": 124.175,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "ASOS",
@@ -82,8 +94,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:23:05Z"
+    "raw_ident": "KSLK",
+    "airport_ref": "3890",
+    "fetched_at": "2026-08-31T23:19:23Z"
   }
 }

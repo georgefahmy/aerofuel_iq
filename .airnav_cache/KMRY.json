@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787782776.3470552,
+  "_cached_at": 1788201581.500439,
   "icao": "KMRY",
   "data": {
     "icao": "KMRY",
@@ -13,8 +13,20 @@
     "lon": -121.8442,
     "elevation_ft": 257,
     "tower": true,
+    "tower_freq": 118.4,
     "ctaf_freq": 118.4,
     "unicom_freq": 122.95,
+    "weather_freq": 119.25,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 127.15,
+    "approach_desc": "NORCAL APP/DEP",
+    "departure_freq": 127.15,
+    "departure_desc": "NORCAL APP/DEP",
+    "ground_freq": 121.9,
+    "ground_desc": "GND",
+    "clearance_freq": 135.45,
+    "clearance_desc": "CLNC DEL",
     "frequencies": [
       {
         "type": "A/D",
@@ -73,8 +85,8 @@
         "name": "Del Monte Aviation",
         "brand": "AVFUEL",
         "phone": "N/A",
-        "notes": "AVFUEL \u2022 Quote: 19-Aug",
-        "quote_date": "19-Aug",
+        "notes": "AVFUEL \u2022 Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 7.5,
@@ -144,8 +156,10 @@
       "Jet-A",
       "SAF"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T22:19:36Z"
+    "raw_ident": "KMRY",
+    "airport_ref": "3705",
+    "fetched_at": "2026-08-31T18:39:40Z"
   }
 }

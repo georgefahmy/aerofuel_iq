@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787544201.143261,
+  "_cached_at": 1788202644.580527,
   "icao": "M04",
   "data": {
     "icao": "M04",
@@ -13,8 +13,20 @@
     "lon": -89.5872,
     "elevation_ft": 280,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.0,
     "unicom_freq": 123.0,
+    "weather_freq": 118.575,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 120.07,
+    "approach_desc": "MEMPHIS APP",
+    "departure_freq": 124.15,
+    "departure_desc": "MEMPHIS DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "APP",
@@ -51,8 +63,8 @@
         "name": "Covington Municipal Airport",
         "brand": "Titan",
         "phone": "N/A",
-        "notes": "Titan \u2022 Quote: 06-Aug",
-        "quote_date": "06-Aug",
+        "notes": "Titan \u2022 Quote: 26-Aug",
+        "quote_date": "26-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 5.58,
@@ -75,8 +87,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T04:03:21Z"
+    "raw_ident": "KM04",
+    "airport_ref": "20405",
+    "fetched_at": "2026-08-31T18:57:24Z"
   }
 }

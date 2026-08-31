@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793867.578308,
+  "_cached_at": 1788218353.6343591,
   "icao": "06C",
   "data": {
     "icao": "06C",
@@ -48,8 +48,8 @@
         "name": "Holiday Airways",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 14-Aug",
-        "quote_date": "14-Aug",
+        "notes": "Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 6.99,
@@ -72,10 +72,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "K06C",
     "airport_ref": "18323",
-    "fetched_at": "2026-08-27T01:24:27Z"
+    "fetched_at": "2026-08-31T23:19:13Z"
   }
 }

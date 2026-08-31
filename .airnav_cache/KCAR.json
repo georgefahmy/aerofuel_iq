@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787705605.654339,
+  "_cached_at": 1788218649.997247,
   "icao": "KCAR",
   "data": {
     "icao": "KCAR",
@@ -13,8 +13,20 @@
     "lon": -68.0179,
     "elevation_ft": 626,
     "tower": true,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 135.125,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "ASOS",
@@ -58,11 +70,11 @@
         "name": "Caribou Municipal Airport",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 10-Jun-2025",
-        "quote_date": "10-Jun-2025",
+        "notes": "Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_SS": {
-            "price": 5.8,
+            "price": 6.65,
             "type": "100LL",
             "service": "Self-Serve",
             "label": "100LL Avgas (Self-Serve)"
@@ -70,13 +82,15 @@
         }
       }
     ],
-    "best_price": 5.8,
+    "best_price": 6.65,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-25",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T00:53:25Z"
+    "raw_ident": "KCAR",
+    "airport_ref": "3440",
+    "fetched_at": "2026-08-31T23:24:09Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788014680.3765929,
+  "_cached_at": 1788202512.626109,
   "icao": "3CM",
   "data": {
     "icao": "3CM",
@@ -77,10 +77,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-29",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "K3CM",
     "airport_ref": "18680",
-    "fetched_at": "2026-08-29T14:44:40Z"
+    "fetched_at": "2026-08-31T18:55:12Z"
   }
 }

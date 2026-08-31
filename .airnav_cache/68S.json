@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793975.030577,
+  "_cached_at": 1788202714.774736,
   "icao": "68S",
   "data": {
     "icao": "68S",
@@ -55,8 +55,8 @@
         "name": "Davenport Municipal Airport",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 13-Aug",
-        "quote_date": "13-Aug",
+        "notes": "independent \u2022 Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.75,
@@ -72,10 +72,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "K68S",
     "airport_ref": "18971",
-    "fetched_at": "2026-08-27T01:26:15Z"
+    "fetched_at": "2026-08-31T18:58:34Z"
   }
 }

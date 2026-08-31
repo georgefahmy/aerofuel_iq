@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787697.792712,
+  "_cached_at": 1788218510.139658,
   "icao": "KHWV",
   "data": {
     "icao": "KHWV",
@@ -13,8 +13,20 @@
     "lon": -72.8694,
     "elevation_ft": 81,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 119.625,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": 118.0,
+    "approach_desc": "NEW YORK APP/DEP",
+    "departure_freq": 118.0,
+    "departure_desc": "NEW YORK APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": 133.2,
+    "clearance_desc": "CLNC DEL",
     "frequencies": [
       {
         "type": "A/D",
@@ -68,43 +80,17 @@
             "label": "100LL Avgas (Self-Serve)"
           }
         }
-      },
-      {
-        "name": "Airport Fuel Facility",
-        "brand": "Titan",
-        "phone": "N/A",
-        "notes": "Titan \u2022 Quote: 26-Aug",
-        "quote_date": "26-Aug",
-        "fuels": {
-          "100LL_SS": {
-            "price": 7.99,
-            "type": "100LL",
-            "service": "Self-Serve",
-            "label": "100LL Avgas (Self-Serve)"
-          },
-          "100LL_FS": {
-            "price": 8.49,
-            "type": "100LL",
-            "service": "Full-Serve",
-            "label": "100LL Avgas (Full-Serve)"
-          },
-          "JET_A": {
-            "price": 9.99,
-            "type": "Jet-A",
-            "service": "Full-Serve",
-            "label": "Jet-A Turbine Fuel (Full-Serve)"
-          }
-        }
       }
     ],
     "best_price": 7.04,
     "primary_fuel": "100LL",
     "fuels_available": [
-      "100LL",
-      "Jet-A"
+      "100LL"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:41:37Z"
+    "raw_ident": "KHWV",
+    "airport_ref": "20104",
+    "fetched_at": "2026-08-31T23:21:50Z"
   }
 }

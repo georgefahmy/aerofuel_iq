@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787544403.9506502,
+  "_cached_at": 1788218347.395891,
   "icao": "KCGF",
   "data": {
     "icao": "KCGF",
@@ -13,8 +13,20 @@
     "lon": -81.4864,
     "elevation_ft": 879,
     "tower": true,
+    "tower_freq": 118.5,
     "ctaf_freq": 118.5,
     "unicom_freq": 122.95,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 125.35,
+    "approach_desc": "CLEVELAND APP/DEP",
+    "departure_freq": 125.35,
+    "departure_desc": "CLEVELAND APP/DEP",
+    "ground_freq": 121.85,
+    "ground_desc": "GND/CLNC DEL",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -80,8 +92,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T04:06:43Z"
+    "raw_ident": "KCGF",
+    "airport_ref": "3446",
+    "fetched_at": "2026-08-31T23:19:07Z"
   }
 }

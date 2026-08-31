@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787608500.938894,
+  "_cached_at": 1788214945.071234,
   "icao": "S87",
   "data": {
     "icao": "S87",
@@ -13,8 +13,20 @@
     "lon": -116.962,
     "elevation_ft": 2120,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "UNIC",
@@ -53,8 +65,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T21:55:00Z"
+    "raw_ident": "KS87",
+    "airport_ref": "21026",
+    "fetched_at": "2026-08-31T22:22:25Z"
   }
 }

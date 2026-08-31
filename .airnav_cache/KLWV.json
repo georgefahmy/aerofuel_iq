@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787528585.232577,
+  "_cached_at": 1788202484.3305118,
   "icao": "KLWV",
   "data": {
     "icao": "KLWV",
@@ -13,8 +13,20 @@
     "lon": -87.6055,
     "elevation_ft": 430,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 118.0,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": 125.6,
+    "approach_desc": "EVANSVILLE APP/DEP",
+    "departure_freq": 125.6,
+    "departure_desc": "EVANSVILLE APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -60,8 +72,8 @@
         "name": "Mid-American Air Center",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 07-Aug",
-        "quote_date": "07-Aug",
+        "notes": "Quote: 26-Aug",
+        "quote_date": "26-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 6.78,
@@ -84,8 +96,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:43:05Z"
+    "raw_ident": "KLWV",
+    "airport_ref": "20394",
+    "fetched_at": "2026-08-31T18:54:44Z"
   }
 }

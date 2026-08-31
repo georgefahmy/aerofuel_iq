@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787788138.163241,
+  "_cached_at": 1788202456.39796,
   "icao": "KSRB",
   "data": {
     "icao": "KSRB",
@@ -13,8 +13,20 @@
     "lon": -85.5307,
     "elevation_ft": 1025,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 122.975,
     "unicom_freq": 122.975,
+    "weather_freq": 128.25,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "AWOS",
@@ -67,7 +79,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 6.22,
+            "price": 6.43,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -81,8 +93,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:48:58Z"
+    "raw_ident": "KSRB",
+    "airport_ref": "21106",
+    "fetched_at": "2026-08-31T18:54:16Z"
   }
 }

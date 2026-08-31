@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787705574.1078432,
+  "_cached_at": 1788218666.851454,
   "icao": "KITH",
   "data": {
     "icao": "KITH",
@@ -13,8 +13,20 @@
     "lon": -76.4584,
     "elevation_ft": 1099,
     "tower": true,
+    "tower_freq": 119.6,
     "ctaf_freq": 119.6,
     "unicom_freq": 122.95,
+    "weather_freq": 125.175,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": 124.3,
+    "approach_desc": "ELMIRA APP/DEP",
+    "departure_freq": 124.3,
+    "departure_desc": "ELMIRA APP/DEP",
+    "ground_freq": 121.8,
+    "ground_desc": "GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -102,8 +114,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-25",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T00:52:54Z"
+    "raw_ident": "KITH",
+    "airport_ref": "20193",
+    "fetched_at": "2026-08-31T23:24:26Z"
   }
 }

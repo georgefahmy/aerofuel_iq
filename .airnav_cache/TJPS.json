@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787705866.187213,
+  "_cached_at": 1788218638.554762,
   "icao": "TJPS",
   "data": {
     "icao": "TJPS",
@@ -13,8 +13,20 @@
     "lon": -66.563,
     "elevation_ft": 29,
     "tower": true,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 122.7,
     "unicom_freq": 122.7,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 118.75,
+    "approach_desc": "SAN JUAN CNTR",
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": 121.9,
+    "clearance_desc": "CLNC DEL",
     "frequencies": [
       {
         "type": "A/D",
@@ -48,11 +60,11 @@
     ],
     "fbos": [
       {
-        "name": "FBO, Fuel Providers, and Aircraft Ground Support",
+        "name": "Aero Services",
         "brand": "",
-        "phone": "787-844-5223",
-        "notes": "Quote: 19-May-2026",
-        "quote_date": "19-May-2026",
+        "phone": "N/A",
+        "notes": "Quote: 19-May",
+        "quote_date": "19-May",
         "fuels": {
           "100LL_FS": {
             "price": 8.74,
@@ -75,8 +87,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-25",
-    "source": "AirNav Live Feed",
-    "fetched_at": "2026-08-26T00:57:44Z"
+    "last_updated": "2026-08-31",
+    "source": "AirNav Local Fuel",
+    "raw_ident": "TJPS",
+    "airport_ref": "6383",
+    "fetched_at": "2026-08-31T23:23:58Z"
   }
 }

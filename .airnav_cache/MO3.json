@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787863884.225373,
+  "_cached_at": 1788202652.260496,
   "icao": "MO3",
   "data": {
     "icao": "MO3",
@@ -53,8 +53,8 @@
         "name": "Ophelia Air, LLC",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 07-Aug",
-        "quote_date": "07-Aug",
+        "notes": "Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 5.3,
@@ -70,10 +70,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-27",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KMO3",
     "airport_ref": "20540",
-    "fetched_at": "2026-08-27T20:51:24Z"
+    "fetched_at": "2026-08-31T18:57:32Z"
   }
 }

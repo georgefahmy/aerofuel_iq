@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787788055.3035772,
+  "_cached_at": 1788218357.53037,
   "icao": "KBMI",
   "data": {
     "icao": "KBMI",
@@ -13,8 +13,20 @@
     "lon": -88.9159,
     "elevation_ft": 871,
     "tower": true,
+    "tower_freq": 124.6,
     "ctaf_freq": 124.6,
     "unicom_freq": 122.95,
+    "weather_freq": 135.35,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": 118.05,
+    "approach_desc": "PEORIA APP/DEP",
+    "departure_freq": 118.05,
+    "departure_desc": "PEORIA APP/DEP",
+    "ground_freq": 121.65,
+    "ground_desc": "GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -102,8 +114,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:47:35Z"
+    "raw_ident": "KBMI",
+    "airport_ref": "3419",
+    "fetched_at": "2026-08-31T23:19:17Z"
   }
 }

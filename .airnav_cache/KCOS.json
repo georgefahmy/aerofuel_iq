@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788014628.857545,
+  "_cached_at": 1788218551.6559098,
   "icao": "KCOS",
   "data": {
     "icao": "KCOS",
@@ -116,7 +116,7 @@
       {
         "name": "Cutter Aviation",
         "brand": "Phillips 66",
-        "phone": "719-591-2065",
+        "phone": "N/A",
         "notes": "Phillips 66 \u2022 Guaranteed Price",
         "quote_date": null,
         "fuels": {
@@ -131,20 +131,14 @@
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
-          },
-          "SAF": {
-            "price": 1.0,
-            "type": "SAF",
-            "service": "Self-Serve",
-            "label": "SAF Sustainable Aviation Fuel (Self-Serve)"
           }
         }
       },
       {
         "name": "jetCenters of Colorado",
-        "brand": "Avfuel",
-        "phone": "877-853-7523",
-        "notes": "Avfuel \u2022 Guaranteed Price",
+        "brand": "AVFUEL",
+        "phone": "N/A",
+        "notes": "AVFUEL \u2022 Guaranteed Price",
         "quote_date": null,
         "fuels": {
           "100LL_FS": {
@@ -158,12 +152,6 @@
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
-          },
-          "SAF": {
-            "price": 1.0,
-            "type": "SAF",
-            "service": "Self-Serve",
-            "label": "SAF Sustainable Aviation Fuel (Self-Serve)"
           }
         }
       }
@@ -172,13 +160,12 @@
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL",
-      "Jet-A",
-      "SAF"
+      "Jet-A"
     ],
-    "last_updated": "2026-08-29",
-    "source": "AirNav Live Feed",
+    "last_updated": "2026-08-31",
+    "source": "AirNav Local Fuel",
     "raw_ident": "KCOS",
     "airport_ref": "3463",
-    "fetched_at": "2026-08-29T14:43:46Z"
+    "fetched_at": "2026-08-31T23:22:31Z"
   }
 }

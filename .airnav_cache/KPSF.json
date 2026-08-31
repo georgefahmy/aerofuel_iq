@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787723.8644311,
+  "_cached_at": 1788218488.34566,
   "icao": "KPSF",
   "data": {
     "icao": "KPSF",
@@ -13,8 +13,20 @@
     "lon": -73.2929,
     "elevation_ft": 1188,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 122.7,
     "unicom_freq": 122.7,
+    "weather_freq": 135.375,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": 125.0,
+    "approach_desc": "ALBANY APP/DEP",
+    "departure_freq": 125.0,
+    "departure_desc": "ALBANY APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": 128.6,
+    "clearance_desc": "ALBANY CLNC DEL",
     "frequencies": [
       {
         "type": "A/D",
@@ -87,8 +99,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:42:03Z"
+    "raw_ident": "KPSF",
+    "airport_ref": "20871",
+    "fetched_at": "2026-08-31T23:21:28Z"
   }
 }

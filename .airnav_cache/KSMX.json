@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787590100.5328588,
+  "_cached_at": 1788202697.067918,
   "icao": "KSMX",
   "data": {
     "icao": "KSMX",
@@ -13,8 +13,20 @@
     "lon": -120.457,
     "elevation_ft": 261,
     "tower": true,
+    "tower_freq": 118.3,
     "ctaf_freq": 118.3,
     "unicom_freq": 122.95,
+    "weather_freq": 121.15,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 124.15,
+    "approach_desc": "SANTA BARB APP/DEP",
+    "departure_freq": 124.15,
+    "departure_desc": "SANTA BARB APP/DEP",
+    "ground_freq": 121.9,
+    "ground_desc": "GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -108,8 +120,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T16:48:20Z"
+    "raw_ident": "KSMX",
+    "airport_ref": "3893",
+    "fetched_at": "2026-08-31T18:58:17Z"
   }
 }

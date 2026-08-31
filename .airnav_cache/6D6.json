@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788014685.19337,
+  "_cached_at": 1788202512.624474,
   "icao": "6D6",
   "data": {
     "icao": "6D6",
@@ -84,10 +84,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-29",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "K6D6",
     "airport_ref": "18980",
-    "fetched_at": "2026-08-29T14:44:45Z"
+    "fetched_at": "2026-08-31T18:55:12Z"
   }
 }

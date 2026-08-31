@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787864728.0064158,
+  "_cached_at": 1788214945.067322,
   "icao": "S78",
   "data": {
     "icao": "S78",
@@ -58,8 +58,8 @@
         "name": "Midfield Aviation",
         "brand": "Phillips 66",
         "phone": "N/A",
-        "notes": "Phillips 66 \u2022 Quote: 14-Aug",
-        "quote_date": "14-Aug",
+        "notes": "Phillips 66 \u2022 Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.43,
@@ -75,10 +75,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-27",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KS78",
     "airport_ref": "21021",
-    "fetched_at": "2026-08-27T21:05:27Z"
+    "fetched_at": "2026-08-31T22:22:25Z"
   }
 }

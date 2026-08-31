@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787590100.532301,
+  "_cached_at": 1788202697.068188,
   "icao": "L52",
   "data": {
     "icao": "L52",
@@ -13,8 +13,20 @@
     "lon": -120.622,
     "elevation_ft": 15,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.7,
-    "unicom_freq": 122.8,
+    "unicom_freq": 122.7,
+    "weather_freq": 118.375,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS-3",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "AWOS",
@@ -45,7 +57,7 @@
         "quote_date": null,
         "fuels": {
           "100LL_SS": {
-            "price": 6.29,
+            "price": 6.34,
             "type": "100LL",
             "service": "Self-Serve",
             "label": "100LL Avgas (Self-Serve)"
@@ -53,13 +65,15 @@
         }
       }
     ],
-    "best_price": 6.29,
+    "best_price": 6.34,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T16:48:20Z"
+    "raw_ident": "L52",
+    "airport_ref": "21453",
+    "fetched_at": "2026-08-31T18:58:17Z"
   }
 }

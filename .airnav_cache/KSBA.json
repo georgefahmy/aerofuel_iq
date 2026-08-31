@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787604233.5194628,
+  "_cached_at": 1788202697.068785,
   "icao": "KSBA",
   "data": {
     "icao": "KSBA",
@@ -13,8 +13,20 @@
     "lon": -119.84,
     "elevation_ft": 13,
     "tower": true,
+    "tower_freq": 119.7,
     "ctaf_freq": 119.7,
     "unicom_freq": 122.95,
+    "weather_freq": 132.65,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 120.55,
+    "approach_desc": "151-329\u00b0 INITIAL CONTACT",
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": 121.7,
+    "ground_desc": "GND",
+    "clearance_freq": 132.9,
+    "clearance_desc": "CLNC DEL",
     "frequencies": [
       {
         "type": "A/D",
@@ -100,8 +112,8 @@
         "name": "Atlantic Aviation",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 24-Aug",
-        "quote_date": "24-Aug",
+        "notes": "independent \u2022 Quote: 31-Aug",
+        "quote_date": "31-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 8.0,
@@ -110,7 +122,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 10.49,
+            "price": 10.62,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -127,8 +139,8 @@
         "name": "Signature Aviation",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 22-Aug",
-        "quote_date": "22-Aug",
+        "notes": "independent \u2022 Quote: 29-Aug",
+        "quote_date": "29-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 7.23,
@@ -143,13 +155,13 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 9.79,
+            "price": 9.92,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
           },
           "SAF": {
-            "price": 11.65,
+            "price": 11.78,
             "type": "SAF",
             "service": "Full-Serve",
             "label": "SAF Sustainable Aviation Fuel (Full-Serve)"
@@ -164,8 +176,10 @@
       "Jet-A",
       "SAF"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T20:43:53Z"
+    "raw_ident": "KSBA",
+    "airport_ref": "3866",
+    "fetched_at": "2026-08-31T18:58:17Z"
   }
 }

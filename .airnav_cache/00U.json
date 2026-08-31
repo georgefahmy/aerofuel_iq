@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793932.839154,
+  "_cached_at": 1788218576.25323,
   "icao": "00U",
   "data": {
     "icao": "00U",
@@ -7,8 +7,8 @@
     "name": "Big Horn County Airport",
     "city": "Hardin",
     "state": "MT",
-    "distance_nm": 64.0,
-    "bearing": "ESE",
+    "distance_nm": 65.0,
+    "bearing": "NNW",
     "fbos": [
       {
         "name": "Big Horn County Airport",
@@ -31,8 +31,8 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-26",
-    "fetched_at": "2026-08-27T01:25:32Z",
+    "last_updated": "2026-08-31",
+    "fetched_at": "2026-08-31T23:22:56Z",
     "source": "AirNav Local Fuel"
   }
 }

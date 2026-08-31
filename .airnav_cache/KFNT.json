@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788014685.194104,
+  "_cached_at": 1788202520.760322,
   "icao": "KFNT",
   "data": {
     "icao": "KFNT",
@@ -120,10 +120,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-29",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KFNT",
     "airport_ref": "3535",
-    "fetched_at": "2026-08-29T14:44:45Z"
+    "fetched_at": "2026-08-31T18:55:20Z"
   }
 }

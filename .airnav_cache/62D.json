@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787544403.952107,
+  "_cached_at": 1788218347.394441,
   "icao": "62D",
   "data": {
     "icao": "62D",
@@ -13,8 +13,20 @@
     "lon": -80.9274,
     "elevation_ft": 905,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "UNIC",
@@ -43,11 +55,11 @@
         "name": "Warren-Skeets Airport",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 19-Jun",
-        "quote_date": "19-Jun",
+        "notes": "Quote: 30-Aug",
+        "quote_date": "30-Aug",
         "fuels": {
           "100LL_SS": {
-            "price": 8.05,
+            "price": 7.1,
             "type": "100LL",
             "service": "Self-Serve",
             "label": "100LL Avgas (Self-Serve)"
@@ -67,8 +79,10 @@
       "100LL",
       "Mogas"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T04:06:43Z"
+    "raw_ident": "K62D",
+    "airport_ref": "18949",
+    "fetched_at": "2026-08-31T23:19:07Z"
   }
 }

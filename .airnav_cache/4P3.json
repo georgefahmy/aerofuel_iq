@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787513527.4987168,
+  "_cached_at": 1788215025.0780458,
   "icao": "4P3",
   "data": {
     "icao": "4P3",
@@ -13,13 +13,34 @@
     "lon": -96.5931,
     "elevation_ft": 1645,
     "tower": false,
-    "ctaf_freq": 123.0,
-    "unicom_freq": 122.95,
+    "tower_freq": null,
+    "ctaf_freq": 122.9,
+    "unicom_freq": 122.9,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
+    "frequencies": [
+      {
+        "type": "CTAF",
+        "description": "CTAF",
+        "frequency_mhz": 122.9
+      }
+    ],
     "runways": [
       {
-        "id": "17/35",
-        "length": 8890,
-        "surface": "Asphalt/Paved"
+        "id": "10/28",
+        "length": 3100,
+        "width": 60,
+        "surface": "Asphalt",
+        "lighted": true
       }
     ],
     "fbos": [
@@ -44,9 +65,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "frequencies": [],
-    "fetched_at": "2026-08-23T19:32:07Z"
+    "raw_ident": "K4P3",
+    "airport_ref": "18842",
+    "fetched_at": "2026-08-31T22:23:45Z"
   }
 }

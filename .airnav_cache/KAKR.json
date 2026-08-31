@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787544403.9517708,
+  "_cached_at": 1788218347.392255,
   "icao": "KAKR",
   "data": {
     "icao": "KAKR",
@@ -13,8 +13,20 @@
     "lon": -81.4678,
     "elevation_ft": 1067,
     "tower": true,
+    "tower_freq": null,
     "ctaf_freq": 123.075,
-    "unicom_freq": 122.8,
+    "unicom_freq": 123.075,
+    "weather_freq": 126.825,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": 118.6,
+    "approach_desc": "APP/DEP",
+    "departure_freq": 118.6,
+    "departure_desc": "APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -51,8 +63,8 @@
         "name": "Summit Airport Services",
         "brand": "AVFUEL",
         "phone": "N/A",
-        "notes": "AVFUEL \u2022 Quote: 19-Aug",
-        "quote_date": "19-Aug",
+        "notes": "AVFUEL \u2022 Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 8.2,
@@ -61,7 +73,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 8.3,
+            "price": 8.4,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -75,8 +87,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T04:06:43Z"
+    "raw_ident": "KAKR",
+    "airport_ref": "3370",
+    "fetched_at": "2026-08-31T23:19:07Z"
   }
 }

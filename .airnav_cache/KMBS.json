@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788014685.1945322,
+  "_cached_at": 1788202512.625054,
   "icao": "KMBS",
   "data": {
     "icao": "KMBS",
@@ -114,10 +114,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-29",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KMBS",
     "airport_ref": "3664",
-    "fetched_at": "2026-08-29T14:44:45Z"
+    "fetched_at": "2026-08-31T18:55:12Z"
   }
 }

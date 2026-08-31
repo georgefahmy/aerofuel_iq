@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793932.844307,
+  "_cached_at": 1788218572.07169,
   "icao": "KBIL",
   "data": {
     "icao": "KBIL",
@@ -122,10 +122,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KBIL",
     "airport_ref": "3408",
-    "fetched_at": "2026-08-27T01:25:32Z"
+    "fetched_at": "2026-08-31T23:22:52Z"
   }
 }

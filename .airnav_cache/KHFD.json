@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787675.1821702,
+  "_cached_at": 1788218510.13918,
   "icao": "KHFD",
   "data": {
     "icao": "KHFD",
@@ -13,8 +13,20 @@
     "lon": -72.6494,
     "elevation_ft": 18,
     "tower": true,
+    "tower_freq": 119.6,
     "ctaf_freq": 119.6,
     "unicom_freq": 122.95,
+    "weather_freq": 126.45,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 127.8,
+    "approach_desc": "BRADLEY APP/DEP",
+    "departure_freq": 127.8,
+    "departure_desc": "BRADLEY APP/DEP",
+    "ground_freq": 121.6,
+    "ground_desc": "GND",
+    "clearance_freq": 121.6,
+    "clearance_desc": "BRADLEY CLNC DEL",
     "frequencies": [
       {
         "type": "A/D",
@@ -104,8 +116,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:41:15Z"
+    "raw_ident": "KHFD",
+    "airport_ref": "3576",
+    "fetched_at": "2026-08-31T23:21:50Z"
   }
 }

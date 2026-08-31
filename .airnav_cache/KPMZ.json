@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787807.46914,
+  "_cached_at": 1788218295.071787,
   "icao": "KPMZ",
   "data": {
     "icao": "KPMZ",
@@ -13,8 +13,20 @@
     "lon": -76.7593,
     "elevation_ft": 39,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 135.5,
+    "approach_desc": "WASHINGTON APP/DEP",
+    "departure_freq": 135.5,
+    "departure_desc": "WASHINGTON APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -41,8 +53,8 @@
         "name": "Plymouth Municipal Airport",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 06-Aug",
-        "quote_date": "06-Aug",
+        "notes": "Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.18,
@@ -65,8 +77,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:43:27Z"
+    "raw_ident": "KPMZ",
+    "airport_ref": "20847",
+    "fetched_at": "2026-08-31T23:18:15Z"
   }
 }

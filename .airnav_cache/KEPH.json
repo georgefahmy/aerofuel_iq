@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788014747.458963,
+  "_cached_at": 1788202714.772501,
   "icao": "KEPH",
   "data": {
     "icao": "KEPH",
@@ -101,10 +101,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-29",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KEPH",
     "airport_ref": "19764",
-    "fetched_at": "2026-08-29T14:45:47Z"
+    "fetched_at": "2026-08-31T18:58:34Z"
   }
 }

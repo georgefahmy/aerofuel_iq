@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788014680.377687,
+  "_cached_at": 1788202512.6265101,
   "icao": "KIKW",
   "data": {
     "icao": "KIKW",
@@ -84,10 +84,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-29",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "K3BS",
     "airport_ref": "18677",
-    "fetched_at": "2026-08-29T14:44:40Z"
+    "fetched_at": "2026-08-31T18:55:12Z"
   }
 }

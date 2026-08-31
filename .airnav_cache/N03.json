@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787705574.108552,
+  "_cached_at": 1788218666.850834,
   "icao": "N03",
   "data": {
     "icao": "N03",
@@ -13,8 +13,20 @@
     "lon": -76.2149,
     "elevation_ft": 1198,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 132.225,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 126.125,
+    "approach_desc": "SYRACUSE APP",
+    "departure_freq": 126.125,
+    "departure_desc": "SYRACUSE DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -66,8 +78,8 @@
         "name": "Cortland County Airport-Chase Field",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 10-Aug",
-        "quote_date": "10-Aug",
+        "notes": "Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.55,
@@ -90,8 +102,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-25",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T00:52:54Z"
+    "raw_ident": "KN03",
+    "airport_ref": "20596",
+    "fetched_at": "2026-08-31T23:24:26Z"
   }
 }

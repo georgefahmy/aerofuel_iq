@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787864737.79846,
+  "_cached_at": 1788214945.071993,
   "icao": "KSMN",
   "data": {
     "icao": "KSMN",
@@ -105,8 +105,8 @@
         "name": "Salmon Air",
         "brand": "World Fuel Services",
         "phone": "N/A",
-        "notes": "World Fuel Services \u2022 Quote: 14-Aug",
-        "quote_date": "14-Aug",
+        "notes": "World Fuel Services \u2022 Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 6.9,
@@ -129,10 +129,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-27",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KSMN",
     "airport_ref": "21086",
-    "fetched_at": "2026-08-27T21:05:37Z"
+    "fetched_at": "2026-08-31T22:22:25Z"
   }
 }

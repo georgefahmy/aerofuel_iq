@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788014691.8538098,
+  "_cached_at": 1788202528.590864,
   "icao": "KJXN",
   "data": {
     "icao": "KJXN",
@@ -115,10 +115,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-29",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KJXN",
     "airport_ref": "3626",
-    "fetched_at": "2026-08-29T14:44:51Z"
+    "fetched_at": "2026-08-31T18:55:28Z"
   }
 }

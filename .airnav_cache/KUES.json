@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788014665.3225741,
+  "_cached_at": 1788202536.242667,
   "icao": "KUES",
   "data": {
     "icao": "KUES",
@@ -111,8 +111,8 @@
         "name": "Atlantic Aviation",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 29-Aug",
-        "quote_date": "29-Aug",
+        "notes": "independent \u2022 Quote: 31-Aug",
+        "quote_date": "31-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 7.42,
@@ -135,10 +135,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-29",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KUES",
     "airport_ref": "21288",
-    "fetched_at": "2026-08-29T14:44:25Z"
+    "fetched_at": "2026-08-31T18:55:36Z"
   }
 }

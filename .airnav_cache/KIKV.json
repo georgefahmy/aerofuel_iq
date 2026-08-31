@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788014659.517452,
+  "_cached_at": 1788202625.747234,
   "icao": "KIKV",
   "data": {
     "icao": "KIKV",
@@ -70,17 +70,17 @@
         "name": "Exec 1 Aviation",
         "brand": "AVFUEL",
         "phone": "N/A",
-        "notes": "AVFUEL \u2022 Quote: 25-Aug",
-        "quote_date": "25-Aug",
+        "notes": "AVFUEL \u2022 Quote: 31-Aug",
+        "quote_date": "31-Aug",
         "fuels": {
           "100LL_SS": {
-            "price": 7.08,
+            "price": 7.0,
             "type": "100LL",
             "service": "Self-Serve",
             "label": "100LL Avgas (Self-Serve)"
           },
           "100LL_FS": {
-            "price": 7.83,
+            "price": 7.75,
             "type": "100LL",
             "service": "Full-Serve",
             "label": "100LL Avgas (Full-Serve)"
@@ -94,16 +94,16 @@
         }
       }
     ],
-    "best_price": 7.08,
+    "best_price": 7.0,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-29",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KIKV",
     "airport_ref": "20170",
-    "fetched_at": "2026-08-29T14:44:19Z"
+    "fetched_at": "2026-08-31T18:57:05Z"
   }
 }

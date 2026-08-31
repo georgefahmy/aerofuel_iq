@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787705605.653719,
+  "_cached_at": 1788218654.2594419,
   "icao": "3B1",
   "data": {
     "icao": "3B1",
@@ -13,8 +13,20 @@
     "lon": -69.5516,
     "elevation_ft": 1401,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 23.6,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS A",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "AWOS",
@@ -82,8 +94,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-25",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T00:53:25Z"
+    "raw_ident": "K3B1",
+    "airport_ref": "18673",
+    "fetched_at": "2026-08-31T23:24:14Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793925.227417,
+  "_cached_at": 1788215025.077311,
   "icao": "KMDS",
   "data": {
     "icao": "KMDS",
@@ -60,8 +60,8 @@
         "name": "City of Madison",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 07-Aug",
-        "quote_date": "07-Aug",
+        "notes": "Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.65,
@@ -84,10 +84,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KMDS",
     "airport_ref": "20489",
-    "fetched_at": "2026-08-27T01:25:25Z"
+    "fetched_at": "2026-08-31T22:23:45Z"
   }
 }

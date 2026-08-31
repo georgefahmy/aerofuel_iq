@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787792710.4590652,
+  "_cached_at": 1788201581.5015008,
   "icao": "KMOD",
   "data": {
     "icao": "KMOD",
@@ -13,8 +13,20 @@
     "lon": -120.954,
     "elevation_ft": 97,
     "tower": true,
+    "tower_freq": 125.3,
     "ctaf_freq": 125.3,
     "unicom_freq": 122.95,
+    "weather_freq": 127.7,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": 36.32,
+    "approach_desc": "NORCAL APP/DEP",
+    "departure_freq": 36.32,
+    "departure_desc": "NORCAL APP/DEP",
+    "ground_freq": 121.7,
+    "ground_desc": "GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -113,8 +125,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-27T01:05:10Z"
+    "raw_ident": "KMOD",
+    "airport_ref": "3701",
+    "fetched_at": "2026-08-31T18:39:40Z"
   }
 }

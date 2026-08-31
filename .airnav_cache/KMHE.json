@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793925.2266612,
+  "_cached_at": 1788215025.080076,
   "icao": "KMHE",
   "data": {
     "icao": "KMHE",
@@ -63,10 +63,10 @@
     "fbos": [
       {
         "name": "Wright Brothers Aviation",
-        "brand": "Titan",
-        "phone": "605-996-1228",
-        "notes": "Titan \u2022 Quote: 17-Aug-2026",
-        "quote_date": "17-Aug-2026",
+        "brand": "Phillips 66",
+        "phone": "N/A",
+        "notes": "Phillips 66 \u2022 Quote: 17-Aug",
+        "quote_date": "17-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 7.3,
@@ -89,10 +89,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
-    "source": "AirNav Live Feed",
+    "last_updated": "2026-08-31",
+    "source": "AirNav Local Fuel",
     "raw_ident": "KMHE",
     "airport_ref": "20503",
-    "fetched_at": "2026-08-27T01:25:23Z"
+    "fetched_at": "2026-08-31T22:23:45Z"
   }
 }

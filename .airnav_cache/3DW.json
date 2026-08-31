@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787863884.2244182,
+  "_cached_at": 1788202652.259995,
   "icao": "3DW",
   "data": {
     "icao": "3DW",
@@ -72,10 +72,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-27",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "K3DW",
     "airport_ref": "18682",
-    "fetched_at": "2026-08-27T20:51:24Z"
+    "fetched_at": "2026-08-31T18:57:32Z"
   }
 }

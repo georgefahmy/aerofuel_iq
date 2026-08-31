@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793867.577215,
+  "_cached_at": 1788218353.633918,
   "icao": "KLOT",
   "data": {
     "icao": "KLOT",
@@ -100,10 +100,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KLOT",
     "airport_ref": "20366",
-    "fetched_at": "2026-08-27T01:24:27Z"
+    "fetched_at": "2026-08-31T23:19:13Z"
   }
 }

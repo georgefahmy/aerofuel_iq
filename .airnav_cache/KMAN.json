@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793456.521983,
+  "_cached_at": 1788214945.071404,
   "icao": "KMAN",
   "data": {
     "icao": "KMAN",
@@ -58,17 +58,17 @@
         "name": "Avcenter",
         "brand": "AVFUEL",
         "phone": "N/A",
-        "notes": "AVFUEL \u2022 Quote: 13-Aug",
-        "quote_date": "13-Aug",
+        "notes": "AVFUEL \u2022 Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "100LL_SS": {
-            "price": 7.22,
+            "price": 6.6,
             "type": "100LL",
             "service": "Self-Serve",
             "label": "100LL Avgas (Self-Serve)"
           },
           "100LL_FS": {
-            "price": 7.21,
+            "price": 6.59,
             "type": "100LL",
             "service": "Full-Serve",
             "label": "100LL Avgas (Full-Serve)"
@@ -88,17 +88,17 @@
         }
       }
     ],
-    "best_price": 7.11,
+    "best_price": 6.59,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL",
       "Jet-A",
       "Mogas"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KS67",
     "airport_ref": "21014",
-    "fetched_at": "2026-08-27T01:17:36Z"
+    "fetched_at": "2026-08-31T22:22:25Z"
   }
 }

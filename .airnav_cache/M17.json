@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787863884.2247198,
+  "_cached_at": 1788202652.260185,
   "icao": "M17",
   "data": {
     "icao": "M17",
@@ -77,10 +77,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-27",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KM17",
     "airport_ref": "20413",
-    "fetched_at": "2026-08-27T20:51:24Z"
+    "fetched_at": "2026-08-31T18:57:32Z"
   }
 }

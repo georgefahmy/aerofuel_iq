@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787786389.54004,
+  "_cached_at": 1788218531.719851,
   "icao": "KHYS",
   "data": {
     "icao": "KHYS",
@@ -13,8 +13,20 @@
     "lon": -99.2731,
     "elevation_ft": 1999,
     "tower": true,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 125.525,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "AWOS",
@@ -82,8 +94,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:19:49Z"
+    "raw_ident": "KHYS",
+    "airport_ref": "20109",
+    "fetched_at": "2026-08-31T23:22:11Z"
   }
 }

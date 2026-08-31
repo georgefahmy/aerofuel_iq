@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787697.793637,
+  "_cached_at": 1788218510.136652,
   "icao": "KSNC",
   "data": {
     "icao": "KSNC",
@@ -13,8 +13,20 @@
     "lon": -72.506,
     "elevation_ft": 416,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 122.725,
     "unicom_freq": 122.725,
+    "weather_freq": 118.325,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": 124.075,
+    "approach_desc": "NEW YORK APP/DEP",
+    "departure_freq": 124.075,
+    "departure_desc": "NEW YORK APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -68,8 +80,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:41:37Z"
+    "raw_ident": "KSNC",
+    "airport_ref": "21090",
+    "fetched_at": "2026-08-31T23:21:50Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793867.577405,
+  "_cached_at": 1788218353.632836,
   "icao": "1C5",
   "data": {
     "icao": "1C5",
@@ -90,10 +90,10 @@
       "Jet-A",
       "Mogas"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "K1C5",
     "airport_ref": "18457",
-    "fetched_at": "2026-08-27T01:24:27Z"
+    "fetched_at": "2026-08-31T23:19:13Z"
   }
 }

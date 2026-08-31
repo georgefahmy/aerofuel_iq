@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787720.297087,
+  "_cached_at": 1788218488.344749,
   "icao": "KALB",
   "data": {
     "icao": "KALB",
@@ -13,8 +13,20 @@
     "lon": -73.8017,
     "elevation_ft": 285,
     "tower": true,
-    "ctaf_freq": 122.8,
+    "tower_freq": 119.5,
+    "ctaf_freq": 122.95,
     "unicom_freq": 122.95,
+    "weather_freq": 120.45,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 118.05,
+    "approach_desc": "APP/DEP",
+    "departure_freq": 118.05,
+    "departure_desc": "APP/DEP",
+    "ground_freq": 121.7,
+    "ground_desc": "GND",
+    "clearance_freq": 127.5,
+    "clearance_desc": "CLNC DEL",
     "frequencies": [
       {
         "type": "A/D",
@@ -114,8 +126,10 @@
       "Jet-A",
       "SAF"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:42:00Z"
+    "raw_ident": "KALB",
+    "airport_ref": "3371",
+    "fetched_at": "2026-08-31T23:21:28Z"
   }
 }

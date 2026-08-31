@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787788718.5316448,
+  "_cached_at": 1788202557.3244119,
   "icao": "KIIB",
   "data": {
     "icao": "KIIB",
@@ -13,8 +13,20 @@
     "lon": -91.9477,
     "elevation_ft": 979,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 118.275,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 118.9,
+    "approach_desc": "WATERLOO APP/DEP",
+    "departure_freq": 118.9,
+    "departure_desc": "WATERLOO APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -70,8 +82,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:58:38Z"
+    "raw_ident": "KIIB",
+    "airport_ref": "20164",
+    "fetched_at": "2026-08-31T18:55:57Z"
   }
 }

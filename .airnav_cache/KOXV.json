@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787705542.349306,
+  "_cached_at": 1788202564.125917,
   "icao": "KOXV",
   "data": {
     "icao": "KOXV",
@@ -13,8 +13,20 @@
     "lon": -93.1138,
     "elevation_ft": 928,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 119.775,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 123.9,
+    "approach_desc": "DES MOINES APP/DEP",
+    "departure_freq": 123.9,
+    "departure_desc": "DES MOINES APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -70,8 +82,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-25",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T00:52:22Z"
+    "raw_ident": "KOXV",
+    "airport_ref": "20786",
+    "fetched_at": "2026-08-31T18:56:04Z"
   }
 }

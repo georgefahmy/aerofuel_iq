@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787705866.1881468,
+  "_cached_at": 1788218638.553833,
   "icao": "TIST",
   "data": {
     "icao": "TIST",
@@ -13,8 +13,20 @@
     "lon": -64.9773,
     "elevation_ft": 23,
     "tower": true,
+    "tower_freq": 118.1,
     "ctaf_freq": 118.8,
     "unicom_freq": 122.95,
+    "weather_freq": 124.0,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 128.65,
+    "approach_desc": "SAN JUAN CNTR",
+    "departure_freq": 118.8,
+    "departure_desc": "ST THOMAS DEP",
+    "ground_freq": 121.9,
+    "ground_desc": "GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -136,8 +148,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-25",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T00:57:46Z"
+    "raw_ident": "TIST",
+    "airport_ref": "6369",
+    "fetched_at": "2026-08-31T23:23:58Z"
   }
 }

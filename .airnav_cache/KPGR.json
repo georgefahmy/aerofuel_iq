@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787544201.14271,
+  "_cached_at": 1788202644.580317,
   "icao": "KPGR",
   "data": {
     "icao": "KPGR",
@@ -13,8 +13,20 @@
     "lon": -90.5078,
     "elevation_ft": 290,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "CNTR",
@@ -48,8 +60,8 @@
         "name": "Paragould Airport",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 07-Aug",
-        "quote_date": "07-Aug",
+        "notes": "Quote: 26-Aug",
+        "quote_date": "26-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.32,
@@ -72,8 +84,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T04:03:21Z"
+    "raw_ident": "KPGR",
+    "airport_ref": "20823",
+    "fetched_at": "2026-08-31T18:57:24Z"
   }
 }

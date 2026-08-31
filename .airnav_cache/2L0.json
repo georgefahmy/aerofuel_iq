@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788014798.666678,
+  "_cached_at": 1788218563.544843,
   "icao": "2L0",
   "data": {
     "icao": "2L0",
@@ -48,8 +48,8 @@
         "name": "Flightline Air Service, LLC",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 24-Aug",
-        "quote_date": "24-Aug",
+        "notes": "Quote: 31-Aug",
+        "quote_date": "31-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 5.66,
@@ -65,10 +65,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-29",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "K2L0",
     "airport_ref": "18601",
-    "fetched_at": "2026-08-29T14:46:38Z"
+    "fetched_at": "2026-08-31T23:22:43Z"
   }
 }

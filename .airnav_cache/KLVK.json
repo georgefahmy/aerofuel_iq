@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787849359.590343,
+  "_cached_at": 1788201581.501172,
   "icao": "KLVK",
   "data": {
     "icao": "KLVK",
@@ -117,10 +117,10 @@
       "94UL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-27",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KLVK",
     "airport_ref": "20384",
-    "fetched_at": "2026-08-27T16:49:18Z"
+    "fetched_at": "2026-08-31T18:39:40Z"
   }
 }

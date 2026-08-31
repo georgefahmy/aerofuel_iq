@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787788081.7753532,
+  "_cached_at": 1788202520.7591639,
   "icao": "57D",
   "data": {
     "icao": "57D",
@@ -13,8 +13,20 @@
     "lon": -82.8902,
     "elevation_ft": 632,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [],
     "runways": [
       {
@@ -54,8 +66,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:48:01Z"
+    "raw_ident": "57D",
+    "airport_ref": "12123",
+    "fetched_at": "2026-08-31T18:55:20Z"
   }
 }

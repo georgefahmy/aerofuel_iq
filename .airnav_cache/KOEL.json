@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787529115.014218,
+  "_cached_at": 1788218538.786498,
   "icao": "KOEL",
   "data": {
     "icao": "KOEL",
@@ -13,8 +13,20 @@
     "lon": -100.816,
     "elevation_ft": 3045,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 118.325,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "AWOS",
@@ -53,8 +65,8 @@
         "name": "Airtek Services LLC",
         "brand": "AVFUEL",
         "phone": "N/A",
-        "notes": "AVFUEL \u2022 Quote: 07-Aug",
-        "quote_date": "07-Aug",
+        "notes": "AVFUEL \u2022 Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 5.8,
@@ -77,8 +89,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:51:54Z"
+    "raw_ident": "KOEL",
+    "airport_ref": "20720",
+    "fetched_at": "2026-08-31T23:22:18Z"
   }
 }

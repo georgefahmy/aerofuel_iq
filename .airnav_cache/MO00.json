@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787863884.2200189,
+  "_cached_at": 1788202652.255287,
   "icao": "MO00",
   "data": {
     "icao": "MO00",
@@ -31,8 +31,8 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-27",
-    "fetched_at": "2026-08-27T20:51:24Z",
+    "last_updated": "2026-08-31",
+    "fetched_at": "2026-08-31T18:57:32Z",
     "source": "AirNav Local Fuel"
   }
 }

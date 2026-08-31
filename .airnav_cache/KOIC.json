@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787720.29773,
+  "_cached_at": 1788218666.851979,
   "icao": "KOIC",
   "data": {
     "icao": "KOIC",
@@ -13,8 +13,20 @@
     "lon": -75.5241,
     "elevation_ft": 1025,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 119.025,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "AWOS",
@@ -75,8 +87,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:42:00Z"
+    "raw_ident": "KOIC",
+    "airport_ref": "20728",
+    "fetched_at": "2026-08-31T23:24:26Z"
   }
 }

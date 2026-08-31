@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787513527.4988549,
+  "_cached_at": 1788215030.362227,
   "icao": "KLRJ",
   "data": {
     "icao": "KLRJ",
@@ -13,13 +13,44 @@
     "lon": -96.1937,
     "elevation_ft": 1197,
     "tower": false,
-    "ctaf_freq": 122.9,
+    "tower_freq": null,
+    "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 125.525,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 124.6,
+    "approach_desc": "SIOUX CITY APP/DEP",
+    "departure_freq": 124.6,
+    "departure_desc": "SIOUX CITY APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "SIOUX CITY APP/DEP",
+        "frequency_mhz": 124.6
+      },
+      {
+        "type": "AWOS",
+        "description": "AWOS 3",
+        "frequency_mhz": 125.525
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
     "runways": [
       {
-        "id": "02/20",
-        "length": 6900,
-        "surface": "Asphalt"
+        "id": "18/36",
+        "length": 5056,
+        "width": 75,
+        "surface": "Con",
+        "lighted": true
       }
     ],
     "fbos": [
@@ -57,25 +88,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "frequencies": [
-      {
-        "type": "A/D",
-        "description": "SIOUX CITY APP/DEP",
-        "frequency_mhz": 124.6
-      },
-      {
-        "type": "AWOS",
-        "description": "AWOS 3",
-        "frequency_mhz": 125.525
-      },
-      {
-        "type": "UNIC",
-        "description": "CTAF/UNICOM",
-        "frequency_mhz": 122.8
-      }
-    ],
-    "fetched_at": "2026-08-23T19:32:07Z"
+    "raw_ident": "KLRJ",
+    "airport_ref": "20372",
+    "fetched_at": "2026-08-31T22:23:50Z"
   }
 }

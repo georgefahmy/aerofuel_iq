@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793827.917716,
+  "_cached_at": 1788218304.547159,
   "icao": "KLKR",
   "data": {
     "icao": "KLKR",
@@ -77,10 +77,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KLKR",
     "airport_ref": "20349",
-    "fetched_at": "2026-08-27T01:23:47Z"
+    "fetched_at": "2026-08-31T23:18:24Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787786450.630181,
+  "_cached_at": 1788218295.072112,
   "icao": "KOAJ",
   "data": {
     "icao": "KOAJ",
@@ -13,8 +13,20 @@
     "lon": -77.6121,
     "elevation_ft": 94,
     "tower": true,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.0,
     "unicom_freq": 123.0,
+    "weather_freq": 124.475,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 121.4,
+    "approach_desc": "WILMINGTON APP/DEP",
+    "departure_freq": 121.4,
+    "departure_desc": "WILMINGTON APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -70,8 +82,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:20:50Z"
+    "raw_ident": "KOAJ",
+    "airport_ref": "20709",
+    "fetched_at": "2026-08-31T23:18:15Z"
   }
 }

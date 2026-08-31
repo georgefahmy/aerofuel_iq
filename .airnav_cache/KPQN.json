@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787513527.498386,
+  "_cached_at": 1788215025.0788858,
   "icao": "KPQN",
   "data": {
     "icao": "KPQN",
@@ -13,13 +13,51 @@
     "lon": -96.3003,
     "elevation_ft": 1736,
     "tower": false,
-    "ctaf_freq": 123.0,
-    "unicom_freq": 122.95,
+    "tower_freq": null,
+    "ctaf_freq": 122.8,
+    "unicom_freq": 122.8,
+    "weather_freq": 118.375,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 132.05,
+    "approach_desc": "MINNEAPOLIS CNTR",
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
+    "frequencies": [
+      {
+        "type": "APP",
+        "description": "MINNEAPOLIS CNTR",
+        "frequency_mhz": 132.05
+      },
+      {
+        "type": "AWOS",
+        "description": "AWOS 3",
+        "frequency_mhz": 118.375
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 122.8
+      }
+    ],
     "runways": [
       {
-        "id": "11/29",
-        "length": 5210,
-        "surface": "Concrete"
+        "id": "18/36",
+        "length": 4306,
+        "width": 75,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "09/27",
+        "length": 2539,
+        "width": 196,
+        "surface": "Grs",
+        "lighted": false
       }
     ],
     "fbos": [
@@ -51,25 +89,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "frequencies": [
-      {
-        "type": "APP",
-        "description": "MINNEAPOLIS CNTR",
-        "frequency_mhz": 132.05
-      },
-      {
-        "type": "AWOS",
-        "description": "AWOS 3",
-        "frequency_mhz": 118.375
-      },
-      {
-        "type": "UNIC",
-        "description": "CTAF/UNICOM",
-        "frequency_mhz": 122.8
-      }
-    ],
-    "fetched_at": "2026-08-23T19:32:07Z"
+    "raw_ident": "KPQN",
+    "airport_ref": "20863",
+    "fetched_at": "2026-08-31T22:23:45Z"
   }
 }

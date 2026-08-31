@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787705866.1877491,
+  "_cached_at": 1788218638.554057,
   "icao": "TJSJ",
   "data": {
     "icao": "TJSJ",
@@ -13,8 +13,20 @@
     "lon": -66.0018,
     "elevation_ft": 9,
     "tower": true,
-    "ctaf_freq": 122.8,
+    "tower_freq": 132.05,
+    "ctaf_freq": 123.0,
     "unicom_freq": 123.0,
+    "weather_freq": 125.8,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 119.4,
+    "approach_desc": "SAN JUAN APP",
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": 121.9,
+    "ground_desc": "GND",
+    "clearance_freq": 126.4,
+    "clearance_desc": "SAN JUAN CLNC DEL",
     "frequencies": [
       {
         "type": "APP",
@@ -128,8 +140,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-25",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T00:57:46Z"
+    "raw_ident": "TJSJ",
+    "airport_ref": "6384",
+    "fetched_at": "2026-08-31T23:23:58Z"
   }
 }

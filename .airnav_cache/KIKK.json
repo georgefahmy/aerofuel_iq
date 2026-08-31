@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793867.5784562,
+  "_cached_at": 1788202477.896981,
   "icao": "KIKK",
   "data": {
     "icao": "KIKK",
@@ -70,8 +70,8 @@
         "name": "Kankakee Valley Airport Authority",
         "brand": "AVFUEL",
         "phone": "N/A",
-        "notes": "AVFUEL \u2022 Quote: 14-Aug",
-        "quote_date": "14-Aug",
+        "notes": "AVFUEL \u2022 Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 7.13,
@@ -94,10 +94,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KIKK",
     "airport_ref": "3607",
-    "fetched_at": "2026-08-27T01:24:27Z"
+    "fetched_at": "2026-08-31T18:54:37Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787705605.6542149,
+  "_cached_at": 1788218654.2615008,
   "icao": "KHUL",
   "data": {
     "icao": "KHUL",
@@ -13,8 +13,20 @@
     "lon": -67.7921,
     "elevation_ft": 489,
     "tower": true,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 132.025,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "ASOS",
@@ -82,8 +94,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-25",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T00:53:25Z"
+    "raw_ident": "KHUL",
+    "airport_ref": "20095",
+    "fetched_at": "2026-08-31T23:24:14Z"
   }
 }

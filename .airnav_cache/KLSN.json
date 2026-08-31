@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787792710.458528,
+  "_cached_at": 1788201581.500749,
   "icao": "KLSN",
   "data": {
     "icao": "KLSN",
@@ -13,8 +13,20 @@
     "lon": -120.869,
     "elevation_ft": 121,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 118.675,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 120.95,
+    "approach_desc": "NORCAL APP/DEP",
+    "departure_freq": 120.95,
+    "departure_desc": "NORCAL APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -75,8 +87,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-27T01:05:10Z"
+    "raw_ident": "KLSN",
+    "airport_ref": "20377",
+    "fetched_at": "2026-08-31T18:39:40Z"
   }
 }

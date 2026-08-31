@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787794011.07703,
+  "_cached_at": 1788214950.878531,
   "icao": "U02",
   "data": {
     "icao": "U02",
@@ -53,11 +53,11 @@
         "name": "City of Blackfoot",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 07-Aug",
-        "quote_date": "07-Aug",
+        "notes": "Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "100LL_SS": {
-            "price": 6.15,
+            "price": 5.99,
             "type": "100LL",
             "service": "Self-Serve",
             "label": "100LL Avgas (Self-Serve)"
@@ -65,15 +65,15 @@
         }
       }
     ],
-    "best_price": 6.15,
+    "best_price": 5.99,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KU02",
     "airport_ref": "21246",
-    "fetched_at": "2026-08-27T01:26:51Z"
+    "fetched_at": "2026-08-31T22:22:30Z"
   }
 }

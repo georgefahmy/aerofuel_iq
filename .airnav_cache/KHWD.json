@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787849359.5893362,
+  "_cached_at": 1788201581.5013142,
   "icao": "KHWD",
   "data": {
     "icao": "KHWD",
@@ -95,8 +95,8 @@
         "name": "APP Jet Center Hayward",
         "brand": "Titan",
         "phone": "N/A",
-        "notes": "Titan \u2022 Quote: 18-Aug",
-        "quote_date": "18-Aug",
+        "notes": "Titan \u2022 Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 8.39,
@@ -111,7 +111,7 @@
             "label": "94UL Unleaded (Self-Serve)"
           },
           "JET_A": {
-            "price": 7.39,
+            "price": 6.67,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -147,10 +147,10 @@
       "94UL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-27",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KHWD",
     "airport_ref": "20101",
-    "fetched_at": "2026-08-27T16:49:18Z"
+    "fetched_at": "2026-08-31T18:39:40Z"
   }
 }

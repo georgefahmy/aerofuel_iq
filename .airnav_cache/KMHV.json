@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787511512.8041852,
+  "_cached_at": 1788202672.303797,
   "icao": "KMHV",
   "data": {
     "icao": "KMHV",
@@ -13,13 +13,63 @@
     "lon": -118.1453,
     "elevation_ft": 2801,
     "tower": true,
-    "ctaf_freq": 123.05,
-    "unicom_freq": 122.8,
+    "tower_freq": 127.6,
+    "ctaf_freq": 127.6,
+    "unicom_freq": 127.6,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 133.65,
+    "approach_desc": "JOSHUA APP/DEP",
+    "departure_freq": 133.65,
+    "departure_desc": "JOSHUA APP/DEP",
+    "ground_freq": 123.9,
+    "ground_desc": "GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "JOSHUA APP/DEP",
+        "frequency_mhz": 133.65
+      },
+      {
+        "type": "CTAF",
+        "description": "CTAF",
+        "frequency_mhz": 127.6
+      },
+      {
+        "type": "GND",
+        "description": "GND",
+        "frequency_mhz": 123.9
+      },
+      {
+        "type": "TWR",
+        "description": "TWR",
+        "frequency_mhz": 127.6
+      }
+    ],
     "runways": [
       {
-        "id": "09/27",
-        "length": 6200,
-        "surface": "Asphalt"
+        "id": "12/30",
+        "length": 12503,
+        "width": 200,
+        "surface": "Pem",
+        "lighted": true
+      },
+      {
+        "id": "08/26",
+        "length": 7049,
+        "width": 100,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "04/22",
+        "length": 4747,
+        "width": 60,
+        "surface": "Asphalt",
+        "lighted": false
       }
     ],
     "fbos": [
@@ -27,8 +77,8 @@
         "name": "Mojave Air & Space Port",
         "brand": "AVFUEL",
         "phone": "N/A",
-        "notes": "AVFUEL \u2022 Quote: 19-Aug",
-        "quote_date": "19-Aug",
+        "notes": "AVFUEL \u2022 Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.8,
@@ -57,30 +107,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "frequencies": [
-      {
-        "type": "A/D",
-        "description": "JOSHUA APP/DEP",
-        "frequency_mhz": 133.65
-      },
-      {
-        "type": "CTAF",
-        "description": "CTAF",
-        "frequency_mhz": 127.6
-      },
-      {
-        "type": "GND",
-        "description": "GND",
-        "frequency_mhz": 123.9
-      },
-      {
-        "type": "TWR",
-        "description": "TWR",
-        "frequency_mhz": 127.6
-      }
-    ],
-    "fetched_at": "2026-08-23T18:58:32Z"
+    "raw_ident": "KMHV",
+    "airport_ref": "20507",
+    "fetched_at": "2026-08-31T18:57:52Z"
   }
 }

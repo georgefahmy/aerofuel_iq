@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787528517.4457548,
+  "_cached_at": 1788218326.43765,
   "icao": "0A9",
   "data": {
     "icao": "0A9",
@@ -13,8 +13,20 @@
     "lon": -82.1733,
     "elevation_ft": 1593,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.0,
     "unicom_freq": 123.0,
+    "weather_freq": 135.675,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "AWOS",
@@ -41,8 +53,8 @@
         "name": "Elizabethton Municipal Airport",
         "brand": "Titan",
         "phone": "N/A",
-        "notes": "Titan \u2022 Quote: 20-Aug",
-        "quote_date": "20-Aug",
+        "notes": "Titan \u2022 Quote: 31-Aug",
+        "quote_date": "31-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.29,
@@ -57,7 +69,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 6.65,
+            "price": 6.85,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -71,8 +83,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:41:57Z"
+    "raw_ident": "K0A9",
+    "airport_ref": "18347",
+    "fetched_at": "2026-08-31T23:18:46Z"
   }
 }

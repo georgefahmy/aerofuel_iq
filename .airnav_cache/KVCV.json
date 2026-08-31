@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788014738.765924,
+  "_cached_at": 1788202672.304928,
   "icao": "KVCV",
   "data": {
     "icao": "KVCV",
@@ -94,10 +94,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-29",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KVCV",
     "airport_ref": "21315",
-    "fetched_at": "2026-08-29T14:45:38Z"
+    "fetched_at": "2026-08-31T18:57:52Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787697.793461,
+  "_cached_at": 1788218510.140109,
   "icao": "KBDR",
   "data": {
     "icao": "KBDR",
@@ -13,8 +13,20 @@
     "lon": -73.1262,
     "elevation_ft": 9,
     "tower": true,
+    "tower_freq": 120.9,
     "ctaf_freq": 120.9,
     "unicom_freq": 123.0,
+    "weather_freq": 119.15,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 124.075,
+    "approach_desc": "NEW YORK APP/DEP",
+    "departure_freq": 124.075,
+    "departure_desc": "NEW YORK APP/DEP",
+    "ground_freq": 121.9,
+    "ground_desc": "GND",
+    "clearance_freq": 121.75,
+    "clearance_desc": "CLNC DEL",
     "frequencies": [
       {
         "type": "A/D",
@@ -99,8 +111,8 @@
         "name": "Atlantic Aviation",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 26-Aug",
-        "quote_date": "26-Aug",
+        "notes": "independent \u2022 Quote: 31-Aug",
+        "quote_date": "31-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 9.11,
@@ -123,8 +135,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:41:37Z"
+    "raw_ident": "KBDR",
+    "airport_ref": "3397",
+    "fetched_at": "2026-08-31T23:21:50Z"
   }
 }

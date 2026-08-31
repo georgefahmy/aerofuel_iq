@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787528585.232418,
+  "_cached_at": 1788202484.32922,
   "icao": "KRSV",
   "data": {
     "icao": "KRSV",
@@ -13,8 +13,20 @@
     "lon": -87.6498,
     "elevation_ft": 462,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.0,
     "unicom_freq": 123.0,
+    "weather_freq": 120.5,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 119.25,
+    "approach_desc": "HULMAN APP/DEP",
+    "departure_freq": 119.25,
+    "departure_desc": "HULMAN APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -77,8 +89,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:43:05Z"
+    "raw_ident": "KRSV",
+    "airport_ref": "20964",
+    "fetched_at": "2026-08-31T18:54:44Z"
   }
 }

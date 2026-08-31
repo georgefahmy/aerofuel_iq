@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787863884.227228,
+  "_cached_at": 1788202652.261322,
   "icao": "KLBO",
   "data": {
     "icao": "KLBO",
@@ -93,10 +93,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-27",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KLBO",
     "airport_ref": "20320",
-    "fetched_at": "2026-08-27T20:51:24Z"
+    "fetched_at": "2026-08-31T18:57:32Z"
   }
 }

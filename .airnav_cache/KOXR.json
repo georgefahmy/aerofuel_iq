@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787604233.517921,
+  "_cached_at": 1788202697.069387,
   "icao": "KOXR",
   "data": {
     "icao": "KOXR",
@@ -13,8 +13,20 @@
     "lon": -119.207,
     "elevation_ft": 45,
     "tower": true,
+    "tower_freq": 134.95,
     "ctaf_freq": 134.95,
-    "unicom_freq": 122.8,
+    "unicom_freq": 134.95,
+    "weather_freq": 118.05,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 124.7,
+    "approach_desc": "PT MUGU APP/DEP",
+    "departure_freq": 124.7,
+    "departure_desc": "PT MUGU APP/DEP",
+    "ground_freq": 121.9,
+    "ground_desc": "GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -77,8 +89,8 @@
         "name": "Axis Air",
         "brand": "AVFUEL",
         "phone": "N/A",
-        "notes": "AVFUEL \u2022 Quote: 18-Aug",
-        "quote_date": "18-Aug",
+        "notes": "AVFUEL \u2022 Quote: 25-Aug",
+        "quote_date": "25-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 7.45,
@@ -101,8 +113,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T20:43:53Z"
+    "raw_ident": "KOXR",
+    "airport_ref": "20785",
+    "fetched_at": "2026-08-31T18:58:17Z"
   }
 }

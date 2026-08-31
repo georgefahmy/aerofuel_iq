@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787786466.059066,
+  "_cached_at": 1788202468.9582012,
   "icao": "2A0",
   "data": {
     "icao": "2A0",
@@ -13,8 +13,20 @@
     "lon": -84.9311,
     "elevation_ft": 719,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.0,
     "unicom_freq": 123.0,
+    "weather_freq": 135.075,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 125.1,
+    "approach_desc": "CHATTANOOGA APP/DEP",
+    "departure_freq": 125.1,
+    "departure_desc": "CHATTANOOGA APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -70,8 +82,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:21:06Z"
+    "raw_ident": "K2A0",
+    "airport_ref": "18565",
+    "fetched_at": "2026-08-31T18:54:28Z"
   }
 }

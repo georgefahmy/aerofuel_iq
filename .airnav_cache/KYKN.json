@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793925.228082,
+  "_cached_at": 1788215030.3617878,
   "icao": "KYKN",
   "data": {
     "icao": "KYKN",
@@ -70,8 +70,8 @@
         "name": "City of Yankton (FBO)",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 13-Aug",
-        "quote_date": "13-Aug",
+        "notes": "independent \u2022 Quote: 31-Aug",
+        "quote_date": "31-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.7,
@@ -80,7 +80,7 @@
             "label": "100LL Avgas (Self-Serve)"
           },
           "JET_A": {
-            "price": 5.6,
+            "price": 6.83,
             "type": "Jet-A",
             "service": "Self-Serve",
             "label": "Jet-A Turbine Fuel (Self-Serve)"
@@ -94,10 +94,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KYKN",
     "airport_ref": "3959",
-    "fetched_at": "2026-08-27T01:25:25Z"
+    "fetched_at": "2026-08-31T22:23:50Z"
   }
 }

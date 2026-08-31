@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787528538.9192152,
+  "_cached_at": 1788218326.439193,
   "icao": "KLNP",
   "data": {
     "icao": "KLNP",
@@ -13,8 +13,20 @@
     "lon": -82.53,
     "elevation_ft": 2684,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.0,
     "unicom_freq": 123.0,
+    "weather_freq": 118.6,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "AWOS",
@@ -70,8 +82,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:42:18Z"
+    "raw_ident": "KLNP",
+    "airport_ref": "20362",
+    "fetched_at": "2026-08-31T23:18:46Z"
   }
 }

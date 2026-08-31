@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793456.522082,
+  "_cached_at": 1788214945.071726,
   "icao": "KEUL",
   "data": {
     "icao": "KEUL",
@@ -83,8 +83,8 @@
         "name": "Silverhawk Aviation Academy",
         "brand": "AVFUEL",
         "phone": "N/A",
-        "notes": "AVFUEL \u2022 Quote: 18-Aug",
-        "quote_date": "18-Aug",
+        "notes": "AVFUEL \u2022 Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.45,
@@ -93,7 +93,7 @@
             "label": "100LL Avgas (Self-Serve)"
           },
           "JET_A": {
-            "price": 6.4,
+            "price": 6.62,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -104,8 +104,8 @@
         "name": "Midfield Aviation",
         "brand": "Phillips 66",
         "phone": "N/A",
-        "notes": "Phillips 66 \u2022 Quote: 13-Aug",
-        "quote_date": "13-Aug",
+        "notes": "Phillips 66 \u2022 Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.45,
@@ -122,10 +122,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KEUL",
     "airport_ref": "19778",
-    "fetched_at": "2026-08-27T01:17:36Z"
+    "fetched_at": "2026-08-31T22:22:25Z"
   }
 }

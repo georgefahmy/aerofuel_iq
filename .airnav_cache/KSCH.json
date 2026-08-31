@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787720.29694,
+  "_cached_at": 1788218488.344418,
   "icao": "KSCH",
   "data": {
     "icao": "KSCH",
@@ -13,8 +13,20 @@
     "lon": -73.9289,
     "elevation_ft": 378,
     "tower": true,
+    "tower_freq": 121.3,
     "ctaf_freq": 121.3,
     "unicom_freq": 122.95,
+    "weather_freq": 119.275,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 118.05,
+    "approach_desc": "ALBANY APP/DEP",
+    "departure_freq": 118.05,
+    "departure_desc": "ALBANY APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -98,8 +110,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:42:00Z"
+    "raw_ident": "KSCH",
+    "airport_ref": "3871",
+    "fetched_at": "2026-08-31T23:21:28Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787705866.187577,
+  "_cached_at": 1788218638.5542378,
   "icao": "TJIG",
   "data": {
     "icao": "TJIG",
@@ -13,8 +13,20 @@
     "lon": -66.0981,
     "elevation_ft": 10,
     "tower": true,
+    "tower_freq": 135.875,
     "ctaf_freq": 135.875,
-    "unicom_freq": 122.8,
+    "unicom_freq": 135.875,
+    "weather_freq": 120.4,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 119.4,
+    "approach_desc": "SAN JUAN CNTR",
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": 121.7,
+    "ground_desc": "GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -100,8 +112,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-25",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T00:57:46Z"
+    "raw_ident": "TJIG",
+    "airport_ref": "6381",
+    "fetched_at": "2026-08-31T23:23:58Z"
   }
 }

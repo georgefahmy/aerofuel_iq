@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787788055.303803,
+  "_cached_at": 1788202484.33099,
   "icao": "KDEC",
   "data": {
     "icao": "KDEC",
@@ -13,8 +13,20 @@
     "lon": -88.8657,
     "elevation_ft": 682,
     "tower": true,
+    "tower_freq": 118.9,
     "ctaf_freq": 118.9,
     "unicom_freq": 122.95,
+    "weather_freq": 126.35,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 132.85,
+    "approach_desc": "CHAMPAIGN APP/DEP",
+    "departure_freq": 132.85,
+    "departure_desc": "CHAMPAIGN APP/DEP",
+    "ground_freq": 121.75,
+    "ground_desc": "GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -104,8 +116,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:47:35Z"
+    "raw_ident": "KDEC",
+    "airport_ref": "3485",
+    "fetched_at": "2026-08-31T18:54:44Z"
   }
 }

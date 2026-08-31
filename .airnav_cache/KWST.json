@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787697.7946649,
+  "_cached_at": 1788218510.136032,
   "icao": "KWST",
   "data": {
     "icao": "KWST",
@@ -13,8 +13,20 @@
     "lon": -71.8034,
     "elevation_ft": 81,
     "tower": true,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.0,
     "unicom_freq": 123.0,
+    "weather_freq": 132.375,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": 119.45,
+    "approach_desc": "PROVIDENCE APP/DEP",
+    "departure_freq": 119.45,
+    "departure_desc": "PROVIDENCE APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -98,8 +110,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:41:37Z"
+    "raw_ident": "KWST",
+    "airport_ref": "21382",
+    "fetched_at": "2026-08-31T23:21:50Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788014628.858439,
+  "_cached_at": 1788218551.6571789,
   "icao": "KLIC",
   "data": {
     "icao": "KLIC",
@@ -75,10 +75,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-29",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KLIC",
     "airport_ref": "20345",
-    "fetched_at": "2026-08-29T14:43:48Z"
+    "fetched_at": "2026-08-31T23:22:31Z"
   }
 }

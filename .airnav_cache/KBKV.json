@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787544331.831188,
+  "_cached_at": 1788218600.304716,
   "icao": "KBKV",
   "data": {
     "icao": "KBKV",
@@ -13,8 +13,20 @@
     "lon": -82.4571,
     "elevation_ft": 76,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.0,
     "unicom_freq": 123.0,
+    "weather_freq": 134.725,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": 125.3,
+    "approach_desc": "TAMPA APP/DEP",
+    "departure_freq": 125.3,
+    "departure_desc": "TAMPA APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": 119.125,
+    "clearance_desc": "TAMPA CLNC DEL",
     "frequencies": [
       {
         "type": "A/D",
@@ -72,13 +84,13 @@
         "quote_date": null,
         "fuels": {
           "100LL_FS": {
-            "price": 7.75,
+            "price": 7.8,
             "type": "100LL",
             "service": "Full-Serve",
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 7.75,
+            "price": 7.85,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -107,8 +119,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T04:05:31Z"
+    "raw_ident": "KBKV",
+    "airport_ref": "19385",
+    "fetched_at": "2026-08-31T23:23:20Z"
   }
 }

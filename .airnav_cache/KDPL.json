@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793563.8752398,
+  "_cached_at": 1788218295.0713558,
   "icao": "KDPL",
   "data": {
     "icao": "KDPL",
@@ -58,8 +58,8 @@
         "name": "Duplin County Airport",
         "brand": "Phillips 66",
         "phone": "N/A",
-        "notes": "Phillips 66 \u2022 Quote: 17-Aug",
-        "quote_date": "17-Aug",
+        "notes": "Phillips 66 \u2022 Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.06,
@@ -68,7 +68,7 @@
             "label": "100LL Avgas (Self-Serve)"
           },
           "JET_A": {
-            "price": 6.41,
+            "price": 6.54,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -82,10 +82,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KDPL",
     "airport_ref": "19650",
-    "fetched_at": "2026-08-27T01:19:23Z"
+    "fetched_at": "2026-08-31T23:18:15Z"
   }
 }

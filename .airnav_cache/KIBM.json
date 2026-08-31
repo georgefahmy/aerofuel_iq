@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793507.242784,
+  "_cached_at": 1788214959.00141,
   "icao": "KIBM",
   "data": {
     "icao": "KIBM",
@@ -58,8 +58,8 @@
         "name": "Kimball Municipal Airport",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 18-Aug",
-        "quote_date": "18-Aug",
+        "notes": "Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.3,
@@ -82,10 +82,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KIBM",
     "airport_ref": "20151",
-    "fetched_at": "2026-08-27T01:18:27Z"
+    "fetched_at": "2026-08-31T22:22:38Z"
   }
 }

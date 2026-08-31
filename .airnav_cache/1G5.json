@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787544403.9511738,
+  "_cached_at": 1788218347.3936808,
   "icao": "1G5",
   "data": {
     "icao": "1G5",
@@ -13,8 +13,20 @@
     "lon": -81.7674,
     "elevation_ft": 1190,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.0,
     "unicom_freq": 123.0,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 125.35,
+    "approach_desc": "CLEVELAND APP/DEP",
+    "departure_freq": 125.35,
+    "departure_desc": "CLEVELAND APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -48,8 +60,8 @@
         "name": "Cold Stream Air Service",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 14-Aug",
-        "quote_date": "14-Aug",
+        "notes": "Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.85,
@@ -72,8 +84,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T04:06:43Z"
+    "raw_ident": "K1G5",
+    "airport_ref": "18469",
+    "fetched_at": "2026-08-31T23:19:07Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787518838.306755,
+  "_cached_at": 1788215025.077787,
   "icao": "KATY",
   "data": {
     "icao": "KATY",
@@ -13,13 +13,56 @@
     "lon": -97.1547,
     "elevation_ft": 1749,
     "tower": true,
-    "ctaf_freq": 122.725,
-    "unicom_freq": 122.95,
+    "tower_freq": null,
+    "ctaf_freq": 123.05,
+    "unicom_freq": 123.05,
+    "weather_freq": 126.625,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
+    "frequencies": [
+      {
+        "type": "ASOS",
+        "description": "ASOS",
+        "frequency_mhz": 126.625
+      },
+      {
+        "type": "CNTR",
+        "description": "MINNEAPOLIS CNTR",
+        "frequency_mhz": 128.5
+      },
+      {
+        "type": "RDO",
+        "description": "HURON RDO",
+        "frequency_mhz": 122.5
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 123.05
+      }
+    ],
     "runways": [
       {
-        "id": "18/36",
-        "length": 8230,
-        "surface": "Gravel"
+        "id": "12/30",
+        "length": 6898,
+        "width": 100,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "17/35",
+        "length": 6893,
+        "width": 100,
+        "surface": "Asphalt",
+        "lighted": true
       }
     ],
     "fbos": [
@@ -57,30 +100,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "frequencies": [
-      {
-        "type": "ASOS",
-        "description": "ASOS",
-        "frequency_mhz": 126.625
-      },
-      {
-        "type": "CNTR",
-        "description": "MINNEAPOLIS CNTR",
-        "frequency_mhz": 128.5
-      },
-      {
-        "type": "RDO",
-        "description": "HURON RDO",
-        "frequency_mhz": 122.5
-      },
-      {
-        "type": "UNIC",
-        "description": "CTAF/UNICOM",
-        "frequency_mhz": 123.05
-      }
-    ],
-    "fetched_at": "2026-08-23T21:00:38Z"
+    "raw_ident": "KATY",
+    "airport_ref": "3385",
+    "fetched_at": "2026-08-31T22:23:45Z"
   }
 }

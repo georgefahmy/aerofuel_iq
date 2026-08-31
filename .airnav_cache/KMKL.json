@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787544192.13267,
+  "_cached_at": 1788202461.912396,
   "icao": "KMKL",
   "data": {
     "icao": "KMKL",
@@ -13,8 +13,20 @@
     "lon": -88.9156,
     "elevation_ft": 434,
     "tower": true,
+    "tower_freq": 127.15,
     "ctaf_freq": 127.15,
     "unicom_freq": 122.95,
+    "weather_freq": 119.325,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": 120.9,
+    "ground_desc": "GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "ASOS",
@@ -78,8 +90,8 @@
         "name": "Jackson Regional FBO",
         "brand": "Titan",
         "phone": "N/A",
-        "notes": "Titan \u2022 Quote: 14-Aug",
-        "quote_date": "14-Aug",
+        "notes": "Titan \u2022 Quote: 26-Aug",
+        "quote_date": "26-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 7.0,
@@ -108,8 +120,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T04:03:12Z"
+    "raw_ident": "KMKL",
+    "airport_ref": "3692",
+    "fetched_at": "2026-08-31T18:54:21Z"
   }
 }

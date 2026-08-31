@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787720.2973561,
+  "_cached_at": 1788218488.34423,
   "icao": "5B2",
   "data": {
     "icao": "5B2",
@@ -13,8 +13,20 @@
     "lon": -73.8612,
     "elevation_ft": 434,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 118.05,
+    "approach_desc": "ALBANY APP/DEP",
+    "departure_freq": 118.05,
+    "departure_desc": "ALBANY APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -64,7 +76,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 7.25,
+            "price": 7.5,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -78,8 +90,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:42:00Z"
+    "raw_ident": "K5B2",
+    "airport_ref": "18894",
+    "fetched_at": "2026-08-31T23:21:28Z"
   }
 }

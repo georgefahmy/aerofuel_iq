@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788014701.7796931,
+  "_cached_at": 1788202528.592156,
   "icao": "KTTF",
   "data": {
     "icao": "KTTF",
@@ -86,10 +86,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-29",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KTTF",
     "airport_ref": "21229",
-    "fetched_at": "2026-08-29T14:45:01Z"
+    "fetched_at": "2026-08-31T18:55:28Z"
   }
 }

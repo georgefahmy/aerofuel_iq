@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788014701.78087,
+  "_cached_at": 1788202520.76052,
   "icao": "KDET",
   "data": {
     "icao": "KDET",
@@ -97,10 +97,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-29",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KDET",
     "airport_ref": "3487",
-    "fetched_at": "2026-08-29T14:45:01Z"
+    "fetched_at": "2026-08-31T18:55:20Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793867.567456,
+  "_cached_at": 1788218353.62011,
   "icao": "IS65",
   "data": {
     "icao": "IS65",
@@ -7,8 +7,8 @@
     "name": "Woodlake Landing Airport",
     "city": "Sandwich",
     "state": "IL",
-    "distance_nm": 16.0,
-    "bearing": "NNE",
+    "distance_nm": 8.0,
+    "bearing": "SSE",
     "fbos": [
       {
         "name": "Woodlake Landing Airport",
@@ -31,8 +31,8 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-26",
-    "fetched_at": "2026-08-27T01:24:27Z",
+    "last_updated": "2026-08-31",
+    "fetched_at": "2026-08-31T23:19:13Z",
     "source": "AirNav Local Fuel"
   }
 }

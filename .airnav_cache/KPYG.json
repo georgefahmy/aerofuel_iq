@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787528396.837,
+  "_cached_at": 1788218304.548295,
   "icao": "KPYG",
   "data": {
     "icao": "KPYG",
@@ -13,8 +13,20 @@
     "lon": -80.3452,
     "elevation_ft": 575,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.9,
-    "unicom_freq": 122.8,
+    "unicom_freq": 122.9,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 120.05,
+    "approach_desc": "CHARLOTTE APP/DEP",
+    "departure_freq": 120.05,
+    "departure_desc": "CHARLOTTE APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -41,8 +53,8 @@
         "name": "Pageland Airport",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 07-Aug",
-        "quote_date": "07-Aug",
+        "notes": "Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.85,
@@ -58,8 +70,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:39:56Z"
+    "raw_ident": "KPYG",
+    "airport_ref": "20899",
+    "fetched_at": "2026-08-31T23:18:24Z"
   }
 }

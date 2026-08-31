@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788014659.5168269,
+  "_cached_at": 1788202625.7466838,
   "icao": "C25",
   "data": {
     "icao": "C25",
@@ -59,10 +59,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-29",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "C25",
     "airport_ref": "16512",
-    "fetched_at": "2026-08-29T14:44:19Z"
+    "fetched_at": "2026-08-31T18:57:05Z"
   }
 }

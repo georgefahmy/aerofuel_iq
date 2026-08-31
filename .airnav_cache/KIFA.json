@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788014659.515887,
+  "_cached_at": 1788202637.1943731,
   "icao": "KIFA",
   "data": {
     "icao": "KIFA",
@@ -77,10 +77,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-29",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KIFA",
     "airport_ref": "20159",
-    "fetched_at": "2026-08-29T14:44:19Z"
+    "fetched_at": "2026-08-31T18:57:17Z"
   }
 }

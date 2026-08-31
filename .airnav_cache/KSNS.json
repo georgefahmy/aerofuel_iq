@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788015524.485069,
+  "_cached_at": 1788201581.499964,
   "icao": "KSNS",
   "data": {
     "icao": "KSNS",
@@ -9,16 +9,75 @@
     "city": "Salinas",
     "state": "CA",
     "country": "US",
-    "lat": 36.662799835205,
-    "lon": -121.60600280762,
+    "lat": 36.6628,
+    "lon": -121.606,
     "elevation_ft": 85,
-    "ctaf_freq": 122.8,
-    "unicom_freq": 122.8,
+    "tower": true,
+    "tower_freq": 119.4,
+    "ctaf_freq": 119.4,
+    "unicom_freq": 122.95,
+    "weather_freq": 124.85,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 127.15,
+    "approach_desc": "NORCAL APP/DEP",
+    "departure_freq": 127.15,
+    "departure_desc": "NORCAL APP/DEP",
+    "ground_freq": 121.7,
+    "ground_desc": "GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
+    "frequencies": [
+      {
+        "type": "A/D",
+        "description": "NORCAL APP/DEP",
+        "frequency_mhz": 127.15
+      },
+      {
+        "type": "ATIS",
+        "description": "ATIS",
+        "frequency_mhz": 124.85
+      },
+      {
+        "type": "CTAF",
+        "description": "CTAF",
+        "frequency_mhz": 119.4
+      },
+      {
+        "type": "GND",
+        "description": "GND",
+        "frequency_mhz": 121.7
+      },
+      {
+        "type": "RDO",
+        "description": "OAKLAND RDO",
+        "frequency_mhz": 122.6
+      },
+      {
+        "type": "TWR",
+        "description": "TWR",
+        "frequency_mhz": 119.4
+      },
+      {
+        "type": "UNIC",
+        "description": "UNICOM",
+        "frequency_mhz": 122.95
+      }
+    ],
     "runways": [
       {
-        "id": "01/19",
-        "length": 3000,
-        "surface": "Asphalt"
+        "id": "08/26",
+        "length": 6004,
+        "width": 150,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "13/31",
+        "length": 4825,
+        "width": 150,
+        "surface": "Asphalt",
+        "lighted": true
       }
     ],
     "fbos": [
@@ -42,7 +101,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 7.69,
+            "price": 7.82,
             "type": "Jet-A",
             "service": "Self-Serve",
             "label": "Jet-A Turbine Fuel (Self-Serve)"
@@ -51,10 +110,10 @@
       },
       {
         "name": "gateOne Salinas",
-        "brand": "independent",
+        "brand": "",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 18-Aug",
-        "quote_date": "18-Aug",
+        "notes": "Quote: 25-Aug",
+        "quote_date": "25-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.97,
@@ -69,7 +128,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 7.69,
+            "price": 7.82,
             "type": "Jet-A",
             "service": "Self-Serve",
             "label": "Jet-A Turbine Fuel (Self-Serve)"
@@ -83,8 +142,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-29",
-    "fetched_at": "2026-08-29T14:58:44Z",
-    "source": "AirNav Local Fuel"
+    "last_updated": "2026-08-31",
+    "source": "AirNav Local Fuel",
+    "raw_ident": "KSNS",
+    "airport_ref": "3895",
+    "fetched_at": "2026-08-31T18:39:40Z"
   }
 }

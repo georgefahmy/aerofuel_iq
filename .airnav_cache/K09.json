@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787720.297488,
+  "_cached_at": 1788218662.854648,
   "icao": "K09",
   "data": {
     "icao": "K09",
@@ -13,8 +13,20 @@
     "lon": -74.5176,
     "elevation_ft": 1703,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "RDO",
@@ -41,8 +53,8 @@
         "name": "Piseco Airport",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 05-Aug",
-        "quote_date": "05-Aug",
+        "notes": "Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 7.39,
@@ -58,8 +70,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:42:00Z"
+    "raw_ident": "KK09",
+    "airport_ref": "20239",
+    "fetched_at": "2026-08-31T23:24:22Z"
   }
 }

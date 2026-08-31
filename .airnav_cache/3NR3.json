@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788014829.614841,
+  "_cached_at": 1788218308.851236,
   "icao": "3NR3",
   "data": {
     "icao": "3NR3",
@@ -7,8 +7,8 @@
     "name": "Transylvania Community Airport",
     "city": "Brevard",
     "state": "NC",
-    "distance_nm": 40.0,
-    "bearing": "WNW",
+    "distance_nm": 31.0,
+    "bearing": "NW",
     "fbos": [
       {
         "name": "Transylvania Community Airport",
@@ -31,8 +31,8 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-29",
-    "fetched_at": "2026-08-29T14:47:09Z",
+    "last_updated": "2026-08-31",
+    "fetched_at": "2026-08-31T23:18:28Z",
     "source": "AirNav Local Fuel"
   }
 }

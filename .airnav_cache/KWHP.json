@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787604233.5188532,
+  "_cached_at": 1788202672.305931,
   "icao": "KWHP",
   "data": {
     "icao": "KWHP",
@@ -13,8 +13,20 @@
     "lon": -118.413,
     "elevation_ft": 1003,
     "tower": true,
+    "tower_freq": 135.0,
     "ctaf_freq": 122.95,
-    "unicom_freq": 122.8,
+    "unicom_freq": 122.95,
+    "weather_freq": 132.1,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 120.4,
+    "approach_desc": "SOCAL APP/DEP",
+    "departure_freq": 120.4,
+    "departure_desc": "SOCAL APP/DEP",
+    "ground_freq": 125.0,
+    "ground_desc": "GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -86,8 +98,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T20:43:53Z"
+    "raw_ident": "KWHP",
+    "airport_ref": "21374",
+    "fetched_at": "2026-08-31T18:57:52Z"
   }
 }

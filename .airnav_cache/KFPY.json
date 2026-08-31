@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793798.7920508,
+  "_cached_at": 1788218597.12643,
   "icao": "KFPY",
   "data": {
     "icao": "KFPY",
@@ -69,9 +69,9 @@
       {
         "name": "Perry-Foley Airport",
         "brand": "Titan",
-        "phone": "850-838-3519",
-        "notes": "Titan \u2022 Quote: 11-Aug-2026",
-        "quote_date": "11-Aug-2026",
+        "phone": "N/A",
+        "notes": "Titan \u2022 Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 5.73,
@@ -94,10 +94,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
-    "source": "AirNav Live Feed",
+    "last_updated": "2026-08-31",
+    "source": "AirNav Local Fuel",
     "raw_ident": "K40J",
     "airport_ref": "18757",
-    "fetched_at": "2026-08-27T01:23:17Z"
+    "fetched_at": "2026-08-31T23:23:17Z"
   }
 }

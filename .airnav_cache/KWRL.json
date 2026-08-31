@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787517326.7841642,
+  "_cached_at": 1788218582.798382,
   "icao": "KWRL",
   "data": {
     "icao": "KWRL",
@@ -13,13 +13,63 @@
     "lon": -107.951,
     "elevation_ft": 4227,
     "tower": true,
-    "ctaf_freq": 119.0,
+    "tower_freq": null,
+    "ctaf_freq": 123.05,
     "unicom_freq": 123.05,
+    "weather_freq": 135.475,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
+    "frequencies": [
+      {
+        "type": "ASOS",
+        "description": "ASOS",
+        "frequency_mhz": 135.475
+      },
+      {
+        "type": "CNTR",
+        "description": "SALT LAKE CITY CNTR",
+        "frequency_mhz": 133.25
+      },
+      {
+        "type": "RDO",
+        "description": "CASPER RDO",
+        "frequency_mhz": 122.4
+      },
+      {
+        "type": "UNIC",
+        "description": "CTAF/UNICOM",
+        "frequency_mhz": 123.05
+      }
+    ],
     "runways": [
       {
-        "id": "05/23",
-        "length": 8040,
-        "surface": "Asphalt/Paved"
+        "id": "16/34",
+        "length": 7000,
+        "width": 100,
+        "surface": "Asphalt",
+        "lighted": true
+      },
+      {
+        "id": "10/28",
+        "length": 2502,
+        "width": 60,
+        "surface": "Grs",
+        "lighted": false
+      },
+      {
+        "id": "04/22",
+        "length": 2241,
+        "width": 60,
+        "surface": "Grs",
+        "lighted": false
       }
     ],
     "fbos": [
@@ -27,8 +77,8 @@
         "name": "Hellyer Aviation",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 07-Aug",
-        "quote_date": "07-Aug",
+        "notes": "Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.43,
@@ -37,7 +87,7 @@
             "label": "100LL Avgas (Self-Serve)"
           },
           "JET_A": {
-            "price": 6.25,
+            "price": 6.3,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -72,30 +122,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "frequencies": [
-      {
-        "type": "ASOS",
-        "description": "ASOS",
-        "frequency_mhz": 135.475
-      },
-      {
-        "type": "CNTR",
-        "description": "SALT LAKE CITY CNTR",
-        "frequency_mhz": 133.25
-      },
-      {
-        "type": "RDO",
-        "description": "CASPER RDO",
-        "frequency_mhz": 122.4
-      },
-      {
-        "type": "UNIC",
-        "description": "CTAF/UNICOM",
-        "frequency_mhz": 123.05
-      }
-    ],
-    "fetched_at": "2026-08-23T20:35:26Z"
+    "raw_ident": "KWRL",
+    "airport_ref": "3953",
+    "fetched_at": "2026-08-31T23:23:02Z"
   }
 }

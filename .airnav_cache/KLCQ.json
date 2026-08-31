@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793798.793236,
+  "_cached_at": 1788218597.125272,
   "icao": "KLCQ",
   "data": {
     "icao": "KLCQ",
@@ -85,11 +85,11 @@
         "name": "Lake City Gateway FBO",
         "brand": "Titan",
         "phone": "N/A",
-        "notes": "Titan \u2022 Quote: 21-Aug",
-        "quote_date": "21-Aug",
+        "notes": "Titan \u2022 Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_FS": {
-            "price": 6.75,
+            "price": 6.89,
             "type": "100LL",
             "service": "Full-Serve",
             "label": "100LL Avgas (Full-Serve)"
@@ -103,16 +103,16 @@
         }
       }
     ],
-    "best_price": 6.75,
+    "best_price": 6.89,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KLCQ",
     "airport_ref": "20326",
-    "fetched_at": "2026-08-27T01:23:18Z"
+    "fetched_at": "2026-08-31T23:23:17Z"
   }
 }

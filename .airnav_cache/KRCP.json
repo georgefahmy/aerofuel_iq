@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788015040.8825548,
+  "_cached_at": 1788218527.339251,
   "icao": "KRCP",
   "data": {
     "icao": "KRCP",
@@ -66,10 +66,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-29",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KRCP",
     "airport_ref": "301240",
-    "fetched_at": "2026-08-29T14:50:40Z"
+    "fetched_at": "2026-08-31T23:22:07Z"
   }
 }

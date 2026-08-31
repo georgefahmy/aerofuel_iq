@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787851.1241238,
+  "_cached_at": 1788202536.243278,
   "icao": "KHXF",
   "data": {
     "icao": "KHXF",
@@ -13,8 +13,20 @@
     "lon": -88.3911,
     "elevation_ft": 1069,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.0,
     "unicom_freq": 123.0,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 125.35,
+    "approach_desc": "MILWAUKEE APP/DEP",
+    "departure_freq": 125.35,
+    "departure_desc": "MILWAUKEE APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -48,8 +60,8 @@
         "name": "City of Hartford (automated fuel pump)",
         "brand": "Titan",
         "phone": "N/A",
-        "notes": "Titan \u2022 Quote: 13-Aug",
-        "quote_date": "13-Aug",
+        "notes": "Titan \u2022 Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 5.99,
@@ -79,8 +91,10 @@
       "Jet-A",
       "Mogas"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:44:11Z"
+    "raw_ident": "KHXF",
+    "airport_ref": "20106",
+    "fetched_at": "2026-08-31T18:55:36Z"
   }
 }

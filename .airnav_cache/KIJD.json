@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787675.183583,
+  "_cached_at": 1788218510.1375759,
   "icao": "KIJD",
   "data": {
     "icao": "KIJD",
@@ -13,8 +13,20 @@
     "lon": -72.1803,
     "elevation_ft": 247,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 122.975,
     "unicom_freq": 122.975,
+    "weather_freq": 133.675,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": 119.45,
+    "approach_desc": "PROVIDENCE APP",
+    "departure_freq": 127.8,
+    "departure_desc": "BRADLEY DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": 128.6,
+    "clearance_desc": "BRADLEY CLNC DEL",
     "frequencies": [
       {
         "type": "APP",
@@ -92,8 +104,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:41:15Z"
+    "raw_ident": "KIJD",
+    "airport_ref": "20166",
+    "fetched_at": "2026-08-31T23:21:50Z"
   }
 }

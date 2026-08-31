@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787864728.00512,
+  "_cached_at": 1788214945.062953,
   "icao": "KLLJ",
   "data": {
     "icao": "KLLJ",
@@ -63,8 +63,8 @@
         "name": "Middle Fork Aviation",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 07-Aug",
-        "quote_date": "07-Aug",
+        "notes": "independent \u2022 Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.8,
@@ -87,10 +87,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-27",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KLLJ",
     "airport_ref": "20352",
-    "fetched_at": "2026-08-27T21:05:27Z"
+    "fetched_at": "2026-08-31T22:22:25Z"
   }
 }

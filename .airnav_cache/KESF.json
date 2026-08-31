@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788014798.667156,
+  "_cached_at": 1788218563.544627,
   "icao": "KESF",
   "data": {
     "icao": "KESF",
@@ -94,10 +94,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-29",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
     "raw_ident": "KESF",
     "airport_ref": "3516",
-    "fetched_at": "2026-08-29T14:46:38Z"
+    "fetched_at": "2026-08-31T23:22:43Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787528585.233314,
+  "_cached_at": 1788202484.330356,
   "icao": "KAJG",
   "data": {
     "icao": "KAJG",
@@ -13,8 +13,20 @@
     "lon": -87.7267,
     "elevation_ft": 429,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 122.7,
     "unicom_freq": 122.7,
+    "weather_freq": 134.9,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 125.6,
+    "approach_desc": "EVANSVILLE APP/DEP",
+    "departure_freq": 125.6,
+    "departure_desc": "EVANSVILLE APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -77,8 +89,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-08-31",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:43:05Z"
+    "raw_ident": "KAJG",
+    "airport_ref": "19267",
+    "fetched_at": "2026-08-31T18:54:44Z"
   }
 }
