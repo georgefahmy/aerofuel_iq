@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787604257.363103,
+  "_cached_at": 1788542025.325449,
   "icao": "KTPH",
   "data": {
     "icao": "KTPH",
@@ -13,8 +13,20 @@
     "lon": -117.087,
     "elevation_ft": 5430,
     "tower": true,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.0,
     "unicom_freq": 123.0,
+    "weather_freq": 118.875,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "ASOS",
@@ -58,8 +70,8 @@
         "name": "KT Aero",
         "brand": "Phillips 66",
         "phone": "N/A",
-        "notes": "Phillips 66 \u2022 Quote: 19-Aug",
-        "quote_date": "19-Aug",
+        "notes": "Phillips 66 \u2022 Quote: 31-Aug",
+        "quote_date": "31-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 6.4,
@@ -82,8 +94,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-09-04",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T20:44:17Z"
+    "raw_ident": "KTPH",
+    "airport_ref": "21216",
+    "fetched_at": "2026-09-04T17:13:44Z"
   }
 }

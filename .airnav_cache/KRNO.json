@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787864187.7159371,
+  "_cached_at": 1788542181.624692,
   "icao": "KRNO",
   "data": {
     "icao": "KRNO",
@@ -123,8 +123,8 @@
         "name": "Atlantic Aviation",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 27-Aug",
-        "quote_date": "27-Aug",
+        "notes": "independent \u2022 Quote: 04-Sep",
+        "quote_date": "04-Sep",
         "fuels": {
           "100LL_FS": {
             "price": 8.32,
@@ -147,10 +147,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-27",
+    "last_updated": "2026-09-04",
     "source": "AirNav Local Fuel",
     "raw_ident": "KRNO",
     "airport_ref": "3853",
-    "fetched_at": "2026-08-27T20:56:27Z"
+    "fetched_at": "2026-09-04T17:16:21Z"
   }
 }

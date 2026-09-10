@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787864187.715029,
+  "_cached_at": 1788542163.4364538,
   "icao": "KSPZ",
   "data": {
     "icao": "KSPZ",
@@ -48,8 +48,8 @@
         "name": "Silver Springs Regional Airport, LLC",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 20-Aug",
-        "quote_date": "20-Aug",
+        "notes": "Quote: 31-Aug",
+        "quote_date": "31-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.89,
@@ -72,10 +72,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-27",
+    "last_updated": "2026-09-04",
     "source": "AirNav Local Fuel",
     "raw_ident": "KSPZ",
     "airport_ref": "19345",
-    "fetched_at": "2026-08-27T20:56:27Z"
+    "fetched_at": "2026-09-04T17:16:03Z"
   }
 }

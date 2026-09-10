@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787864187.7148569,
+  "_cached_at": 1788542163.43739,
   "icao": "KFLX",
   "data": {
     "icao": "KFLX",
@@ -95,10 +95,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-27",
+    "last_updated": "2026-09-04",
     "source": "AirNav Local Fuel",
     "raw_ident": "KFLX",
     "airport_ref": "19878",
-    "fetched_at": "2026-08-27T20:56:27Z"
+    "fetched_at": "2026-09-04T17:16:03Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787782809.142347,
+  "_cached_at": 1788542168.958076,
   "icao": "E36",
   "data": {
     "icao": "E36",
@@ -13,8 +13,20 @@
     "lon": -120.865,
     "elevation_ft": 2623,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [],
     "runways": [
       {
@@ -30,11 +42,11 @@
         "name": "Georgetown Airport",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 12-Aug",
-        "quote_date": "12-Aug",
+        "notes": "Quote: 03-Sep",
+        "quote_date": "03-Sep",
         "fuels": {
           "100LL_SS": {
-            "price": 5.95,
+            "price": 6.14,
             "type": "100LL",
             "service": "Self-Serve",
             "label": "100LL Avgas (Self-Serve)"
@@ -42,13 +54,15 @@
         }
       }
     ],
-    "best_price": 5.95,
+    "best_price": 6.14,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-09-04",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T22:20:09Z"
+    "raw_ident": "E36",
+    "airport_ref": "17160",
+    "fetched_at": "2026-09-04T17:16:08Z"
   }
 }

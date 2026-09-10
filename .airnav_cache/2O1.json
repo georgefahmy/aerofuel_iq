@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787606196.704559,
+  "_cached_at": 1788542181.6242602,
   "icao": "2O1",
   "data": {
     "icao": "2O1",
@@ -13,8 +13,20 @@
     "lon": -120.945,
     "elevation_ft": 3415,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 122.7,
     "unicom_freq": 122.7,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "RDO",
@@ -38,26 +50,11 @@
     ],
     "fbos": [
       {
-        "name": "Airport Fuel Facility",
+        "name": "Gansner Field Airport",
         "brand": "",
         "phone": "N/A",
-        "notes": "Retail FBO Fuel & Line Services",
-        "quote_date": null,
-        "fuels": {
-          "100LL_SS": {
-            "price": 24.0,
-            "type": "100LL",
-            "service": "Self-Serve",
-            "label": "100LL Avgas (Self-Serve)"
-          }
-        }
-      },
-      {
-        "name": "FBO, Fuel Providers, and Aircraft Ground Support",
-        "brand": "",
-        "phone": "530-283-6299",
-        "notes": "Quote: 19-Aug-2026",
-        "quote_date": "19-Aug-2026",
+        "notes": "Quote: 19-Aug",
+        "quote_date": "19-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.69,
@@ -73,8 +70,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-24",
-    "source": "AirNav Live Feed",
-    "fetched_at": "2026-08-24T21:16:35Z"
+    "last_updated": "2026-09-04",
+    "source": "AirNav Local Fuel",
+    "raw_ident": "K2O1",
+    "airport_ref": "18607",
+    "fetched_at": "2026-09-04T17:16:21Z"
   }
 }

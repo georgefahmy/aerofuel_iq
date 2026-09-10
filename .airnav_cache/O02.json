@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787527243.8080268,
+  "_cached_at": 1788542178.569105,
   "icao": "O02",
   "data": {
     "icao": "O02",
@@ -10,8 +10,8 @@
     "best_price": null,
     "primary_fuel": "None",
     "fuels_available": [],
-    "last_updated": "2026-08-23",
-    "fetched_at": "2026-08-23T23:20:43Z",
+    "last_updated": "2026-09-04",
+    "fetched_at": "2026-09-04T17:16:18Z",
     "source": "AirNav Live Feed",
     "from_cache": false
   }

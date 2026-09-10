@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787782809.140874,
+  "_cached_at": 1788542168.957449,
   "icao": "KTVL",
   "data": {
     "icao": "KTVL",
@@ -13,8 +13,20 @@
     "lon": -119.995,
     "elevation_ft": 6264,
     "tower": true,
+    "tower_freq": null,
     "ctaf_freq": 122.85,
     "unicom_freq": 122.85,
+    "weather_freq": 124.725,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "ASOS",
@@ -80,8 +92,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-09-04",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T04:00:08Z"
+    "raw_ident": "KTVL",
+    "airport_ref": "3934",
+    "fetched_at": "2026-09-04T17:16:08Z"
   }
 }

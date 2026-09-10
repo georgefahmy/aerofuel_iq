@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787590109.68539,
+  "_cached_at": 1788542284.516355,
   "icao": "KTLR",
   "data": {
     "icao": "KTLR",
@@ -13,8 +13,20 @@
     "lon": -119.326,
     "elevation_ft": 265,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 122.7,
     "unicom_freq": 122.7,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 118.5,
+    "approach_desc": "FRESNO APP/DEP",
+    "departure_freq": 118.5,
+    "departure_desc": "FRESNO APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -41,8 +53,8 @@
         "name": "Valley Air Crafts",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 20-Aug",
-        "quote_date": "20-Aug",
+        "notes": "Quote: 01-Sep",
+        "quote_date": "01-Sep",
         "fuels": {
           "100LL_SS": {
             "price": 6.25,
@@ -65,8 +77,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-09-04",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T16:48:29Z"
+    "raw_ident": "KTLR",
+    "airport_ref": "21202",
+    "fetched_at": "2026-09-04T17:18:04Z"
   }
 }

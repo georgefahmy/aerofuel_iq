@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788202672.305541,
+  "_cached_at": 1788542284.515612,
   "icao": "KIYK",
   "data": {
     "icao": "KIYK",
@@ -97,10 +97,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-31",
+    "last_updated": "2026-09-04",
     "source": "AirNav Local Fuel",
     "raw_ident": "KIYK",
     "airport_ref": "20200",
-    "fetched_at": "2026-08-31T18:57:52Z"
+    "fetched_at": "2026-09-04T17:18:04Z"
   }
 }

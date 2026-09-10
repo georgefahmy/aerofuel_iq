@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787782809.141299,
+  "_cached_at": 1788542168.957642,
   "icao": "KMEV",
   "data": {
     "icao": "KMEV",
@@ -13,8 +13,20 @@
     "lon": -119.751,
     "elevation_ft": 4722,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 119.325,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 119.2,
+    "approach_desc": "RENO APP/DEP",
+    "departure_freq": 119.2,
+    "departure_desc": "RENO APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -90,8 +102,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-09-04",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T22:20:09Z"
+    "raw_ident": "KMEV",
+    "airport_ref": "20493",
+    "fetched_at": "2026-09-04T17:16:08Z"
   }
 }

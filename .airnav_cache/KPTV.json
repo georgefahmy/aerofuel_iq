@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787529229.541882,
+  "_cached_at": 1788542284.515815,
   "icao": "KPTV",
   "data": {
     "icao": "KPTV",
@@ -13,8 +13,20 @@
     "lon": -119.063,
     "elevation_ft": 442,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 134.625,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 120.5,
+    "approach_desc": "BAKERSFIELD APP/DEP",
+    "departure_freq": 120.5,
+    "departure_desc": "BAKERSFIELD APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -81,8 +93,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-09-04",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:53:49Z"
+    "raw_ident": "KPTV",
+    "airport_ref": "20880",
+    "fetched_at": "2026-09-04T17:18:04Z"
   }
 }

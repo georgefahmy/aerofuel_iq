@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787590109.6847749,
+  "_cached_at": 1788542284.5161788,
   "icao": "KVIS",
   "data": {
     "icao": "KVIS",
@@ -13,8 +13,20 @@
     "lon": -119.393,
     "elevation_ft": 295,
     "tower": true,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.05,
     "unicom_freq": 123.05,
+    "weather_freq": 119.925,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 118.5,
+    "approach_desc": "FRESNO APP/DEP",
+    "departure_freq": 118.5,
+    "departure_desc": "FRESNO APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -51,8 +63,8 @@
         "name": "Visalia Municipal Airport",
         "brand": "World Fuel Services",
         "phone": "N/A",
-        "notes": "World Fuel Services \u2022 Quote: 19-Aug",
-        "quote_date": "19-Aug",
+        "notes": "World Fuel Services \u2022 Quote: 31-Aug",
+        "quote_date": "31-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.6,
@@ -81,8 +93,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-09-04",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T16:48:29Z"
+    "raw_ident": "KVIS",
+    "airport_ref": "21325",
+    "fetched_at": "2026-09-04T17:18:04Z"
   }
 }
