@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787606196.707309,
+  "_cached_at": 1789073082.076073,
   "icao": "KMYV",
   "data": {
     "icao": "KMYV",
@@ -13,8 +13,20 @@
     "lon": -121.57,
     "elevation_ft": 64,
     "tower": true,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.05,
     "unicom_freq": 123.05,
+    "weather_freq": 118.475,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": 125.4,
+    "approach_desc": "NORCAL APP/DEP",
+    "departure_freq": 125.4,
+    "departure_desc": "NORCAL APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -58,8 +70,8 @@
         "name": "Honeycutt Aviation",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 17-Aug",
-        "quote_date": "17-Aug",
+        "notes": "Quote: 09-Sep",
+        "quote_date": "09-Sep",
         "fuels": {
           "100LL_SS": {
             "price": 6.99,
@@ -88,8 +100,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T21:16:36Z"
+    "raw_ident": "KMYV",
+    "airport_ref": "3718",
+    "fetched_at": "2026-09-10T20:44:42Z"
   }
 }

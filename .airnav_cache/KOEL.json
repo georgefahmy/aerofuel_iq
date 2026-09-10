@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788218538.786498,
+  "_cached_at": 1789073117.453611,
   "icao": "KOEL",
   "data": {
     "icao": "KOEL",
@@ -89,10 +89,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-31",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KOEL",
     "airport_ref": "20720",
-    "fetched_at": "2026-08-31T23:22:18Z"
+    "fetched_at": "2026-09-10T20:45:17Z"
   }
 }

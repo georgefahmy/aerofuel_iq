@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787718991.357285,
+  "_cached_at": 1789073126.191562,
   "icao": "90F",
   "data": {
     "icao": "90F",
@@ -13,8 +13,20 @@
     "lon": -94.7586,
     "elevation_ft": 404,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 122.9,
     "unicom_freq": 122.9,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "UNIC",
@@ -36,8 +48,8 @@
         "name": "Broken Bow Municipal Airport",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 07-Aug",
-        "quote_date": "07-Aug",
+        "notes": "Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 5.95,
@@ -53,8 +65,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-25",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T04:36:31Z"
+    "raw_ident": "K90F",
+    "airport_ref": "19154",
+    "fetched_at": "2026-09-10T20:45:26Z"
   }
 }

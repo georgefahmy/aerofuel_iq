@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787760805.2871418,
+  "_cached_at": 1789073064.364199,
   "icao": "KRBL",
   "data": {
     "icao": "KRBL",
@@ -13,8 +13,20 @@
     "lon": -122.252,
     "elevation_ft": 352,
     "tower": true,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.0,
     "unicom_freq": 123.0,
+    "weather_freq": 120.775,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "ASOS",
@@ -81,8 +93,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T16:13:25Z"
+    "raw_ident": "KRBL",
+    "airport_ref": "3839",
+    "fetched_at": "2026-09-10T20:44:24Z"
   }
 }

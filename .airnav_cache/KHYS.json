@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788218531.719851,
+  "_cached_at": 1789073117.4513211,
   "icao": "KHYS",
   "data": {
     "icao": "KHYS",
@@ -70,11 +70,11 @@
         "name": "Hays Aircraft LLC",
         "brand": "Phillips 66",
         "phone": "N/A",
-        "notes": "Phillips 66 \u2022 Quote: 21-Aug",
-        "quote_date": "21-Aug",
+        "notes": "Phillips 66 \u2022 Quote: 04-Sep",
+        "quote_date": "04-Sep",
         "fuels": {
           "100LL_FS": {
-            "price": 6.97,
+            "price": 6.96,
             "type": "100LL",
             "service": "Full-Serve",
             "label": "100LL Avgas (Full-Serve)"
@@ -88,16 +88,16 @@
         }
       }
     ],
-    "best_price": 6.97,
+    "best_price": 6.96,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-31",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KHYS",
     "airport_ref": "20109",
-    "fetched_at": "2026-08-31T23:22:11Z"
+    "fetched_at": "2026-09-10T20:45:17Z"
   }
 }

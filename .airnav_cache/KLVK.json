@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788201581.501172,
+  "_cached_at": 1789072507.166027,
   "icao": "KLVK",
   "data": {
     "icao": "KLVK",
@@ -80,11 +80,11 @@
         "name": "Five Rivers Aviation",
         "brand": "AVFUEL",
         "phone": "N/A",
-        "notes": "AVFUEL \u2022 Quote: 25-Aug",
-        "quote_date": "25-Aug",
+        "notes": "AVFUEL \u2022 Quote: 08-Sep",
+        "quote_date": "08-Sep",
         "fuels": {
           "100LL_SS": {
-            "price": 7.41,
+            "price": 7.39,
             "type": "100LL",
             "service": "Self-Serve",
             "label": "100LL Avgas (Self-Serve)"
@@ -102,7 +102,7 @@
             "label": "94UL Unleaded (Self-Serve)"
           },
           "JET_A": {
-            "price": 7.71,
+            "price": 7.72,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -110,17 +110,17 @@
         }
       }
     ],
-    "best_price": 7.41,
+    "best_price": 7.39,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL",
       "94UL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-31",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KLVK",
     "airport_ref": "20384",
-    "fetched_at": "2026-08-31T18:39:40Z"
+    "fetched_at": "2026-09-10T20:35:07Z"
   }
 }

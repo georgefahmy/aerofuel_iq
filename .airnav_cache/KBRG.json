@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787788247.551578,
+  "_cached_at": 1789072486.238391,
   "icao": "KBRG",
   "data": {
     "icao": "KBRG",
@@ -13,8 +13,20 @@
     "lon": -106.834,
     "elevation_ft": 5194,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.9,
-    "unicom_freq": 122.8,
+    "unicom_freq": 122.9,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 123.9,
+    "approach_desc": "ALBUQUERQUE APP/DEP",
+    "departure_freq": 123.9,
+    "departure_desc": "ALBUQUERQUE APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -48,11 +60,11 @@
         "name": "The City of Belen",
         "brand": "Phillips 66",
         "phone": "N/A",
-        "notes": "Phillips 66 \u2022 Quote: 14-Aug",
-        "quote_date": "14-Aug",
+        "notes": "Phillips 66 \u2022 Quote: 04-Sep",
+        "quote_date": "04-Sep",
         "fuels": {
           "100LL_SS": {
-            "price": 6.77,
+            "price": 6.72,
             "type": "100LL",
             "service": "Self-Serve",
             "label": "100LL Avgas (Self-Serve)"
@@ -72,14 +84,16 @@
         }
       }
     ],
-    "best_price": 6.77,
+    "best_price": 6.72,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:50:47Z"
+    "raw_ident": "KE80",
+    "airport_ref": "19709",
+    "fetched_at": "2026-09-10T20:34:45Z"
   }
 }

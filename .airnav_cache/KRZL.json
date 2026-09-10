@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788202477.897805,
+  "_cached_at": 1789073607.587193,
   "icao": "KRZL",
   "data": {
     "icao": "KRZL",
@@ -90,10 +90,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-31",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KRZL",
     "airport_ref": "20982",
-    "fetched_at": "2026-08-31T18:54:37Z"
+    "fetched_at": "2026-09-10T20:53:27Z"
   }
 }

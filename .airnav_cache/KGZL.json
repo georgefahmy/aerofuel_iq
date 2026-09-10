@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788202662.86632,
+  "_cached_at": 1789073126.189943,
   "icao": "KGZL",
   "data": {
     "icao": "KGZL",
@@ -70,10 +70,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-31",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KF84",
     "airport_ref": "19834",
-    "fetched_at": "2026-08-31T18:57:42Z"
+    "fetched_at": "2026-09-10T20:45:26Z"
   }
 }

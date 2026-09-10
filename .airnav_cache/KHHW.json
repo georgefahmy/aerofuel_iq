@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787718991.356541,
+  "_cached_at": 1789073126.192478,
   "icao": "KHHW",
   "data": {
     "icao": "KHHW",
@@ -13,8 +13,20 @@
     "lon": -95.5419,
     "elevation_ft": 572,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 119.025,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 124.875,
+    "approach_desc": "FORT WORTH CNTR",
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -43,11 +55,11 @@
     ],
     "fbos": [
       {
-        "name": "FBO, Fuel Providers, and Aircraft Ground Support",
+        "name": "Stan Stamper Municipal Airport",
         "brand": "",
-        "phone": "580-326-2335",
-        "notes": "Quote: 10-Aug-2026",
-        "quote_date": "10-Aug-2026",
+        "phone": "N/A",
+        "notes": "Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.2,
@@ -70,8 +82,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-25",
-    "source": "AirNav Live Feed",
-    "fetched_at": "2026-08-26T04:36:29Z"
+    "last_updated": "2026-09-10",
+    "source": "AirNav Local Fuel",
+    "raw_ident": "KHHW",
+    "airport_ref": "20050",
+    "fetched_at": "2026-09-10T20:45:26Z"
   }
 }

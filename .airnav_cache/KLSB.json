@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793656.3549309,
+  "_cached_at": 1789072486.2386382,
   "icao": "KLSB",
   "data": {
     "icao": "KLSB",
@@ -55,8 +55,8 @@
         "name": "Lordsburg Municipal Airport",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 13-Aug",
-        "quote_date": "13-Aug",
+        "notes": "Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 7.0,
@@ -79,10 +79,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KLSB",
     "airport_ref": "20375",
-    "fetched_at": "2026-08-27T01:20:56Z"
+    "fetched_at": "2026-09-10T20:34:45Z"
   }
 }

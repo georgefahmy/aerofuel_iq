@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793563.87506,
+  "_cached_at": 1789073621.591796,
   "icao": "KBBP",
   "data": {
     "icao": "KBBP",
@@ -82,10 +82,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KBBP",
     "airport_ref": "19354",
-    "fetched_at": "2026-08-27T01:19:23Z"
+    "fetched_at": "2026-09-10T20:53:41Z"
   }
 }

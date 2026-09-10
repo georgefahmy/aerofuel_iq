@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787788062.130095,
+  "_cached_at": 1789073557.88061,
   "icao": "KGHW",
   "data": {
     "icao": "KGHW",
@@ -13,8 +13,20 @@
     "lon": -95.3204,
     "elevation_ft": 1393,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.9,
-    "unicom_freq": 122.8,
+    "unicom_freq": 122.9,
+    "weather_freq": 34.6,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "AWOS",
@@ -53,11 +65,11 @@
         "name": "Glenwood Airport Commission",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 22-Jun",
-        "quote_date": "22-Jun",
+        "notes": "Quote: 01-Sep",
+        "quote_date": "01-Sep",
         "fuels": {
           "100LL_SS": {
-            "price": 4.87,
+            "price": 5.57,
             "type": "100LL",
             "service": "Self-Serve",
             "label": "100LL Avgas (Self-Serve)"
@@ -65,13 +77,15 @@
         }
       }
     ],
-    "best_price": 4.87,
+    "best_price": 5.57,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:47:42Z"
+    "raw_ident": "KGHW",
+    "airport_ref": "19951",
+    "fetched_at": "2026-09-10T20:52:37Z"
   }
 }

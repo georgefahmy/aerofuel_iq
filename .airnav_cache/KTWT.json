@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787640.354499,
+  "_cached_at": 1789073595.8441541,
   "icao": "KTWT",
   "data": {
     "icao": "KTWT",
@@ -13,8 +13,20 @@
     "lon": -87.9518,
     "elevation_ft": 372,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 118.775,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 126.4,
+    "approach_desc": "EVANSVILLE APP/DEP",
+    "departure_freq": 126.4,
+    "departure_desc": "EVANSVILLE APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -46,8 +58,8 @@
         "name": "Sturgis Municipal Airport",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 13-Aug",
-        "quote_date": "13-Aug",
+        "notes": "Quote: 03-Sep",
+        "quote_date": "03-Sep",
         "fuels": {
           "100LL_SS": {
             "price": 6.05,
@@ -76,8 +88,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:40:40Z"
+    "raw_ident": "KTWT",
+    "airport_ref": "21238",
+    "fetched_at": "2026-09-10T20:53:15Z"
   }
 }

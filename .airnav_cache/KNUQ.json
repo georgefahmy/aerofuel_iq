@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788201581.500281,
+  "_cached_at": 1789072507.165214,
   "icao": "KNUQ",
   "data": {
     "icao": "KNUQ",
@@ -104,7 +104,7 @@
         "quote_date": null,
         "fuels": {
           "JET_A": {
-            "price": 10.33,
+            "price": 10.34,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -117,10 +117,10 @@
     "fuels_available": [
       "Jet-A"
     ],
-    "last_updated": "2026-08-31",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KNUQ",
     "airport_ref": "3741",
-    "fetched_at": "2026-08-31T18:39:40Z"
+    "fetched_at": "2026-09-10T20:35:07Z"
   }
 }

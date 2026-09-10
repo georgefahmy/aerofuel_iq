@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793835.848076,
+  "_cached_at": 1789073621.592627,
   "icao": "KBUY",
   "data": {
     "icao": "KBUY",
@@ -63,17 +63,17 @@
         "name": "SkySouth Aviation",
         "brand": "Titan",
         "phone": "N/A",
-        "notes": "Titan \u2022 Quote: 26-Aug",
-        "quote_date": "26-Aug",
+        "notes": "Titan \u2022 Quote: 04-Sep",
+        "quote_date": "04-Sep",
         "fuels": {
           "100LL_FS": {
-            "price": 7.69,
+            "price": 7.29,
             "type": "100LL",
             "service": "Full-Serve",
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 8.45,
+            "price": 8.59,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -81,16 +81,16 @@
         }
       }
     ],
-    "best_price": 7.69,
+    "best_price": 7.29,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KBUY",
     "airport_ref": "19416",
-    "fetched_at": "2026-08-27T01:23:55Z"
+    "fetched_at": "2026-09-10T20:53:41Z"
   }
 }

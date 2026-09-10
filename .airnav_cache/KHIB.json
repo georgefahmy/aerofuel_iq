@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793711.072041,
+  "_cached_at": 1789073567.643758,
   "icao": "KHIB",
   "data": {
     "icao": "KHIB",
@@ -75,17 +75,17 @@
         "name": "Range Regional Airport",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 21-Aug",
-        "quote_date": "21-Aug",
+        "notes": "Quote: 09-Sep",
+        "quote_date": "09-Sep",
         "fuels": {
           "100LL_FS": {
-            "price": 6.79,
+            "price": 6.89,
             "type": "100LL",
             "service": "Full-Serve",
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 7.75,
+            "price": 8.14,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -93,16 +93,16 @@
         }
       }
     ],
-    "best_price": 6.79,
+    "best_price": 6.89,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KHIB",
     "airport_ref": "3579",
-    "fetched_at": "2026-08-27T01:21:51Z"
+    "fetched_at": "2026-09-10T20:52:47Z"
   }
 }

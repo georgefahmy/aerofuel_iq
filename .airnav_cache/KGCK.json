@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788218538.786241,
+  "_cached_at": 1789073117.452925,
   "icao": "KGCK",
   "data": {
     "icao": "KGCK",
@@ -95,7 +95,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 6.89,
+            "price": 6.99,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -109,10 +109,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-31",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KGCK",
     "airport_ref": "3550",
-    "fetched_at": "2026-08-31T23:22:18Z"
+    "fetched_at": "2026-09-10T20:45:17Z"
   }
 }

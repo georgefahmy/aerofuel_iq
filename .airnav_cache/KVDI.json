@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793815.278961,
+  "_cached_at": 1789073639.96006,
   "icao": "KVDI",
   "data": {
     "icao": "KVDI",
@@ -65,8 +65,8 @@
         "name": "City of Vidalia (FBO)",
         "brand": "Titan",
         "phone": "N/A",
-        "notes": "Titan \u2022 Quote: 20-Aug",
-        "quote_date": "20-Aug",
+        "notes": "Titan \u2022 Quote: 10-Sep",
+        "quote_date": "10-Sep",
         "fuels": {
           "100LL_SS": {
             "price": 6.79,
@@ -89,10 +89,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KVDI",
     "airport_ref": "21317",
-    "fetched_at": "2026-08-27T01:23:35Z"
+    "fetched_at": "2026-09-10T20:53:59Z"
   }
 }

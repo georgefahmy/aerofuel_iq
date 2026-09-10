@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787849359.591299,
+  "_cached_at": 1789073053.636141,
   "icao": "KAPC",
   "data": {
     "icao": "KAPC",
@@ -87,8 +87,8 @@
         "name": "Skyservice Napa FBO",
         "brand": "Titan",
         "phone": "N/A",
-        "notes": "Titan \u2022 Quote: 24-Aug",
-        "quote_date": "24-Aug",
+        "notes": "Titan \u2022 Quote: 08-Sep",
+        "quote_date": "08-Sep",
         "fuels": {
           "100LL_FS": {
             "price": 8.99,
@@ -97,7 +97,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 10.69,
+            "price": 10.59,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -108,8 +108,8 @@
         "name": "Atlantic Aviation",
         "brand": "Titan",
         "phone": "N/A",
-        "notes": "Titan \u2022 Quote: 19-Aug",
-        "quote_date": "19-Aug",
+        "notes": "Titan \u2022 Quote: 08-Sep",
+        "quote_date": "08-Sep",
         "fuels": {
           "100LL_SS": {
             "price": 7.16,
@@ -138,10 +138,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-27",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KAPC",
     "airport_ref": "19292",
-    "fetched_at": "2026-08-27T16:49:18Z"
+    "fetched_at": "2026-09-10T20:44:13Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788201581.499634,
+  "_cached_at": 1789072507.164475,
   "icao": "KRHV",
   "data": {
     "icao": "KRHV",
@@ -85,8 +85,8 @@
         "name": "Santa Clara County",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 24-Aug",
-        "quote_date": "24-Aug",
+        "notes": "Quote: 02-Sep",
+        "quote_date": "02-Sep",
         "fuels": {
           "100UL_FS": {
             "price": 6.99,
@@ -95,13 +95,13 @@
             "label": "100UL Unleaded (Full-Serve)"
           },
           "94UL_SS": {
-            "price": 8.37,
+            "price": 8.3,
             "type": "94UL",
             "service": "Self-Serve",
             "label": "94UL Unleaded (Self-Serve)"
           },
           "94UL_FS": {
-            "price": 8.67,
+            "price": 8.6,
             "type": "94UL",
             "service": "Full-Serve",
             "label": "94UL Unleaded (Full-Serve)"
@@ -115,10 +115,10 @@
       "100UL",
       "94UL"
     ],
-    "last_updated": "2026-08-31",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KRHV",
     "airport_ref": "20928",
-    "fetched_at": "2026-08-31T18:39:40Z"
+    "fetched_at": "2026-09-10T20:35:07Z"
   }
 }

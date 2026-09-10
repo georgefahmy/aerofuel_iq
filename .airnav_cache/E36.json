@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788542168.958076,
+  "_cached_at": 1789073082.076819,
   "icao": "E36",
   "data": {
     "icao": "E36",
@@ -59,10 +59,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-09-04",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "E36",
     "airport_ref": "17160",
-    "fetched_at": "2026-09-04T17:16:08Z"
+    "fetched_at": "2026-09-10T20:44:42Z"
   }
 }

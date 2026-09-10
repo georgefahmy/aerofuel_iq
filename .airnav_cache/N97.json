@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793835.848902,
+  "_cached_at": 1789073621.5927958,
   "icao": "N97",
   "data": {
     "icao": "N97",
@@ -66,10 +66,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "N97",
     "airport_ref": "22696",
-    "fetched_at": "2026-08-27T01:23:55Z"
+    "fetched_at": "2026-09-10T20:53:41Z"
   }
 }

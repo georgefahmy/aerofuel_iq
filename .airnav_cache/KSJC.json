@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788201581.4997928,
+  "_cached_at": 1789072507.1646369,
   "icao": "KSJC",
   "data": {
     "icao": "KSJC",
@@ -90,11 +90,11 @@
         "name": "Atlantic Aviation",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 31-Aug",
-        "quote_date": "31-Aug",
+        "notes": "independent \u2022 Quote: 10-Sep",
+        "quote_date": "10-Sep",
         "fuels": {
           "100LL_FS": {
-            "price": 12.56,
+            "price": 12.25,
             "type": "100LL",
             "service": "Full-Serve",
             "label": "100LL Avgas (Full-Serve)"
@@ -111,8 +111,8 @@
         "name": "Signature Aviation",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 29-Aug",
-        "quote_date": "29-Aug",
+        "notes": "independent \u2022 Quote: 09-Sep",
+        "quote_date": "09-Sep",
         "fuels": {
           "100LL_FS": {
             "price": 13.75,
@@ -121,13 +121,13 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 11.5,
+            "price": 11.51,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
           },
           "SAF": {
-            "price": 13.33,
+            "price": 13.46,
             "type": "SAF",
             "service": "Full-Serve",
             "label": "SAF Sustainable Aviation Fuel (Full-Serve)"
@@ -135,17 +135,17 @@
         }
       }
     ],
-    "best_price": 12.56,
+    "best_price": 12.25,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL",
       "Jet-A",
       "SAF"
     ],
-    "last_updated": "2026-08-31",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KSJC",
     "airport_ref": "3883",
-    "fetched_at": "2026-08-31T18:39:40Z"
+    "fetched_at": "2026-09-10T20:35:07Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787705669.083769,
+  "_cached_at": 1789073581.382935,
   "icao": "KMBG",
   "data": {
     "icao": "KMBG",
@@ -13,8 +13,20 @@
     "lon": -100.408,
     "elevation_ft": 1716,
     "tower": true,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 121.425,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "ASOS",
@@ -84,8 +96,10 @@
       "Jet-A",
       "Mogas"
     ],
-    "last_updated": "2026-08-25",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T00:54:29Z"
+    "raw_ident": "KMBG",
+    "airport_ref": "20474",
+    "fetched_at": "2026-09-10T20:53:01Z"
   }
 }

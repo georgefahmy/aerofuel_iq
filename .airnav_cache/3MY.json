@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788218357.529244,
+  "_cached_at": 1789073603.532279,
   "icao": "3MY",
   "data": {
     "icao": "3MY",
@@ -58,8 +58,8 @@
         "name": "Mount Hawley Auxiliary Airport",
         "brand": "Phillips 66",
         "phone": "N/A",
-        "notes": "Phillips 66 \u2022 Quote: 06-Aug",
-        "quote_date": "06-Aug",
+        "notes": "Phillips 66 \u2022 Quote: 02-Sep",
+        "quote_date": "02-Sep",
         "fuels": {
           "100LL_SS": {
             "price": 6.3,
@@ -82,10 +82,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-31",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "K3MY",
     "airport_ref": "18722",
-    "fetched_at": "2026-08-31T23:19:17Z"
+    "fetched_at": "2026-09-10T20:53:23Z"
   }
 }

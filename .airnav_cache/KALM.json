@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793656.3556962,
+  "_cached_at": 1789072486.238119,
   "icao": "KALM",
   "data": {
     "icao": "KALM",
@@ -68,8 +68,8 @@
         "name": "Exile Aviation",
         "brand": "AVFUEL",
         "phone": "N/A",
-        "notes": "AVFUEL \u2022 Quote: 13-Aug",
-        "quote_date": "13-Aug",
+        "notes": "AVFUEL \u2022 Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 7.38,
@@ -92,10 +92,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KALM",
     "airport_ref": "3373",
-    "fetched_at": "2026-08-27T01:20:56Z"
+    "fetched_at": "2026-09-10T20:34:45Z"
   }
 }

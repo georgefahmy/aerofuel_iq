@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787788247.552415,
+  "_cached_at": 1789072486.2374249,
   "icao": "KONM",
   "data": {
     "icao": "KONM",
@@ -13,8 +13,20 @@
     "lon": -106.903,
     "elevation_ft": 4875,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "CNTR",
@@ -53,11 +65,11 @@
         "name": "Socorro Municipal Airport",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 22-Jun",
-        "quote_date": "22-Jun",
+        "notes": "Quote: 09-Sep",
+        "quote_date": "09-Sep",
         "fuels": {
           "100LL_SS": {
-            "price": 6.1,
+            "price": 7.35,
             "type": "100LL",
             "service": "Self-Serve",
             "label": "100LL Avgas (Self-Serve)"
@@ -65,13 +77,15 @@
         }
       }
     ],
-    "best_price": 6.1,
+    "best_price": 7.35,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:50:47Z"
+    "raw_ident": "KONM",
+    "airport_ref": "20750",
+    "fetched_at": "2026-09-10T20:34:45Z"
   }
 }

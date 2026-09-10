@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788218357.5295491,
+  "_cached_at": 1789073603.5315578,
   "icao": "KAAA",
   "data": {
     "icao": "KAAA",
@@ -82,10 +82,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-31",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KAAA",
     "airport_ref": "19223",
-    "fetched_at": "2026-08-31T23:19:17Z"
+    "fetched_at": "2026-09-10T20:53:23Z"
   }
 }

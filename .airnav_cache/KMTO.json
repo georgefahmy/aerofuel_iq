@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788202484.328505,
+  "_cached_at": 1789073589.8247402,
   "icao": "KMTO",
   "data": {
     "icao": "KMTO",
@@ -77,8 +77,8 @@
         "name": "Coles County Aviation",
         "brand": "Titan",
         "phone": "N/A",
-        "notes": "Titan \u2022 Quote: 24-Aug",
-        "quote_date": "24-Aug",
+        "notes": "Titan \u2022 Quote: 08-Sep",
+        "quote_date": "08-Sep",
         "fuels": {
           "100LL_FS": {
             "price": 7.24,
@@ -101,10 +101,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-31",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KMTO",
     "airport_ref": "20566",
-    "fetched_at": "2026-08-31T18:54:44Z"
+    "fetched_at": "2026-09-10T20:53:09Z"
   }
 }

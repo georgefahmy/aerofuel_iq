@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787608578.9218528,
+  "_cached_at": 1789072488.4036438,
   "icao": "KORS",
   "data": {
     "icao": "KORS",
@@ -13,8 +13,20 @@
     "lon": -122.91,
     "elevation_ft": 31,
     "tower": true,
+    "tower_freq": null,
     "ctaf_freq": 128.25,
-    "unicom_freq": 122.8,
+    "unicom_freq": 128.25,
+    "weather_freq": 135.425,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS",
+    "approach_freq": 118.2,
+    "approach_desc": "WHIDBEY  APP/DEP",
+    "departure_freq": 118.2,
+    "departure_desc": "WHIDBEY  APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "AWOS",
@@ -63,8 +75,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T21:56:18Z"
+    "raw_ident": "KORS",
+    "airport_ref": "23952",
+    "fetched_at": "2026-09-10T20:34:48Z"
   }
 }

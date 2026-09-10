@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787787565.684535,
+  "_cached_at": 1789073639.9599092,
   "icao": "KMLJ",
   "data": {
     "icao": "KMLJ",
@@ -13,8 +13,20 @@
     "lon": -83.2407,
     "elevation_ft": 385,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 120.925,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 119.6,
+    "approach_desc": "ATLANTA APP/DEP",
+    "departure_freq": 119.6,
+    "departure_desc": "ATLANTA APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -46,8 +58,8 @@
         "name": "Sinclair Aviation",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 20-Aug",
-        "quote_date": "20-Aug",
+        "notes": "Quote: 10-Sep",
+        "quote_date": "10-Sep",
         "fuels": {
           "100LL_SS": {
             "price": 7.25,
@@ -62,7 +74,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 6.5,
+            "price": 6.7,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -76,8 +88,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:39:25Z"
+    "raw_ident": "KMLJ",
+    "airport_ref": "20525",
+    "fetched_at": "2026-09-10T20:53:59Z"
   }
 }

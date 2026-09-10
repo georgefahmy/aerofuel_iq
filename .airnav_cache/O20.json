@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787590095.0828311,
+  "_cached_at": 1789073082.077995,
   "icao": "O20",
   "data": {
     "icao": "O20",
@@ -13,8 +13,20 @@
     "lon": -121.359,
     "elevation_ft": 15,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "UNIC",
@@ -36,8 +48,8 @@
         "name": "Kingdon Airpark",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 13-Aug",
-        "quote_date": "13-Aug",
+        "notes": "Quote: 09-Sep",
+        "quote_date": "09-Sep",
         "fuels": {
           "100LL_SS": {
             "price": 6.99,
@@ -53,8 +65,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T16:48:15Z"
+    "raw_ident": "KO20",
+    "airport_ref": "20678",
+    "fetched_at": "2026-09-10T20:44:42Z"
   }
 }

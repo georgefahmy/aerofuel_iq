@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787606196.707145,
+  "_cached_at": 1789073064.3644302,
   "icao": "O37",
   "data": {
     "icao": "O37",
@@ -13,8 +13,20 @@
     "lon": -122.147,
     "elevation_ft": 215,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 122.7,
     "unicom_freq": 122.7,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "CNTR",
@@ -46,8 +58,8 @@
         "name": "Haigh Field Airport",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 12-Aug",
-        "quote_date": "12-Aug",
+        "notes": "Quote: 02-Sep",
+        "quote_date": "02-Sep",
         "fuels": {
           "100LL_SS": {
             "price": 7.09,
@@ -63,8 +75,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T21:16:36Z"
+    "raw_ident": "KO37",
+    "airport_ref": "20686",
+    "fetched_at": "2026-09-10T20:44:24Z"
   }
 }

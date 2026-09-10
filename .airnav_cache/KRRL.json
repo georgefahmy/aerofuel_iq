@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793896.914552,
+  "_cached_at": 1789073574.787125,
   "icao": "KRRL",
   "data": {
     "icao": "KRRL",
@@ -65,8 +65,8 @@
         "name": "Merrill Municipal Airport",
         "brand": "Phillips 66",
         "phone": "N/A",
-        "notes": "Phillips 66 \u2022 Quote: 20-Aug",
-        "quote_date": "20-Aug",
+        "notes": "Phillips 66 \u2022 Quote: 04-Sep",
+        "quote_date": "04-Sep",
         "fuels": {
           "100LL_SS": {
             "price": 5.99,
@@ -81,7 +81,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 4.25,
+            "price": 5.25,
             "type": "Jet-A",
             "service": "Self-Serve",
             "label": "Jet-A Turbine Fuel (Self-Serve)"
@@ -95,10 +95,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KRRL",
     "airport_ref": "20959",
-    "fetched_at": "2026-08-27T01:24:56Z"
+    "fetched_at": "2026-09-10T20:52:54Z"
   }
 }

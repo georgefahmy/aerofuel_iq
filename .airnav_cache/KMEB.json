@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793563.87376,
+  "_cached_at": 1789073621.589948,
   "icao": "KMEB",
   "data": {
     "icao": "KMEB",
@@ -65,8 +65,8 @@
         "name": "Laurinburg-Maxton Airport",
         "brand": "Titan",
         "phone": "N/A",
-        "notes": "Titan \u2022 Quote: 17-Aug",
-        "quote_date": "17-Aug",
+        "notes": "Titan \u2022 Quote: 03-Sep",
+        "quote_date": "03-Sep",
         "fuels": {
           "100LL_SS": {
             "price": 6.3,
@@ -95,10 +95,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KMEB",
     "airport_ref": "20491",
-    "fetched_at": "2026-08-27T01:19:23Z"
+    "fetched_at": "2026-09-10T20:53:41Z"
   }
 }

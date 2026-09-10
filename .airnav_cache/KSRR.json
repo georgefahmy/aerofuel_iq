@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787543345.141161,
+  "_cached_at": 1789072486.238511,
   "icao": "KSRR",
   "data": {
     "icao": "KSRR",
@@ -13,8 +13,20 @@
     "lon": -105.535,
     "elevation_ft": 6814,
     "tower": true,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 126.475,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "AWOS",
@@ -58,8 +70,8 @@
         "name": "Sierra Blanca Regional Airport",
         "brand": "AVFUEL",
         "phone": "N/A",
-        "notes": "AVFUEL \u2022 Quote: 06-Aug",
-        "quote_date": "06-Aug",
+        "notes": "AVFUEL \u2022 Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 7.13,
@@ -68,7 +80,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 7.0,
+            "price": 7.15,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -82,8 +94,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T03:49:05Z"
+    "raw_ident": "KSRR",
+    "airport_ref": "3900",
+    "fetched_at": "2026-09-10T20:34:45Z"
   }
 }

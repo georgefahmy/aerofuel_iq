@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793656.3547451,
+  "_cached_at": 1789072486.237773,
   "icao": "KLRU",
   "data": {
     "icao": "KLRU",
@@ -72,8 +72,8 @@
         "name": "Southwest Aviation, Inc",
         "brand": "Phillips 66",
         "phone": "N/A",
-        "notes": "Phillips 66 \u2022 Quote: 13-Aug",
-        "quote_date": "13-Aug",
+        "notes": "Phillips 66 \u2022 Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_FS": {
             "price": 6.99,
@@ -108,17 +108,17 @@
         "name": "Francis Aviation",
         "brand": "AVFUEL",
         "phone": "N/A",
-        "notes": "AVFUEL \u2022 Quote: 25-Aug",
-        "quote_date": "25-Aug",
+        "notes": "AVFUEL \u2022 Quote: 07-Sep",
+        "quote_date": "07-Sep",
         "fuels": {
           "100LL_FS": {
-            "price": 7.36,
+            "price": 7.41,
             "type": "100LL",
             "service": "Full-Serve",
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 9.24,
+            "price": 9.37,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -132,10 +132,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KLRU",
     "airport_ref": "3653",
-    "fetched_at": "2026-08-27T01:20:56Z"
+    "fetched_at": "2026-09-10T20:34:45Z"
   }
 }

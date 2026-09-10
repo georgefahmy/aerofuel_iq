@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788201581.500439,
+  "_cached_at": 1789072507.165396,
   "icao": "KMRY",
   "data": {
     "icao": "KMRY",
@@ -85,8 +85,8 @@
         "name": "Del Monte Aviation",
         "brand": "AVFUEL",
         "phone": "N/A",
-        "notes": "AVFUEL \u2022 Quote: 28-Aug",
-        "quote_date": "28-Aug",
+        "notes": "AVFUEL \u2022 Quote: 08-Sep",
+        "quote_date": "08-Sep",
         "fuels": {
           "100LL_FS": {
             "price": 7.5,
@@ -112,8 +112,8 @@
         "name": "Monterey Jet Center, LLC",
         "brand": "AVFUEL",
         "phone": "N/A",
-        "notes": "AVFUEL \u2022 Quote: 24-Aug",
-        "quote_date": "24-Aug",
+        "notes": "AVFUEL \u2022 Quote: 02-Sep",
+        "quote_date": "02-Sep",
         "fuels": {
           "100LL_SS": {
             "price": 6.99,
@@ -156,10 +156,10 @@
       "Jet-A",
       "SAF"
     ],
-    "last_updated": "2026-08-31",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KMRY",
     "airport_ref": "3705",
-    "fetched_at": "2026-08-31T18:39:40Z"
+    "fetched_at": "2026-09-10T20:35:07Z"
   }
 }

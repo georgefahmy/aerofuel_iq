@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788201581.4992719,
+  "_cached_at": 1789072507.164046,
   "icao": "KWVI",
   "data": {
     "icao": "KWVI",
@@ -102,10 +102,10 @@
       "100UL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-31",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KWVI",
     "airport_ref": "21384",
-    "fetched_at": "2026-08-31T18:39:40Z"
+    "fetched_at": "2026-09-10T20:35:07Z"
   }
 }

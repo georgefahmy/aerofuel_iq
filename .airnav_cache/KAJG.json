@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788202484.330356,
+  "_cached_at": 1789073595.844744,
   "icao": "KAJG",
   "data": {
     "icao": "KAJG",
@@ -65,11 +65,11 @@
         "name": "City of Mt. Carmel",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 07-Aug",
-        "quote_date": "07-Aug",
+        "notes": "Quote: 04-Sep",
+        "quote_date": "04-Sep",
         "fuels": {
           "100LL_SS": {
-            "price": 5.46,
+            "price": 5.49,
             "type": "100LL",
             "service": "Self-Serve",
             "label": "100LL Avgas (Self-Serve)"
@@ -83,16 +83,16 @@
         }
       }
     ],
-    "best_price": 5.46,
+    "best_price": 5.49,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-31",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KAJG",
     "airport_ref": "19267",
-    "fetched_at": "2026-08-31T18:54:44Z"
+    "fetched_at": "2026-09-10T20:53:15Z"
   }
 }

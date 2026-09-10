@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788218304.549742,
+  "_cached_at": 1789073621.5912058,
   "icao": "KAFP",
   "data": {
     "icao": "KAFP",
@@ -58,8 +58,8 @@
         "name": "Anson County Airport",
         "brand": "Phillips 66",
         "phone": "N/A",
-        "notes": "Phillips 66 \u2022 Quote: 13-Aug",
-        "quote_date": "13-Aug",
+        "notes": "Phillips 66 \u2022 Quote: 03-Sep",
+        "quote_date": "03-Sep",
         "fuels": {
           "100LL_SS": {
             "price": 5.99,
@@ -82,10 +82,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-31",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KAFP",
     "airport_ref": "19250",
-    "fetched_at": "2026-08-31T23:18:24Z"
+    "fetched_at": "2026-09-10T20:53:41Z"
   }
 }

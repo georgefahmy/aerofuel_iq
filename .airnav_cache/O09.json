@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787608486.201202,
+  "_cached_at": 1789073064.365206,
   "icao": "O09",
   "data": {
     "icao": "O09",
@@ -13,8 +13,20 @@
     "lon": -123.266,
     "elevation_ft": 1434,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "UNIC",
@@ -36,11 +48,11 @@
         "name": "Mendocino County",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 07-Aug",
-        "quote_date": "07-Aug",
+        "notes": "Quote: 31-Aug",
+        "quote_date": "31-Aug",
         "fuels": {
           "100LL_SS": {
-            "price": 5.95,
+            "price": 6.85,
             "type": "100LL",
             "service": "Self-Serve",
             "label": "100LL Avgas (Self-Serve)"
@@ -48,13 +60,15 @@
         }
       }
     ],
-    "best_price": 5.95,
+    "best_price": 6.85,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T21:54:46Z"
+    "raw_ident": "KO09",
+    "airport_ref": "20674",
+    "fetched_at": "2026-09-10T20:44:24Z"
   }
 }

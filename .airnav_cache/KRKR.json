@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787786373.04026,
+  "_cached_at": 1789073126.1893702,
   "icao": "KRKR",
   "data": {
     "icao": "KRKR",
@@ -13,8 +13,20 @@
     "lon": -94.6213,
     "elevation_ft": 451,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 120.625,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 120.9,
+    "approach_desc": "RAZORBACK APP/DEP",
+    "departure_freq": 120.9,
+    "departure_desc": "RAZORBACK APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -51,11 +63,11 @@
         "name": "Poteau Aviation",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 14-Aug",
-        "quote_date": "14-Aug",
+        "notes": "Quote: 03-Sep",
+        "quote_date": "03-Sep",
         "fuels": {
           "100LL_SS": {
-            "price": 5.1,
+            "price": 5.25,
             "type": "100LL",
             "service": "Self-Serve",
             "label": "100LL Avgas (Self-Serve)"
@@ -69,14 +81,16 @@
         }
       }
     ],
-    "best_price": 5.1,
+    "best_price": 5.25,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:19:33Z"
+    "raw_ident": "KRKR",
+    "airport_ref": "20937",
+    "fetched_at": "2026-09-10T20:45:26Z"
   }
 }

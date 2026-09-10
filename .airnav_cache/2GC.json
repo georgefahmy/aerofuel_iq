@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793563.8734772,
+  "_cached_at": 1789073621.590733,
   "icao": "2GC",
   "data": {
     "icao": "2GC",
@@ -65,10 +65,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "K2GC",
     "airport_ref": "18587",
-    "fetched_at": "2026-08-27T01:19:23Z"
+    "fetched_at": "2026-09-10T20:53:41Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788201581.500749,
+  "_cached_at": 1789072507.165749,
   "icao": "KLSN",
   "data": {
     "icao": "KLSN",
@@ -63,8 +63,8 @@
         "name": "City of Los Banos (FBO)",
         "brand": "World Fuel Services",
         "phone": "N/A",
-        "notes": "World Fuel Services \u2022 Quote: 19-Aug",
-        "quote_date": "19-Aug",
+        "notes": "World Fuel Services \u2022 Quote: 10-Sep",
+        "quote_date": "10-Sep",
         "fuels": {
           "100LL_SS": {
             "price": 7.32,
@@ -87,10 +87,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-31",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KLSN",
     "airport_ref": "20377",
-    "fetched_at": "2026-08-31T18:39:40Z"
+    "fetched_at": "2026-09-10T20:35:07Z"
   }
 }

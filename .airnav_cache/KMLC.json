@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787794409.102892,
+  "_cached_at": 1789073126.1902888,
   "icao": "KMLC",
   "data": {
     "icao": "KMLC",
@@ -63,8 +63,8 @@
         "name": "McAlester Regional Airport",
         "brand": "Phillips 66",
         "phone": "N/A",
-        "notes": "Phillips 66 \u2022 Quote: 18-Aug",
-        "quote_date": "18-Aug",
+        "notes": "Phillips 66 \u2022 Quote: 09-Sep",
+        "quote_date": "09-Sep",
         "fuels": {
           "100LL_FS": {
             "price": 6.05,
@@ -73,7 +73,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 6.2,
+            "price": 6.8,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -87,10 +87,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KMLC",
     "airport_ref": "3694",
-    "fetched_at": "2026-08-27T01:33:29Z"
+    "fetched_at": "2026-09-10T20:45:26Z"
   }
 }

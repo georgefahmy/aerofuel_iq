@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787527581.0806808,
+  "_cached_at": 1789072488.4021,
   "icao": "KCLM",
   "data": {
     "icao": "KCLM",
@@ -13,8 +13,20 @@
     "lon": -123.5,
     "elevation_ft": 291,
     "tower": true,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 123.0,
     "unicom_freq": 123.0,
+    "weather_freq": 135.175,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": 118.2,
+    "approach_desc": "WHIDBEY APP/DEP",
+    "departure_freq": 118.2,
+    "departure_desc": "WHIDBEY APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": 124.15,
+    "clearance_desc": "CLNC DEL",
     "frequencies": [
       {
         "type": "A/D",
@@ -93,8 +105,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:26:21Z"
+    "raw_ident": "KCLM",
+    "airport_ref": "3456",
+    "fetched_at": "2026-09-10T20:34:48Z"
   }
 }

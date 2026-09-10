@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793563.873178,
+  "_cached_at": 1789073621.592007,
   "icao": "KLBT",
   "data": {
     "icao": "KLBT",
@@ -65,8 +65,8 @@
         "name": "Lumberton Regional Airport",
         "brand": "Phillips 66",
         "phone": "N/A",
-        "notes": "Phillips 66 \u2022 Quote: 13-Aug",
-        "quote_date": "13-Aug",
+        "notes": "Phillips 66 \u2022 Quote: 27-Aug",
+        "quote_date": "27-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 6.41,
@@ -102,10 +102,10 @@
       "Jet-A",
       "Mogas"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KLBT",
     "airport_ref": "20322",
-    "fetched_at": "2026-08-27T01:19:23Z"
+    "fetched_at": "2026-09-10T20:53:41Z"
   }
 }

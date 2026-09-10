@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788202484.327957,
+  "_cached_at": 1789073589.824297,
   "icao": "2H0",
   "data": {
     "icao": "2H0",
@@ -67,8 +67,8 @@
         "name": "Shelby County",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 07-Aug",
-        "quote_date": "07-Aug",
+        "notes": "Quote: 02-Sep",
+        "quote_date": "02-Sep",
         "fuels": {
           "100LL_SS": {
             "price": 6.55,
@@ -91,10 +91,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-31",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "K2H0",
     "airport_ref": "18588",
-    "fetched_at": "2026-08-31T18:54:44Z"
+    "fetched_at": "2026-09-10T20:53:09Z"
   }
 }

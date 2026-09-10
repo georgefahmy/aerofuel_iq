@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793909.270077,
+  "_cached_at": 1789073574.786433,
   "icao": "KARV",
   "data": {
     "icao": "KARV",
@@ -70,8 +70,8 @@
         "name": "Lakeland Aviation",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 13-Aug",
-        "quote_date": "13-Aug",
+        "notes": "Quote: 02-Sep",
+        "quote_date": "02-Sep",
         "fuels": {
           "100LL_FS": {
             "price": 5.99,
@@ -94,10 +94,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KARV",
     "airport_ref": "19306",
-    "fetched_at": "2026-08-27T01:25:09Z"
+    "fetched_at": "2026-09-10T20:52:54Z"
   }
 }

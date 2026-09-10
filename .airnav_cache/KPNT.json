@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788202477.896539,
+  "_cached_at": 1789073603.53179,
   "icao": "KPNT",
   "data": {
     "icao": "KPNT",
@@ -58,8 +58,8 @@
         "name": "Pontiac Flying Service",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 13-Aug",
-        "quote_date": "13-Aug",
+        "notes": "independent \u2022 Quote: 03-Sep",
+        "quote_date": "03-Sep",
         "fuels": {
           "100LL_FS": {
             "price": 7.02,
@@ -82,10 +82,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-31",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KPNT",
     "airport_ref": "20853",
-    "fetched_at": "2026-08-31T18:54:37Z"
+    "fetched_at": "2026-09-10T20:53:23Z"
   }
 }

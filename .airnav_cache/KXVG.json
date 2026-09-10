@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793721.553366,
+  "_cached_at": 1789073567.6448262,
   "icao": "KXVG",
   "data": {
     "icao": "KXVG",
@@ -15,7 +15,7 @@
     "tower": false,
     "tower_freq": null,
     "ctaf_freq": 122.9,
-    "unicom_freq": 122.8,
+    "unicom_freq": 122.9,
     "weather_freq": 39.2,
     "weather_type": "AWOS",
     "weather_desc": "AWOS 3",
@@ -58,8 +58,8 @@
         "name": "City of Longville",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 04-Aug",
-        "quote_date": "04-Aug",
+        "notes": "independent \u2022 Quote: 26-Aug",
+        "quote_date": "26-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 5.4,
@@ -75,10 +75,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-25",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KXVG",
     "airport_ref": "21412",
-    "fetched_at": "2026-08-26T00:52:43Z"
+    "fetched_at": "2026-09-10T20:52:47Z"
   }
 }

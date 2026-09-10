@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793563.873584,
+  "_cached_at": 1789073621.590423,
   "icao": "KFAY",
   "data": {
     "icao": "KFAY",
@@ -80,8 +80,8 @@
         "name": "Signature Aviation",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 26-Aug",
-        "quote_date": "26-Aug",
+        "notes": "independent \u2022 Quote: 09-Sep",
+        "quote_date": "09-Sep",
         "fuels": {
           "100LL_FS": {
             "price": 8.15,
@@ -90,7 +90,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 8.38,
+            "price": 8.63,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -104,10 +104,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KFAY",
     "airport_ref": "3525",
-    "fetched_at": "2026-08-27T01:19:23Z"
+    "fetched_at": "2026-09-10T20:53:41Z"
   }
 }

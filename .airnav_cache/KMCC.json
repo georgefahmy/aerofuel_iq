@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787606188.294327,
+  "_cached_at": 1789073082.071871,
   "icao": "KMCC",
   "data": {
     "icao": "KMCC",
@@ -13,8 +13,20 @@
     "lon": -121.401,
     "elevation_ft": 77,
     "tower": true,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 122.975,
     "unicom_freq": 122.975,
+    "weather_freq": 109.2,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 127.4,
+    "approach_desc": "NORCAL APP/DEP",
+    "departure_freq": 127.4,
+    "departure_desc": "NORCAL APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -60,39 +72,48 @@
       {
         "name": "McClellan Jet Services",
         "brand": "Titan",
-        "phone": "N/A",
-        "notes": "Titan \u2022 Guaranteed Price \u2022 Airboss",
-        "quote_date": null,
+        "phone": "916-641-8970",
+        "notes": "Titan \u2022 Guaranteed Price \u2022 Quote: 09-Sep-2026 \u2022 UNICOM: 122.95",
+        "quote_date": "09-Sep-2026",
         "fuels": {
-          "100LL_SS": {
-            "price": 6.47,
-            "type": "100LL",
-            "service": "Self-Serve",
-            "label": "100LL Avgas (Self-Serve)"
-          },
           "100LL_FS": {
-            "price": 7.47,
+            "price": 7.63,
             "type": "100LL",
             "service": "Full-Serve",
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 7.91,
+            "price": 7.4,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
+          },
+          "100LL_SS": {
+            "price": 6.78,
+            "type": "100LL",
+            "service": "Self-Serve",
+            "label": "100LL Avgas (Self-Serve)"
+          },
+          "SAF": {
+            "price": 1.0,
+            "type": "SAF",
+            "service": "Full-Serve",
+            "label": "SAF Sustainable Aviation Fuel (Full-Serve)"
           }
         }
       }
     ],
-    "best_price": 6.47,
+    "best_price": 6.78,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL",
-      "Jet-A"
+      "Jet-A",
+      "SAF"
     ],
-    "last_updated": "2026-08-24",
-    "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T21:16:28Z"
+    "last_updated": "2026-09-10",
+    "source": "AirNav Live Feed",
+    "raw_ident": "KMCC",
+    "airport_ref": "3666",
+    "fetched_at": "2026-09-10T20:44:40Z"
   }
 }

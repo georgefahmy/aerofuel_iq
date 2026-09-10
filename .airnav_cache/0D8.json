@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787705669.0845912,
+  "_cached_at": 1789073581.384056,
   "icao": "0D8",
   "data": {
     "icao": "0D8",
@@ -13,8 +13,20 @@
     "lon": -99.9528,
     "elevation_ft": 2062,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "CNTR",
@@ -58,7 +70,7 @@
             "label": "100LL Avgas (Self-Serve)"
           },
           "JET_A": {
-            "price": 7.09,
+            "price": 7.39,
             "type": "Jet-A",
             "service": "Self-Serve",
             "label": "Jet-A Turbine Fuel (Self-Serve)"
@@ -93,8 +105,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-25",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T00:54:29Z"
+    "raw_ident": "K0D8",
+    "airport_ref": "18354",
+    "fetched_at": "2026-09-10T20:53:01Z"
   }
 }

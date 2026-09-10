@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787864711.401303,
+  "_cached_at": 1789072488.4027069,
   "icao": "0S9",
   "data": {
     "icao": "0S9",
@@ -53,8 +53,8 @@
         "name": "Jefferson County International Airport",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 19-Aug",
-        "quote_date": "19-Aug",
+        "notes": "Quote: 09-Sep",
+        "quote_date": "09-Sep",
         "fuels": {
           "100LL_SS": {
             "price": 6.99,
@@ -70,10 +70,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-27",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "K0S9",
     "airport_ref": "18393",
-    "fetched_at": "2026-08-27T21:05:11Z"
+    "fetched_at": "2026-09-10T20:34:48Z"
   }
 }

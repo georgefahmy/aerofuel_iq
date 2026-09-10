@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788202477.896767,
+  "_cached_at": 1789073607.586572,
   "icao": "50I",
   "data": {
     "icao": "50I",
@@ -51,13 +51,13 @@
     "fbos": [
       {
         "name": "Kentland Municipal Airport",
-        "brand": "independent",
-        "phone": "N/A",
-        "notes": "independent \u2022 Quote: 11-Aug",
-        "quote_date": "11-Aug",
+        "brand": "Titan",
+        "phone": "219-863-7620",
+        "notes": "Titan \u2022 Quote: 08-Sep-2026",
+        "quote_date": "08-Sep-2026",
         "fuels": {
           "100LL_SS": {
-            "price": 5.79,
+            "price": 6.05,
             "type": "100LL",
             "service": "Self-Serve",
             "label": "100LL Avgas (Self-Serve)"
@@ -65,15 +65,15 @@
         }
       }
     ],
-    "best_price": 5.79,
+    "best_price": 6.05,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-31",
-    "source": "AirNav Local Fuel",
+    "last_updated": "2026-09-10",
+    "source": "AirNav Live Feed",
     "raw_ident": "K50I",
     "airport_ref": "18866",
-    "fetched_at": "2026-08-31T18:54:37Z"
+    "fetched_at": "2026-09-10T20:53:26Z"
   }
 }

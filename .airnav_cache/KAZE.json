@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793815.278816,
+  "_cached_at": 1789073639.9605381,
   "icao": "KAZE",
   "data": {
     "icao": "KAZE",
@@ -53,8 +53,8 @@
         "name": "City of Hazlehurst (FBO)",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 05-Aug",
-        "quote_date": "05-Aug",
+        "notes": "Quote: 09-Sep",
+        "quote_date": "09-Sep",
         "fuels": {
           "100LL_SS": {
             "price": 6.2,
@@ -77,10 +77,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KAZE",
     "airport_ref": "19344",
-    "fetched_at": "2026-08-27T01:23:35Z"
+    "fetched_at": "2026-09-10T20:53:59Z"
   }
 }

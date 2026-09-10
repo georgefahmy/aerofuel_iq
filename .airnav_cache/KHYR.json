@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787788108.153595,
+  "_cached_at": 1789073574.787576,
   "icao": "KHYR",
   "data": {
     "icao": "KHYR",
@@ -13,8 +13,20 @@
     "lon": -91.4443,
     "elevation_ft": 1216,
     "tower": true,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 113.4,
+    "weather_type": "AWOS",
+    "weather_desc": "ASOS",
+    "approach_freq": 126.45,
+    "approach_desc": "MINNEAPOLIS CNTR",
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -68,7 +80,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 7.55,
+            "price": 7.9,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -82,8 +94,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:48:28Z"
+    "raw_ident": "KHYR",
+    "airport_ref": "20108",
+    "fetched_at": "2026-09-10T20:52:54Z"
   }
 }

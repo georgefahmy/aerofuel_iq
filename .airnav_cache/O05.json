@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788542181.626074,
+  "_cached_at": 1789073064.3650281,
   "icao": "O05",
   "data": {
     "icao": "O05",
@@ -55,8 +55,8 @@
         "name": "Mt. Lassen Aviation",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 31-Aug",
-        "quote_date": "31-Aug",
+        "notes": "Quote: 09-Sep",
+        "quote_date": "09-Sep",
         "fuels": {
           "100LL_SS": {
             "price": 6.55,
@@ -79,10 +79,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-09-04",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KO05",
     "airport_ref": "20672",
-    "fetched_at": "2026-09-04T17:16:21Z"
+    "fetched_at": "2026-09-10T20:44:24Z"
   }
 }

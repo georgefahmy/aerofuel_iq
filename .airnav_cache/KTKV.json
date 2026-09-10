@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793909.270627,
+  "_cached_at": 1789073574.786258,
   "icao": "KTKV",
   "data": {
     "icao": "KTKV",
@@ -58,8 +58,8 @@
         "name": "Tomahawk Regional Airport",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 31-Jul",
-        "quote_date": "31-Jul",
+        "notes": "Quote: 28-Aug",
+        "quote_date": "28-Aug",
         "fuels": {
           "100LL_SS": {
             "price": 5.95,
@@ -75,10 +75,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KTKV",
     "airport_ref": "21200",
-    "fetched_at": "2026-08-27T01:25:09Z"
+    "fetched_at": "2026-09-10T20:52:54Z"
   }
 }

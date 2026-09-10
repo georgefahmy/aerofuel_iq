@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793656.3545651,
+  "_cached_at": 1789072486.237629,
   "icao": "KSVC",
   "data": {
     "icao": "KSVC",
@@ -84,8 +84,8 @@
         "name": "Grant County",
         "brand": "Phillips 66",
         "phone": "N/A",
-        "notes": "Phillips 66 \u2022 Quote: 25-Aug",
-        "quote_date": "25-Aug",
+        "notes": "Phillips 66 \u2022 Quote: 04-Sep",
+        "quote_date": "04-Sep",
         "fuels": {
           "100LL_SS": {
             "price": 6.78,
@@ -108,10 +108,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KSVC",
     "airport_ref": "21121",
-    "fetched_at": "2026-08-27T01:20:56Z"
+    "fetched_at": "2026-09-10T20:34:45Z"
   }
 }

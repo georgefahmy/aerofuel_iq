@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788218531.720133,
+  "_cached_at": 1789073117.453232,
   "icao": "KHLC",
   "data": {
     "icao": "KHLC",
@@ -58,8 +58,8 @@
         "name": "City of Hill City",
         "brand": "Phillips 66",
         "phone": "N/A",
-        "notes": "Phillips 66 \u2022 Quote: 27-Aug",
-        "quote_date": "27-Aug",
+        "notes": "Phillips 66 \u2022 Quote: 08-Sep",
+        "quote_date": "08-Sep",
         "fuels": {
           "100LL_SS": {
             "price": 6.25,
@@ -82,10 +82,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-31",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KHLC",
     "airport_ref": "20060",
-    "fetched_at": "2026-08-31T23:22:11Z"
+    "fetched_at": "2026-09-10T20:45:17Z"
   }
 }

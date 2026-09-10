@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788218357.5277781,
+  "_cached_at": 1789073603.5319822,
   "icao": "C15",
   "data": {
     "icao": "C15",
@@ -77,10 +77,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-31",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KC15",
     "airport_ref": "19437",
-    "fetched_at": "2026-08-31T23:19:17Z"
+    "fetched_at": "2026-09-10T20:53:23Z"
   }
 }

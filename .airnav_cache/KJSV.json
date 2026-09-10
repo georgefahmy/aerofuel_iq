@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788202662.865579,
+  "_cached_at": 1789073126.192148,
   "icao": "KJSV",
   "data": {
     "icao": "KJSV",
@@ -58,8 +58,8 @@
         "name": "City of Sallisaw",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 14-Aug",
-        "quote_date": "14-Aug",
+        "notes": "Quote: 04-Sep",
+        "quote_date": "04-Sep",
         "fuels": {
           "100LL_SS": {
             "price": 5.99,
@@ -68,7 +68,7 @@
             "label": "100LL Avgas (Self-Serve)"
           },
           "JET_A": {
-            "price": 4.22,
+            "price": 5.05,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -82,10 +82,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-31",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KJSV",
     "airport_ref": "20222",
-    "fetched_at": "2026-08-31T18:57:42Z"
+    "fetched_at": "2026-09-10T20:45:26Z"
   }
 }

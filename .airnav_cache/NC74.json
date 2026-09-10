@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793835.844167,
+  "_cached_at": 1789073621.5837,
   "icao": "NC74",
   "data": {
     "icao": "NC74",
@@ -7,15 +7,15 @@
     "name": "Causey Airport",
     "city": "Liberty",
     "state": "NC",
-    "distance_nm": 25.0,
-    "bearing": "S",
+    "distance_nm": 42.0,
+    "bearing": "NNW",
     "fbos": [
       {
         "name": "Causey Aviation Service",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 06-Aug",
-        "quote_date": "06-Aug",
+        "notes": "Quote: 03-Sep",
+        "quote_date": "03-Sep",
         "fuels": {
           "100LL_FS": {
             "price": 6.95,
@@ -31,8 +31,8 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-26",
-    "fetched_at": "2026-08-27T01:23:55Z",
+    "last_updated": "2026-09-10",
+    "fetched_at": "2026-09-10T20:53:41Z",
     "source": "AirNav Local Fuel"
   }
 }

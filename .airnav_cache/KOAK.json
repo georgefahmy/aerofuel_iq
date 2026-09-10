@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787849359.58984,
+  "_cached_at": 1789073053.6393669,
   "icao": "KOAK",
   "data": {
     "icao": "KOAK",
@@ -119,7 +119,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 7.77,
+            "price": 7.78,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -130,8 +130,8 @@
         "name": "Signature Aviation",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 27-Aug",
-        "quote_date": "27-Aug",
+        "notes": "independent \u2022 Quote: 09-Sep",
+        "quote_date": "09-Sep",
         "fuels": {
           "100LL_FS": {
             "price": 8.45,
@@ -140,13 +140,13 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 8.3,
+            "price": 8.31,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
           },
           "SAF": {
-            "price": 10.13,
+            "price": 10.27,
             "type": "SAF",
             "service": "Full-Serve",
             "label": "SAF Sustainable Aviation Fuel (Full-Serve)"
@@ -161,10 +161,10 @@
       "Jet-A",
       "SAF"
     ],
-    "last_updated": "2026-08-27",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KOAK",
     "airport_ref": "3744",
-    "fetched_at": "2026-08-27T16:49:18Z"
+    "fetched_at": "2026-09-10T20:44:13Z"
   }
 }

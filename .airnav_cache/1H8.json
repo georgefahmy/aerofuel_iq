@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788202484.328799,
+  "_cached_at": 1789073589.824998,
   "icao": "1H8",
   "data": {
     "icao": "1H8",
@@ -77,10 +77,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-31",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "K1H8",
     "airport_ref": "18474",
-    "fetched_at": "2026-08-31T18:54:44Z"
+    "fetched_at": "2026-09-10T20:53:09Z"
   }
 }

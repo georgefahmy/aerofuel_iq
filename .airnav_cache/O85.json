@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787760805.285761,
+  "_cached_at": 1789073064.363402,
   "icao": "O85",
   "data": {
     "icao": "O85",
@@ -13,8 +13,20 @@
     "lon": -122.408,
     "elevation_ft": 719,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [],
     "runways": [
       {
@@ -28,10 +40,10 @@
     "fbos": [
       {
         "name": "Cardan Aircraft Services",
-        "brand": "Phillips 66",
-        "phone": "N/A",
-        "notes": "Phillips 66 \u2022 Quote: 24-Aug",
-        "quote_date": "24-Aug",
+        "brand": "Titan",
+        "phone": "530-319-3031",
+        "notes": "Titan \u2022 Quote: 02-Sep-2026",
+        "quote_date": "02-Sep-2026",
         "fuels": {
           "100LL_FS": {
             "price": 7.84,
@@ -54,8 +66,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
-    "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T16:13:25Z"
+    "last_updated": "2026-09-10",
+    "source": "AirNav Live Feed",
+    "raw_ident": "O85",
+    "airport_ref": "23500",
+    "fetched_at": "2026-09-10T20:44:23Z"
   }
 }

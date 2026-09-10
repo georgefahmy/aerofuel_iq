@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793909.26994,
+  "_cached_at": 1789073574.7869608,
   "icao": "KRHI",
   "data": {
     "icao": "KRHI",
@@ -100,10 +100,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KRHI",
     "airport_ref": "3846",
-    "fetched_at": "2026-08-27T01:25:09Z"
+    "fetched_at": "2026-09-10T20:52:54Z"
   }
 }

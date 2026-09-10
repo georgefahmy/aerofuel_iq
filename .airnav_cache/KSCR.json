@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793835.849107,
+  "_cached_at": 1789073621.590264,
   "icao": "KSCR",
   "data": {
     "icao": "KSCR",
@@ -53,11 +53,11 @@
         "name": "Cardinal Air",
         "brand": "Phillips 66",
         "phone": "N/A",
-        "notes": "Phillips 66 \u2022 Quote: 13-Aug",
-        "quote_date": "13-Aug",
+        "notes": "Phillips 66 \u2022 Quote: 03-Sep",
+        "quote_date": "03-Sep",
         "fuels": {
           "100LL_SS": {
-            "price": 6.69,
+            "price": 6.99,
             "type": "100LL",
             "service": "Self-Serve",
             "label": "100LL Avgas (Self-Serve)"
@@ -71,16 +71,16 @@
         }
       }
     ],
-    "best_price": 6.69,
+    "best_price": 6.99,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "K5W8",
     "airport_ref": "18938",
-    "fetched_at": "2026-08-27T01:23:55Z"
+    "fetched_at": "2026-09-10T20:53:41Z"
   }
 }

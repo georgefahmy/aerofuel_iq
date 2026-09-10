@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787760805.28638,
+  "_cached_at": 1789073064.363837,
   "icao": "KRDD",
   "data": {
     "icao": "KRDD",
@@ -13,8 +13,20 @@
     "lon": -122.293,
     "elevation_ft": 505,
     "tower": true,
+    "tower_freq": 119.8,
     "ctaf_freq": 119.8,
     "unicom_freq": 122.95,
+    "weather_freq": 124.1,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": 121.7,
+    "ground_desc": "GND",
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "ATIS",
@@ -83,7 +95,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 7.34,
+            "price": 7.45,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -104,7 +116,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 7.34,
+            "price": 7.39,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -118,8 +130,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T16:13:25Z"
+    "raw_ident": "KRDD",
+    "airport_ref": "3841",
+    "fetched_at": "2026-09-10T20:44:24Z"
   }
 }

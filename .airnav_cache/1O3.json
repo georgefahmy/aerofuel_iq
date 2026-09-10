@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787590095.082402,
+  "_cached_at": 1789073082.0764759,
   "icao": "1O3",
   "data": {
     "icao": "1O3",
@@ -13,8 +13,20 @@
     "lon": -121.268,
     "elevation_ft": 60,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.9,
-    "unicom_freq": 122.8,
+    "unicom_freq": 122.9,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 125.1,
+    "approach_desc": "NORCAL APP/DEP",
+    "departure_freq": 125.1,
+    "departure_desc": "NORCAL APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -48,8 +60,8 @@
         "name": "Lodi Airport",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 20-Jul",
-        "quote_date": "20-Jul",
+        "notes": "Quote: 08-Sep",
+        "quote_date": "08-Sep",
         "fuels": {
           "100LL_SS": {
             "price": 6.49,
@@ -72,8 +84,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T16:48:15Z"
+    "raw_ident": "K1O3",
+    "airport_ref": "18502",
+    "fetched_at": "2026-09-10T20:44:42Z"
   }
 }

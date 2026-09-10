@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787788108.15566,
+  "_cached_at": 1789073574.7860422,
   "icao": "KRCX",
   "data": {
     "icao": "KRCX",
@@ -13,8 +13,20 @@
     "lon": -91.0005,
     "elevation_ft": 1238,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 118.125,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": null,
+    "approach_desc": null,
+    "departure_freq": null,
+    "departure_desc": null,
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "AWOS",
@@ -65,8 +77,10 @@
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:48:28Z"
+    "raw_ident": "KRCX",
+    "airport_ref": "20919",
+    "fetched_at": "2026-09-10T20:52:54Z"
   }
 }

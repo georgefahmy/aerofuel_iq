@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787590116.727377,
+  "_cached_at": 1789073082.07757,
   "icao": "O88",
   "data": {
     "icao": "O88",
@@ -13,8 +13,20 @@
     "lon": -121.704,
     "elevation_ft": 20,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 122.725,
     "unicom_freq": 122.725,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 125.25,
+    "approach_desc": "NORCAL APP/DEP",
+    "departure_freq": 125.25,
+    "departure_desc": "NORCAL APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -53,11 +65,11 @@
         "name": "Rio Vista Municipal Airport",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 15-Aug",
-        "quote_date": "15-Aug",
+        "notes": "Quote: 08-Sep",
+        "quote_date": "08-Sep",
         "fuels": {
           "100LL_SS": {
-            "price": 6.57,
+            "price": 7.36,
             "type": "100LL",
             "service": "Self-Serve",
             "label": "100LL Avgas (Self-Serve)"
@@ -65,13 +77,15 @@
         }
       }
     ],
-    "best_price": 6.57,
+    "best_price": 7.36,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T16:48:36Z"
+    "raw_ident": "KO88",
+    "airport_ref": "20707",
+    "fetched_at": "2026-09-10T20:44:42Z"
   }
 }

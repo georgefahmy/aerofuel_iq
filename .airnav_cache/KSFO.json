@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787849359.589092,
+  "_cached_at": 1789073053.640186,
   "icao": "KSFO",
   "data": {
     "icao": "KSFO",
@@ -124,8 +124,8 @@
         "name": "Signature Aviation",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 27-Aug",
-        "quote_date": "27-Aug",
+        "notes": "independent \u2022 Quote: 09-Sep",
+        "quote_date": "09-Sep",
         "fuels": {
           "100LL_FS": {
             "price": 9.76,
@@ -134,13 +134,13 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 11.78,
+            "price": 12.13,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
           },
           "SAF": {
-            "price": 13.03,
+            "price": 13.38,
             "type": "SAF",
             "service": "Full-Serve",
             "label": "SAF Sustainable Aviation Fuel (Full-Serve)"
@@ -155,10 +155,10 @@
       "Jet-A",
       "SAF"
     ],
-    "last_updated": "2026-08-27",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KSFO",
     "airport_ref": "3878",
-    "fetched_at": "2026-08-27T16:49:18Z"
+    "fetched_at": "2026-09-10T20:44:13Z"
   }
 }

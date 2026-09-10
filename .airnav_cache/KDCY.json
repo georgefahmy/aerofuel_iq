@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787528585.231754,
+  "_cached_at": 1789073595.846344,
   "icao": "KDCY",
   "data": {
     "icao": "KDCY",
@@ -13,8 +13,20 @@
     "lon": -87.1297,
     "elevation_ft": 473,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": null,
+    "weather_type": null,
+    "weather_desc": null,
+    "approach_freq": 125.6,
+    "approach_desc": "EVANSVILLE APP/DEP",
+    "departure_freq": 125.6,
+    "departure_desc": "EVANSVILLE APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -46,11 +58,11 @@
         "name": "Daviess County Airport",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 18-Aug",
-        "quote_date": "18-Aug",
+        "notes": "Quote: 02-Sep",
+        "quote_date": "02-Sep",
         "fuels": {
           "100LL_SS": {
-            "price": 5.75,
+            "price": 6.05,
             "type": "100LL",
             "service": "Self-Serve",
             "label": "100LL Avgas (Self-Serve)"
@@ -64,14 +76,16 @@
         }
       }
     ],
-    "best_price": 5.75,
+    "best_price": 6.05,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:43:05Z"
+    "raw_ident": "KDCY",
+    "airport_ref": "19619",
+    "fetched_at": "2026-09-10T20:53:15Z"
   }
 }

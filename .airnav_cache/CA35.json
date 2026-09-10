@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787849358.759536,
+  "_cached_at": 1789073053.62713,
   "icao": "CA35",
   "data": {
     "icao": "CA35",
@@ -7,8 +7,8 @@
     "name": "San Rafael Airport",
     "city": "San Rafael",
     "state": "CA",
-    "distance_nm": 33.0,
-    "bearing": "NNW",
+    "distance_nm": 15.0,
+    "bearing": "SSW",
     "fbos": [
       {
         "name": "San Rafael Airport Management Office",
@@ -38,8 +38,8 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-27",
-    "fetched_at": "2026-08-27T16:49:18Z",
+    "last_updated": "2026-09-10",
+    "fetched_at": "2026-09-10T20:44:13Z",
     "source": "AirNav Local Fuel"
   }
 }

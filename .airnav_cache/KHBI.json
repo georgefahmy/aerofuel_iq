@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787793835.849331,
+  "_cached_at": 1789073621.5909288,
   "icao": "KHBI",
   "data": {
     "icao": "KHBI",
@@ -58,8 +58,8 @@
         "name": "Cardinal Air",
         "brand": "Phillips 66",
         "phone": "N/A",
-        "notes": "Phillips 66 \u2022 Quote: 13-Aug",
-        "quote_date": "13-Aug",
+        "notes": "Phillips 66 \u2022 Quote: 09-Sep",
+        "quote_date": "09-Sep",
         "fuels": {
           "100LL_SS": {
             "price": 6.99,
@@ -82,10 +82,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KHBI",
     "airport_ref": "20028",
-    "fetched_at": "2026-08-27T01:23:55Z"
+    "fetched_at": "2026-09-10T20:53:41Z"
   }
 }

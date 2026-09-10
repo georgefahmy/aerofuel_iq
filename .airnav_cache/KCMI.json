@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788202477.895683,
+  "_cached_at": 1789073603.533661,
   "icao": "KCMI",
   "data": {
     "icao": "KCMI",
@@ -97,17 +97,17 @@
         "name": "Flightstar",
         "brand": "AVFUEL",
         "phone": "N/A",
-        "notes": "AVFUEL \u2022 Quote: 25-Aug",
-        "quote_date": "25-Aug",
+        "notes": "AVFUEL \u2022 Quote: 08-Sep",
+        "quote_date": "08-Sep",
         "fuels": {
           "100LL_FS": {
-            "price": 7.28,
+            "price": 7.61,
             "type": "100LL",
             "service": "Full-Serve",
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 7.68,
+            "price": 7.92,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -115,16 +115,16 @@
         }
       }
     ],
-    "best_price": 7.28,
+    "best_price": 7.61,
     "primary_fuel": "100LL",
     "fuels_available": [
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-31",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KCMI",
     "airport_ref": "3459",
-    "fetched_at": "2026-08-31T18:54:37Z"
+    "fetched_at": "2026-09-10T20:53:23Z"
   }
 }

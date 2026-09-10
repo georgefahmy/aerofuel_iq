@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1788201581.500621,
+  "_cached_at": 1789072507.165578,
   "icao": "KPAO",
   "data": {
     "icao": "KPAO",
@@ -120,10 +120,10 @@
       "94UL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-31",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
     "raw_ident": "KPAO",
     "airport_ref": "20805",
-    "fetched_at": "2026-08-31T18:39:40Z"
+    "fetched_at": "2026-09-10T20:35:07Z"
   }
 }

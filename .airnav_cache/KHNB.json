@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787528585.233629,
+  "_cached_at": 1789073595.8443189,
   "icao": "KHNB",
   "data": {
     "icao": "KHNB",
@@ -13,8 +13,20 @@
     "lon": -86.9537,
     "elevation_ft": 529,
     "tower": false,
+    "tower_freq": null,
     "ctaf_freq": 122.8,
     "unicom_freq": 122.8,
+    "weather_freq": 118.25,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 126.4,
+    "approach_desc": "EVANSVILLE APP/DEP",
+    "departure_freq": 126.4,
+    "departure_desc": "EVANSVILLE APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": 118.8,
+    "clearance_desc": "CLNC DEL",
     "frequencies": [
       {
         "type": "A/D",
@@ -51,8 +63,8 @@
         "name": "Dubois County Airport Authority",
         "brand": "",
         "phone": "N/A",
-        "notes": "Quote: 18-Aug",
-        "quote_date": "18-Aug",
+        "notes": "Quote: 01-Sep",
+        "quote_date": "01-Sep",
         "fuels": {
           "100LL_SS": {
             "price": 5.89,
@@ -67,7 +79,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 6.59,
+            "price": 6.89,
             "type": "Jet-A",
             "service": "Self-Serve",
             "label": "Jet-A Turbine Fuel (Self-Serve)"
@@ -81,8 +93,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-23",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-23T23:43:05Z"
+    "raw_ident": "KHNB",
+    "airport_ref": "20067",
+    "fetched_at": "2026-09-10T20:53:15Z"
   }
 }

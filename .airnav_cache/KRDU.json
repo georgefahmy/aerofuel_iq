@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787786450.644276,
+  "_cached_at": 1789073621.592423,
   "icao": "KRDU",
   "data": {
     "icao": "KRDU",
@@ -13,8 +13,20 @@
     "lon": -78.7873,
     "elevation_ft": 435,
     "tower": true,
-    "ctaf_freq": 122.8,
+    "tower_freq": 119.3,
+    "ctaf_freq": 122.95,
     "unicom_freq": 122.95,
+    "weather_freq": 123.8,
+    "weather_type": "ATIS",
+    "weather_desc": "ATIS",
+    "approach_freq": 124.8,
+    "approach_desc": "APP",
+    "departure_freq": 125.3,
+    "departure_desc": "DEP",
+    "ground_freq": 121.7,
+    "ground_desc": "GND",
+    "clearance_freq": 120.1,
+    "clearance_desc": "CLNC DEL",
     "frequencies": [
       {
         "type": "APP",
@@ -90,8 +102,8 @@
         "name": "Atlantic Aviation",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 26-Aug",
-        "quote_date": "26-Aug",
+        "notes": "independent \u2022 Quote: 10-Sep",
+        "quote_date": "10-Sep",
         "fuels": {
           "100LL_FS": {
             "price": 10.59,
@@ -100,7 +112,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 9.74,
+            "price": 9.98,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -111,8 +123,8 @@
         "name": "Signature Aviation",
         "brand": "independent",
         "phone": "N/A",
-        "notes": "independent \u2022 Quote: 26-Aug",
-        "quote_date": "26-Aug",
+        "notes": "independent \u2022 Quote: 09-Sep",
+        "quote_date": "09-Sep",
         "fuels": {
           "100LL_FS": {
             "price": 10.13,
@@ -121,7 +133,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 9.23,
+            "price": 9.47,
             "type": "Jet-A",
             "service": "Full-Serve",
             "label": "Jet-A Turbine Fuel (Full-Serve)"
@@ -135,8 +147,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-26",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-26T23:20:50Z"
+    "raw_ident": "KRDU",
+    "airport_ref": "3844",
+    "fetched_at": "2026-09-10T20:53:41Z"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "_cached_at": 1787606196.7074718,
+  "_cached_at": 1789073082.075753,
   "icao": "KAUN",
   "data": {
     "icao": "KAUN",
@@ -13,8 +13,20 @@
     "lon": -121.082,
     "elevation_ft": 1539,
     "tower": false,
-    "ctaf_freq": 122.8,
+    "tower_freq": null,
+    "ctaf_freq": 122.7,
     "unicom_freq": 122.7,
+    "weather_freq": 119.375,
+    "weather_type": "AWOS",
+    "weather_desc": "AWOS 3",
+    "approach_freq": 125.4,
+    "approach_desc": "NORCAL APP/DEP",
+    "departure_freq": 125.4,
+    "departure_desc": "NORCAL APP/DEP",
+    "ground_freq": null,
+    "ground_desc": null,
+    "clearance_freq": null,
+    "clearance_desc": null,
     "frequencies": [
       {
         "type": "A/D",
@@ -62,7 +74,7 @@
             "label": "100LL Avgas (Full-Serve)"
           },
           "JET_A": {
-            "price": 7.79,
+            "price": 7.41,
             "type": "Jet-A",
             "service": "Self-Serve",
             "label": "Jet-A Turbine Fuel (Self-Serve)"
@@ -76,8 +88,10 @@
       "100LL",
       "Jet-A"
     ],
-    "last_updated": "2026-08-24",
+    "last_updated": "2026-09-10",
     "source": "AirNav Local Fuel",
-    "fetched_at": "2026-08-24T21:16:36Z"
+    "raw_ident": "KAUN",
+    "airport_ref": "19324",
+    "fetched_at": "2026-09-10T20:44:42Z"
   }
 }
