@@ -429,7 +429,12 @@
       const data = await res.json();
 
       if (!res.ok || !data.success) {
-        showToast(`⚠️ ${data.message || data.error || 'Failed to compute fuel route'}`);
+        if (res.status === 429 || res.status === 503 || data.rate_limited) {
+          const waitHint = data.retry_after ? ` (try again in ${data.retry_after}s)` : '';
+          showToast(`⏱️ ${data.message || data.error || 'Route planner temporarily rate-limited'}${waitHint}`);
+        } else {
+          showToast(`⚠️ ${data.message || data.error || 'Failed to compute fuel route'}`);
+        }
         return;
       }
 
@@ -440,9 +445,10 @@
       const btnClear = document.getElementById('btn-clear-route');
       if (btnClear) btnClear.style.display = 'block';
 
-      showToast(`✈️ Route computed: ${data.route_string} (${data.total_distance || ''})`);
+      const cacheSuffix = data.stale_fallback ? ' (cached)' : (data.from_cache ? ' (cached)' : '');
+      showToast(`✈️ Route computed${cacheSuffix}: ${data.route_string} (${data.total_distance || ''})`);
     } catch (err) {
-      showToast(`⚠️ Fuel route calculation failed (${err.message}). Is server.py running?`);
+      showToast(`⚠️ Fuel route calculation failed (${err.message}).`);
     } finally {
       if (btnPlan) {
         btnPlan.disabled = false;
@@ -4141,6 +4147,8 @@
     }
   }
 
+  const inFlightAirportFetches = new Map();
+
   async function fetchAirportFuelAndHighlight(apt, forceRefresh = false, openModalDirectly = false) {
     if (!apt) return;
     cancelRadarOffHoverFade();
@@ -4164,22 +4172,22 @@
       apt.fetched_at = targetApt.fetched_at;
     }
 
-    // Check 24-hour cache window:
-    // If airport already has fuel/pricing data and a fetched_at timestamp within 24 hours,
-    // skip network request completely, instantly open the rich popup with 0ms latency, and update marker badge.
+    // Check 72-hour cache window (matching server AIRNAV_CACHE_TTL):
+    // If airport has a fresh fetched_at timestamp (including confirmed no-fuel airports),
+    // skip network request completely and open the popup with 0ms latency.
     const hasFuelData = (targetApt.fbos && targetApt.fbos.length > 0) || (targetApt.best_price !== null && targetApt.best_price !== undefined) || hasFetchedPrice(targetApt);
     let isFresh = false;
     if (targetApt.fetched_at) {
       const fetchedTime = new Date(targetApt.fetched_at).getTime();
       if (!isNaN(fetchedTime)) {
         const ageMs = Date.now() - fetchedTime;
-        if (ageMs >= 0 && ageMs < 24 * 60 * 60 * 1000) {
+        if (ageMs >= 0 && ageMs < 72 * 60 * 60 * 1000) {
           isFresh = true;
         }
       }
     }
 
-    if (!forceRefresh && isFresh && hasFuelData) {
+    if (!forceRefresh && isFresh && (hasFuelData || targetApt.no_fuel_reported)) {
       // 0ms latency instant cache hit: open rich popup attached to marker
       openAirportPopup(targetApt, false);
       if (openModalDirectly) {
@@ -4190,6 +4198,12 @@
         showSelectedAirportHUD(targetApt);
       }
       return targetApt;
+    }
+
+    // Deduplicate concurrent rapid clicks on the same airport
+    const flightKey = `${cleanIcao}:${forceRefresh ? '1' : '0'}`;
+    if (inFlightAirportFetches.has(flightKey)) {
+      return inFlightAirportFetches.get(flightKey);
     }
 
     // 1. Show sleek loading indicator directly on clicked bubble tag
@@ -4207,6 +4221,7 @@
       openAirportModal(targetApt, true);
     }
 
+    const fetchPromise = (async () => {
     try {
       let fetchUrl = `/api/airnav?icao=${encodeURIComponent(cleanIcao)}`;
       if (forceRefresh) {
@@ -4214,8 +4229,14 @@
       }
 
       const res = await fetch(fetchUrl);
-      if (res.ok) {
-        const jsonRes = await res.json();
+      let jsonRes = null;
+      try {
+        jsonRes = await res.json();
+      } catch (_parseErr) {
+        jsonRes = null;
+      }
+
+      if (res.ok && jsonRes) {
         if (jsonRes.status === 'ok') {
           const returnedAirports = (Array.isArray(jsonRes.airports) && jsonRes.airports.length > 0) ? jsonRes.airports : (jsonRes.data ? [jsonRes.data] : []);
           const fetchedTimestamp = jsonRes.fetched_at || (jsonRes.data && jsonRes.data.fetched_at) || new Date().toISOString();
@@ -4354,7 +4375,18 @@
             const isFallback = Boolean(jsonRes.fallback || (returnedAirports.length === 1 && jsonRes.radius_miles === 0));
             const radiusMiles = jsonRes.radius_miles !== undefined ? jsonRes.radius_miles : 45;
 
-            if (returnedAirports.length > 1 && !isFallback) {
+            if (jsonRes.refresh_cooldown_seconds > 0) {
+              const mins = Math.max(1, Math.ceil(jsonRes.refresh_cooldown_seconds / 60));
+              showToast(`⏱️ ${ident} was recently updated — showing cached prices (live refresh available in ~${mins}m)`);
+            } else if (jsonRes.stale_fallback) {
+              showToast(`ℹ️ AirNav temporarily busy — showing cached prices for ${ident}`);
+            } else if (jsonRes.from_cache) {
+              const effective = getEffectiveFuelInfo(targetApt);
+              const priceStr = effective ? `$${effective.price.toFixed(2)}/gal` : (targetApt.best_price ? `$${targetApt.best_price.toFixed(2)}/gal` : '');
+              if (priceStr) {
+                showToast(`⛽ Cached rates for ${ident} (${priceStr})`);
+              }
+            } else if (returnedAirports.length > 1 && !isFallback) {
               showToast(`⚡ AirNav Local: Updated ${returnedAirports.length} airports within ${radiusMiles} miles of ${ident}!`);
             } else if (returnedAirports.length === 1 && !isFallback && radiusMiles > 0) {
               showToast(`⚡ AirNav Local: Updated 1 airport within ${radiusMiles} miles of ${ident}!`);
@@ -4374,9 +4406,11 @@
             targetApt.best_price = null;
             targetApt.primary_fuel = "None";
             targetApt.fuels_available = [];
+            targetApt.no_fuel_reported = true;
             targetApt.last_updated = new Date().toISOString().split('T')[0];
             targetApt.fetched_at = fetchedTimestamp;
             targetApt.source = "AirNav Local Fuel";
+            apt.no_fuel_reported = true;
             apt.fetched_at = fetchedTimestamp;
             Object.assign(apt, targetApt);
 
@@ -4414,11 +4448,15 @@
           showToast(`⚠️ AirNav response: ${jsonRes.message || 'No data'}`);
         }
       } else {
-        showToast(`⚠️ Could not reach AirNav proxy (/api/airnav). Ensure AeroFuel IQ server is running.`);
+        const errMsg = (jsonRes && jsonRes.message) ? jsonRes.message : `AirNav proxy returned HTTP ${res.status}`;
+        const retryNote = (jsonRes && jsonRes.retry_after && !errMsg.includes('s')) ? ` (retry in ${jsonRes.retry_after}s)` : '';
+        const prefix = (res.status === 429 || res.status === 503) ? '⏱️' : '⚠️';
+        showToast(`${prefix} ${errMsg}${retryNote}`);
       }
     } catch (err) {
-      showToast(`⚠️ AirNav fetch failed (${err.message}). Is AeroFuel IQ server running?`);
+      showToast(`⚠️ AirNav fetch failed (${err.message}).`);
     } finally {
+      inFlightAirportFetches.delete(flightKey);
       setMarkerLoadingState(icao, false);
       setMarkerLoadingState(cleanIcao, false);
       updateActivePopupContent(targetApt);
@@ -4429,6 +4467,10 @@
         openAirportModal(targetApt, false);
       }
     }
+    })();
+
+    inFlightAirportFetches.set(flightKey, fetchPromise);
+    return fetchPromise;
   }
 
   // --- UI Update Functions ---
@@ -6082,7 +6124,7 @@
           const payload = {
             icaos: targetIcaos,
             force_refresh: true,
-            delay: 0.2
+            delay: 2.0
           };
 
           const res = await fetch('/api/airnav/sync', {
@@ -6090,6 +6132,11 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload)
           });
+
+          if (res.status === 403) {
+            showToast('🔒 Admin authorization required for batch AirNav sync.');
+            return;
+          }
 
           if (res.ok) {
             const resJson = await res.json();

@@ -627,3 +627,510 @@ class TestAeroFuelStandalone:
             css = res_css.data.decode("utf-8")
             assert ".airport-marker-container.is-selected .badge-origin-extension" in css
             assert ".btn-hud-origin" in css
+
+
+class _FakeResponse:
+    """Minimal urllib response double for offline AirNav tests."""
+
+    def __init__(self, body_bytes: bytes, headers=None):
+        self._body = body_bytes
+        self.headers = headers or {}
+
+    def read(self):
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        return False
+
+
+class TestAirNavAntiSpamGuardrails:
+    """Offline tests verifying AirNav cache-first serving, guardrails, and route caching."""
+
+    @staticmethod
+    def _make_isolated_airnav(tmp_path, monkeypatch, **guard_kwargs):
+        from aerofuel import airnav_route, core, routes
+        import admin_insights
+        from aerofuel.airnav_client import AirNavClient
+        from aerofuel.airnav_guard import AirNavGuard
+
+        cache_dir = str(tmp_path / "airnav_cache")
+        route_cache_dir = str(tmp_path / "route_cache")
+        guard_db = str(tmp_path / "guard.db")
+        os.makedirs(cache_dir, exist_ok=True)
+        os.makedirs(route_cache_dir, exist_ok=True)
+
+        guard = AirNavGuard(db_path=guard_db, jitter_max=0.0, **guard_kwargs)
+        test_client = AirNavClient(
+            cache_dir=cache_dir,
+            cache_ttl=259200,
+            negative_cache_ttl=604800,
+            refresh_cooldown=21600,
+            request_delay=guard.min_request_delay,
+            guard=guard,
+        )
+        monkeypatch.setattr(core, "airnav", test_client)
+        monkeypatch.setattr(routes, "airnav", test_client)
+        monkeypatch.setattr(admin_insights, "airnav", test_client)
+        monkeypatch.setattr(airnav_route, "_default_route_cache_dir", lambda: route_cache_dir)
+        return test_client, guard, route_cache_dir
+
+    def test_cache_hit_makes_zero_upstream_calls(self, app, client, tmp_path, monkeypatch):
+        """Cached airport lookup on /api/airnav must make 0 AirNav HTTP requests."""
+        import urllib.request
+
+        test_airnav, _guard, _ = self._make_isolated_airnav(tmp_path, monkeypatch, min_request_delay=0.0)
+        test_airnav.save_to_cache(
+            "KSQL",
+            {
+                "icao": "KSQL",
+                "faa": "SQL",
+                "name": "San Carlos Airport",
+                "fbos": [{"name": "Test FBO", "fuels": {"100LL_SS": {"price": 6.49, "type": "100LL", "service": "Self-Serve"}}}],
+                "best_price": 6.49,
+                "primary_fuel": "100LL",
+                "fuels_available": ["100LL"],
+            },
+        )
+
+        calls = []
+        monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **kw: calls.append(a))
+
+        with app.app_context():
+            res = client.get("/api/airnav?icao=KSQL")
+            assert res.status_code == 200
+            data = res.get_json()
+            assert data["status"] == "ok"
+            assert data["from_cache"] is True
+            assert data["target"]["icao"] == "KSQL"
+            assert data["count"] >= 1
+            assert len(calls) == 0
+
+    def test_unknown_airport_rejected_without_upstream_call(self, app, client, tmp_path, monkeypatch):
+        """Unknown or bogus airport codes must return 404 with 0 AirNav requests."""
+        import urllib.request
+
+        self._make_isolated_airnav(tmp_path, monkeypatch, min_request_delay=0.0)
+        calls = []
+        monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **kw: calls.append(a))
+
+        with app.app_context():
+            res = client.get("/api/airnav?icao=FAKE9")
+            assert res.status_code == 404
+            res_bad = client.get("/api/airnav?icao=../../etc")
+            assert res_bad.status_code == 404
+            assert len(calls) == 0
+
+    def test_public_refresh_cooldown_and_admin_bypass(self, app, client, tmp_path, monkeypatch):
+        """Public ?refresh=1 respects 6h cooldown; admin headers bypass cooldown."""
+        import urllib.request
+
+        monkeypatch.setenv("PORTAL_PROXY_SECRET", "admin-secret")
+        test_airnav, _guard, _ = self._make_isolated_airnav(tmp_path, monkeypatch, min_request_delay=0.0)
+        test_airnav.save_to_cache(
+            "KSQL",
+            {
+                "icao": "KSQL",
+                "faa": "SQL",
+                "name": "San Carlos Airport",
+                "fbos": [{"name": "Cached FBO", "fuels": {"100LL_SS": {"price": 6.50, "type": "100LL", "service": "Self-Serve"}}}],
+                "best_price": 6.50,
+                "primary_fuel": "100LL",
+                "fuels_available": ["100LL"],
+            },
+        )
+
+        local_html = b"""
+        <html><body>
+        <h2>Fuel prices within 45 miles of KSQL</h2>
+        <table>
+          <tr><th>Airport</th><th>Brand</th><th>100LL</th></tr>
+          <tr><td><a href="/airport/KSQL">KSQL</a> San Carlos, CA</td><td></td><td></td></tr>
+          <tr><td><a href="/airport/KSQL/fly">Fly FBO</a></td><td>Shell</td><td>SS $6.25</td></tr>
+        </table>
+        </body></html>
+        """
+        calls = []
+
+        def fake_urlopen(req, *a, **kw):
+            calls.append(req.full_url)
+            return _FakeResponse(local_html)
+
+        monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+
+        with app.app_context():
+            res_pub = client.get("/api/airnav?icao=KSQL&refresh=1")
+            assert res_pub.status_code == 200
+            pub_data = res_pub.get_json()
+            assert pub_data["from_cache"] is True
+            assert pub_data["refresh_cooldown_seconds"] > 0
+            assert len(calls) == 0
+
+            res_admin = client.get(
+                "/api/airnav?icao=KSQL&refresh=1",
+                headers={"X-Auth-Proxy-Secret": "admin-secret", "X-Auth-User-Role": "admin"},
+            )
+            assert res_admin.status_code == 200
+            admin_data = res_admin.get_json()
+            assert admin_data["from_cache"] is False
+            assert admin_data["target"]["best_price"] == 6.25
+            assert len(calls) == 1
+
+    def test_negative_caching_for_404_and_empty_fbos(self, tmp_path, monkeypatch):
+        """404 / no-fuel airports are negative-cached so repeat calls hit cache."""
+        import io
+        import urllib.error
+        import urllib.request
+
+        test_airnav, _guard, _ = self._make_isolated_airnav(tmp_path, monkeypatch, min_request_delay=0.0)
+        calls = []
+
+        def fake_urlopen_404(req, *a, **kw):
+            calls.append(req.full_url)
+            raise urllib.error.HTTPError(req.full_url, 404, "Not Found", hdrs={}, fp=io.BytesIO(b""))
+
+        monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen_404)
+
+        first = test_airnav.get_airport_fuel("E16")
+        assert first["no_fuel_reported"] is True
+        assert first["fbos"] == []
+        assert len(calls) == 1
+
+        second = test_airnav.get_airport_fuel("E16")
+        assert second["from_cache"] is True
+        assert second["no_fuel_reported"] is True
+        assert len(calls) == 1
+
+    def test_regional_miss_preserves_fetched_at_and_avoids_duplicate_fetch(self, app, client, tmp_path, monkeypatch):
+        """Uncached /api/airnav fetches local.html once and preserves fetched_at in update_stored_fuel_data."""
+        import gzip
+        import urllib.request
+        from aerofuel.core import update_stored_fuel_data
+
+        test_airnav, _guard, _ = self._make_isolated_airnav(tmp_path, monkeypatch, min_request_delay=0.0)
+        local_html = """
+        <html><body>
+        <h2>Fuel prices within 45 miles of KPAO</h2>
+        <table>
+          <tr><th>Airport</th><th>Brand</th><th>100LL</th></tr>
+          <tr><td><a href="/airport/KPAO">KPAO</a> Palo Alto, CA</td><td></td><td></td></tr>
+          <tr><td><a href="/airport/KPAO/ross">Ross FBO</a></td><td>Avfuel</td><td>SS $6.89</td></tr>
+        </table>
+        </body></html>
+        """.encode("utf-8")
+        gz_body = gzip.compress(local_html)
+        calls = []
+
+        def fake_urlopen(req, *a, **kw):
+            calls.append(req.full_url)
+            return _FakeResponse(gz_body, headers={"Content-Encoding": "gzip"})
+
+        monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+
+        with app.app_context():
+            res = client.get("/api/airnav?icao=KPAO")
+            assert res.status_code == 200
+            data = res.get_json()
+            assert data["from_cache"] is False
+            assert data["target"]["best_price"] == 6.89
+            assert len(calls) == 1
+
+            # Second call is served from cache with 0 upstream calls
+            res2 = client.get("/api/airnav?icao=KPAO")
+            assert res2.status_code == 200
+            assert res2.get_json()["from_cache"] is True
+            assert len(calls) == 1
+
+            # Verify update_stored_fuel_data preserves explicit fetched_at & last_updated
+            update_stored_fuel_data(
+                {
+                    "icao": "KPAO",
+                    "fbos": [{"name": "Ross FBO", "fuels": {"100LL_SS": {"price": 6.79, "type": "100LL", "service": "Self-Serve"}}}],
+                    "best_price": 6.79,
+                    "fetched_at": "2026-12-12T12:00:00Z",
+                    "last_updated": "2026-12-12",
+                }
+            )
+            cached = test_airnav.get_from_cache("KPAO")
+            assert cached["fetched_at"] == "2026-12-12T12:00:00Z"
+            assert cached["last_updated"] == "2026-12-12"
+
+    def test_circuit_breaker_on_429_stops_retries_and_serves_stale(self, app, client, tmp_path, monkeypatch):
+        """HTTP 429 trips circuit breaker immediately without GET fallback and serves stale cache."""
+        import io
+        import urllib.error
+        import urllib.request
+
+        test_airnav, guard, _ = self._make_isolated_airnav(tmp_path, monkeypatch, min_request_delay=0.0)
+        # Seed an expired cache entry for KSQL
+        test_airnav.save_to_cache(
+            "KSQL",
+            {
+                "icao": "KSQL",
+                "faa": "SQL",
+                "fbos": [{"name": "Old FBO", "fuels": {"100LL_SS": {"price": 6.10, "type": "100LL", "service": "Self-Serve"}}}],
+                "best_price": 6.10,
+                "primary_fuel": "100LL",
+                "fuels_available": ["100LL"],
+            },
+        )
+        # Expire the saved file timestamp
+        cache_path = test_airnav._get_cache_path("KSQL")
+        with open(cache_path, "r", encoding="utf-8") as fh:
+            obj = json.load(fh)
+        obj["_cached_at"] = 1000.0
+        with open(cache_path, "w", encoding="utf-8") as fh:
+            json.dump(obj, fh)
+        test_airnav._memory_cache.clear()
+
+        calls = []
+
+        def fake_urlopen_429(req, *a, **kw):
+            calls.append(req.full_url)
+            raise urllib.error.HTTPError(
+                req.full_url,
+                429,
+                "Too Many Requests",
+                hdrs={"Retry-After": "120"},
+                fp=io.BytesIO(b"rate limited"),
+            )
+
+        monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen_429)
+
+        with app.app_context():
+            # Should make ONLY 1 upstream call (no POST->GET retry!), trip circuit, and return stale KSQL
+            res_stale = client.get("/api/airnav?icao=KSQL")
+            assert res_stale.status_code == 200
+            stale_json = res_stale.get_json()
+            assert stale_json["stale_fallback"] is True
+            assert stale_json["target"]["best_price"] == 6.10
+            assert len(calls) == 1
+
+            is_open, retry_after, reason = guard.check_circuit()
+            assert is_open is True
+            assert retry_after >= 120
+            assert "429" in reason
+
+            # Subsequent uncached airport must fail fast with 503 + Retry-After and 0 upstream calls
+            res_uncached = client.get("/api/airnav?icao=KHAF")
+            assert res_uncached.status_code == 503
+            assert int(res_uncached.headers.get("Retry-After", "0")) >= 1
+            assert len(calls) == 1
+
+    def test_global_budget_and_ip_rate_limit(self, app, client, tmp_path, monkeypatch):
+        """Per-IP limit blocks excessive uncached requests while cache hits remain unrestricted."""
+        import urllib.request
+
+        test_airnav, guard, _ = self._make_isolated_airnav(
+            tmp_path,
+            monkeypatch,
+            min_request_delay=0.0,
+            ip_live_limit=2,
+            global_max_per_minute=10,
+        )
+        test_airnav.save_to_cache(
+            "KSQL",
+            {
+                "icao": "KSQL",
+                "faa": "SQL",
+                "fbos": [{"name": "Cached", "fuels": {"100LL_SS": {"price": 6.40, "type": "100LL", "service": "Self-Serve"}}}],
+                "best_price": 6.40,
+                "primary_fuel": "100LL",
+                "fuels_available": ["100LL"],
+            },
+        )
+
+        def fake_local(req, *a, **kw):
+            return _FakeResponse(b"<html><body><h2>Fuel prices within 45 miles of KPAO</h2><table><tr><th>Airport</th><th>100LL</th></tr><tr><td><a href='/airport/KPAO'>KPAO</a></td><td>SS $6.99</td></tr></table></body></html>")
+
+        monkeypatch.setattr(urllib.request, "urlopen", fake_local)
+
+        with app.app_context():
+            headers = {"CF-Connecting-IP": "203.0.113.55"}
+            assert client.get("/api/airnav?icao=KPAO", headers=headers).status_code == 200
+            assert client.get("/api/airnav?icao=KRHV", headers=headers).status_code == 200
+            # 3rd uncached airport from same IP hits per-IP rate limit (429)
+            res_blocked = client.get("/api/airnav?icao=KHAF", headers=headers)
+            assert res_blocked.status_code == 429
+            assert int(res_blocked.headers.get("Retry-After", "0")) >= 1
+
+            # Cached airport still succeeds from cache even when IP live budget is exhausted
+            res_cached = client.get("/api/airnav?icao=KSQL", headers=headers)
+            assert res_cached.status_code == 200
+            assert res_cached.get_json()["from_cache"] is True
+
+            # Verify global per-minute budget directly
+            guard_min_test = guard
+            guard_min_test.global_max_per_minute = 2
+            from aerofuel.airnav_guard import AirNavBudgetExceededError
+            with pytest.raises(AirNavBudgetExceededError):
+                guard_min_test.acquire_upstream_slot("airport", "KTCY")
+
+    def test_singleflight_coalesces_concurrent_requests(self, tmp_path, monkeypatch):
+        """Concurrent threads requesting the same uncached airport issue only 1 upstream HTTP call."""
+        import threading
+        import time
+        import urllib.request
+
+        test_airnav, _guard, _ = self._make_isolated_airnav(tmp_path, monkeypatch, min_request_delay=0.0)
+        calls = []
+        lock = threading.Lock()
+
+        html_body = b"""
+        <html><body><h1>Oakdale Airport</h1>
+        <a href="/airport/O27/fbo">Oakdale Fuel</a>
+        <table><tr><td>100LL Self Service</td><td>$5.55</td></tr></table>
+        </body></html>
+        """
+
+        def slow_urlopen(req, *a, **kw):
+            with lock:
+                calls.append(req.full_url)
+            time.sleep(0.25)
+            return _FakeResponse(html_body)
+
+        monkeypatch.setattr(urllib.request, "urlopen", slow_urlopen)
+
+        results = []
+        errors = []
+
+        def worker():
+            try:
+                results.append(test_airnav.get_airport_fuel("O27"))
+            except Exception as exc:
+                errors.append(exc)
+
+        threads = [threading.Thread(target=worker) for _ in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+
+        assert not errors
+        assert len(results) == 4
+        assert len(calls) == 1
+        assert all(r["best_price"] == 5.55 for r in results)
+
+    def test_route_caching_validation_and_no_coord_scraping(self, app, client, tmp_path, monkeypatch):
+        """Route planning validates airports, caches fuelplan/details, and never scrapes coords."""
+        import urllib.request
+        from aerofuel.airnav_route import resolve_airport_coords
+
+        self._make_isolated_airnav(tmp_path, monkeypatch, min_request_delay=0.0)
+        calls = []
+
+        plan_html = b"""
+        <html><body><pre>
+ROUTE                          DIST      LONGEST LEG   SAVINGS
+----------------------------------------------------------------
+<a href="fuelplan?r=route0">KSQL KMOD KDEN</a>  920 nm [0%]  350 nm        $12.50
+<a href="fuelplan?r=route1">KSQL KRNO KDEN</a>  940 nm [+2%] 380 nm        $8.10
+        </pre></body></html>
+        """
+        detail0_html = b"""
+        <html><body><center><table>
+          <tr><th>Stop</th><th>Info</th></tr>
+          <tr><td><a href="/airport/KSQL">KSQL</a>|$6.50</td><td>San Carlos, CA|San Carlos</td></tr>
+          <tr><td>350 nm</td><td>060 deg</td></tr>
+          <tr><td><a href="/airport/KDEN">KDEN</a>|$6.10</td><td>Denver, CO|Denver</td></tr>
+        </table></center></body></html>
+        """
+        detail1_html = b"""
+        <html><body><center><table>
+          <tr><th>Stop</th><th>Info</th></tr>
+          <tr><td><a href="/airport/KSQL">KSQL</a>|$6.50</td><td>San Carlos, CA|San Carlos</td></tr>
+          <tr><td>380 nm</td><td>055 deg</td></tr>
+          <tr><td><a href="/airport/KRNO">KRNO</a>|$5.95</td><td>Reno, NV|Reno</td></tr>
+        </table></center></body></html>
+        """
+
+        def fake_urlopen(req, *a, **kw):
+            calls.append(req.full_url)
+            if "r=route0" in req.full_url:
+                return _FakeResponse(detail0_html)
+            if "r=route1" in req.full_url:
+                return _FakeResponse(detail1_html)
+            return _FakeResponse(plan_html)
+
+        monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+
+        with app.app_context():
+            # Unknown airport rejected with 0 upstream calls
+            assert client.get("/api/airnav/route?origin=FAKE1&destination=KDEN").status_code == 404
+            assert len(calls) == 0
+
+            # resolve_airport_coords never calls urlopen even for unknown code
+            assert resolve_airport_coords("ZZZZ9") == (None, None)
+            assert len(calls) == 0
+
+            # First route request: 1 fuelplan POST + 1 detail GET = 2 calls
+            r0 = client.get("/api/airnav/route?origin=KSQL&destination=KDEN&range=400&selected=0")
+            assert r0.status_code == 200
+            assert r0.get_json()["from_cache"] is False
+            assert len(calls) == 2
+
+            # Repeat same route: 0 upstream calls
+            r0_again = client.get("/api/airnav/route?origin=KSQL&destination=KDEN&range=400&selected=0")
+            assert r0_again.status_code == 200
+            assert r0_again.get_json()["from_cache"] is True
+            assert len(calls) == 2
+
+            # Switch to selected=1: reuses cached fuelplan, fetches only detail1 = +1 call (total 3)
+            r1 = client.get("/api/airnav/route?origin=KSQL&destination=KDEN&range=400&selected=1")
+            assert r1.status_code == 200
+            assert len(calls) == 3
+
+    def test_sync_clamps_delay_and_batch_size(self, app, client, tmp_path, monkeypatch):
+        """POST /api/airnav/sync enforces minimum delay >= 1.5s and batch limit <= 25."""
+        monkeypatch.delenv("PORTAL_PROXY_SECRET", raising=False)
+        monkeypatch.delenv("AEROFUEL_ADMIN_TOKEN", raising=False)
+        test_airnav, _guard, _ = self._make_isolated_airnav(tmp_path, monkeypatch, min_request_delay=0.0)
+
+        captured = {}
+
+        def fake_batch(icaos, delay=None, force_refresh=False):
+            captured["icaos"] = icaos
+            captured["delay"] = delay
+            return {}
+
+        monkeypatch.setattr(test_airnav, "batch_get_fuel", fake_batch)
+
+        with app.app_context():
+            res = client.post(
+                "/api/airnav/sync",
+                json={"icaos": ["KSQL", "FAKE9", "KPAO"], "delay": 0.1},
+            )
+            assert res.status_code == 200
+            body = res.get_json()
+            assert body["delay_seconds"] >= 1.5
+            assert captured["delay"] >= 1.5
+            assert captured["icaos"] == ["KSQL", "KPAO"]
+
+    def test_robots_txt_and_headers_and_telemetry(self, app, client, tmp_path, monkeypatch):
+        """Verify /robots.txt, X-Robots-Tag on /api/*, /api/airnav/health guard metrics, and Admin status."""
+        monkeypatch.setenv("PORTAL_PROXY_SECRET", "portal-secret-123")
+        self._make_isolated_airnav(tmp_path, monkeypatch, min_request_delay=2.0)
+
+        with app.app_context():
+            robots = client.get("/robots.txt")
+            assert robots.status_code == 200
+            robots_txt = robots.data.decode("utf-8")
+            assert "Disallow: /api/" in robots_txt
+
+            health = client.get("/api/airnav/health")
+            assert health.status_code == 200
+            assert health.headers.get("X-Robots-Tag") == "noindex, nofollow"
+            health_json = health.get_json()
+            assert "guard" in health_json
+            assert health_json["guard"]["global_max_per_minute"] == 15
+            assert health_json["guard"]["global_max_per_hour"] == 250
+
+            admin_status = client.get(
+                "/api/admin/views/status",
+                headers={"X-Auth-Proxy-Secret": "portal-secret-123", "X-Auth-User-Role": "admin"},
+            )
+            assert admin_status.status_code == 200
+            sections = admin_status.get_json()["sections"]
+            assert any(s["title"] == "AirNav Traffic & Guardrails" for s in sections)

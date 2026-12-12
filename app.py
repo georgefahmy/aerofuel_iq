@@ -15,7 +15,7 @@ from admin_insights import admin_insights_bp
 from aerofuel.core import DATA_DIR
 from aerofuel.routes import aerofuel_bp
 
-APP_VERSION = "2.6.1"
+APP_VERSION = "2.7.0"
 
 app = Flask(__name__)
 app.config["APP_VERSION"] = APP_VERSION
@@ -31,8 +31,12 @@ app.register_blueprint(admin_insights_bp)
 @app.after_request
 def _log_request(response):
     path = request.path or ""
+    if path.startswith("/api/"):
+        response.headers.setdefault("X-Robots-Tag", "noindex, nofollow")
+
     if (
         path == "/api/health"
+        or path == "/robots.txt"
         or path.startswith("/static/")
         or (path.startswith("/api/admin/") and response.status_code < 400)
     ):

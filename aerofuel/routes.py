@@ -7,6 +7,7 @@ Flask Blueprint for AeroFuel IQ radar and API endpoints in N890GF Tracker.
 import hmac
 import json
 import os
+import re
 import sys
 import time
 import urllib.request
@@ -19,15 +20,26 @@ from .core import (
     CACHE_DIR,
     DATA_DIR,
     airnav,
+    find_catalog_airport,
+    get_cached_nearby_airports,
     get_public_ourairports_lookup,
     get_summary_catalog_bytes,
     load_catalog,
     update_stored_fuel_data,
 )
 from .airnav_client import DEFAULT_USER_AGENT, _urlopen_with_ssl_fallback
-from .airnav_route import fetch_route
+from .airnav_guard import (
+    AirNavGuardBlocked,
+    AirNavUpstreamStatusError,
+    DEFAULT_MIN_REQUEST_DELAY,
+    DEFAULT_ROUTE_CACHE_TTL,
+    DEFAULT_SYNC_MAX_BATCH,
+    DEFAULT_SYNC_MIN_DELAY,
+)
+from .airnav_route import fetch_route, is_route_cached
 
 aerofuel_bp = Blueprint("aerofuel", __name__)
+_IDENT_RE = re.compile(r"^[A-Z0-9]{3,5}$")
 
 
 def _get_proxy_secret() -> str:
@@ -49,25 +61,43 @@ def _get_proxy_secret() -> str:
     return ""
 
 
+def _is_admin_request() -> bool:
+    """Return True only when explicit portal proxy secret or admin token credentials verify."""
+    proxy_secret = _get_proxy_secret()
+    admin_token = os.environ.get("AEROFUEL_ADMIN_TOKEN", "").strip()
+
+    req_secret = request.headers.get("X-Auth-Proxy-Secret", "")
+    req_role = request.headers.get("X-Auth-User-Role", "")
+    if proxy_secret and hmac.compare_digest(req_secret, proxy_secret) and req_role == "admin":
+        return True
+
+    bearer = request.headers.get("Authorization", "")
+    bearer_token = bearer[7:].strip() if bearer.startswith("Bearer ") else ""
+    req_token = request.headers.get("X-Admin-Token", "").strip() or bearer_token
+    if admin_token and req_token and hmac.compare_digest(req_token, admin_token):
+        return True
+
+    return False
+
+
 def _require_sync_admin():
     """Authorize sync endpoints when portal proxy secret or admin token is configured."""
     proxy_secret = _get_proxy_secret()
     admin_token = os.environ.get("AEROFUEL_ADMIN_TOKEN", "").strip()
     if not proxy_secret and not admin_token:
         return None
-
-    req_secret = request.headers.get("X-Auth-Proxy-Secret", "")
-    req_role = request.headers.get("X-Auth-User-Role", "")
-    if proxy_secret and hmac.compare_digest(req_secret, proxy_secret) and req_role == "admin":
+    if _is_admin_request():
         return None
-
-    bearer = request.headers.get("Authorization", "")
-    bearer_token = bearer[7:].strip() if bearer.startswith("Bearer ") else ""
-    req_token = request.headers.get("X-Admin-Token", "").strip() or bearer_token
-    if admin_token and req_token and hmac.compare_digest(req_token, admin_token):
-        return None
-
     return jsonify({"status": "error", "message": "Admin authorization required"}), 403
+
+
+def _get_client_ip() -> str:
+    return (
+        request.headers.get("CF-Connecting-IP")
+        or request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+        or request.remote_addr
+        or "unknown"
+    )
 
 
 def _count_cached_airports() -> int:
@@ -83,6 +113,15 @@ def _count_cached_airports() -> int:
 def index():
     """Renders the AeroFuel IQ interactive radar dashboard."""
     return render_template("index.html")
+
+
+@aerofuel_bp.route("/robots.txt", methods=["GET"])
+def robots_txt():
+    """Disallow search/AI crawlers from hitting live API endpoints."""
+    return Response(
+        "User-agent: *\nDisallow: /api/\nAllow: /\n",
+        mimetype="text/plain",
+    )
 
 
 @aerofuel_bp.route("/fuel_map")
@@ -155,13 +194,17 @@ def api_single_airport(target_code):
 
 @aerofuel_bp.route("/api/airnav/health", methods=["GET"])
 def api_airnav_health():
-    """Health check endpoint for AirNav live proxy service."""
+    """Health and guardrail telemetry endpoint for AirNav live proxy service."""
     return jsonify({
         "status": "ok",
         "service": "AeroFuel AirNav Live Proxy",
         "airnav_source": "https://www.airnav.com",
         "cache_ttl_seconds": airnav.cache_ttl,
+        "negative_cache_ttl_seconds": airnav.negative_cache_ttl,
+        "refresh_cooldown_seconds": airnav.refresh_cooldown,
+        "route_cache_ttl_seconds": DEFAULT_ROUTE_CACHE_TTL,
         "request_delay_seconds": airnav.request_delay,
+        "guard": airnav.guard.get_metrics(),
     })
 
 
@@ -259,8 +302,8 @@ def api_ourairports_sync():
 @aerofuel_bp.route("/api/airnav/route", methods=["GET"])
 def api_airnav_route():
     """Computes cross-country fuel planning route between origin and destination."""
-    origin = request.args.get("origin", "").strip()
-    destination = request.args.get("destination", "").strip()
+    origin = request.args.get("origin", "").strip().upper()
+    destination = request.args.get("destination", "").strip().upper()
     range_val = request.args.get("range", "400").strip()
     selected_route = request.args.get("selected", "0").strip()
 
@@ -270,31 +313,103 @@ def api_airnav_route():
             "message": "Both 'origin' and 'destination' query parameters are required (e.g. /api/airnav/route?origin=KSQL&destination=KDEN&range=400)",
         }), 400
 
+    if not _IDENT_RE.match(origin) or not _IDENT_RE.match(destination):
+        return jsonify({
+            "status": "error",
+            "message": "Origin and destination must be valid 3-5 character airport codes.",
+        }), 400
+
+    origin_apt = find_catalog_airport(origin, directory=DATA_DIR)
+    dest_apt = find_catalog_airport(destination, directory=DATA_DIR)
+    if not origin_apt or not dest_apt:
+        missing = origin if not origin_apt else destination
+        return jsonify({
+            "status": "error",
+            "message": f"Airport '{missing}' not found in US public airport catalog",
+        }), 404
+
+    try:
+        range_int = int(range_val)
+    except ValueError:
+        return jsonify({"status": "error", "message": "Invalid 'range' parameter"}), 400
+    if not (50 <= range_int <= 3000):
+        return jsonify({"status": "error", "message": "Range must be between 50 and 3000 nm"}), 400
+
+    try:
+        selected_idx = max(0, min(int(selected_route), 9))
+    except ValueError:
+        selected_idx = 0
+
+    if not is_route_cached(origin, destination, str(range_int), selected_idx) and not _is_admin_request():
+        allowed, retry_after = airnav.guard.check_and_consume_ip_budget(_get_client_ip(), "route")
+        if not allowed:
+            resp = jsonify({
+                "status": "error",
+                "success": False,
+                "rate_limited": True,
+                "retry_after": retry_after,
+                "message": f"Route planning rate limit reached. Please try again in {retry_after}s.",
+            })
+            resp.status_code = 429
+            resp.headers["Retry-After"] = str(retry_after)
+            return resp
+
     try:
         route_res = fetch_route(
             origin=origin,
             destination=destination,
-            range_value=range_val,
-            selected_route=int(selected_route) if selected_route.isdigit() else 0,
+            range_value=str(range_int),
+            selected_route=selected_idx,
+            guard=airnav.guard,
         )
         if route_res.get("success"):
             return jsonify({"status": "ok", **route_res})
-        status_code = 404 if "not found" in route_res.get("error", "").lower() else 502
-        return jsonify({
+        err_lower = route_res.get("error", "").lower()
+        if route_res.get("rate_limited"):
+            status_code = 503
+        elif "not found" in err_lower:
+            status_code = 404
+        else:
+            status_code = 502
+        resp = jsonify({
             "status": "error",
             "message": route_res.get("error", "Route computation failed"),
             **route_res,
-        }), status_code
+        })
+        resp.status_code = status_code
+        if route_res.get("retry_after"):
+            resp.headers["Retry-After"] = str(route_res["retry_after"])
+        return resp
     except Exception as route_err:
         return jsonify({"status": "error", "message": f"Route computation error: {route_err}"}), 500
+
+
+def _merge_catalog_with_cached(catalog_apt: dict, cached_data: dict) -> dict:
+    merged = dict(catalog_apt)
+    if not isinstance(cached_data, dict):
+        return merged
+    for key in (
+        "fbos",
+        "best_price",
+        "primary_fuel",
+        "fuels_available",
+        "fetched_at",
+        "last_updated",
+        "source",
+        "no_fuel_reported",
+    ):
+        if key in cached_data and cached_data[key] is not None:
+            merged[key] = cached_data[key]
+    return merged
 
 
 @aerofuel_bp.route("/api/airnav", methods=["GET"])
 @aerofuel_bp.route("/api/airnav/<icao_param>", methods=["GET"])
 def api_airnav(icao_param=None):
     """
-    Looks up live or cached fuel pricing from AirNav for a given airport ICAO/FAA code,
-    plus regional surrounding survey.
+    Looks up cached or live fuel pricing from AirNav for a validated public airport,
+    enforcing cache-first serving, public refresh cooldowns, per-IP rate limits,
+    and global AirNav guardrails.
     """
     icao = icao_param or request.args.get("icao") or request.args.get("ident")
     if not icao:
@@ -303,26 +418,116 @@ def api_airnav(icao_param=None):
             "message": "Missing 'icao' or 'ident' parameter (e.g. /api/airnav?icao=KSQL)",
         }), 400
 
-    force_refresh = request.args.get("refresh", "false").lower() in ("1", "true", "yes")
     clean_icao = icao.strip().upper()
+    if not _IDENT_RE.match(clean_icao):
+        return jsonify({
+            "status": "error",
+            "icao": clean_icao,
+            "message": f"Airport '{clean_icao}' is not a valid airport identifier",
+        }), 404
+
+    matched_apt = find_catalog_airport(clean_icao, directory=DATA_DIR)
+    if not matched_apt:
+        return jsonify({
+            "status": "error",
+            "icao": clean_icao,
+            "message": f"Airport '{clean_icao}' not found in US public airport catalog",
+        }), 404
+
+    canonical_icao = matched_apt["icao"]
+    force_refresh = request.args.get("refresh", "false").lower() in ("1", "true", "yes")
+    is_admin = _is_admin_request()
+    cache_entry = airnav.get_cache_entry(canonical_icao)
+
+    # 1. Public ?refresh=1 cooldown check
+    if force_refresh and not is_admin:
+        cooldown_rem = airnav.get_refresh_cooldown_remaining(canonical_icao)
+        if cooldown_rem > 0 and cache_entry:
+            airnav.guard.record_cooldown_skip()
+            target_data = _merge_catalog_with_cached(matched_apt, cache_entry["data"])
+            nearby = get_cached_nearby_airports(target_data, radius_miles=45.0, directory=DATA_DIR)
+            return jsonify({
+                "status": "ok",
+                "success": True,
+                "icao": canonical_icao,
+                "source_airport": canonical_icao,
+                "radius_miles": 45,
+                "count": len(nearby),
+                "data": target_data,
+                "target": target_data,
+                "airports": nearby,
+                "fallback": False,
+                "from_cache": True,
+                "refresh_cooldown_seconds": cooldown_rem,
+                "updated_stored": False,
+            })
+
+    # 2. Fresh cache hit (0 AirNav requests)
+    if not force_refresh and cache_entry and not cache_entry["is_expired"]:
+        airnav.guard.record_cache_hit()
+        target_data = _merge_catalog_with_cached(matched_apt, cache_entry["data"])
+        nearby = get_cached_nearby_airports(target_data, radius_miles=45.0, directory=DATA_DIR)
+        return jsonify({
+            "status": "ok",
+            "success": True,
+            "icao": canonical_icao,
+            "source_airport": canonical_icao,
+            "radius_miles": 45,
+            "count": len(nearby),
+            "data": target_data,
+            "target": target_data,
+            "airports": nearby,
+            "fallback": False,
+            "from_cache": True,
+            "updated_stored": False,
+        })
+
+    # 3. Live AirNav lookup required: enforce per-IP budget for non-admins
+    if not is_admin:
+        allowed, retry_after = airnav.guard.check_and_consume_ip_budget(_get_client_ip(), "airport")
+        if not allowed:
+            if cache_entry:
+                airnav.guard.record_stale_fallback()
+                target_data = _merge_catalog_with_cached(matched_apt, cache_entry["data"])
+                nearby = get_cached_nearby_airports(target_data, radius_miles=45.0, directory=DATA_DIR)
+                return jsonify({
+                    "status": "ok",
+                    "success": True,
+                    "icao": canonical_icao,
+                    "source_airport": canonical_icao,
+                    "radius_miles": 45,
+                    "count": len(nearby),
+                    "data": target_data,
+                    "target": target_data,
+                    "airports": nearby,
+                    "fallback": False,
+                    "from_cache": True,
+                    "stale_fallback": True,
+                    "rate_limited": True,
+                    "retry_after": retry_after,
+                    "message": "Rate limit reached; serving cached fuel prices.",
+                    "updated_stored": False,
+                })
+            resp = jsonify({
+                "status": "error",
+                "icao": canonical_icao,
+                "rate_limited": True,
+                "retry_after": retry_after,
+                "message": f"Live AirNav lookup rate limit reached. Please try again in {retry_after}s.",
+            })
+            resp.status_code = 429
+            resp.headers["Retry-After"] = str(retry_after)
+            return resp
 
     try:
-        single_target = None
-        try:
-            single_target = airnav.get_airport_fuel(clean_icao, force_refresh=force_refresh)
-        except Exception as single_err:
-            print(f"Notice: single airport fuel fetch failed for {clean_icao} ({single_err})", file=sys.stderr)
-
-        local_res = None
-        try:
-            local_res = airnav.fetch_local_fuel_prices(clean_icao, force_refresh=force_refresh, use_cache=True)
-        except Exception as local_err:
-            print(f"Notice: local fuel prices fetch failed for {clean_icao} ({local_err})", file=sys.stderr)
-            local_res = None
+        local_res = airnav.fetch_local_fuel_prices(
+            canonical_icao,
+            force_refresh=force_refresh,
+            use_cache=True,
+        )
 
         if local_res and local_res.get("airports"):
             airports_list = local_res.get("airports", [])
-            target_data = single_target or local_res.get("target") or (airports_list[0] if airports_list else None)
             is_fallback = bool(local_res.get("fallback", False))
             radius_val = (
                 local_res.get("radius_miles")
@@ -330,71 +535,77 @@ def api_airnav(icao_param=None):
                 else (0 if is_fallback else 45)
             )
 
-            if single_target and single_target.get("fbos"):
-                target_data = single_target
-                replaced = False
-                for idx, apt_item in enumerate(airports_list):
-                    if apt_item.get("icao") == clean_icao or apt_item.get("faa") == clean_icao:
-                        airports_list[idx] = single_target
-                        replaced = True
-                        break
-                if not replaced:
-                    airports_list.insert(0, single_target)
-
-            catalog = load_catalog(DATA_DIR) or {}
-            known_public_icaos = {a["icao"].upper() for a in catalog.get("airports", []) if a.get("icao")}
-            known_public_faas = {a["faa"].upper() for a in catalog.get("airports", []) if a.get("faa")}
-
+            matched_faa = (matched_apt.get("faa") or "").upper()
             filtered_airports_list = [
                 a
                 for a in airports_list
-                if (a.get("icao") and a["icao"].upper() in known_public_icaos)
-                or (a.get("faa") and a["faa"].upper() in known_public_faas)
-                or (a.get("icao") == clean_icao or a.get("faa") == clean_icao)
+                if find_catalog_airport(a.get("icao") or a.get("faa") or "", directory=DATA_DIR) is not None
+                or (a.get("icao") in (canonical_icao, clean_icao))
+                or (matched_faa and a.get("faa") == matched_faa)
             ]
 
-            updated_stored_icaos = update_stored_fuel_data(filtered_airports_list, directory=DATA_DIR)
+            target_data = next(
+                (
+                    a
+                    for a in filtered_airports_list
+                    if a.get("icao") in (canonical_icao, clean_icao)
+                    or (matched_faa and a.get("faa") == matched_faa)
+                ),
+                local_res.get("target") or (filtered_airports_list[0] if filtered_airports_list else matched_apt),
+            )
+
+            updated_stored_icaos = []
+            if not local_res.get("stale_fallback"):
+                updated_stored_icaos = update_stored_fuel_data(filtered_airports_list, directory=DATA_DIR)
+
             return jsonify({
                 "status": "ok",
                 "success": True,
-                "icao": clean_icao,
-                "source_airport": clean_icao,
+                "icao": canonical_icao,
+                "source_airport": canonical_icao,
                 "radius_miles": radius_val,
                 "count": len(filtered_airports_list),
                 "data": target_data,
                 "target": target_data,
                 "airports": filtered_airports_list,
                 "fallback": is_fallback,
+                "from_cache": bool(local_res.get("from_cache", False)),
+                "stale_fallback": bool(local_res.get("stale_fallback", False)),
+                "stale_reason": local_res.get("stale_reason"),
                 "updated_stored": bool(updated_stored_icaos),
             })
-        else:
-            # Fallback to direct single airport query
-            data = airnav.fetch_airport_fuel(clean_icao, force_refresh=force_refresh)
-            if data:
-                updated_stored_icaos = update_stored_fuel_data(data, directory=DATA_DIR)
-                return jsonify({
-                    "status": "ok",
-                    "success": True,
-                    "icao": clean_icao,
-                    "source_airport": clean_icao,
-                    "radius_miles": 0,
-                    "count": 1,
-                    "data": data,
-                    "target": data,
-                    "airports": [data],
-                    "fallback": True,
-                    "updated_stored": bool(updated_stored_icaos),
-                })
-            else:
-                return jsonify({
-                    "status": "error",
-                    "icao": clean_icao,
-                    "message": f"No fuel or FBO pricing data found on AirNav for {clean_icao}",
-                }), 404
+
+        return jsonify({
+            "status": "error",
+            "icao": canonical_icao,
+            "message": f"No fuel or FBO pricing data found on AirNav for {canonical_icao}",
+        }), 404
+    except AirNavGuardBlocked as blk:
+        resp = jsonify({
+            "status": "error",
+            "icao": canonical_icao,
+            "rate_limited": True,
+            "retry_after": blk.retry_after,
+            "message": str(blk),
+        })
+        resp.status_code = 429 if blk.code == "ip_rate_limit" else 503
+        resp.headers["Retry-After"] = str(blk.retry_after)
+        return resp
+    except AirNavUpstreamStatusError as up_err:
+        resp = jsonify({
+            "status": "error",
+            "icao": canonical_icao,
+            "retry_after": up_err.retry_after,
+            "message": f"AirNav temporarily unavailable (HTTP {up_err.status_code}).",
+        })
+        resp.status_code = 503
+        if up_err.retry_after:
+            resp.headers["Retry-After"] = str(up_err.retry_after)
+        return resp
     except Exception as e:
         return jsonify({
             "status": "error",
-            "icao": clean_icao,
+            "icao": canonical_icao,
             "message": f"Failed to fetch AirNav data: {str(e)}",
         }), 502
 
@@ -413,10 +624,37 @@ def api_airnav_sync():
             "message": "Payload must include non-empty 'icaos' array (e.g. {\"icaos\": [\"KSQL\", \"KPAO\"]})",
         }), 400
 
-    force_refresh = bool(req_data.get("force_refresh", False))
-    delay = float(req_data.get("delay", 0.5))
+    valid_icaos = []
+    seen = set()
+    for raw_code in icaos:
+        if not isinstance(raw_code, str):
+            continue
+        code = raw_code.strip().upper()
+        if not _IDENT_RE.match(code):
+            continue
+        apt = find_catalog_airport(code, directory=DATA_DIR)
+        if apt:
+            canon = apt["icao"]
+            if canon not in seen:
+                seen.add(canon)
+                valid_icaos.append(canon)
+        if len(valid_icaos) >= DEFAULT_SYNC_MAX_BATCH:
+            break
 
-    results = airnav.batch_get_fuel(icaos, delay=delay, force_refresh=force_refresh)
+    if not valid_icaos:
+        return jsonify({
+            "status": "error",
+            "message": "No valid public airports found in 'icaos' payload",
+        }), 400
+
+    force_refresh = bool(req_data.get("force_refresh", False))
+    try:
+        req_delay = float(req_data.get("delay", DEFAULT_MIN_REQUEST_DELAY))
+    except (TypeError, ValueError):
+        req_delay = DEFAULT_MIN_REQUEST_DELAY
+    delay = max(req_delay, DEFAULT_SYNC_MIN_DELAY)
+
+    results = airnav.batch_get_fuel(valid_icaos, delay=delay, force_refresh=force_refresh)
     persist = bool(req_data.get("persist", True))
     updated_icaos = []
     if persist:
@@ -425,6 +663,7 @@ def api_airnav_sync():
     return jsonify({
         "status": "ok",
         "synced_count": len(results),
+        "delay_seconds": delay,
         "updated_icaos": updated_icaos,
         "data": results,
     })

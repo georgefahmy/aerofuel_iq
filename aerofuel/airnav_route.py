@@ -1,6 +1,10 @@
+import hashlib
 import json
 import os
 import re
+import tempfile
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from bs4 import BeautifulSoup
@@ -13,22 +17,37 @@ except ImportError:
 try:
     from .airnav_client import (
         DEFAULT_USER_AGENT,
+        _read_http_text,
         _urlopen_with_ssl_fallback,
         clean_text,
         parse_price_val,
     )
+    from .airnav_guard import (
+        AirNavGuard,
+        AirNavGuardBlocked,
+        DEFAULT_ROUTE_CACHE_TTL,
+        parse_retry_after,
+    )
 except ImportError:
     from airnav_client import (
         DEFAULT_USER_AGENT,
+        _read_http_text,
         _urlopen_with_ssl_fallback,
         clean_text,
         parse_price_val,
+    )
+    from airnav_guard import (
+        AirNavGuard,
+        AirNavGuardBlocked,
+        DEFAULT_ROUTE_CACHE_TTL,
+        parse_retry_after,
     )
 
 BASE_URL = "https://www.airnav.com/cgi-bin/"
 HEADERS = {
     "User-Agent": DEFAULT_USER_AGENT,
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Encoding": "gzip",
 }
 
 # Cache for loaded airportsdata databases
@@ -160,89 +179,100 @@ def resolve_airport_coords(code_or_url: str):
         except Exception:
             pass
 
-    # 3. Fallback: scrape AirNav airport page
-    url = code_or_url if code_or_url.startswith("http") else f"https://www.airnav.com/airport/{code}"
+    # 3. Never scrape AirNav live just for coordinate resolution
+    return None, None
+
+
+def _default_route_cache_dir() -> str:
+    env_data_dir = os.environ.get("AEROFUEL_DATA_DIR")
+    base_data = env_data_dir or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data")
+    return os.path.abspath(os.path.join(base_data, ".airnav_route_cache"))
+
+
+def _get_default_guard() -> AirNavGuard:
     try:
-        req = urllib.request.Request(url, headers=HEADERS)
-        with _urlopen_with_ssl_fallback(req, timeout=10) as resp:
-            html = resp.read().decode("utf-8", errors="ignore")
-            soup = BeautifulSoup(html, "html.parser")
-            text = soup.get_text(" ", strip=True)
-            lat, lon = _extract_lat_lon(text)
-            return lat, lon
+        from .core import airnav
+        return airnav.guard
     except Exception:
-        return None, None
+        try:
+            from core import airnav
+            return airnav.guard
+        except Exception:
+            env_data_dir = os.environ.get("AEROFUEL_DATA_DIR")
+            base_data = env_data_dir or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data")
+            return AirNavGuard(os.path.join(base_data, ".airnav_guard.db"))
 
 
-def fetch_route(
+def _sanitize_key(val: str) -> str:
+    return re.sub(r"[^A-Z0-9_]", "", (val or "").upper())
+
+
+def _read_route_cache_file(path: str, ttl: int, allow_expired: bool = False):
+    if not os.path.exists(path):
+        return None
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            obj = json.load(fh)
+        cached_at = float(obj.get("_cached_at", 0) or 0)
+        if allow_expired or (time.time() - cached_at < ttl):
+            return obj.get("data")
+    except Exception:
+        pass
+    return None
+
+
+def _write_route_cache_file(path: str, data) -> None:
+    cache_dir = os.path.dirname(path)
+    os.makedirs(cache_dir, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(prefix=".route_", suffix=".tmp", dir=cache_dir)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump({"_cached_at": time.time(), "data": data}, fh, indent=2)
+        os.replace(tmp_path, path)
+    except Exception:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+
+
+def is_route_cached(
     origin: str,
     destination: str,
     range_value: str = "400",
     selected_route: int = 0,
-):
-    """
-    Compute an optimized multi-stop fuel route between origin and destination
-    using AirNav's Fuel Plan calculator.
-    """
-    origin = (origin or "").upper().strip()
-    destination = (destination or "").upper().strip()
+    cache_dir: str = None,
+    cache_ttl: int = None,
+) -> bool:
+    """Return True if both the fuelplan summary and selected route detail are fresh in disk cache."""
+    clean_origin = (origin or "").upper().strip()
+    clean_dest = (destination or "").upper().strip()
+    if not clean_origin or not clean_dest:
+        return False
 
-    if not origin or not destination:
-        return {
-            "success": False,
-            "error": "Origin and destination airport codes are required.",
-            "routes": [],
-            "stops": [],
-            "route_string": "",
-        }
+    cdir = cache_dir or _default_route_cache_dir()
+    ttl = DEFAULT_ROUTE_CACHE_TTL if cache_ttl is None else int(cache_ttl)
+    plan_key = f"{_sanitize_key(clean_origin)}_{_sanitize_key(clean_dest)}_{_sanitize_key(str(range_value))}"
+    plan_path = os.path.join(cdir, f"plan_{plan_key}.json")
 
-    plan_url = BASE_URL + "fuelplan"
-    payload = {
-        "origin": origin,
-        "destination": destination,
-        "aptsel": "a-u-0----1-A",
-        "method": "cheap",
-        "range": str(range_value),
-        "rangeunits": "nm",
-        "speed": "160",
-        "speedunits": "kt",
-        "fuelburn": "10",
-        "cheapstrategy": "safe",
-        "nroutes": "10",
-    }
+    parsed_routes = _read_route_cache_file(plan_path, ttl, allow_expired=False)
+    if not parsed_routes:
+        return False
 
-    try:
-        encoded_data = urllib.parse.urlencode(payload).encode("utf-8")
-        req = urllib.request.Request(
-            plan_url,
-            data=encoded_data,
-            headers={**HEADERS, "Content-Type": "application/x-www-form-urlencoded"},
-            method="POST",
-        )
-        with _urlopen_with_ssl_fallback(req, timeout=15) as resp:
-            html_content = resp.read().decode("utf-8", errors="ignore")
-    except Exception as e:
-        return {
-            "success": False,
-            "error": f"Failed to connect to AirNav fuel planner: {e}",
-            "routes": [],
-            "stops": [],
-            "route_string": "",
-        }
+    selected_idx = max(0, min(int(selected_route), len(parsed_routes) - 1))
+    target_route = parsed_routes[selected_idx]
+    detail_key = hashlib.sha256(target_route["url"].encode("utf-8")).hexdigest()[:16]
+    detail_path = os.path.join(cdir, f"detail_{detail_key}.json")
+    return _read_route_cache_file(detail_path, ttl, allow_expired=False) is not None
 
+
+def _parse_fuelplan_routes(html_content: str):
     soup = BeautifulSoup(html_content, "html.parser")
     pre_tag = soup.find("pre")
     if not pre_tag:
-        # Check if error message exists
-        err_match = soup.find(text=re.compile(r"error|invalid|unknown", re.IGNORECASE))
+        err_match = soup.find(string=re.compile(r"error|invalid|unknown", re.IGNORECASE))
         err_msg = clean_text(str(err_match)) if err_match else "No routes found for specified airports."
-        return {
-            "success": False,
-            "error": err_msg,
-            "routes": [],
-            "stops": [],
-            "route_string": "",
-        }
+        return None, err_msg
 
     pre_text = pre_tag.decode_contents()
     pattern = re.compile(
@@ -279,42 +309,21 @@ def fetch_route(
             else:
                 longest_leg_formatted = longest_leg_str
 
-            route_data = {
+            parsed_routes.append({
                 "idx": len(parsed_routes),
                 "url": full_url,
                 "route": match.group(2).strip(),
                 "distance": dist_formatted,
                 "longest_leg": longest_leg_formatted,
                 "savings": savings_val,
-            }
-            parsed_routes.append(route_data)
+            })
 
     if not parsed_routes:
-        # Check if direct flight was suggested
-        return {
-            "success": False,
-            "error": "No optimized fuel routes found between specified airports.",
-            "routes": [],
-            "stops": [],
-            "route_string": "",
-        }
+        return None, "No optimized fuel routes found between specified airports."
+    return parsed_routes, None
 
-    selected_idx = max(0, min(int(selected_route), len(parsed_routes) - 1))
-    target_route = parsed_routes[selected_idx]
 
-    try:
-        req_route = urllib.request.Request(target_route["url"], headers=HEADERS)
-        with _urlopen_with_ssl_fallback(req_route, timeout=15) as resp:
-            route_detail_html = resp.read().decode("utf-8", errors="ignore")
-    except Exception as e:
-        return {
-            "success": False,
-            "error": f"Failed to fetch route details: {e}",
-            "routes": parsed_routes,
-            "stops": [],
-            "route_string": target_route["route"],
-        }
-
+def _parse_route_detail_stops(route_detail_html: str):
     route_soup = BeautifulSoup(route_detail_html, "html.parser")
     rows = []
     if route_soup.center and route_soup.center.table:
@@ -337,28 +346,24 @@ def fetch_route(
             else None
         )
 
-        # 1. Airport Code and Price
         code_price_raw = airport_tds[0].get_text(separator="|", strip=True).split("|")
         airport_code = clean_text(code_price_raw[0]) if len(code_price_raw) > 0 else ""
         price_str = clean_text(code_price_raw[1]) if len(code_price_raw) > 1 else ""
         price_num = parse_price_val(price_str)
 
-        # 2. Location and Name
         loc_name_raw = airport_tds[1].get_text(separator="|", strip=True).split("|")
         location = clean_text(loc_name_raw[0]) if len(loc_name_raw) > 0 else ""
         airport_name = clean_text(loc_name_raw[1]) if len(loc_name_raw) > 1 else ""
 
-        # 3. Leg Data (Distance & Heading) from subsequent row
         distance = None
         heading = None
-
         if i + 1 < len(rows):
             leg_tds = rows[i + 1].find_all("td")
             if len(leg_tds) >= 2:
                 distance = clean_text(leg_tds[0].get_text(strip=True))
                 heading = clean_text(leg_tds[1].get_text(separator=" ", strip=True))
 
-        lat, lon = resolve_airport_coords(airport_url or airport_code)
+        lat, lon = resolve_airport_coords(airport_code)
 
         stops.append(
             {
@@ -375,6 +380,228 @@ def fetch_route(
                 "lon": lon,
             }
         )
+    return stops
+
+
+def fetch_route(
+    origin: str,
+    destination: str,
+    range_value: str = "400",
+    selected_route: int = 0,
+    guard: AirNavGuard = None,
+    cache_dir: str = None,
+    cache_ttl: int = None,
+):
+    """
+    Compute an optimized multi-stop fuel route between origin and destination
+    using AirNav's Fuel Plan calculator, with 24h disk caching, singleflight
+    coalescing, and global rate-limit guardrails.
+    """
+    origin = (origin or "").upper().strip()
+    destination = (destination or "").upper().strip()
+
+    if not origin or not destination:
+        return {
+            "success": False,
+            "error": "Origin and destination airport codes are required.",
+            "routes": [],
+            "stops": [],
+            "route_string": "",
+        }
+
+    active_guard = guard or _get_default_guard()
+    cdir = cache_dir or _default_route_cache_dir()
+    ttl = DEFAULT_ROUTE_CACHE_TTL if cache_ttl is None else int(cache_ttl)
+    plan_key = f"{_sanitize_key(origin)}_{_sanitize_key(destination)}_{_sanitize_key(str(range_value))}"
+    plan_path = os.path.join(cdir, f"plan_{plan_key}.json")
+
+    plan_from_cache = False
+    detail_from_cache = False
+    stale_used = False
+
+    # Step A: Fetch or load cached fuelplan summary
+    parsed_routes = _read_route_cache_file(plan_path, ttl, allow_expired=False)
+    if parsed_routes:
+        plan_from_cache = True
+    else:
+        with active_guard.singleflight(f"route_plan:{plan_key}") as (_is_leader, waited):
+            if waited:
+                parsed_routes = _read_route_cache_file(plan_path, ttl, allow_expired=False)
+                if parsed_routes:
+                    plan_from_cache = True
+
+            if not parsed_routes:
+                plan_url = BASE_URL + "fuelplan"
+                payload = {
+                    "origin": origin,
+                    "destination": destination,
+                    "aptsel": "a-u-0----1-A",
+                    "method": "cheap",
+                    "range": str(range_value),
+                    "rangeunits": "nm",
+                    "speed": "160",
+                    "speedunits": "kt",
+                    "fuelburn": "10",
+                    "cheapstrategy": "safe",
+                    "nroutes": "10",
+                }
+
+                try:
+                    active_guard.acquire_upstream_slot("route_plan", plan_key)
+                    encoded_data = urllib.parse.urlencode(payload).encode("utf-8")
+                    req = urllib.request.Request(
+                        plan_url,
+                        data=encoded_data,
+                        headers={**HEADERS, "Content-Type": "application/x-www-form-urlencoded"},
+                        method="POST",
+                    )
+                    with _urlopen_with_ssl_fallback(req, timeout=15) as resp:
+                        html_content = _read_http_text(resp)
+                        active_guard.record_upstream_result("route_plan", plan_key, 200, True)
+                    parsed_routes, err_msg = _parse_fuelplan_routes(html_content)
+                    if not parsed_routes:
+                        return {
+                            "success": False,
+                            "error": err_msg or "No routes found for specified airports.",
+                            "routes": [],
+                            "stops": [],
+                            "route_string": "",
+                        }
+                    _write_route_cache_file(plan_path, parsed_routes)
+                except AirNavGuardBlocked as blk:
+                    stale_plan = _read_route_cache_file(plan_path, ttl, allow_expired=True)
+                    if stale_plan:
+                        active_guard.record_stale_fallback()
+                        parsed_routes = stale_plan
+                        plan_from_cache = True
+                        stale_used = True
+                    else:
+                        return {
+                            "success": False,
+                            "error": str(blk),
+                            "rate_limited": True,
+                            "retry_after": blk.retry_after,
+                            "routes": [],
+                            "stops": [],
+                            "route_string": "",
+                        }
+                except urllib.error.HTTPError as http_err:
+                    ra = parse_retry_after(http_err.headers.get("Retry-After") if getattr(http_err, "headers", None) else None)
+                    active_guard.record_upstream_result("route_plan", plan_key, http_err.code, False, retry_after=ra, error_msg=str(http_err))
+                    stale_plan = _read_route_cache_file(plan_path, ttl, allow_expired=True)
+                    if stale_plan:
+                        active_guard.record_stale_fallback()
+                        parsed_routes = stale_plan
+                        plan_from_cache = True
+                        stale_used = True
+                    else:
+                        return {
+                            "success": False,
+                            "error": f"AirNav fuel planner returned HTTP {http_err.code}",
+                            "rate_limited": http_err.code in (429, 403),
+                            "retry_after": ra,
+                            "routes": [],
+                            "stops": [],
+                            "route_string": "",
+                        }
+                except Exception as e:
+                    active_guard.record_upstream_result("route_plan", plan_key, None, False, error_msg=str(e))
+                    stale_plan = _read_route_cache_file(plan_path, ttl, allow_expired=True)
+                    if stale_plan:
+                        active_guard.record_stale_fallback()
+                        parsed_routes = stale_plan
+                        plan_from_cache = True
+                        stale_used = True
+                    else:
+                        return {
+                            "success": False,
+                            "error": f"Failed to connect to AirNav fuel planner: {e}",
+                            "routes": [],
+                            "stops": [],
+                            "route_string": "",
+                        }
+
+    selected_idx = max(0, min(int(selected_route), len(parsed_routes) - 1))
+    target_route = parsed_routes[selected_idx]
+    detail_key = hashlib.sha256(target_route["url"].encode("utf-8")).hexdigest()[:16]
+    detail_path = os.path.join(cdir, f"detail_{detail_key}.json")
+
+    # Step B: Fetch or load cached route stop details
+    stops = _read_route_cache_file(detail_path, ttl, allow_expired=False)
+    if stops is not None:
+        detail_from_cache = True
+    else:
+        with active_guard.singleflight(f"route_detail:{detail_key}") as (_is_leader, waited):
+            if waited:
+                stops = _read_route_cache_file(detail_path, ttl, allow_expired=False)
+                if stops is not None:
+                    detail_from_cache = True
+
+            if stops is None:
+                try:
+                    active_guard.acquire_upstream_slot("route_detail", detail_key)
+                    req_route = urllib.request.Request(target_route["url"], headers=HEADERS)
+                    with _urlopen_with_ssl_fallback(req_route, timeout=15) as resp:
+                        route_detail_html = _read_http_text(resp)
+                        active_guard.record_upstream_result("route_detail", detail_key, 200, True)
+                    stops = _parse_route_detail_stops(route_detail_html)
+                    if stops:
+                        _write_route_cache_file(detail_path, stops)
+                except AirNavGuardBlocked as blk:
+                    stale_stops = _read_route_cache_file(detail_path, ttl, allow_expired=True)
+                    if stale_stops is not None:
+                        active_guard.record_stale_fallback()
+                        stops = stale_stops
+                        detail_from_cache = True
+                        stale_used = True
+                    else:
+                        return {
+                            "success": False,
+                            "error": str(blk),
+                            "rate_limited": True,
+                            "retry_after": blk.retry_after,
+                            "routes": parsed_routes,
+                            "stops": [],
+                            "route_string": target_route["route"],
+                        }
+                except urllib.error.HTTPError as http_err:
+                    ra = parse_retry_after(http_err.headers.get("Retry-After") if getattr(http_err, "headers", None) else None)
+                    active_guard.record_upstream_result("route_detail", detail_key, http_err.code, False, retry_after=ra, error_msg=str(http_err))
+                    stale_stops = _read_route_cache_file(detail_path, ttl, allow_expired=True)
+                    if stale_stops is not None:
+                        active_guard.record_stale_fallback()
+                        stops = stale_stops
+                        detail_from_cache = True
+                        stale_used = True
+                    else:
+                        return {
+                            "success": False,
+                            "error": f"Failed to fetch route details (HTTP {http_err.code})",
+                            "rate_limited": http_err.code in (429, 403),
+                            "retry_after": ra,
+                            "routes": parsed_routes,
+                            "stops": [],
+                            "route_string": target_route["route"],
+                        }
+                except Exception as e:
+                    active_guard.record_upstream_result("route_detail", detail_key, None, False, error_msg=str(e))
+                    stale_stops = _read_route_cache_file(detail_path, ttl, allow_expired=True)
+                    if stale_stops is not None:
+                        active_guard.record_stale_fallback()
+                        stops = stale_stops
+                        detail_from_cache = True
+                        stale_used = True
+                    else:
+                        return {
+                            "success": False,
+                            "error": f"Failed to fetch route details: {e}",
+                            "routes": parsed_routes,
+                            "stops": [],
+                            "route_string": target_route["route"],
+                        }
+
+    if plan_from_cache and detail_from_cache and not stale_used:
+        active_guard.record_cache_hit()
 
     route_string = " ".join(f"{val['airport_code']}" for val in stops) if stops else target_route["route"]
 
@@ -390,6 +617,8 @@ def fetch_route(
         "savings": target_route["savings"],
         "routes": parsed_routes,
         "stops": stops,
+        "from_cache": bool(plan_from_cache and detail_from_cache),
+        "stale_fallback": bool(stale_used),
     }
 
 

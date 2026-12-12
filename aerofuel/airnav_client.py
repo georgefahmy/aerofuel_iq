@@ -7,32 +7,76 @@ from AirNav (https://www.airnav.com/airport/{ICAO}).
 Provides caching with TTL and polite request throttling.
 """
 
+import gzip
 import html
 import json
 import os
 import re
 import ssl
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from html.parser import HTMLParser
 
+try:
+    from .airnav_guard import (
+        AirNavGuard,
+        AirNavGuardBlocked,
+        AirNavUpstreamStatusError,
+        DEFAULT_CACHE_TTL,
+        DEFAULT_MIN_REQUEST_DELAY,
+        DEFAULT_NEGATIVE_CACHE_TTL,
+        DEFAULT_REFRESH_COOLDOWN,
+        parse_retry_after,
+    )
+except ImportError:
+    from airnav_guard import (
+        AirNavGuard,
+        AirNavGuardBlocked,
+        AirNavUpstreamStatusError,
+        DEFAULT_CACHE_TTL,
+        DEFAULT_MIN_REQUEST_DELAY,
+        DEFAULT_NEGATIVE_CACHE_TTL,
+        DEFAULT_REFRESH_COOLDOWN,
+        parse_retry_after,
+    )
+
 DEFAULT_USER_AGENT = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 "
-    "(AeroFuel-IQ/2.4; Aviation-Research-Tool)"
+    "(AeroFuel-IQ/2.7; +https://fuel.n890gf.com)"
 )
 
-DEFAULT_CACHE_TTL = 259200  # 3 days (3 * 24 * 3600 seconds)
-DEFAULT_REQUEST_DELAY = 1.0  # 1 second between requests
+DEFAULT_REQUEST_DELAY = DEFAULT_MIN_REQUEST_DELAY  # 2.0s default polite delay
 
 NON_FBO_SLUGS = {
     'update-fuel', 'reportlinks', 'comment', 'link', 'subscribe',
     'ratings', 'submitphoto', 'comments', 'weather', 'charts',
     'notams', 'contacts', 'links', 'feed'
 }
+
+
+def _read_http_text(response) -> str:
+    """Read HTTP response bytes, decompressing gzip if needed, and decode as UTF-8."""
+    raw_bytes = response.read()
+    if not raw_bytes:
+        return ""
+    headers = getattr(response, "headers", None)
+    encoding = ""
+    if headers is not None:
+        try:
+            encoding = (headers.get("Content-Encoding") or "").lower()
+        except Exception:
+            encoding = ""
+    if "gzip" in encoding or raw_bytes[:2] == b"\x1f\x8b":
+        try:
+            raw_bytes = gzip.decompress(raw_bytes)
+        except Exception:
+            pass
+    return raw_bytes.decode("utf-8", errors="ignore")
 
 
 def _get_ssl_context(verify=True):
@@ -323,9 +367,21 @@ class AirNavClient:
     - Polite rate throttling between sequential requests
     """
 
-    def __init__(self, cache_dir=None, cache_ttl=DEFAULT_CACHE_TTL, request_delay=DEFAULT_REQUEST_DELAY, user_agent=DEFAULT_USER_AGENT):
+    def __init__(
+        self,
+        cache_dir=None,
+        cache_ttl=DEFAULT_CACHE_TTL,
+        request_delay=DEFAULT_REQUEST_DELAY,
+        user_agent=DEFAULT_USER_AGENT,
+        negative_cache_ttl=DEFAULT_NEGATIVE_CACHE_TTL,
+        refresh_cooldown=DEFAULT_REFRESH_COOLDOWN,
+        guard=None,
+        guard_db_path=None,
+    ):
         self.base_url = "https://www.airnav.com"
         self.cache_ttl = cache_ttl
+        self.negative_cache_ttl = negative_cache_ttl
+        self.refresh_cooldown = refresh_cooldown
         self.request_delay = request_delay
         self.user_agent = user_agent
         self.last_request_time = 0.0
@@ -348,6 +404,20 @@ class AirNavClient:
         else:
             self.cache_dir = cache_dir
 
+        if guard is not None:
+            self.guard = guard
+        else:
+            if guard_db_path is None:
+                env_data_dir = os.environ.get("AEROFUEL_DATA_DIR")
+                if env_data_dir:
+                    guard_db_path = os.path.join(env_data_dir, ".airnav_guard.db")
+                else:
+                    guard_db_path = os.path.join(os.path.dirname(os.path.abspath(self.cache_dir)), ".airnav_guard.db")
+            self.guard = AirNavGuard(
+                db_path=guard_db_path,
+                min_request_delay=self.request_delay,
+            )
+
         self._memory_cache = {}
 
     def _throttle(self):
@@ -362,44 +432,127 @@ class AirNavClient:
         clean_icao = re.sub(r'[^A-Z0-9]', '', icao.upper())
         return os.path.join(self.cache_dir, f"{clean_icao}.json")
 
-    def get_from_cache(self, icao, allow_expired=False):
-        """Retrieve airport fuel data from memory or disk cache."""
+    @staticmethod
+    def _is_negative_record(data, cached_obj=None):
+        if cached_obj and cached_obj.get("_negative"):
+            return True
+        if not isinstance(data, dict):
+            return False
+        return (not data.get("fbos")) and (data.get("best_price") is None) and bool(data.get("no_fuel_reported"))
+
+    def get_cache_entry(self, icao):
+        """
+        Retrieve cache metadata and data for an airport, checking disk mtime so
+        updates written by other Gunicorn workers are immediately visible.
+        """
         clean_icao = icao.upper().strip()
         now = time.time()
-
-        # 1. Check in-memory cache
-        if clean_icao in self._memory_cache:
-            entry, timestamp = self._memory_cache[clean_icao]
-            if allow_expired or (now - timestamp < self.cache_ttl):
-                return entry
-
-        # 2. Check on-disk cache
         cache_file = self._get_cache_path(clean_icao)
+
+        disk_mtime = None
         if os.path.exists(cache_file):
+            try:
+                disk_mtime = os.stat(cache_file).st_mtime
+            except OSError:
+                disk_mtime = None
+
+        if clean_icao in self._memory_cache:
+            data, cached_time, mem_mtime, is_negative = self._memory_cache[clean_icao]
+            if disk_mtime is None or mem_mtime == disk_mtime:
+                ttl = self.negative_cache_ttl if is_negative else self.cache_ttl
+                age = max(0.0, now - cached_time)
+                return {
+                    "data": dict(data),
+                    "cached_at": cached_time,
+                    "is_expired": age >= ttl,
+                    "is_negative": is_negative,
+                    "age_seconds": age,
+                }
+
+        if disk_mtime is not None:
             try:
                 with open(cache_file, 'r', encoding='utf-8') as f:
                     cached_obj = json.load(f)
-                cached_time = cached_obj.get('_cached_at', 0)
-                if allow_expired or (now - cached_time < self.cache_ttl):
-                    data = cached_obj.get('data')
-                    if data:
-                        self._memory_cache[clean_icao] = (data, cached_time)
-                        return data
+                cached_time = float(cached_obj.get('_cached_at', 0) or 0)
+                data = cached_obj.get('data')
+                if isinstance(data, dict):
+                    is_negative = self._is_negative_record(data, cached_obj)
+                    self._memory_cache[clean_icao] = (data, cached_time, disk_mtime, is_negative)
+                    ttl = self.negative_cache_ttl if is_negative else self.cache_ttl
+                    age = max(0.0, now - cached_time)
+                    return {
+                        "data": dict(data),
+                        "cached_at": cached_time,
+                        "is_expired": age >= ttl,
+                        "is_negative": is_negative,
+                        "age_seconds": age,
+                    }
             except Exception:
                 pass
         return None
 
-    def save_to_cache(self, icao, data):
+    def get_refresh_cooldown_remaining(self, icao) -> int:
+        """Return remaining cooldown seconds before a public live refresh is allowed."""
+        if self.refresh_cooldown <= 0:
+            return 0
+        entry = self.get_cache_entry(icao)
+        if not entry:
+            return 0
+        rem = int(self.refresh_cooldown - entry["age_seconds"])
+        return max(0, rem)
+
+    def get_from_cache(self, icao, allow_expired=False):
+        """Retrieve airport fuel data from memory or disk cache."""
+        entry = self.get_cache_entry(icao)
+        if not entry:
+            return None
+        if allow_expired or not entry["is_expired"]:
+            return entry["data"]
+        return None
+
+    def save_to_cache(self, icao, data, negative=None):
         clean_icao = icao.upper().strip()
         now = time.time()
-        self._memory_cache[clean_icao] = (data, now)
+        to_store = dict(data) if isinstance(data, dict) else {}
+        if not to_store.get("fetched_at"):
+            to_store["fetched_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+        if not to_store.get("last_updated"):
+            to_store["last_updated"] = time.strftime("%Y-%m-%d", time.gmtime(now))
+
+        if negative is None:
+            is_negative = (not to_store.get("fbos")) and (to_store.get("best_price") is None)
+        else:
+            is_negative = bool(negative)
+
+        if is_negative:
+            to_store["no_fuel_reported"] = True
+
+        file_mtime = None
         try:
             os.makedirs(self.cache_dir, exist_ok=True)
             cache_file = self._get_cache_path(clean_icao)
-            with open(cache_file, 'w', encoding='utf-8') as f:
-                json.dump({'_cached_at': now, 'icao': clean_icao, 'data': data}, f, indent=2)
+            payload = {
+                '_cached_at': now,
+                'icao': clean_icao,
+                '_negative': is_negative,
+                'data': to_store,
+            }
+            fd, tmp_path = tempfile.mkstemp(prefix=f".{clean_icao}_", suffix=".tmp", dir=self.cache_dir)
+            try:
+                with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                    json.dump(payload, f, indent=2)
+                os.replace(tmp_path, cache_file)
+                file_mtime = os.stat(cache_file).st_mtime
+            except Exception:
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
+                raise
         except Exception:
             pass
+
+        self._memory_cache[clean_icao] = (to_store, now, file_mtime, is_negative)
 
     def clear_cache(self):
         """Clear memory and disk cache."""
@@ -412,49 +565,69 @@ class AirNavClient:
                     except Exception:
                         pass
 
+    def _build_request_headers(self, extra=None):
+        headers = {
+            "User-Agent": self.user_agent,
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "en-US,en;q=0.9",
+            "Accept-Encoding": "gzip",
+        }
+        if extra:
+            headers.update(extra)
+        return headers
+
     def fetch_airport_html(self, icao):
-        """Fetch raw HTML from AirNav for the given ICAO code."""
+        """Fetch raw HTML from AirNav for the given ICAO code with guardrails."""
         clean_ident = icao.strip().upper()
-        # In AirNav, US 4-letter ICAO starting with K can be queried directly e.g. /airport/KSQL
         url = f"{self.base_url}/airport/{clean_ident}"
 
-        self._throttle()
-
-        req = urllib.request.Request(
-            url,
-            headers={
-                "User-Agent": self.user_agent,
-                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
-                "Accept-Language": "en-US,en;q=0.9",
-                "Sec-Ch-Ua": '"Chromium";v="124", "Google Chrome";v="124", "Not-A.Brand";v="99"',
-                "Sec-Ch-Ua-Mobile": "?0",
-                "Sec-Ch-Ua-Platform": '"macOS"',
-                "Sec-Fetch-Dest": "document",
-                "Sec-Fetch-Mode": "navigate",
-                "Sec-Fetch-Site": "none",
-                "Sec-Fetch-User": "?1",
-                "Upgrade-Insecure-Requests": "1"
-            }
-        )
+        self.guard.acquire_upstream_slot("airport", clean_ident, min_delay=self.request_delay)
+        req = urllib.request.Request(url, headers=self._build_request_headers())
 
         try:
             with _urlopen_with_ssl_fallback(req, timeout=12) as response:
-                html_bytes = response.read()
-                return html_bytes.decode('utf-8', errors='ignore')
+                text = _read_http_text(response)
+                self.guard.record_upstream_result("airport", clean_ident, 200, True)
+                return text
         except urllib.error.HTTPError as e:
-            if e.code == 404:
-                # If K-prefixed failed, try 3-letter FAA LID if applicable (e.g. K0Q5 -> 0Q5)
-                if clean_ident.startswith('K') and len(clean_ident) in (4, 5):
-                    alt_ident = clean_ident[1:]
-                    alt_url = f"{self.base_url}/airport/{alt_ident}"
-                    try:
-                        req_alt = urllib.request.Request(alt_url, headers={"User-Agent": self.user_agent})
-                        with _urlopen_with_ssl_fallback(req_alt, timeout=12) as response:
-                            return response.read().decode('utf-8', errors='ignore')
-                    except Exception:
-                        pass
+            retry_after = parse_retry_after(e.headers.get("Retry-After") if getattr(e, "headers", None) else None)
+            self.guard.record_upstream_result("airport", clean_ident, e.code, False, retry_after=retry_after, error_msg=str(e))
+            if e.code in (429, 403) or e.code >= 500:
+                raise AirNavUpstreamStatusError(
+                    f"AirNav returned HTTP {e.code} for {clean_ident}",
+                    status_code=e.code,
+                    retry_after=retry_after,
+                ) from e
+            if e.code == 404 and clean_ident.startswith('K') and len(clean_ident) in (4, 5):
+                alt_ident = clean_ident[1:]
+                alt_url = f"{self.base_url}/airport/{alt_ident}"
+                self.guard.acquire_upstream_slot("airport", alt_ident, min_delay=self.request_delay)
+                req_alt = urllib.request.Request(alt_url, headers=self._build_request_headers())
+                try:
+                    with _urlopen_with_ssl_fallback(req_alt, timeout=12) as response:
+                        text = _read_http_text(response)
+                        self.guard.record_upstream_result("airport", alt_ident, 200, True)
+                        return text
+                except urllib.error.HTTPError as e2:
+                    ra2 = parse_retry_after(e2.headers.get("Retry-After") if getattr(e2, "headers", None) else None)
+                    self.guard.record_upstream_result("airport", alt_ident, e2.code, False, retry_after=ra2, error_msg=str(e2))
+                    if e2.code in (429, 403) or e2.code >= 500:
+                        raise AirNavUpstreamStatusError(
+                            f"AirNav returned HTTP {e2.code} for {alt_ident}",
+                            status_code=e2.code,
+                            retry_after=ra2,
+                        ) from e2
+                    raise
+                except AirNavGuardBlocked:
+                    raise
+                except Exception as e2:
+                    self.guard.record_upstream_result("airport", alt_ident, None, False, error_msg=str(e2))
+                    raise RuntimeError(f"Failed to fetch AirNav page for {icao}: {e2}") from e2
+            raise
+        except (AirNavGuardBlocked, AirNavUpstreamStatusError):
             raise
         except Exception as e:
+            self.guard.record_upstream_result("airport", clean_ident, None, False, error_msg=str(e))
             raise RuntimeError(f"Failed to fetch AirNav page for {icao}: {e}") from e
 
     def parse_airport_fuel(self, html_content, icao=None):
@@ -1024,35 +1197,78 @@ class AirNavClient:
             return fuels, fbo
         return {}, None
 
+    def _build_negative_record(self, icao):
+        clean_icao = icao.strip().upper()
+        clean_faa = clean_icao[1:] if (clean_icao.startswith("K") and len(clean_icao) == 4 and not clean_icao[1:].isdigit()) else clean_icao
+        return {
+            "icao": clean_icao,
+            "faa": clean_faa,
+            "fbos": [],
+            "best_price": None,
+            "primary_fuel": "None",
+            "fuels_available": [],
+            "no_fuel_reported": True,
+            "last_updated": time.strftime("%Y-%m-%d"),
+            "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "source": "AirNav Live Feed",
+        }
+
     def get_airport_fuel(self, icao, force_refresh=False):
         """
         Fetch real-time fuel data for an airport ICAO.
-        Uses cache unless expired or force_refresh is True.
-        Uses the direct AirNav single-airport HTML scraper.
+        Uses cache unless expired or force_refresh is True, with singleflight coalescing.
         """
         clean_icao = icao.strip().upper()
         if not force_refresh:
             cached = self.get_from_cache(clean_icao, allow_expired=False)
             if cached:
+                self.guard.record_cache_hit()
                 cached["from_cache"] = True
                 return cached
 
-        # Direct AirNav single-airport HTML scraper
-        try:
-            html_content = self.fetch_airport_html(clean_icao)
-            parsed = self.parse_airport_fuel(html_content, icao=clean_icao)
-            if parsed:
-                parsed["from_cache"] = False
-                self.save_to_cache(clean_icao, parsed)
-                return parsed
-        except Exception as e:
-            # If live network fetch failed, check if we have expired cache as emergency fallback
-            cached_stale = self.get_from_cache(clean_icao, allow_expired=True)
-            if cached_stale:
-                cached_stale["from_cache"] = True
-                cached_stale["_stale_fallback"] = True
-                return cached_stale
-            raise
+        with self.guard.singleflight(f"airport:{clean_icao}") as (is_leader, waited):
+            if waited and not force_refresh:
+                cached = self.get_from_cache(clean_icao, allow_expired=False)
+                if cached:
+                    self.guard.record_cache_hit()
+                    cached["from_cache"] = True
+                    return cached
+
+            try:
+                html_content = self.fetch_airport_html(clean_icao)
+                parsed = self.parse_airport_fuel(html_content, icao=clean_icao)
+                if parsed:
+                    parsed["from_cache"] = False
+                    if not parsed.get("fbos") and parsed.get("best_price") is None:
+                        parsed["no_fuel_reported"] = True
+                        self.save_to_cache(clean_icao, parsed, negative=True)
+                    else:
+                        parsed["no_fuel_reported"] = False
+                        self.save_to_cache(clean_icao, parsed, negative=False)
+                    return parsed
+            except urllib.error.HTTPError as http_err:
+                if http_err.code == 404:
+                    neg_record = self._build_negative_record(clean_icao)
+                    neg_record["from_cache"] = False
+                    self.save_to_cache(clean_icao, neg_record, negative=True)
+                    return neg_record
+                cached_stale = self.get_from_cache(clean_icao, allow_expired=True)
+                if cached_stale:
+                    self.guard.record_stale_fallback()
+                    cached_stale["from_cache"] = True
+                    cached_stale["_stale_fallback"] = True
+                    cached_stale["stale_reason"] = str(http_err)
+                    return cached_stale
+                raise
+            except Exception as e:
+                cached_stale = self.get_from_cache(clean_icao, allow_expired=True)
+                if cached_stale:
+                    self.guard.record_stale_fallback()
+                    cached_stale["from_cache"] = True
+                    cached_stale["_stale_fallback"] = True
+                    cached_stale["stale_reason"] = str(e)
+                    return cached_stale
+                raise
 
         return None
 
@@ -1065,43 +1281,28 @@ class AirNavClient:
         """
         Fetch raw HTML from AirNav local fuel page for the given airport code.
         Submits an HTTP POST to https://www.airnav.com/fuel/local.html with form-urlencoded body
-        (s={airport_code}&maxage=0&submit=) matching AirNav's search form, with automatic
-        fallback to HTTP GET query parameters (?s={airport_code}&maxage=0&submit=true).
+        (s={airport_code}&maxage=0&submit=), falling back to GET only on raw form or 405,
+        and never cascading retries on 429/403/5xx or guard blocks.
         """
         clean_ident = airport_code.strip().upper()
         post_url = f"{self.base_url}/fuel/local.html"
 
-        # Form-urlencoded POST payload matching <FORM action="/fuel/local.html" method=post>
         post_data = urllib.parse.urlencode({
             's': clean_ident,
             'maxage': '0',
             'submit': ''
         }).encode('utf-8')
 
-        headers = {
-            "User-Agent": self.user_agent,
-            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
-            "Accept-Language": "en-US,en;q=0.9",
+        headers = self._build_request_headers({
             "Content-Type": "application/x-www-form-urlencoded",
             "Origin": self.base_url,
             "Referer": f"{self.base_url}/fuel/local.html",
-            "Sec-Ch-Ua": '"Chromium";v="124", "Google Chrome";v="124", "Not-A.Brand";v="99"',
-            "Sec-Ch-Ua-Mobile": "?0",
-            "Sec-Ch-Ua-Platform": '"macOS"',
-            "Sec-Fetch-Dest": "document",
-            "Sec-Fetch-Mode": "navigate",
-            "Sec-Fetch-Site": "same-origin",
-            "Sec-Fetch-User": "?1",
-            "Upgrade-Insecure-Requests": "1"
-        }
-
-        self._throttle()
+        })
 
         def _is_results_html(html_text):
             if not html_text:
                 return False
             lower_text = html_text.lower()
-            # Check if this is only the raw search form without result data
             has_form = bool(re.search(r'<form\b[^>]*action=["\']?(?:/fuel/)?local\.html["\']?', lower_text))
             has_results = bool(
                 'fuel prices within' in lower_text or
@@ -1114,57 +1315,117 @@ class AirNavClient:
 
         # 1. Primary Method: HTTP POST
         html_resp = None
+        should_try_get = False
+        self.guard.acquire_upstream_slot("local_fuel", clean_ident, min_delay=self.request_delay)
         try:
             req = urllib.request.Request(post_url, data=post_data, headers=headers, method="POST")
             with _urlopen_with_ssl_fallback(req, timeout=15) as response:
-                html_resp = response.read().decode('utf-8', errors='ignore')
+                html_resp = _read_http_text(response)
+                self.guard.record_upstream_result("local_fuel", clean_ident, 200, True)
                 if _is_results_html(html_resp):
                     return html_resp
+                should_try_get = True
         except urllib.error.HTTPError as e:
+            retry_after = parse_retry_after(e.headers.get("Retry-After") if getattr(e, "headers", None) else None)
+            self.guard.record_upstream_result("local_fuel", clean_ident, e.code, False, retry_after=retry_after, error_msg=str(e))
+            if e.code in (429, 403) or e.code >= 500:
+                raise AirNavUpstreamStatusError(
+                    f"AirNav returned HTTP {e.code} for local fuel query {clean_ident}",
+                    status_code=e.code,
+                    retry_after=retry_after,
+                ) from e
             if e.code == 404 and clean_ident.startswith('K') and len(clean_ident) in (4, 5):
                 alt_ident = clean_ident[1:]
                 alt_post_data = urllib.parse.urlencode({'s': alt_ident, 'maxage': '0', 'submit': ''}).encode('utf-8')
+                self.guard.acquire_upstream_slot("local_fuel", alt_ident, min_delay=self.request_delay)
                 try:
                     req_alt = urllib.request.Request(post_url, data=alt_post_data, headers=headers, method="POST")
                     with _urlopen_with_ssl_fallback(req_alt, timeout=15) as resp_alt:
-                        html_resp = resp_alt.read().decode('utf-8', errors='ignore')
+                        html_resp = _read_http_text(resp_alt)
+                        self.guard.record_upstream_result("local_fuel", alt_ident, 200, True)
                         if _is_results_html(html_resp):
                             return html_resp
-                except Exception:
-                    pass
-        except Exception:
-            pass
+                except urllib.error.HTTPError as e_alt:
+                    ra_alt = parse_retry_after(e_alt.headers.get("Retry-After") if getattr(e_alt, "headers", None) else None)
+                    self.guard.record_upstream_result("local_fuel", alt_ident, e_alt.code, False, retry_after=ra_alt, error_msg=str(e_alt))
+                    if e_alt.code in (429, 403) or e_alt.code >= 500:
+                        raise AirNavUpstreamStatusError(
+                            f"AirNav returned HTTP {e_alt.code} for local fuel query {alt_ident}",
+                            status_code=e_alt.code,
+                            retry_after=ra_alt,
+                        ) from e_alt
+                except AirNavGuardBlocked:
+                    raise
+                except Exception as e_alt:
+                    self.guard.record_upstream_result("local_fuel", alt_ident, None, False, error_msg=str(e_alt))
+                    raise RuntimeError(f"Failed to fetch AirNav local fuel page for {airport_code}: {e_alt}") from e_alt
+            elif e.code == 405:
+                should_try_get = True
+            else:
+                raise RuntimeError(f"Failed to fetch AirNav local fuel page for {airport_code}: {e}") from e
+        except (AirNavGuardBlocked, AirNavUpstreamStatusError):
+            raise
+        except Exception as e:
+            self.guard.record_upstream_result("local_fuel", clean_ident, None, False, error_msg=str(e))
+            raise RuntimeError(f"Failed to fetch AirNav local fuel page for {airport_code}: {e}") from e
 
-        # 2. Fallback Method: HTTP GET with query parameters
+        if not should_try_get:
+            if html_resp:
+                return html_resp
+            raise RuntimeError(f"No results found on AirNav local fuel page for {airport_code}")
+
+        # 2. Fallback Method: HTTP GET only when POST returned raw search form or 405
         get_url = f"{self.base_url}/fuel/local.html?s={urllib.parse.quote(clean_ident)}&maxage=0&submit=true"
-        get_headers = dict(headers)
-        get_headers.pop("Content-Type", None)
-        get_headers.pop("Origin", None)
-        self._throttle()
+        get_headers = self._build_request_headers({"Referer": f"{self.base_url}/fuel/local.html"})
+        self.guard.acquire_upstream_slot("local_fuel_get", clean_ident, min_delay=self.request_delay)
 
         try:
             req_get = urllib.request.Request(get_url, headers=get_headers)
             with _urlopen_with_ssl_fallback(req_get, timeout=15) as response:
-                html_resp = response.read().decode('utf-8', errors='ignore')
+                html_resp = _read_http_text(response)
+                self.guard.record_upstream_result("local_fuel_get", clean_ident, 200, True)
                 if _is_results_html(html_resp):
                     return html_resp
         except urllib.error.HTTPError as e:
+            retry_after = parse_retry_after(e.headers.get("Retry-After") if getattr(e, "headers", None) else None)
+            self.guard.record_upstream_result("local_fuel_get", clean_ident, e.code, False, retry_after=retry_after, error_msg=str(e))
+            if e.code in (429, 403) or e.code >= 500:
+                raise AirNavUpstreamStatusError(
+                    f"AirNav returned HTTP {e.code} for local fuel query {clean_ident}",
+                    status_code=e.code,
+                    retry_after=retry_after,
+                ) from e
             if e.code == 404 and clean_ident.startswith('K') and len(clean_ident) in (4, 5):
                 alt_ident = clean_ident[1:]
                 alt_get_url = f"{self.base_url}/fuel/local.html?s={urllib.parse.quote(alt_ident)}&maxage=0&submit=true"
+                self.guard.acquire_upstream_slot("local_fuel_get", alt_ident, min_delay=self.request_delay)
                 try:
                     req_alt_get = urllib.request.Request(alt_get_url, headers=get_headers)
                     with _urlopen_with_ssl_fallback(req_alt_get, timeout=15) as resp_alt_get:
-                        html_resp = resp_alt_get.read().decode('utf-8', errors='ignore')
+                        html_resp = _read_http_text(resp_alt_get)
+                        self.guard.record_upstream_result("local_fuel_get", alt_ident, 200, True)
                         if _is_results_html(html_resp):
                             return html_resp
-                except Exception:
-                    pass
+                except urllib.error.HTTPError as e2:
+                    ra2 = parse_retry_after(e2.headers.get("Retry-After") if getattr(e2, "headers", None) else None)
+                    self.guard.record_upstream_result("local_fuel_get", alt_ident, e2.code, False, retry_after=ra2, error_msg=str(e2))
+                    if e2.code in (429, 403) or e2.code >= 500:
+                        raise AirNavUpstreamStatusError(
+                            f"AirNav returned HTTP {e2.code} for local fuel query {alt_ident}",
+                            status_code=e2.code,
+                            retry_after=ra2,
+                        ) from e2
+                except AirNavGuardBlocked:
+                    raise
+                except Exception as e2:
+                    self.guard.record_upstream_result("local_fuel_get", alt_ident, None, False, error_msg=str(e2))
+            raise
+        except (AirNavGuardBlocked, AirNavUpstreamStatusError):
             raise
         except Exception as e:
+            self.guard.record_upstream_result("local_fuel_get", clean_ident, None, False, error_msg=str(e))
             raise RuntimeError(f"Failed to fetch AirNav local fuel page for {airport_code}: {e}") from e
 
-        # If html_resp was retrieved, return it (e.g. empty form or error page to be parsed cleanly)
         if html_resp:
             return html_resp
 
@@ -1786,31 +2047,54 @@ class AirNavClient:
 
         return airports_dict
 
+    @staticmethod
+    def _matches_ident(apt, ident):
+        if not isinstance(apt, dict):
+            return False
+        cands = {
+            (apt.get("icao") or "").upper().strip(),
+            (apt.get("faa") or "").upper().strip(),
+        }
+        alts = {ident}
+        if ident.startswith("K") and len(ident) == 4:
+            alts.add(ident[1:])
+        elif len(ident) == 3:
+            alts.add("K" + ident)
+        return bool(cands & alts)
+
     def fetch_local_fuel_prices(self, airport_code, force_refresh=False, use_cache=True):
         """
         Fetch fuel pricing for the given airport and all airports within its local search radius
-        using the AirNav local fuel page (https://www.airnav.com/fuel/local.html?s={airport_code}&submit=true).
-        Saves each discovered airport directly into individual <ICAO>.json cache records.
-        Falls back to single-airport fetch if local fetch fails or yields 0 results.
+        using cache-first lookup, singleflight coalescing, and guarded AirNav requests.
         """
         clean_ident = airport_code.strip().upper()
 
-        # 1. Fetch raw local fuel HTML
-        try:
-            html_content = self.fetch_local_fuel_html(clean_ident)
-            parsed = self.parse_local_fuel_html(html_content, source_airport=clean_ident)
-            if parsed and parsed.get("airports"):
-                parsed["from_cache"] = False
-                if use_cache:
-                    for apt in parsed["airports"]:
-                        apt_ident = (apt.get("icao") or apt.get("faa") or "").upper().strip()
-                        if apt_ident:
-                            self.save_to_cache(apt_ident, apt)
-                return parsed
-        except Exception as e:
-            if use_cache and not force_refresh:
-                cached_target = self.get_from_cache(clean_ident, allow_expired=True)
+        # 1. Cache-first lookup (0 AirNav requests when fresh!)
+        if use_cache and not force_refresh:
+            cached_target = self.get_from_cache(clean_ident, allow_expired=False)
+            if cached_target:
+                self.guard.record_cache_hit()
+                cached_target["from_cache"] = True
+                return {
+                    "success": True,
+                    "status": "ok",
+                    "source_airport": clean_ident,
+                    "radius_miles": 0,
+                    "count": 1,
+                    "fetched_at": cached_target.get("fetched_at"),
+                    "data": cached_target,
+                    "airports": [cached_target],
+                    "target": cached_target,
+                    "fallback": False,
+                    "from_cache": True,
+                }
+
+        # 2. Singleflight-guarded upstream fetch
+        with self.guard.singleflight(f"local:{clean_ident}") as (is_leader, waited):
+            if waited and use_cache and not force_refresh:
+                cached_target = self.get_from_cache(clean_ident, allow_expired=False)
                 if cached_target:
+                    self.guard.record_cache_hit()
                     cached_target["from_cache"] = True
                     return {
                         "success": True,
@@ -1822,11 +2106,112 @@ class AirNavClient:
                         "data": cached_target,
                         "airports": [cached_target],
                         "target": cached_target,
-                        "fallback": True,
-                        "from_cache": True
+                        "fallback": False,
+                        "from_cache": True,
                     }
 
-            # Fallback to single airport get_airport_fuel
+            try:
+                html_content = self.fetch_local_fuel_html(clean_ident)
+                parsed = self.parse_local_fuel_html(html_content, source_airport=clean_ident)
+                if parsed and parsed.get("airports"):
+                    parsed["from_cache"] = False
+                    if use_cache:
+                        for apt in parsed["airports"]:
+                            apt_ident = (apt.get("icao") or apt.get("faa") or "").upper().strip()
+                            if apt_ident:
+                                self.save_to_cache(apt_ident, apt)
+
+                    # Ensure target airport itself is cached (negatively or via single lookup if absent)
+                    target_present = any(self._matches_ident(a, clean_ident) for a in parsed["airports"])
+                    if not target_present:
+                        single = None
+                        try:
+                            single = self.get_airport_fuel(clean_ident, force_refresh=force_refresh)
+                        except (AirNavGuardBlocked, AirNavUpstreamStatusError):
+                            single = None
+                        except Exception:
+                            single = None
+
+                        if single and (single.get("fbos") or single.get("best_price") is not None):
+                            parsed["airports"].insert(0, single)
+                            parsed["target"] = single
+                            parsed["count"] = len(parsed["airports"])
+                        elif use_cache:
+                            neg_rec = self._build_negative_record(clean_ident)
+                            self.save_to_cache(clean_ident, neg_rec, negative=True)
+
+                    return parsed
+            except (AirNavGuardBlocked, AirNavUpstreamStatusError) as blocked_err:
+                if use_cache:
+                    cached_stale = self.get_from_cache(clean_ident, allow_expired=True)
+                    if cached_stale:
+                        self.guard.record_stale_fallback()
+                        cached_stale["from_cache"] = True
+                        cached_stale["_stale_fallback"] = True
+                        cached_stale["stale_reason"] = str(blocked_err)
+                        return {
+                            "success": True,
+                            "status": "ok",
+                            "source_airport": clean_ident,
+                            "radius_miles": 0,
+                            "count": 1,
+                            "fetched_at": cached_stale.get("fetched_at"),
+                            "data": cached_stale,
+                            "airports": [cached_stale],
+                            "target": cached_stale,
+                            "fallback": True,
+                            "from_cache": True,
+                            "stale_fallback": True,
+                            "stale_reason": str(blocked_err),
+                        }
+                raise
+            except Exception as e:
+                if use_cache and not force_refresh:
+                    cached_stale = self.get_from_cache(clean_ident, allow_expired=True)
+                    if cached_stale:
+                        self.guard.record_stale_fallback()
+                        cached_stale["from_cache"] = True
+                        cached_stale["_stale_fallback"] = True
+                        cached_stale["stale_reason"] = str(e)
+                        return {
+                            "success": True,
+                            "status": "ok",
+                            "source_airport": clean_ident,
+                            "radius_miles": 0,
+                            "count": 1,
+                            "fetched_at": cached_stale.get("fetched_at"),
+                            "data": cached_stale,
+                            "airports": [cached_stale],
+                            "target": cached_stale,
+                            "fallback": True,
+                            "from_cache": True,
+                            "stale_fallback": True,
+                            "stale_reason": str(e),
+                        }
+                try:
+                    single = self.get_airport_fuel(clean_ident, force_refresh=force_refresh)
+                    if single:
+                        now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                        return {
+                            "success": True,
+                            "status": "ok",
+                            "source_airport": clean_ident,
+                            "radius_miles": 0,
+                            "count": 1,
+                            "fetched_at": single.get("fetched_at") or now_iso,
+                            "data": single,
+                            "airports": [single],
+                            "target": single,
+                            "fallback": True,
+                            "from_cache": single.get("from_cache", False),
+                            "stale_fallback": bool(single.get("_stale_fallback")),
+                            "stale_reason": single.get("stale_reason"),
+                        }
+                except Exception:
+                    pass
+                raise
+
+            # Local fuel HTML had 0 airports (e.g. empty form); fall back once to single airport
             try:
                 single = self.get_airport_fuel(clean_ident, force_refresh=force_refresh)
                 if single:
@@ -1842,31 +2227,14 @@ class AirNavClient:
                         "airports": [single],
                         "target": single,
                         "fallback": True,
-                        "from_cache": single.get("from_cache", False)
+                        "from_cache": single.get("from_cache", False),
+                        "stale_fallback": bool(single.get("_stale_fallback")),
+                        "stale_reason": single.get("stale_reason"),
                     }
+            except (AirNavGuardBlocked, AirNavUpstreamStatusError):
+                raise
             except Exception:
                 pass
-            raise
-
-        try:
-            single = self.get_airport_fuel(clean_ident, force_refresh=force_refresh)
-            if single:
-                now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-                return {
-                    "success": True,
-                    "status": "ok",
-                    "source_airport": clean_ident,
-                    "radius_miles": 0,
-                    "count": 1,
-                    "fetched_at": single.get("fetched_at") or now_iso,
-                    "data": single,
-                    "airports": [single],
-                    "target": single,
-                    "fallback": True,
-                    "from_cache": single.get("from_cache", False)
-                }
-        except Exception:
-            pass
 
         return None
 

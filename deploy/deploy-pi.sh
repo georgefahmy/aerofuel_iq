@@ -55,6 +55,8 @@ if [ -d "${PROJECT_DIR}/data" ]; then
   echo "🗂️  Seeding missing airport data & AirNav cache (preserving newer Pi cache)..."
   rsync -avz --ignore-existing \
     --exclude '*.log' \
+    --exclude '.airnav_guard.db*' \
+    --exclude '.airnav_route_cache' \
     --exclude 'docker-compose.portal.yml' \
     --exclude 'docker-compose.local.yml' \
     "${PROJECT_DIR}/data/" \

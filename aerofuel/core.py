@@ -8,32 +8,40 @@ and lightweight pre-serialized JSON streaming.
 
 import csv
 import json
+import math
 import os
 import sys
+import tempfile
 import time
 from typing import Dict, List, Optional, Any
 
 try:
     from .airnav_client import AirNavClient
+    from .airnav_guard import DEFAULT_CACHE_TTL, DEFAULT_MIN_REQUEST_DELAY
 except ImportError:
     from airnav_client import AirNavClient
+    from airnav_guard import DEFAULT_CACHE_TTL, DEFAULT_MIN_REQUEST_DELAY
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.abspath(os.path.join(BASE_DIR, ".."))
 DATA_DIR = os.environ.get("AEROFUEL_DATA_DIR") or os.path.join(PROJECT_ROOT, "data")
 CACHE_DIR = os.path.join(DATA_DIR, ".airnav_cache")
+GUARD_DB_PATH = os.path.join(DATA_DIR, ".airnav_guard.db")
 os.makedirs(CACHE_DIR, exist_ok=True)
 
-# Global AirNav client instance targeting the aerofuel cache
+# Global AirNav client instance targeting the aerofuel cache & SQLite guard
 airnav = AirNavClient(
     cache_dir=CACHE_DIR,
-    cache_ttl=259200,  # 3 days (3 * 24 * 3600 seconds)
-    request_delay=1.0,
+    cache_ttl=DEFAULT_CACHE_TTL,
+    request_delay=DEFAULT_MIN_REQUEST_DELAY,
+    guard_db_path=GUARD_DB_PATH,
 )
 
-# In-memory master catalog cache
+# In-memory master catalog cache & fast identifier index
 _catalog_cache = None
 _cached_directory = None
+_catalog_ident_index: Dict[str, Dict[str, Any]] = {}
+_summary_dirty = False
 
 
 def load_all_airnav_cache(cache_dir: Optional[str] = None) -> Dict[str, Any]:
@@ -84,12 +92,22 @@ def load_all_airnav_cache(cache_dir: Optional[str] = None) -> Dict[str, Any]:
     return cache_map
 
 
+def _rebuild_ident_index(airports: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    idx: Dict[str, Dict[str, Any]] = {}
+    for a in airports:
+        for field in ("icao", "faa", "iata"):
+            val = (a.get(field) or "").upper().strip()
+            if val and val not in idx:
+                idx[val] = a
+    return idx
+
+
 def load_catalog(directory: str = DATA_DIR, force_reload: bool = False) -> Dict[str, Any]:
     """
     Load or retrieve cached master public airport catalog directly from OurAirports CSVs in-memory.
     Attaches cached individual fuel JSONs if available in .airnav_cache/.
     """
-    global _catalog_cache, _cached_directory
+    global _catalog_cache, _cached_directory, _catalog_ident_index
     if (
         _catalog_cache is not None
         and _cached_directory == directory
@@ -104,6 +122,7 @@ def load_catalog(directory: str = DATA_DIR, force_reload: bool = False) -> Dict[
             with open(fuel_file, "r", encoding="utf-8") as f:
                 _catalog_cache = json.load(f)
                 _cached_directory = directory
+                _catalog_ident_index = _rebuild_ident_index(_catalog_cache.get("airports", []))
                 return _catalog_cache
         except Exception:
             pass
@@ -116,7 +135,7 @@ def load_catalog(directory: str = DATA_DIR, force_reload: bool = False) -> Dict[
             import fetch_fuel_data
 
         airports_list = fetch_fuel_data.build_dataset()
-        cache_map = load_all_airnav_cache()
+        cache_map = load_all_airnav_cache(cache_dir=airnav.cache_dir if directory == DATA_DIR else os.path.join(directory, ".airnav_cache"))
         for apt in airports_list:
             icao = (apt.get("icao") or "").upper().strip()
             faa = (apt.get("faa") or "").upper().strip()
@@ -134,6 +153,8 @@ def load_catalog(directory: str = DATA_DIR, force_reload: bool = False) -> Dict[
                 apt["fuels_available"] = cached_fuel.get("fuels_available", [])
                 apt["last_updated"] = cached_fuel.get("last_updated")
                 apt["fetched_at"] = cached_fuel.get("fetched_at")
+                if "no_fuel_reported" in cached_fuel:
+                    apt["no_fuel_reported"] = bool(cached_fuel["no_fuel_reported"])
                 if cached_fuel.get("source"):
                     apt["source"] = cached_fuel.get("source")
     except Exception as e:
@@ -146,7 +167,7 @@ def load_catalog(directory: str = DATA_DIR, force_reload: bool = False) -> Dict[
     now_human = time.strftime("%b %d, %Y %I:%M %p UTC", time.gmtime())
 
     _catalog_cache = {
-        "version": "2.5.29",
+        "version": "2.7.0",
         "last_synced": now_iso,
         "last_synced_human": now_human,
         "source": "https://ourairports.com/data/",
@@ -154,7 +175,89 @@ def load_catalog(directory: str = DATA_DIR, force_reload: bool = False) -> Dict[
         "airports": airports_list,
     }
     _cached_directory = directory
+    _catalog_ident_index = _rebuild_ident_index(airports_list)
     return _catalog_cache
+
+
+def find_catalog_airport(code: str, directory: str = DATA_DIR) -> Optional[Dict[str, Any]]:
+    """Fast lookup of a public airport in the catalog by ICAO, FAA, or IATA code."""
+    global _catalog_ident_index
+    clean_code = (code or "").strip().upper()
+    if not clean_code:
+        return None
+    catalog = load_catalog(directory=directory, force_reload=False)
+    if not _catalog_ident_index and catalog:
+        _catalog_ident_index = _rebuild_ident_index(catalog.get("airports", []))
+
+    matched = _catalog_ident_index.get(clean_code)
+    if matched:
+        return matched
+    if clean_code.startswith("K") and len(clean_code) in (4, 5):
+        matched = _catalog_ident_index.get(clean_code[1:])
+    elif len(clean_code) == 3:
+        matched = _catalog_ident_index.get("K" + clean_code)
+    return matched
+
+
+def _haversine_miles(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    r_miles = 3958.8
+    phi1 = math.radians(lat1)
+    phi2 = math.radians(lat2)
+    d_phi = math.radians(lat2 - lat1)
+    d_lam = math.radians(lon2 - lon1)
+    a = math.sin(d_phi / 2.0) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(d_lam / 2.0) ** 2
+    return 2.0 * r_miles * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1.0 - a)))
+
+
+def get_cached_nearby_airports(
+    target_apt: Dict[str, Any],
+    radius_miles: float = 45.0,
+    directory: str = DATA_DIR,
+) -> List[Dict[str, Any]]:
+    """
+    Return the target airport plus nearby cached fuel airports within radius_miles
+    using our local catalog and .airnav_cache (0 AirNav requests).
+    """
+    if not target_apt:
+        return []
+    t_lat = target_apt.get("lat")
+    t_lon = target_apt.get("lon")
+    target_copy = dict(target_apt)
+    target_copy["distance_nm"] = 0.0
+
+    if t_lat is None or t_lon is None:
+        return [target_copy]
+
+    catalog = load_catalog(directory=directory, force_reload=False) or {}
+    airports = catalog.get("airports", [])
+    target_icao = (target_copy.get("icao") or "").upper().strip()
+
+    nearby = []
+    for apt in airports:
+        lat = apt.get("lat")
+        lon = apt.get("lon")
+        if lat is None or lon is None:
+            continue
+        icao = (apt.get("icao") or "").upper().strip()
+        if not icao or icao == target_icao:
+            continue
+        dist_mi = _haversine_miles(float(t_lat), float(t_lon), float(lat), float(lon))
+        if dist_mi > radius_miles:
+            continue
+
+        cached_fresh = airnav.get_from_cache(icao, allow_expired=True)
+        merged = dict(apt)
+        if cached_fresh:
+            for k in ("fbos", "best_price", "primary_fuel", "fuels_available", "last_updated", "fetched_at", "source", "no_fuel_reported"):
+                if k in cached_fresh and cached_fresh[k] is not None:
+                    merged[k] = cached_fresh[k]
+
+        if merged.get("fbos") or merged.get("best_price") is not None:
+            merged["distance_nm"] = round(dist_mi * 0.868976, 1)
+            nearby.append((dist_mi, merged))
+
+    nearby.sort(key=lambda item: item[0])
+    return [target_copy] + [item[1] for item in nearby]
 
 
 _summary_bytes_cache = None
@@ -163,14 +266,15 @@ _summary_cached_dir = None
 
 def get_summary_catalog_bytes(directory: str = DATA_DIR, force_reload: bool = False) -> bytes:
     """
-    Returns pre-encoded UTF-8 bytes for data/aerofuel/airports_summary.json.
-    Enables ultra-fast catalog streaming without redundant JSON serialization.
+    Returns pre-encoded UTF-8 bytes for airports_summary.json.
+    Regenerates automatically when cache updates occurred on disk or in-memory.
     """
-    global _summary_bytes_cache, _summary_cached_dir
+    global _summary_bytes_cache, _summary_cached_dir, _summary_dirty
     if (
         _summary_bytes_cache is not None
         and _summary_cached_dir == directory
         and not force_reload
+        and not _summary_dirty
     ):
         return _summary_bytes_cache
 
@@ -178,7 +282,15 @@ def get_summary_catalog_bytes(directory: str = DATA_DIR, force_reload: bool = Fa
     if not os.path.exists(summary_file):
         summary_file = os.path.join(DATA_DIR, "airports_summary.json")
 
-    if os.path.exists(summary_file) and not force_reload:
+    cache_dir_to_check = airnav.cache_dir if directory == DATA_DIR else os.path.join(directory, ".airnav_cache")
+    cache_newer_than_summary = False
+    if os.path.exists(summary_file) and os.path.isdir(cache_dir_to_check):
+        try:
+            cache_newer_than_summary = os.path.getmtime(cache_dir_to_check) > os.path.getmtime(summary_file)
+        except OSError:
+            cache_newer_than_summary = False
+
+    if os.path.exists(summary_file) and not force_reload and not _summary_dirty and not cache_newer_than_summary:
         try:
             with open(summary_file, "rb") as f:
                 _summary_bytes_cache = f.read()
@@ -187,7 +299,7 @@ def get_summary_catalog_bytes(directory: str = DATA_DIR, force_reload: bool = Fa
         except Exception:
             pass
 
-    catalog = load_catalog(directory=directory, force_reload=force_reload)
+    catalog = load_catalog(directory=directory, force_reload=force_reload or cache_newer_than_summary)
     airports = catalog.get("airports", [])
     summary_airports = []
     for apt in airports:
@@ -223,6 +335,7 @@ def get_summary_catalog_bytes(directory: str = DATA_DIR, force_reload: bool = Fa
             "best_price": apt.get("best_price"),
             "primary_fuel": apt.get("primary_fuel"),
             "fuels_available": apt.get("fuels_available", []),
+            "no_fuel_reported": bool(apt.get("no_fuel_reported", False)),
             "last_updated": apt.get("last_updated"),
             "fetched_at": apt.get("fetched_at"),
         }
@@ -231,7 +344,7 @@ def get_summary_catalog_bytes(directory: str = DATA_DIR, force_reload: bool = Fa
     now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     now_human = time.strftime("%b %d, %Y %I:%M %p UTC", time.gmtime())
     summary_payload = {
-        "version": catalog.get("version", "2.5.29"),
+        "version": catalog.get("version", "2.7.0"),
         "last_synced": now_iso,
         "last_synced_human": now_human,
         "total_airports": len(summary_airports),
@@ -240,13 +353,22 @@ def get_summary_catalog_bytes(directory: str = DATA_DIR, force_reload: bool = Fa
 
     _summary_bytes_cache = json.dumps(summary_payload, separators=(",", ":")).encode("utf-8")
     _summary_cached_dir = directory
+    _summary_dirty = False
 
-    # Persist to airports_summary.json if directory is DATA_DIR
+    # Persist atomically to airports_summary.json if directory is DATA_DIR
     if directory == DATA_DIR:
         try:
             summary_file = os.path.join(DATA_DIR, "airports_summary.json")
-            with open(summary_file, "wb") as f:
-                f.write(_summary_bytes_cache)
+            fd, tmp_path = tempfile.mkstemp(prefix=".airports_summary_", suffix=".tmp", dir=DATA_DIR)
+            try:
+                with os.fdopen(fd, "wb") as f:
+                    f.write(_summary_bytes_cache)
+                os.replace(tmp_path, summary_file)
+            except Exception:
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
         except Exception:
             pass
 
@@ -447,6 +569,15 @@ def update_stored_fuel_data(airport_data: Any, directory: str = DATA_DIR) -> Lis
                 if not target_apt.get("primary_fuel"):
                     target_apt["primary_fuel"] = "100LL" if target_apt.get("best_price") else "None"
 
+            target_apt["fetched_at"] = scraped.get("fetched_at") or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+            target_apt["last_updated"] = scraped.get("last_updated") or time.strftime("%Y-%m-%d")
+            if scraped.get("source"):
+                target_apt["source"] = scraped["source"]
+            if "no_fuel_reported" in scraped:
+                target_apt["no_fuel_reported"] = bool(scraped["no_fuel_reported"])
+            elif target_apt.get("fbos") or target_apt.get("best_price") is not None:
+                target_apt["no_fuel_reported"] = False
+
             clean_save_ident = target_apt.get("icao") or icao_code
             if clean_save_ident:
                 airnav.save_to_cache(clean_save_ident, target_apt)
@@ -518,13 +649,15 @@ def update_stored_fuel_data(airport_data: Any, directory: str = DATA_DIR) -> Lis
                     updated_icaos.append(new_ident)
 
     if updated_icaos:
-        global _summary_bytes_cache
+        global _summary_bytes_cache, _summary_dirty
         _summary_bytes_cache = None
+        _summary_dirty = True
         if isinstance(catalog, dict):
             catalog["airports"] = airports
             catalog["total_airports"] = len(airports)
             catalog["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         _catalog_cache = catalog
         _cached_directory = directory
+        _catalog_ident_index = _rebuild_ident_index(airports)
 
     return updated_icaos

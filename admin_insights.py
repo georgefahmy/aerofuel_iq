@@ -239,6 +239,13 @@ def _build_status_report() -> dict:
         except Exception:
             pass
 
+    guard_metrics = airnav.guard.get_metrics()
+    circuit_status = (
+        f"OPEN (retry in {guard_metrics['circuit_retry_after']}s) — {guard_metrics['circuit_reason']}"
+        if guard_metrics["circuit_open"]
+        else "Closed"
+    )
+
     return {
         "type": "report",
         "title": "AeroFuel IQ — Dataset & Cache",
@@ -247,14 +254,50 @@ def _build_status_report() -> dict:
                 "title": "Dataset & Cache Summary",
                 "type": "kv",
                 "items": [
-                    {"label": "App Version", "value": str(current_app.config.get("APP_VERSION", "2.6.1"))},
+                    {"label": "App Version", "value": str(current_app.config.get("APP_VERSION", "2.7.0"))},
                     {"label": "Public Airports", "value": f"{len(airports):,}"},
                     {"label": "Priced Airports", "value": f"{priced_count:,}"},
                     {"label": "Cached AirNav JSONs", "value": f"{cached_count:,}"},
                     {"label": "OurAirports Last Synced", "value": last_synced},
                     {"label": "AirNav Cache TTL", "value": f"{airnav.cache_ttl:,}s"},
                 ],
-            }
+            },
+            {
+                "title": "AirNav Traffic & Guardrails",
+                "type": "kv",
+                "items": [
+                    {
+                        "label": "Outbound (1m / 1h / 24h)",
+                        "value": f"{guard_metrics['outbound_1m']} / {guard_metrics['outbound_1h']} / {guard_metrics['outbound_24h']}",
+                    },
+                    {
+                        "label": "Global Budget",
+                        "value": f"{guard_metrics['global_max_per_minute']}/min, {guard_metrics['global_max_per_hour']}/hr",
+                    },
+                    {"label": "Upstream Errors (24h)", "value": str(guard_metrics["errors_24h"])},
+                    {
+                        "label": "Cache Hits / Hit Rate",
+                        "value": f"{guard_metrics['cache_hits']:,} ({guard_metrics['cache_hit_rate_pct']}%)",
+                    },
+                    {
+                        "label": "Coalesced Requests (Singleflight)",
+                        "value": f"{guard_metrics['coalesced_waits']:,}",
+                    },
+                    {
+                        "label": "Stale Fallbacks / Cooldown Skips",
+                        "value": f"{guard_metrics['stale_fallbacks']:,} / {guard_metrics['cooldown_skips']:,}",
+                    },
+                    {
+                        "label": "IP Rate Limits / Budget Blocks",
+                        "value": f"{guard_metrics['rate_limited_ips']:,} / {guard_metrics['budget_rejects']:,}",
+                    },
+                    {"label": "Circuit Breaker", "value": circuit_status},
+                    {
+                        "label": "Min Delay / Refresh Cooldown",
+                        "value": f"{airnav.request_delay:.1f}s / {airnav.refresh_cooldown:,}s",
+                    },
+                ],
+            },
         ],
     }
 
