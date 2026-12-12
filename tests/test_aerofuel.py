@@ -178,10 +178,21 @@ class TestAeroFuelStandalone:
             assert res_auth.status_code == 400
 
     def test_admin_insights_endpoints(self, app, client, monkeypatch, tmp_path):
-        """Verify /api/admin/views enforces proxy secret and returns status & access views."""
+        """Verify /api/admin/views enforces proxy secret, exposes all 5 views, and skips self-logging."""
         monkeypatch.setenv("PORTAL_PROXY_SECRET", "portal-secret-123")
         log_file = tmp_path / "aerofuel.log"
-        log_file.write_text("2026-12-12 10:00:00 UTC | 127.0.0.1 | GET / | 200\n", encoding="utf-8")
+        log_file.write_text(
+            "\n".join(
+                [
+                    "2026-12-12 10:00:00 UTC | [ACCESS] | ip=1.2.3.4 | GET /api/airport/KSQL | 200",
+                    "2026-12-12 10:01:00 UTC | 1.2.3.4 | GET /api/airnav?icao=KSQL | 200",
+                    "2026-12-12 10:02:00 UTC | [ACCESS] | ip=5.6.7.8 | GET /api/airnav/route?origin=KSQL&destination=KDEN | 200",
+                    "2026-12-12 10:03:00 UTC | [ACCESS] | ip=5.6.7.8 | GET /api/airport/ZZZZ | 404",
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
         app.config["AEROFUEL_LOG_FILE"] = str(log_file)
 
         with app.app_context():
@@ -194,19 +205,53 @@ class TestAeroFuelStandalone:
             assert res_views.status_code == 200
             views = res_views.get_json()["views"]
             view_ids = {v["id"] for v in views}
-            assert {"status", "access"} <= view_ids
+            assert view_ids == {"access", "errors", "airports", "ips", "status"}
 
             res_status = client.get("/api/admin/views/status", headers=headers)
             assert res_status.status_code == 200
             status_data = res_status.get_json()
             assert status_data["type"] == "report"
+            assert status_data["title"] == "AeroFuel IQ — Dataset & Cache"
             assert len(status_data["sections"]) >= 1
+            assert status_data["sections"][0]["type"] == "kv"
 
-            res_access = client.get("/api/admin/views/access?q=GET", headers=headers)
+            res_access = client.get("/api/admin/views/access?q=KSQL", headers=headers)
             assert res_access.status_code == 200
             access_data = res_access.get_json()
             assert access_data["type"] == "logs"
-            assert access_data["total"] >= 1
+            assert access_data["total"] == 3
+
+            res_errors = client.get("/api/admin/views/errors", headers=headers)
+            assert res_errors.status_code == 200
+            errors_data = res_errors.get_json()
+            assert errors_data["type"] == "logs"
+            # Includes the 404 sample line plus the unauthorized 403 /api/admin/views attempt above
+            assert errors_data["total"] == 2
+            assert any("404" in ln for ln in errors_data["lines"])
+            assert any("403" in ln for ln in errors_data["lines"])
+
+            res_airports = client.get("/api/admin/views/airports", headers=headers)
+            assert res_airports.status_code == 200
+            airports_data = res_airports.get_json()
+            assert airports_data["type"] == "table"
+            hits_by_icao = {r["icao"]: r["hits"] for r in airports_data["rows"]}
+            assert hits_by_icao["KSQL"] == 3
+            assert hits_by_icao["KDEN"] == 1
+
+            res_ips = client.get("/api/admin/views/ips", headers=headers)
+            assert res_ips.status_code == 200
+            ips_data = res_ips.get_json()
+            assert ips_data["type"] == "table"
+            stats_by_ip = {r["ip"]: r for r in ips_data["rows"]}
+            assert stats_by_ip["1.2.3.4"]["requests"] == 2
+            assert stats_by_ip["1.2.3.4"]["errors"] == 0
+            assert stats_by_ip["5.6.7.8"]["requests"] == 2
+            assert stats_by_ip["5.6.7.8"]["errors"] == 1
+
+            # Successful /api/admin/views* calls must not append lines to aerofuel.log
+            log_lines = [ln for ln in log_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            assert len(log_lines) == 5
+            assert not any("/api/admin/" in ln and "| 200" in ln for ln in log_lines)
 
     def test_route_airports_remain_when_radar_disabled_in_app_js(self, app, client):
         """Verify app.js contains logic ensuring route airports remain displayed when radar is turned off."""

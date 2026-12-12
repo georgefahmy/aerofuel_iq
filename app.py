@@ -15,7 +15,7 @@ from admin_insights import admin_insights_bp
 from aerofuel.core import DATA_DIR
 from aerofuel.routes import aerofuel_bp
 
-APP_VERSION = "2.6.0"
+APP_VERSION = "2.6.1"
 
 app = Flask(__name__)
 app.config["APP_VERSION"] = APP_VERSION
@@ -31,7 +31,11 @@ app.register_blueprint(admin_insights_bp)
 @app.after_request
 def _log_request(response):
     path = request.path or ""
-    if path == "/api/health" or path.startswith("/static/"):
+    if (
+        path == "/api/health"
+        or path.startswith("/static/")
+        or (path.startswith("/api/admin/") and response.status_code < 400)
+    ):
         return response
 
     log_file = app.config.get("AEROFUEL_LOG_FILE")
@@ -47,7 +51,7 @@ def _log_request(response):
             or "-"
         )
         qs = f"?{request.query_string.decode('utf-8', errors='ignore')}" if request.query_string else ""
-        line = f"{ts} | {remote_ip} | {request.method} {path}{qs} | {response.status_code}\n"
+        line = f"{ts} | [ACCESS] | ip={remote_ip} | {request.method} {path}{qs} | {response.status_code}\n"
         with open(log_file, "a", encoding="utf-8") as fh:
             fh.write(line)
     except OSError:

@@ -5,18 +5,16 @@ from __future__ import annotations
 import hmac
 import json
 import os
+import re
 from pathlib import Path
+from typing import Optional
+from urllib.parse import parse_qs, urlsplit
 
 from flask import Blueprint, abort, current_app, jsonify, request
 
 from aerofuel.core import CACHE_DIR, DATA_DIR, airnav, load_catalog
 
 VIEWS = [
-    {
-        "id": "status",
-        "label": "Dataset & Cache",
-        "type": "report",
-    },
     {
         "id": "access",
         "label": "Access Logs",
@@ -25,7 +23,39 @@ VIEWS = [
         "supports_follow": False,
         "supports_search": True,
     },
+    {
+        "id": "errors",
+        "label": "Errors (4xx/5xx)",
+        "type": "logs",
+        "default_lines": 100,
+        "supports_follow": False,
+        "supports_search": True,
+    },
+    {
+        "id": "airports",
+        "label": "Top Airports",
+        "type": "table",
+    },
+    {
+        "id": "ips",
+        "label": "IP Stats",
+        "type": "table",
+    },
+    {
+        "id": "status",
+        "label": "Dataset & Cache",
+        "type": "report",
+    },
 ]
+
+_NEW_LOG_RE = re.compile(
+    r"^(.+?)\s*\|\s*\[ACCESS\]\s*\|\s*ip=([^|]+?)\s*\|\s*([A-Z]+)\s+(\S+)\s*\|\s*(\d{3})\s*$"
+)
+_LEGACY_LOG_RE = re.compile(
+    r"^(.+?)\s*\|\s*([^|\[\]]+?)\s*\|\s*([A-Z]+)\s+(\S+)\s*\|\s*(\d{3})\s*$"
+)
+_AIRNAV_NON_CODES = {"HEALTH", "SYNC", "ROUTE"}
+_CODE_RE = re.compile(r"^[A-Z0-9]{3,5}$")
 
 admin_insights_bp = Blueprint("admin_insights", __name__, url_prefix="/api/admin")
 
@@ -57,20 +87,132 @@ def _require_portal_admin() -> None:
         abort(403)
 
 
-def _read_log_lines(log_path: str, q: str, limit: int) -> tuple[list[str], int]:
+def _parse_log_line(line: str) -> Optional[tuple[str, str, str, str, int]]:
+    """Parse new or legacy 2.6.0 access log lines into (ts, ip, method, path_qs, status)."""
+    m = _NEW_LOG_RE.match(line) or _LEGACY_LOG_RE.match(line)
+    if not m:
+        return None
+    ts, ip, method, path_qs, status_str = m.groups()
+    try:
+        status_code = int(status_str)
+    except ValueError:
+        return None
+    return ts.strip(), ip.strip(), method.strip(), path_qs.strip(), status_code
+
+
+def _iter_log_lines(log_path: str) -> list[str]:
     if not log_path or not os.path.isfile(log_path):
-        return [], 0
-    needle = q.strip().lower()
+        return []
     entries: list[str] = []
     with open(log_path, "r", encoding="utf-8", errors="ignore") as fh:
         for raw in fh:
             line = raw.rstrip("\r\n")
-            if not line:
+            if line:
+                entries.append(line)
+    return entries
+
+
+def _read_log_lines(
+    log_path: str,
+    q: str,
+    limit: int,
+    errors_only: bool = False,
+) -> tuple[list[str], int]:
+    needle = q.strip().lower()
+    matched: list[str] = []
+    for line in _iter_log_lines(log_path):
+        if errors_only:
+            parsed = _parse_log_line(line)
+            if not parsed or parsed[4] < 400:
                 continue
-            if needle and needle not in line.lower():
-                continue
-            entries.append(line)
-    return entries[-limit:], len(entries)
+        if needle and needle not in line.lower():
+            continue
+        matched.append(line)
+    return matched[-limit:], len(matched)
+
+
+def _extract_airports_from_request(path_qs: str) -> list[str]:
+    parsed = urlsplit(path_qs)
+    path = parsed.path or ""
+    query = parse_qs(parsed.query)
+    codes: list[str] = []
+
+    if path.startswith("/api/airport/"):
+        candidate = path[len("/api/airport/"):].strip("/").upper()
+        if _CODE_RE.match(candidate):
+            codes.append(candidate)
+    elif path.startswith("/api/airports/"):
+        candidate = path[len("/api/airports/"):].strip("/").upper()
+        if candidate and candidate != "SEARCH" and _CODE_RE.match(candidate):
+            codes.append(candidate)
+    elif path == "/api/airnav/route":
+        for key in ("origin", "destination"):
+            val = (query.get(key) or [""])[0].strip().upper()
+            if _CODE_RE.match(val):
+                codes.append(val)
+    elif path == "/api/airnav":
+        for key in ("icao", "ident"):
+            val = (query.get(key) or [""])[0].strip().upper()
+            if _CODE_RE.match(val):
+                codes.append(val)
+    elif path.startswith("/api/airnav/"):
+        candidate = path[len("/api/airnav/"):].strip("/").upper()
+        if candidate not in _AIRNAV_NON_CODES and _CODE_RE.match(candidate):
+            codes.append(candidate)
+
+    return codes
+
+
+def _build_airports_table(log_path: str) -> dict:
+    counts: dict[str, dict] = {}
+    for line in _iter_log_lines(log_path):
+        parsed = _parse_log_line(line)
+        if not parsed:
+            continue
+        ts, _ip, _method, path_qs, _status = parsed
+        for code in _extract_airports_from_request(path_qs):
+            entry = counts.setdefault(code, {"icao": code, "hits": 0, "last_seen": ts})
+            entry["hits"] += 1
+            entry["last_seen"] = ts
+
+    rows = sorted(counts.values(), key=lambda r: (-r["hits"], r["icao"]))
+    return {
+        "type": "table",
+        "columns": [
+            {"key": "icao", "label": "Airport"},
+            {"key": "hits", "label": "Lookups"},
+            {"key": "last_seen", "label": "Last Seen"},
+        ],
+        "rows": rows,
+        "summary": f"{len(rows)} airport(s)",
+    }
+
+
+def _build_ips_table(log_path: str) -> dict:
+    stats: dict[str, dict] = {}
+    for line in _iter_log_lines(log_path):
+        parsed = _parse_log_line(line)
+        if not parsed:
+            continue
+        ts, ip, _method, _path_qs, status_code = parsed
+        entry = stats.setdefault(ip, {"ip": ip, "requests": 0, "errors": 0, "last_seen": ts})
+        entry["requests"] += 1
+        if status_code >= 400:
+            entry["errors"] += 1
+        entry["last_seen"] = ts
+
+    rows = sorted(stats.values(), key=lambda r: (-r["requests"], r["ip"]))
+    return {
+        "type": "table",
+        "columns": [
+            {"key": "ip", "label": "IP Address"},
+            {"key": "requests", "label": "Requests"},
+            {"key": "errors", "label": "Errors"},
+            {"key": "last_seen", "label": "Last Seen"},
+        ],
+        "rows": rows,
+        "summary": f"{len(rows)} unique IP(s)",
+    }
 
 
 def _build_status_report() -> dict:
@@ -99,11 +241,13 @@ def _build_status_report() -> dict:
 
     return {
         "type": "report",
+        "title": "AeroFuel IQ — Dataset & Cache",
         "sections": [
             {
                 "title": "Dataset & Cache Summary",
+                "type": "kv",
                 "items": [
-                    {"label": "App Version", "value": str(current_app.config.get("APP_VERSION", "2.6.0"))},
+                    {"label": "App Version", "value": str(current_app.config.get("APP_VERSION", "2.6.1"))},
                     {"label": "Public Airports", "value": f"{len(airports):,}"},
                     {"label": "Priced Airports", "value": f"{priced_count:,}"},
                     {"label": "Cached AirNav JSONs", "value": f"{cached_count:,}"},
@@ -124,19 +268,28 @@ def list_views():
 @admin_insights_bp.route("/views/<view_id>", methods=["GET"])
 def get_view(view_id: str):
     _require_portal_admin()
+    log_path = current_app.config.get("AEROFUEL_LOG_FILE") or os.path.join(DATA_DIR, "aerofuel.log")
     if view_id == "status":
         return jsonify(_build_status_report())
-    if view_id == "access":
+    if view_id in ("access", "errors"):
         q = request.args.get("q", "")
         try:
             limit = max(1, min(int(request.args.get("lines", "100")), 1000))
         except ValueError:
             limit = 100
-        log_path = current_app.config.get("AEROFUEL_LOG_FILE") or os.path.join(DATA_DIR, "aerofuel.log")
-        lines, total = _read_log_lines(log_path, q=q, limit=limit)
+        lines, total = _read_log_lines(
+            log_path,
+            q=q,
+            limit=limit,
+            errors_only=(view_id == "errors"),
+        )
         return jsonify({
             "type": "logs",
             "lines": lines,
             "total": total,
         })
+    if view_id == "airports":
+        return jsonify(_build_airports_table(log_path))
+    if view_id == "ips":
+        return jsonify(_build_ips_table(log_path))
     abort(404)
