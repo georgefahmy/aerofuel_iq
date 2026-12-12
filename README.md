@@ -1,9 +1,8 @@
 # 🛩️ AeroFuel IQ — Aviation Fuel Radar & Operations Dashboard
 
-[![Radar Version](https://img.shields.io/badge/Radar-v2.5.29-sky_blue.svg)](README.md)
-[![Python Version](https://img.shields.io/badge/Python-3.9%2B-blue.svg)](server/server.py)
+[![Radar Version](https://img.shields.io/badge/Radar-v2.6.0-sky_blue.svg)](README.md)
+[![Python Version](https://img.shields.io/badge/Python-3.12%2B-blue.svg)](app.py)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/Tests-232%20Passing-brightgreen.svg)](tests/)
 
 **AeroFuel IQ Radar** is a real-time aviation fuel intelligence, flight route planning, and operations dashboard built for pilots, fleet operators, and general aviation (GA) aircraft owners. It provides instantaneous nationwide fuel price radar coverage, dynamic 5-tier price quantile filtering, comprehensive FBO retail fuel grade breakdowns (100LL Self/Full, UL94, 100UL, 100R, Mogas, SAF, Jet-A), authoritative runway dimensions, harmonized communication frequencies (CTAF/UNICOM, Tower, AWOS/ATIS, Approach/Radar, Ground, Departure), and multi-unit distance vector tracking across statutory miles (`mi`), nautical miles (`NM`), and kilometers (`km`).
 
@@ -125,35 +124,20 @@ Explore 5,000+ public-use airports with instantaneous visual density, price tier
 ## 🚀 Quick Start
 
 ### 1. Requirements
-- Python 3.9 or higher
+- Python 3.12+ (or Docker)
 - Modern web browser (Chrome, Firefox, Safari, Edge)
 
 ### 2. Start Local Server
-Run the included startup script:
 ```bash
-./start_server.sh 8080
+PORT=5009 FLASK_DEBUG=1 ~/.virtualenvs/aerofuel/bin/python3 app.py
 ```
 
-The server will perform environment checks, verify data files, and launch the application:
-```text
-======================================================================
- 🛩️  AeroFuel IQ Radar v2.5.29 - Aviation Fuel Operations Dashboard
-======================================================================
-🏷️  Radar Version       : v2.5.29
-🐍 Python Environment   : Python 3.x
-----------------------------------------------------------------------
-📂 Authoritative Data Files:
-   • airports.csv           : Present (~85940 rows)
-   • airport-frequencies.csv: Present (~30341 rows)
-   • runways.csv            : Present (~48188 rows)
-   • airports_summary.json  : Ready (2.1M fast catalog)
-----------------------------------------------------------------------
-🚀 Starting AeroFuel IQ Radar Server v2.5.29 on port 8080...
-🌐 Dashboard Web UI       : http://localhost:8080
-📡 Server Health Endpoint : http://localhost:8080/api/health
-```
+Open **`http://127.0.0.1:5009`** in your browser (or check **`http://127.0.0.1:5009/api/health`**).
 
-Open **`http://localhost:8080`** in your browser.
+For Docker:
+```bash
+docker compose up -d --build
+```
 
 ---
 
@@ -209,9 +193,9 @@ Clicking an airport marker opens the full intelligence modal:
 - **FBO Fuel Breakdown**: Full breakdown of all FBO operators, phone numbers, notes, and individual fuel grade prices.
 
 ### 8. Single Source of Truth & Data Sync
-- All cached fuel rates (`.airnav_cache/`) and baseline OurAirports CSVs (`airports.csv`, `airport-frequencies.csv`, `runways.csv`) are stored centrally in the **[`/data`](data)** folder.
+- All cached fuel rates (`data/.airnav_cache/`) and baseline OurAirports CSVs (`airports.csv`, `airport-frequencies.csv`, `runways.csv`) are stored centrally in the **[`/data`](data)** folder.
 - Dynamic `/api/airports` streaming serves cached fuel rates to any browser, client, or port with zero client-side caching dependency.
-- Run `python3 server/fetch_fuel_data.py --sync-ourairports` to update CSVs directly into `/data` at any time.
+- Run `python3 aerofuel/fetch_fuel_data.py --sync-ourairports` to update CSVs directly into `data/` at any time.
 
 ---
 
@@ -233,39 +217,49 @@ Clicking an airport marker opens the full intelligence modal:
 
 ```
 aerofuel_iq/
-├── index.html                    # Main single-page radar dashboard UI
-├── css/
-│   └── style.css                 # Dark-mode responsive HUD styles & color-coded tiers
-├── js/
-│   └── app.js                    # Leaflet map engine, GPU canvas, radar & state logic
-├── docs/
-│   └── images/                   # Dashboard screenshots & documentation visual assets
-├── server/
-│   ├── server.py                 # Fast HTTP server, real-time catalog streamer & REST API
+├── app.py                        # Standalone Flask entrypoint (port 5009)
+├── admin_insights.py             # Admin Insights v1 blueprint (/api/admin)
+├── aerofuel/
+│   ├── __init__.py
+│   ├── routes.py                 # Flask blueprint for UI & REST APIs
+│   ├── core.py                   # In-memory catalog & summary byte streaming
 │   ├── airnav_client.py          # AirNav parser & 3-day multi-tier file cache
+│   ├── airnav_route.py           # Cross-country route fuel optimizer
 │   ├── build_airport_database.py # OurAirports CSV compiler & catalog generator
 │   └── fetch_fuel_data.py        # Data ingestion, sync CLI & price fetcher
+├── templates/
+│   └── index.html                # Main single-page radar dashboard UI
+├── static/
+│   ├── css/style.css             # Dark-mode responsive HUD styles & color-coded tiers
+│   └── js/
+│       ├── app.js                # Leaflet map engine, radar & state logic
+│       └── duo_layout.js         # Foldable / iPhone Duo side-rail helper
 ├── data/
 │   ├── airports.csv              # Authoritative airport locations
 │   ├── airport-frequencies.csv   # Communication frequencies
 │   ├── runways.csv               # Runway dimensions and surface types
-│   └── airports_summary.json     # Pre-encoded fast catalog feed (2.1MB)
-├── .airnav_cache/                # Cached individual airport AirNav JSON records
+│   ├── airports_summary.json     # Pre-encoded fast catalog feed
+│   └── .airnav_cache/            # Cached individual airport AirNav JSON records
+├── deploy/
+│   ├── deploy-pi.sh              # Raspberry Pi Docker deploy script
+│   ├── register-homepage.sh      # n890gf-home catalog registration script
+│   └── cloudflare-setup.md       # Cloudflare Tunnel configuration notes
+├── docs/
+│   └── images/                   # Dashboard screenshots & documentation visual assets
 ├── tests/
-│   └── test_fuel_lookup.py       # Automated unit test suite (232 tests)
-├── start_server.sh               # Executable startup script
-└── README.md                     # Documentation & User Guide
+│   └── test_aerofuel.py          # Pytest suite for routes, UI, parsing, and auth
+├── Dockerfile
+├── docker-compose.yml
+└── README.md
 ```
 
 ---
 
 ## 🧪 Automated Testing
 
-AeroFuel IQ includes a comprehensive 232-test suite covering HTML parsing, OurAirports CSV compilation, frequency harmonization, price quantile filtering, spatial calculations, caching, and REST endpoints.
-
 Run the test suite via:
 ```bash
-python3 -m unittest discover -s tests
+~/.virtualenvs/aerofuel/bin/python3 -m pytest
 ```
 
 ---

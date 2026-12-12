@@ -1,10 +1,20 @@
-version: "3.8"
-
 services:
   aerofuel-iq:
     build: .
-    ports:
-      - "8080:8080"
-    environment:
-      - PORT=8080
+    container_name: aerofuel-iq
     restart: unless-stopped
+    ports:
+      - "127.0.0.1:${AEROFUEL_PORT:-5009}:5009"
+    environment:
+      - TZ=America/Los_Angeles
+      - PORT=5009
+      - AEROFUEL_DATA_DIR=/app/data
+      - AEROFUEL_LOG_FILE=/app/data/aerofuel.log
+    volumes:
+      - ./data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5009/api/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

@@ -1,2 +1,12 @@
-__pycache__
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+.DS_Store
 data/*.csv
+data/.airnav_cache/
+data/airports_summary.json
+data/.ourairports_meta.json
+data/*.log
+data/docker-compose.portal.yml
+data/docker-compose.local.yml
