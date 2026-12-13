@@ -2699,7 +2699,7 @@ html, body {
 /* Quick Specs Grid */
 .specs-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: 10px;
 }
 
@@ -2723,6 +2723,17 @@ html, body {
   font-weight: 700;
   color: var(--text-main);
   margin-top: 2px;
+  white-space: nowrap;
+}
+
+.freq-chips-bar {
+  background: rgba(30, 41, 59, 0.4);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-md);
+  padding: 7px 9px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 /* FBO and Fuel Table */
@@ -3621,13 +3632,15 @@ html, body {
 
   .leaflet-control-zoom,
   .leaflet-control-layers,
-  .leaflet-control-scale-toggle {
+  .leaflet-control-scale-toggle,
+  .leaflet-control-nexrad-toggle {
     border-radius: var(--radius-md) !important;
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5) !important;
   }
 
   .leaflet-control-zoom a,
-  .leaflet-control-scale-btn {
+  .leaflet-control-scale-btn,
+  .leaflet-control-nexrad-btn {
     width: 36px !important;
     height: 36px !important;
     line-height: 36px !important;
@@ -4037,7 +4050,8 @@ html, body {
 
 .leaflet-control-zoom,
 .leaflet-control-layers,
-.leaflet-control-scale-toggle {
+.leaflet-control-scale-toggle,
+.leaflet-control-nexrad-toggle {
   background: var(--panel-bg) !important;
   backdrop-filter: blur(16px) !important;
   -webkit-backdrop-filter: blur(16px) !important;
@@ -4050,7 +4064,8 @@ html, body {
 
 .leaflet-control-zoom a,
 .leaflet-control-layers-toggle,
-.leaflet-control-scale-btn {
+.leaflet-control-scale-btn,
+.leaflet-control-nexrad-btn {
   background-color: transparent !important;
   color: var(--text-main) !important;
   border-bottom: 1px solid var(--panel-border) !important;
@@ -4059,12 +4074,15 @@ html, body {
 .leaflet-control-zoom a:hover,
 .leaflet-control-layers-toggle:hover,
 .leaflet-control-scale-btn:hover,
-.leaflet-control-scale-btn.active {
+.leaflet-control-scale-btn.active,
+.leaflet-control-nexrad-btn:hover,
+.leaflet-control-nexrad-btn.active {
   background-color: rgba(56, 189, 248, 0.25) !important;
   color: var(--accent-cyan) !important;
 }
 
-.leaflet-control-scale-btn {
+.leaflet-control-scale-btn,
+.leaflet-control-nexrad-btn {
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -4076,6 +4094,10 @@ html, body {
   cursor: pointer !important;
   border-bottom: none !important;
   transition: all 0.2s ease !important;
+}
+
+.leaflet-control-nexrad-btn.active {
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.55);
 }
 
 .leaflet-control-layers-expanded {
@@ -4685,6 +4707,313 @@ html, body {
   align-items: center;
   gap: 8px;
   position: relative;
+}
+
+/* Price Intelligence: Trend Sparkline Card, 1-Click Confirm, & Watchlist */
+.price-history-card {
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+}
+
+.price-history-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+
+.trend-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+}
+
+.trend-pill.is-down {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+  border: 1px solid rgba(52, 211, 153, 0.35);
+}
+
+.trend-pill.is-up {
+  background: rgba(244, 63, 94, 0.16);
+  color: #fb7185;
+  border: 1px solid rgba(251, 113, 133, 0.35);
+}
+
+.trend-pill.is-flat {
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.3);
+}
+
+.history-fuel-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 8px;
+}
+
+.history-fuel-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(30, 41, 59, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 2px 9px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.history-fuel-tab:hover {
+  border-color: rgba(56, 189, 248, 0.55);
+  color: var(--text-bright);
+}
+
+.history-fuel-tab.active {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: rgba(56, 189, 248, 0.65);
+  color: #38bdf8;
+}
+
+.history-tab-price {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  opacity: 0.9;
+}
+
+.sparkline-wrap {
+  width: 100%;
+  height: 60px;
+  background: rgba(2, 6, 23, 0.45);
+  border: 1px solid rgba(148, 163, 184, 0.12);
+  border-radius: var(--radius-sm);
+  padding: 4px 6px;
+  margin-bottom: 8px;
+}
+
+.sparkline-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+
+.price-history-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.history-stat-cell {
+  background: rgba(30, 41, 59, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.12);
+  border-radius: var(--radius-sm);
+  padding: 4px 6px;
+  text-align: center;
+}
+
+.history-stat-label {
+  font-size: 0.62rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-dim);
+}
+
+.history-stat-val {
+  font-size: 0.78rem;
+  font-weight: 700;
+  font-family: var(--font-mono);
+  color: var(--text-bright);
+  margin-top: 1px;
+}
+
+.btn-confirm-price,
+.btn-popup-confirm-price {
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.42);
+  color: #34d399;
+}
+
+.btn-confirm-price:hover:not(:disabled),
+.btn-popup-confirm-price:hover:not(:disabled) {
+  background: rgba(16, 185, 129, 0.28);
+  border-color: #34d399;
+  color: #ecfdf5;
+}
+
+.confirm-badge,
+.card-confirm-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.64rem;
+  font-weight: 700;
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.38);
+  border-radius: 999px;
+  padding: 1px 6px;
+  white-space: nowrap;
+}
+
+.modal-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-fav-star {
+  background: rgba(30, 41, 59, 0.75);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  color: var(--text-muted);
+  border-radius: var(--radius-sm);
+  padding: 3px 8px;
+  font-size: 0.86rem;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-fav-star:hover {
+  border-color: rgba(251, 191, 36, 0.6);
+  color: #fbbf24;
+}
+
+.btn-fav-star.is-fav {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(251, 191, 36, 0.55);
+  color: #fbbf24;
+}
+
+.card-fav-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-dim);
+  cursor: pointer;
+  font-size: 0.78rem;
+  padding: 0 3px;
+  line-height: 1;
+  transition: color 0.15s ease, transform 0.15s ease;
+}
+
+.card-fav-btn:hover,
+.card-fav-btn.is-fav {
+  color: #fbbf24;
+  transform: scale(1.1);
+}
+
+.favorites-watchlist-panel {
+  border-bottom: 1px solid var(--panel-border);
+  background: rgba(15, 23, 42, 0.65);
+  padding: 8px 10px;
+}
+
+.fav-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.fav-panel-title {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #fbbf24;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.fav-cheapest-pill {
+  font-size: 0.66rem;
+  font-weight: 700;
+  font-family: var(--font-mono);
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.15);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  border-radius: 999px;
+  padding: 1px 7px;
+  white-space: nowrap;
+}
+
+.fav-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+  max-height: 145px;
+  overflow-y: auto;
+}
+
+.fav-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 7px;
+  background: rgba(30, 41, 59, 0.58);
+  border: 1px solid rgba(148, 163, 184, 0.15);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font-size: 0.74rem;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.fav-row:hover {
+  border-color: rgba(56, 189, 248, 0.45);
+  background: rgba(30, 41, 59, 0.9);
+}
+
+.fav-row-code {
+  font-family: var(--font-mono);
+  font-weight: 800;
+  color: var(--text-bright);
+  min-width: 36px;
+}
+
+.fav-row-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-size: 0.7rem;
+}
+
+.fav-row-price {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: #38bdf8;
+  white-space: nowrap;
+}
+
+.fav-row-remove {
+  background: transparent;
+  border: none;
+  color: var(--text-dim);
+  cursor: pointer;
+  font-size: 0.85rem;
+  padding: 0 2px;
+  line-height: 1;
+}
+
+.fav-row-remove:hover {
+  color: #fb7185;
 }
 
 

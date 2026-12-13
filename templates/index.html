@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
 
   <!-- Application CSS -->
-  <link rel="stylesheet" href="/static/css/style.css?v=2.9.1">
+  <link rel="stylesheet" href="/static/css/style.css?v=3.0.2">
 
   <!-- Favicon -->
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>✈️</text></svg>">
@@ -91,6 +91,19 @@
               <option value="any">Any Service</option>
               <option value="self">Self-Serve ($)</option>
               <option value="full">Full-Serve ($$)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Quote Freshness / Staleness Filter -->
+        <div class="filter-group">
+          <div class="select-wrapper">
+            <select id="freshness-select" class="hud-select" title="Filter by Fuel Quote Freshness / Age">
+              <option value="0">⏱️ Any Quote Age</option>
+              <option value="7">🟢 Fresh ≤ 7d</option>
+              <option value="14">🟢 Recent ≤ 14d</option>
+              <option value="30">🔵 Within 30d</option>
+              <option value="60">🟠 Within 60d</option>
             </select>
           </div>
         </div>
@@ -307,6 +320,9 @@
           </div>
         </div>
 
+        <!-- Starred / Favorite Airports Watchlist -->
+        <div id="favorites-watchlist-panel" class="favorites-watchlist-panel" style="display: none;"></div>
+
         <!-- Scrollable Airport List -->
         <div id="radar-airports-list" class="sidebar-list-container"></div>
       </aside>
@@ -431,8 +447,8 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 
   <!-- Application JS -->
-  <script src="/static/js/app.js?v=2.9.1"></script>
-  <script src="/static/js/duo_layout.js?v=2.9.1"></script>
+  <script src="/static/js/app.js?v=3.0.2"></script>
+  <script src="/static/js/duo_layout.js?v=3.0.2"></script>
 
 </body>
 </html>

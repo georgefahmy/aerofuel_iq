@@ -33,6 +33,17 @@
     selectedFuelType: 'all', // 'all', '100LL', '94UL', '100UL', '100R', 'Mogas'
     selectedService: 'any', // 'any', 'self', 'full'
     selectedPriceTier: 'all', // 'all', 'ultra-cheap', 'budget', 'avg', 'high', 'exp', 'priced-only', 'unpriced', 'no-fuel'
+    selectedMaxAgeDays: 0, // 0 = any quote age, > 0 = max age in days
+    favoriteIcaos: (function () {
+      try {
+        const raw = localStorage.getItem('AEROFUEL_FAVORITES_V1');
+        const parsed = raw ? JSON.parse(raw) : [];
+        return new Set(Array.isArray(parsed) ? parsed.map(s => String(s).toUpperCase().trim()).filter(Boolean) : []);
+      } catch (e) {
+        return new Set();
+      }
+    })(),
+    favoritesCollapsed: false,
     flightGallons: 30, // Number of gallons to purchase at destination
     flightGph: 8.0, // Fuel flow in GPH (defaults from fleet summary telemetry)
     flightSpeed: 135, // Average cruise speed in Knots
@@ -63,6 +74,7 @@
   const PERSISTED_AIRPORTS_STORAGE_KEY = 'AEROFUEL_PERSISTED_AIRPORTS_V2';
   const ORIGIN_AIRPORT_STORAGE_KEY = 'AEROFUEL_ORIGIN_AIRPORT';
   const FLIGHT_PARAMS_STORAGE_KEY = 'AEROFUEL_FLIGHT_PARAMS_V1';
+  const FAVORITES_STORAGE_KEY = 'AEROFUEL_FAVORITES_V1';
 
   function savePersistedAirportToStorage(apt) {
     if (!apt || !apt.icao) return;
@@ -834,6 +846,10 @@
   let airportCanvasCtx = null;
   let aeroScaleControl = null;
   let scaleToggleBtn = null;
+  let nexradLayer = null;
+  let nexradToggleBtn = null;
+  let nexradRefreshTimer = null;
+  let isNexradEnabled = false;
 
   // --- Spatial Grid Indexing ---
   function buildSpatialGridIndex() {
@@ -1030,9 +1046,93 @@
       .trim();
   }
 
+  function _parseQuoteDateAgeDays(quoteDate) {
+    if (!quoteDate || typeof quoteDate !== 'string') return null;
+    const nowMs = Date.now();
+    const mMatch = quoteDate.trim().match(/^(\d{1,2})-([A-Za-z]{3})(?:-(\d{4}))?$/i);
+    if (mMatch) {
+      const day = parseInt(mMatch[1], 10);
+      const monthNames = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+      const monthIdx = monthNames.indexOf(mMatch[2].toLowerCase());
+      if (monthIdx !== -1) {
+        let year = mMatch[3] ? parseInt(mMatch[3], 10) : new Date().getFullYear();
+        let quoteTime = new Date(year, monthIdx, day).getTime();
+        if (!mMatch[3] && quoteTime - nowMs > 5 * 86400000) {
+          year -= 1;
+          quoteTime = new Date(year, monthIdx, day).getTime();
+        }
+        return Math.max(0, (nowMs - quoteTime) / 86400000);
+      }
+    }
+    const parsed = Date.parse(quoteDate);
+    if (!isNaN(parsed)) {
+      return Math.max(0, (nowMs - parsed) / 86400000);
+    }
+    return null;
+  }
+
+  /**
+   * Pure helper: returns fuel quote age in days (taking freshest of quote_date,
+   * last_updated, fetched_at, and active pilot confirmation timestamp) or null.
+   */
+  function getAirportQuoteAgeDays(apt, fuelInfo = null) {
+    if (!apt) return null;
+    const cleanIcao = (apt.icao || '').toUpperCase().trim();
+    const cleanFaa = (apt.faa || cleanIcao).toUpperCase().trim();
+    const canonical = STATE.airportsMap.get(cleanIcao) || (cleanFaa ? STATE.airportsMap.get(cleanFaa) : null) || apt;
+    const nowMs = Date.now();
+    const ages = [];
+
+    if (canonical.last_confirmed_at) {
+      const confMs = Date.parse(canonical.last_confirmed_at);
+      if (!isNaN(confMs)) {
+        ages.push(Math.max(0, (nowMs - confMs) / 86400000));
+      }
+    }
+
+    let quoteDate = (fuelInfo && fuelInfo.quote_date) || null;
+    if (quoteDate && !isValidQuoteDate(quoteDate)) {
+      quoteDate = null;
+    }
+    if (!quoteDate && canonical.fbos && canonical.fbos.length > 0) {
+      for (let i = 0; i < canonical.fbos.length; i++) {
+        const fbo = canonical.fbos[i];
+        if (fbo.quote_date && isValidQuoteDate(fbo.quote_date)) {
+          quoteDate = fbo.quote_date;
+          break;
+        }
+        if (fbo.notes) {
+          const m = fbo.notes.match(/Quote:\s*([^\s•]+)/i);
+          if (m && isValidQuoteDate(m[1])) {
+            quoteDate = m[1];
+            break;
+          }
+        }
+      }
+    }
+    const qAge = _parseQuoteDateAgeDays(quoteDate);
+    if (qAge !== null) ages.push(qAge);
+
+    const fetchedAt = canonical.fetched_at
+      || (STATE.customPrices[cleanIcao] && STATE.customPrices[cleanIcao].fetched_at)
+      || (cleanFaa && STATE.customPrices[cleanFaa] && STATE.customPrices[cleanFaa].fetched_at)
+      || null;
+    if (fetchedAt) {
+      const fMs = Date.parse(fetchedAt);
+      if (!isNaN(fMs)) ages.push(Math.max(0, (nowMs - fMs) / 86400000));
+    }
+    if (canonical.last_updated) {
+      const uMs = Date.parse(canonical.last_updated);
+      if (!isNaN(uMs)) ages.push(Math.max(0, (nowMs - uMs) / 86400000));
+    }
+
+    if (ages.length === 0) return null;
+    return Math.min(...ages);
+  }
+
   /**
    * Evaluates and formats the airport fuel quote/update date and staleness.
-   * Returns { dateStr, quoteDate, fetchedAt, lastUpdated, relStr, label, isStale, title } or null.
+   * Returns { dateStr, quoteDate, fetchedAt, lastUpdated, relStr, label, isStale, ageDays, isConfirmed, confirmCount, lastConfirmedAt, title } or null.
    */
   function getAirportDateInfo(apt, fuelInfo) {
     if (!apt) return null;
@@ -1063,47 +1163,29 @@
       }
     }
 
-    // 2. Check fetched_at / last_updated
+    // 2. Check fetched_at / last_updated / confirmation
     const fetchedAt = canonical.fetched_at || (STATE.customPrices[cleanIcao] && STATE.customPrices[cleanIcao].fetched_at) || (cleanFaa && STATE.customPrices[cleanFaa] && STATE.customPrices[cleanFaa].fetched_at) || null;
     const lastUpdated = canonical.last_updated || null;
+    const confirmCount = Number(canonical.confirm_count || 0);
+    const lastConfirmedAt = canonical.last_confirmed_at || null;
+    const confirmAgeDays = lastConfirmedAt && !isNaN(Date.parse(lastConfirmedAt))
+      ? Math.max(0, (Date.now() - Date.parse(lastConfirmedAt)) / 86400000)
+      : null;
+    const isConfirmed = Boolean(confirmCount > 0 && confirmAgeDays !== null && confirmAgeDays <= 14);
+    const ageDays = getAirportQuoteAgeDays(canonical, fuelInfo);
 
     let dateStr = '';
     let relStr = '';
-    let isStale = false;
+    let isStale = ageDays !== null ? ageDays > 30 : false;
     let title = '';
 
     if (fetchedAt) {
       relStr = formatRelativeTime(fetchedAt);
-      const ageDays = (Date.now() - new Date(fetchedAt).getTime()) / (1000 * 60 * 60 * 24);
-      if (ageDays > 30) {
-        isStale = true;
-      }
     }
 
     if (quoteDate) {
       dateStr = quoteDate;
       title = `AirNav FBO Quote: ${quoteDate}${fetchedAt ? ` (Fetched ${fetchedAt})` : ''}`;
-
-      // Parse quote date to determine staleness
-      const mMatch = quoteDate.match(/^(\d{1,2})-([A-Za-z]{3})(?:-(\d{4}))?$/i);
-      if (mMatch) {
-        const day = parseInt(mMatch[1], 10);
-        const monthNames = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-        const monthIdx = monthNames.indexOf(mMatch[2].toLowerCase());
-        if (monthIdx !== -1) {
-          const year = mMatch[3] ? parseInt(mMatch[3], 10) : new Date().getFullYear();
-          const quoteTime = new Date(year, monthIdx, day).getTime();
-          const ageDays = (Date.now() - quoteTime) / (1000 * 60 * 60 * 24);
-          if (ageDays > 30 || ageDays < -5) {
-            isStale = true;
-          }
-        }
-      } else {
-        const curYear = new Date().getFullYear();
-        if (quoteDate.includes(String(curYear - 1)) || quoteDate.includes('2025') || quoteDate.includes('2024')) {
-          isStale = true;
-        }
-      }
     } else if (lastUpdated) {
       let formattedLastUpdated = lastUpdated;
       const mIso = lastUpdated.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
@@ -1118,18 +1200,22 @@
       }
       dateStr = formattedLastUpdated;
       title = `Last Updated: ${formattedLastUpdated}${fetchedAt ? ` (Fetched ${fetchedAt})` : ''}`;
-      const updDate = new Date(lastUpdated);
-      if (!isNaN(updDate.getTime())) {
-        const ageDays = (Date.now() - updDate.getTime()) / (1000 * 60 * 60 * 24);
-        if (ageDays > 30) isStale = true;
-      }
     } else if (fetchedAt) {
       dateStr = relStr || 'Recently';
       title = `Fetched: ${fetchedAt}`;
+    } else if (isConfirmed) {
+      dateStr = formatRelativeTime(lastConfirmedAt) || 'Today';
+      title = `Pilot Confirmed ${formatRelativeTime(lastConfirmedAt)}`;
     }
 
     if (!dateStr) {
       return null;
+    }
+
+    if (isConfirmed) {
+      title = `✓ Confirmed by ${confirmCount} pilot${confirmCount > 1 ? 's' : ''} (${formatRelativeTime(lastConfirmedAt)}) • ${title}`;
+    } else if (isStale && ageDays !== null) {
+      title = `⚠️ Quote is ${Math.floor(ageDays)}d old • ${title}`;
     }
 
     return {
@@ -1140,7 +1226,11 @@
       relStr: relStr,
       label: dateStr,
       isStale: isStale,
-      title: isStale ? `⚠️ Outdated quote! ${title}` : title
+      ageDays: ageDays,
+      isConfirmed: isConfirmed,
+      confirmCount: confirmCount,
+      lastConfirmedAt: lastConfirmedAt,
+      title: title
     };
   }
 
@@ -1251,28 +1341,42 @@
   }
 
   /**
-   * Evaluates if an airport/fuel matches the currently selected price quantile filter.
+   * Evaluates if an airport/fuel matches the currently selected price quantile and freshness filter.
    */
-  function matchesPriceTier(fuelInfo, isSearched) {
+  function matchesPriceTier(fuelInfo, isSearched, apt = null) {
     const selected = STATE.selectedPriceTier || 'all';
-    if (selected === 'all') return true;
+    let tierOk = true;
 
     if (selected === 'priced-only') {
-      return fuelInfo !== null && typeof fuelInfo.price === 'number';
-    }
-    if (selected === 'unpriced') {
-      return fuelInfo === null;
-    }
-    if (selected === 'no-fuel') {
-      return isSearched && fuelInfo === null;
+      tierOk = fuelInfo !== null && typeof fuelInfo.price === 'number';
+    } else if (selected === 'unpriced') {
+      tierOk = fuelInfo === null;
+    } else if (selected === 'no-fuel') {
+      tierOk = isSearched && fuelInfo === null;
+    } else if (selected !== 'all') {
+      if (!fuelInfo || typeof fuelInfo.price !== 'number') {
+        tierOk = false;
+      } else {
+        const tierInfo = getFuelTierInfo(fuelInfo.price);
+        tierOk = Boolean(tierInfo && tierInfo.tier === selected);
+      }
     }
 
-    if (!fuelInfo || typeof fuelInfo.price !== 'number') {
-      return false;
+    if (!tierOk) return false;
+
+    if (STATE.selectedMaxAgeDays > 0) {
+      if (!fuelInfo || typeof fuelInfo.price !== 'number') {
+        return false;
+      }
+      if (apt) {
+        const ageDays = getAirportQuoteAgeDays(apt, fuelInfo);
+        if (ageDays === null || ageDays > STATE.selectedMaxAgeDays) {
+          return false;
+        }
+      }
     }
 
-    const tierInfo = getFuelTierInfo(fuelInfo.price);
-    return tierInfo && tierInfo.tier === selected;
+    return true;
   }
 
   /**
@@ -1752,6 +1856,32 @@
       attribution: '&copy; Esri, Maxar, Earthstar Geographics'
     });
 
+    const faaVfrSectional = L.tileLayer('https://tiles.arcgis.com/tiles/ssFJjBXIUyZDrSYZ/arcgis/rest/services/VFR_Sectional/MapServer/tile/{z}/{y}/{x}', {
+      minZoom: 3,
+      maxZoom: 20,
+      maxNativeZoom: 12,
+      keepBuffer: 4,
+      updateWhenIdle: false,
+      updateWhenZooming: true,
+      crossOrigin: true,
+      attribution: 'FAA Aeronautical Information Services | Esri'
+    });
+
+    function createNexradTileUrl(bucket) {
+      return `https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/{z}/{x}/{y}.png?t=${bucket}`;
+    }
+
+    nexradLayer = L.tileLayer(createNexradTileUrl(Math.floor(Date.now() / 300000)), {
+      minZoom: 2,
+      maxZoom: 20,
+      maxNativeZoom: 12,
+      opacity: 0.58,
+      transparent: true,
+      zIndex: 350,
+      crossOrigin: true,
+      attribution: 'NEXRAD &copy; Iowa Environmental Mesonet (IEM)'
+    });
+
     map = L.map('map', {
       center: [STATE.circleCenter.lat, STATE.circleCenter.lng],
       zoom: 9,
@@ -1817,10 +1947,54 @@
       "Aero Midnight (Dark)": cartoMidnight,
       "OpenStreetMap": osm,
       "Aviation VFR (Light)": cartoDark,
-      "Satellite Imagery": satellite
+      "Satellite Imagery": satellite,
+      "FAA VFR Sectional": faaVfrSectional
     };
 
-    L.control.layers(baseMaps, null, { position: 'topright' }).addTo(map);
+    const overlayMaps = {
+      "🌧️ NEXRAD Weather Radar": nexradLayer
+    };
+
+    L.control.layers(baseMaps, overlayMaps, { position: 'topright' }).addTo(map);
+
+    function syncNexradState(active, showNotification = false) {
+      isNexradEnabled = Boolean(active);
+      if (nexradToggleBtn) {
+        nexradToggleBtn.classList.toggle('active', isNexradEnabled);
+        nexradToggleBtn.setAttribute('aria-pressed', isNexradEnabled ? 'true' : 'false');
+      }
+      if (nexradRefreshTimer) {
+        clearInterval(nexradRefreshTimer);
+        nexradRefreshTimer = null;
+      }
+      if (isNexradEnabled) {
+        nexradRefreshTimer = setInterval(() => {
+          if (nexradLayer && map && map.hasLayer(nexradLayer)) {
+            nexradLayer.setUrl(createNexradTileUrl(Math.floor(Date.now() / 300000)));
+          }
+        }, 300000);
+        if (showNotification) {
+          showToast('🌧️ Live NEXRAD Weather Radar enabled (auto-refreshes every 5m)');
+        }
+      } else if (showNotification) {
+        showToast('🌤️ NEXRAD Weather Radar hidden');
+      }
+    }
+
+    map.on('overlayadd', (e) => {
+      if (e && e.layer === nexradLayer) {
+        if (nexradLayer) {
+          nexradLayer.setUrl(createNexradTileUrl(Math.floor(Date.now() / 300000)));
+        }
+        syncNexradState(true, true);
+      }
+    });
+
+    map.on('overlayremove', (e) => {
+      if (e && e.layer === nexradLayer) {
+        syncNexradState(false, true);
+      }
+    });
 
     // Scale Toggle Button under Map Layers Control
     const ScaleToggleControl = L.Control.extend({
@@ -1849,6 +2023,40 @@
       }
     });
     new ScaleToggleControl().addTo(map);
+
+    // Quick NEXRAD Weather Radar Toggle Button under Scale Toggle
+    const NexradToggleControl = L.Control.extend({
+      options: { position: 'topright' },
+      onAdd: function (mapInstance) {
+        const container = L.DomUtil.create('div', 'leaflet-control-nexrad-toggle leaflet-bar leaflet-control');
+        const btn = L.DomUtil.create('a', 'leaflet-control-nexrad-btn', container);
+        btn.href = '#';
+        btn.id = 'btn-nexrad-toggle';
+        btn.title = 'Toggle Live NEXRAD Weather Radar Overlay';
+        btn.role = 'button';
+        btn.ariaLabel = 'Toggle Live NEXRAD Weather Radar Overlay';
+        btn.setAttribute('aria-pressed', 'false');
+        btn.innerHTML = '<span class="nexrad-btn-icon" aria-hidden="true">🌧️</span>';
+        nexradToggleBtn = btn;
+
+        L.DomEvent.disableClickPropagation(container);
+        L.DomEvent.disableScrollPropagation(container);
+
+        L.DomEvent.on(btn, 'click', function (e) {
+          L.DomEvent.preventDefault(e);
+          if (!nexradLayer || !mapInstance) return;
+          if (mapInstance.hasLayer(nexradLayer)) {
+            mapInstance.removeLayer(nexradLayer);
+          } else {
+            nexradLayer.setUrl(createNexradTileUrl(Math.floor(Date.now() / 300000)));
+            mapInstance.addLayer(nexradLayer);
+          }
+        });
+
+        return container;
+      }
+    });
+    new NexradToggleControl().addTo(map);
 
     if (window.innerWidth <= 860) {
       aeroScaleControl.collapse();
@@ -2078,7 +2286,7 @@
       const fuelInfo = getEffectiveFuelInfo(apt);
       const isSearched = hasFetchedPrice(apt);
 
-      if (!matchesPriceTier(fuelInfo, isSearched)) {
+      if (!matchesPriceTier(fuelInfo, isSearched, apt)) {
         continue;
       }
 
@@ -2226,6 +2434,32 @@
       const targetApt = STATE.airportsMap.get(cleanIcao) || STATE.airportsMap.get('K' + cleanIcao) || STATE.airports.find(a => (a.icao && a.icao.toUpperCase().trim() === cleanIcao) || (a.faa && a.faa.toUpperCase().trim() === cleanIcao));
       if (targetApt) {
         setOriginAirport(targetApt);
+      }
+      return;
+    }
+
+    const btnConfirm = e.target.closest('.btn-popup-confirm-price');
+    if (btnConfirm) {
+      if (e.preventDefault) e.preventDefault();
+      if (e.stopPropagation) e.stopPropagation();
+      const icao = btnConfirm.getAttribute('data-icao');
+      const cleanIcao = (icao || '').toUpperCase().trim();
+      const targetApt = STATE.airportsMap.get(cleanIcao) || STATE.airportsMap.get('K' + cleanIcao) || STATE.airports.find(a => (a.icao && a.icao.toUpperCase().trim() === cleanIcao) || (a.faa && a.faa.toUpperCase().trim() === cleanIcao));
+      if (targetApt) {
+        confirmAirportPrice(targetApt, getEffectiveFuelInfo(targetApt), btnConfirm);
+      }
+      return;
+    }
+
+    const btnFav = e.target.closest('.btn-popup-favorite');
+    if (btnFav) {
+      if (e.preventDefault) e.preventDefault();
+      if (e.stopPropagation) e.stopPropagation();
+      const icao = btnFav.getAttribute('data-icao');
+      const cleanIcao = (icao || '').toUpperCase().trim();
+      const targetApt = STATE.airportsMap.get(cleanIcao) || STATE.airportsMap.get('K' + cleanIcao) || STATE.airports.find(a => (a.icao && a.icao.toUpperCase().trim() === cleanIcao) || (a.faa && a.faa.toUpperCase().trim() === cleanIcao));
+      if (targetApt) {
+        toggleFavoriteAirport(targetApt);
       }
       return;
     }
@@ -2993,6 +3227,7 @@
 
     // Recalculate radius selection
     recalculateRadiusAirports();
+    renderFavoritesWatchlist();
 
     if (savedPopupIcao) {
       const cleanIcao = savedPopupIcao.toUpperCase().trim();
@@ -3088,7 +3323,7 @@
         if (distMiles <= radiusMilesLimit) {
           const isFetched = hasFetchedPrice(apt);
           const fuelInfo = isFetched ? getEffectiveFuelInfo(apt) : null;
-          if (!matchesPriceTier(fuelInfo, isFetched)) {
+          if (!matchesPriceTier(fuelInfo, isFetched, apt)) {
             continue;
           }
           const bearing = calculateBearing(centerLat, centerLon, apt.lat, apt.lon);
@@ -4165,6 +4400,11 @@
 
     const popupDateInfo = getAirportDateInfo(canonical);
     const dateSubtitle = popupDateInfo ? ` • <span class="popup-meta-date ${popupDateInfo.isStale ? 'is-stale' : 'is-fresh'}" title="${popupDateInfo.title}">📅 ${popupDateInfo.label}</span>` : '';
+    const confirmTagPopup = (popupDateInfo && popupDateInfo.isConfirmed)
+      ? ` <span class="confirm-badge" title="Confirmed accurate by ${popupDateInfo.confirmCount} pilot${popupDateInfo.confirmCount > 1 ? 's' : ''}">✓${popupDateInfo.confirmCount > 1 ? ' ' + popupDateInfo.confirmCount : ' Verified'}</span>`
+      : '';
+    const isFavPopup = isFavoriteAirport(canonical.icao);
+    const effectivePopupFuel = getEffectiveFuelInfo(canonical);
 
     return `
       <div class="airport-popup-bubble-content" data-icao="${canonical.icao}">
@@ -4172,10 +4412,13 @@
         <div class="popup-header-block">
           <div class="popup-ident-row">
             <span class="popup-ident-main">${identHeader}</span>
-            <span class="popup-tower-tag ${canonical.tower ? 'is-towered' : 'is-nontowered'}">${towerStatus}</span>
+            <div style="display: inline-flex; align-items: center; gap: 6px;">
+              <button class="btn-fav-star btn-popup-favorite ${isFavPopup ? 'is-fav' : ''}" data-icao="${canonical.icao}" title="${isFavPopup ? 'Remove from Watchlist' : 'Star Airport to Watchlist'}" style="padding: 1px 6px; font-size: 0.78rem;">${isFavPopup ? '★' : '☆'}</button>
+              <span class="popup-tower-tag ${canonical.tower ? 'is-towered' : 'is-nontowered'}">${towerStatus}</span>
+            </div>
           </div>
           <div class="popup-name-title">${canonical.name || `${canonical.icao} Airport`}</div>
-          <div class="popup-meta-subtitle">📍 ${canonical.city ? canonical.city + ', ' : ''}${canonical.state || ''} • Elev: ${elevText}${dateSubtitle}</div>
+          <div class="popup-meta-subtitle">📍 ${canonical.city ? canonical.city + ', ' : ''}${canonical.state || ''} • Elev: ${elevText}${dateSubtitle}${confirmTagPopup}</div>
         </div>
 
         <!-- Quick Specs -->
@@ -4196,6 +4439,7 @@
           <button class="btn-popup-set-origin" id="popup-btn-origin-${canonical.icao}" data-icao="${canonical.icao}" title="Set as origin airport for distance reference">
             🛫 Set Origin
           </button>
+          ${effectivePopupFuel ? `<button class="btn-popup-confirm-price" id="popup-btn-confirm-${canonical.icao}" data-icao="${canonical.icao}" title="Confirm $${effectivePopupFuel.price.toFixed(2)} ${effectivePopupFuel.type} is still accurate">✓ Confirm</button>` : ''}
           <button class="btn-popup-refresh" id="popup-btn-refresh-${canonical.icao}" data-icao="${canonical.icao}" title="Fetch fresh live AirNav rates (6h refresh cooldown)" ${isLoading ? 'disabled' : ''}>
             🔄 Refresh Live
           </button>
@@ -5101,6 +5345,12 @@
           }
         }
 
+        const isFavCard = isFavoriteAirport(apt.icao);
+        const cardDateInfo = getAirportDateInfo(apt, apt.effectiveFuel);
+        const cardConfirmBadge = (cardDateInfo && cardDateInfo.isConfirmed)
+          ? `<span class="card-confirm-tag" title="Confirmed accurate by ${cardDateInfo.confirmCount} pilot${cardDateInfo.confirmCount > 1 ? 's' : ''}">✓${cardDateInfo.confirmCount > 1 ? cardDateInfo.confirmCount : ''}</span>`
+          : '';
+
         html += `
           <div class="${cardClass}" data-icao="${apt.icao}" title="Click to view specs and highlight ${apt.icao}">
             <div class="card-top-row">
@@ -5109,6 +5359,7 @@
                 <div class="card-title-row">
                   <span class="card-icao">${apt.faa || apt.icao}</span>
                   <span class="card-name" title="${apt.name}">${apt.name}</span>
+                  <button type="button" class="card-fav-btn ${isFavCard ? 'is-fav' : ''}" data-fav-icao="${apt.icao}" title="${isFavCard ? 'Remove from Watchlist' : 'Star to Watchlist'}">${isFavCard ? '★' : '☆'}</button>
                 </div>
                 <div class="card-sub-row">
                   <span class="card-city">${apt.city}, ${apt.state}</span>
@@ -5118,10 +5369,8 @@
                 </div>
                 <div class="card-meta-row">
                   <span>${apt.effectiveFuel.service}</span>
-                  ${(() => {
-                    const dateInfo = getAirportDateInfo(apt, apt.effectiveFuel);
-                    return dateInfo ? `<span class="card-dot">•</span> <span class="card-date-tag ${dateInfo.isStale ? 'is-stale' : 'is-fresh'}" title="${dateInfo.title}">📅 ${dateInfo.label}</span>` : '';
-                  })()}
+                  ${cardDateInfo ? `<span class="card-dot">•</span> <span class="card-date-tag ${cardDateInfo.isStale ? 'is-stale' : 'is-fresh'}" title="${cardDateInfo.title}">📅 ${cardDateInfo.label}</span>` : ''}
+                  ${cardConfirmBadge}
                 </div>
               </div>
               <div class="card-price-section">
@@ -5217,6 +5466,18 @@
     listContainer.innerHTML = html;
 
     // Attach click listeners to cards
+    listContainer.querySelectorAll('.card-fav-btn').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const favIcao = btn.getAttribute('data-fav-icao');
+        const apt = STATE.airportsMap.get(favIcao);
+        if (apt) {
+          toggleFavoriteAirport(apt);
+        }
+      });
+    });
+
     listContainer.querySelectorAll('.radar-airport-card').forEach(card => {
       card.addEventListener('click', () => {
         const icao = card.getAttribute('data-icao');
@@ -5379,6 +5640,354 @@
     return canonical._detailsPromise;
   }
 
+  // --- Starred / Favorite Airports Watchlist ---
+  function saveFavoritesToStorage() {
+    try {
+      localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(Array.from(STATE.favoriteIcaos || [])));
+    } catch (e) {}
+  }
+
+  function isFavoriteAirport(icao) {
+    if (!icao || !STATE.favoriteIcaos) return false;
+    return STATE.favoriteIcaos.has(String(icao).toUpperCase().trim());
+  }
+
+  function toggleFavoriteAirport(apt) {
+    if (!apt || !apt.icao) return false;
+    const cleanIcao = String(apt.icao).toUpperCase().trim();
+    const canonical = STATE.airportsMap.get(cleanIcao) || apt;
+    const canonCode = String(canonical.icao || cleanIcao).toUpperCase().trim();
+    let nowFav = false;
+    if (STATE.favoriteIcaos.has(canonCode)) {
+      STATE.favoriteIcaos.delete(canonCode);
+      nowFav = false;
+      showToast(`☆ Removed ${canonCode} from Watchlist`);
+    } else {
+      STATE.favoriteIcaos.add(canonCode);
+      nowFav = true;
+      showToast(`★ Starred ${canonCode} to Watchlist`);
+    }
+    saveFavoritesToStorage();
+    STATE.prevSidebarSignature = '';
+    renderFavoritesWatchlist();
+    recalculateRadiusAirports();
+    updateActivePopupContent(canonical);
+    if (STATE.activeAirportModal && String(STATE.activeAirportModal.icao || '').toUpperCase().trim() === canonCode) {
+      renderModalContent(canonical, false);
+    }
+    return nowFav;
+  }
+
+  function renderFavoritesWatchlist() {
+    const panel = document.getElementById('favorites-watchlist-panel');
+    if (!panel) return;
+    if (!STATE.favoriteIcaos || STATE.favoriteIcaos.size === 0) {
+      panel.style.display = 'none';
+      panel.innerHTML = '';
+      return;
+    }
+
+    const favEntries = [];
+    for (const code of STATE.favoriteIcaos) {
+      const apt = STATE.airportsMap.get(code) || STATE.airportsMap.get('K' + code);
+      if (!apt) continue;
+      const fuelInfo = hasFetchedPrice(apt) ? getEffectiveFuelInfo(apt) : null;
+      const dateInfo = fuelInfo ? getAirportDateInfo(apt, fuelInfo) : null;
+      favEntries.push({ apt, fuelInfo, dateInfo });
+    }
+
+    if (favEntries.length === 0) {
+      panel.style.display = 'none';
+      panel.innerHTML = '';
+      return;
+    }
+
+    favEntries.sort((a, b) => {
+      const ap = a.fuelInfo && typeof a.fuelInfo.price === 'number' ? a.fuelInfo.price : Infinity;
+      const bp = b.fuelInfo && typeof b.fuelInfo.price === 'number' ? b.fuelInfo.price : Infinity;
+      const a100 = Boolean(a.fuelInfo && a.fuelInfo.type === '100LL');
+      const b100 = Boolean(b.fuelInfo && b.fuelInfo.type === '100LL');
+      if (STATE.selectedFuelType === 'all' && a100 !== b100 && ap !== Infinity && bp !== Infinity) {
+        return a100 ? -1 : 1;
+      }
+      return ap - bp;
+    });
+
+    const cheapestFav = favEntries.find(item => item.fuelInfo && typeof item.fuelInfo.price === 'number');
+    const cheapestPill = cheapestFav
+      ? `<span class="fav-cheapest-pill" title="Lowest starred airport">🏆 ${cheapestFav.apt.faa || cheapestFav.apt.icao} $${cheapestFav.fuelInfo.price.toFixed(2)}</span>`
+      : '';
+
+    const rowsHtml = STATE.favoritesCollapsed ? '' : `
+      <div class="fav-rows">
+        ${favEntries.map(({ apt, fuelInfo, dateInfo }) => {
+          const codeLabel = apt.faa || apt.icao;
+          const priceText = fuelInfo ? `$${fuelInfo.price.toFixed(2)} ${fuelInfo.type}` : 'Unfetched';
+          const confMark = (dateInfo && dateInfo.isConfirmed) ? ' ✓' : '';
+          return `
+            <div class="fav-row" data-fav-row-icao="${apt.icao}" title="${apt.name} — Click to view">
+              <span class="fav-row-code">${codeLabel}</span>
+              <span class="fav-row-name">${apt.city || apt.name || ''}</span>
+              <span class="fav-row-price">${priceText}${confMark}</span>
+              <button type="button" class="fav-row-remove" data-fav-remove="${apt.icao}" title="Remove from Watchlist">&times;</button>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+
+    panel.style.display = 'block';
+    panel.innerHTML = `
+      <div class="fav-panel-header" id="fav-panel-toggle" title="Click to expand/collapse starred airports">
+        <span class="fav-panel-title">⭐ Watchlist (${favEntries.length})</span>
+        <div style="display: inline-flex; align-items: center; gap: 6px;">
+          ${cheapestPill}
+          <span style="font-size: 0.72rem; color: var(--text-dim);">${STATE.favoritesCollapsed ? '▶' : '▼'}</span>
+        </div>
+      </div>
+      ${rowsHtml}
+    `;
+
+    const toggleEl = document.getElementById('fav-panel-toggle');
+    if (toggleEl) {
+      toggleEl.addEventListener('click', () => {
+        STATE.favoritesCollapsed = !STATE.favoritesCollapsed;
+        renderFavoritesWatchlist();
+      });
+    }
+
+    panel.querySelectorAll('.fav-row').forEach(row => {
+      row.addEventListener('click', (e) => {
+        if (e.target && e.target.closest && e.target.closest('.fav-row-remove')) return;
+        const icao = row.getAttribute('data-fav-row-icao');
+        const target = STATE.airportsMap.get(icao);
+        if (target && map) {
+          map.flyTo([target.lat, target.lon], 10, { duration: 0.9 });
+          fetchAirportFuelAndHighlight(target);
+        }
+      });
+    });
+
+    panel.querySelectorAll('.fav-row-remove').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const icao = btn.getAttribute('data-fav-remove');
+        const target = STATE.airportsMap.get(icao) || { icao };
+        toggleFavoriteAirport(target);
+      });
+    });
+  }
+
+  // --- Historical Fuel Price Sparkline & 1-Click Confirm ---
+  function renderPriceHistorySparklineHtml(data, selectedFuel = null) {
+    const availableFuels = (data && Array.isArray(data.available_fuels)) ? data.available_fuels : [];
+    const seriesMap = (data && data.series && typeof data.series === 'object') ? data.series : {};
+    const activeFuel = (selectedFuel && seriesMap[selectedFuel])
+      ? selectedFuel
+      : ((data && data.fuel_type) || availableFuels[0] || '100LL');
+    const activeSeries = seriesMap[activeFuel] || data;
+
+    const tabsHtml = availableFuels.length > 1 ? `
+      <div class="history-fuel-tabs" role="tablist" aria-label="Fuel grade price trends">
+        ${availableFuels.map(grade => {
+          const s = seriesMap[grade];
+          const pText = (s && typeof s.current_price === 'number') ? ` $${s.current_price.toFixed(2)}` : '';
+          const isAct = grade === activeFuel;
+          return `<button type="button" class="history-fuel-tab${isAct ? ' active' : ''}" data-history-fuel="${grade}" role="tab" aria-selected="${isAct ? 'true' : 'false'}">${grade}<span class="history-tab-price">${pText}</span></button>`;
+        }).join('')}
+      </div>
+    ` : '';
+
+    if (!activeSeries || !Array.isArray(activeSeries.points) || activeSeries.points.length === 0) {
+      return `
+        <div class="price-history-header">
+          <div class="section-heading" style="margin-bottom: 0;">📈 90-Day Price Trend (${activeFuel})</div>
+          <span class="trend-pill is-flat">No History Logged Yet</span>
+        </div>
+        ${tabsHtml}
+        <div style="font-size: 0.76rem; color: var(--text-dim); padding: 4px 0;">
+          Fetch a live quote or confirm a pump price below to start tracking historical trends for ${activeFuel}.
+        </div>
+      `;
+    }
+
+    const pts = activeSeries.points;
+    const minP = typeof activeSeries.min_90d === 'number' ? activeSeries.min_90d : pts[0].price;
+    const maxP = typeof activeSeries.max_90d === 'number' ? activeSeries.max_90d : pts[0].price;
+    const curP = typeof activeSeries.current_price === 'number' ? activeSeries.current_price : pts[pts.length - 1].price;
+    const avg30 = typeof activeSeries.avg_30d === 'number' ? activeSeries.avg_30d : curP;
+    const delta = typeof activeSeries.delta_vs_30d === 'number' ? activeSeries.delta_vs_30d : null;
+
+    let trendBadge = '<span class="trend-pill is-flat">Baseline Logged</span>';
+    if (delta !== null) {
+      if (delta <= -0.05) {
+        trendBadge = `<span class="trend-pill is-down">▼ $${Math.abs(delta).toFixed(2)} vs 30d avg</span>`;
+      } else if (delta >= 0.05) {
+        trendBadge = `<span class="trend-pill is-up">▲ $${Math.abs(delta).toFixed(2)} vs 30d avg</span>`;
+      } else {
+        trendBadge = `<span class="trend-pill is-flat">● Flat vs 30d avg</span>`;
+      }
+    }
+
+    const w = 280;
+    const h = 52;
+    const padX = 8;
+    const padY = 8;
+    const spanY = Math.max(0.10, maxP - minP);
+    const coords = pts.map((p, idx) => {
+      const x = pts.length === 1 ? w / 2 : padX + (idx / (pts.length - 1)) * (w - padX * 2);
+      const y = pts.length === 1 ? h / 2 : (h - padY) - ((p.price - minP) / spanY) * (h - padY * 2);
+      return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)), pt: p };
+    });
+
+    const strokeColor = activeSeries.trend === 'down' ? '#34d399' : (activeSeries.trend === 'up' ? '#fb7185' : '#38bdf8');
+    const polyPoints = coords.length === 1
+      ? `${padX},${coords[0].y} ${w - padX},${coords[0].y}`
+      : coords.map(c => `${c.x},${c.y}`).join(' ');
+    const areaPoints = coords.length === 1
+      ? `${padX},${h - 2} ${padX},${coords[0].y} ${w - padX},${coords[0].y} ${w - padX},${h - 2}`
+      : `${coords[0].x},${h - 2} ${polyPoints} ${coords[coords.length - 1].x},${h - 2}`;
+
+    const circlesSvg = coords.map((c, idx) => {
+      const isLast = idx === coords.length - 1;
+      const r = isLast ? 3.5 : 2.3;
+      return `<circle cx="${c.x}" cy="${c.y}" r="${r}" fill="${strokeColor}" stroke="#0f172a" stroke-width="1"><title>${c.pt.date}: $${c.pt.price.toFixed(2)} (${c.pt.source})</title></circle>`;
+    }).join('');
+
+    return `
+      <div class="price-history-header">
+        <div class="section-heading" style="margin-bottom: 0;">📈 90-Day Price Trend (${activeFuel} • ${pts.length} pt${pts.length > 1 ? 's' : ''})</div>
+        ${trendBadge}
+      </div>
+      ${tabsHtml}
+      <div class="sparkline-wrap">
+        <svg class="sparkline-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-label="90 day fuel price trend">
+          <polygon points="${areaPoints}" fill="${strokeColor}" fill-opacity="0.16"></polygon>
+          <polyline points="${polyPoints}" fill="none" stroke="${strokeColor}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></polyline>
+          ${circlesSvg}
+        </svg>
+      </div>
+      <div class="price-history-stats">
+        <div class="history-stat-cell">
+          <div class="history-stat-label">Current</div>
+          <div class="history-stat-val">$${curP.toFixed(2)}</div>
+        </div>
+        <div class="history-stat-cell">
+          <div class="history-stat-label">30d Avg</div>
+          <div class="history-stat-val">$${avg30.toFixed(2)}</div>
+        </div>
+        <div class="history-stat-cell">
+          <div class="history-stat-label">90d Low</div>
+          <div class="history-stat-val" style="color: #34d399;">$${minP.toFixed(2)}</div>
+        </div>
+        <div class="history-stat-cell">
+          <div class="history-stat-label">90d High</div>
+          <div class="history-stat-val" style="color: #fbbf24;">$${maxP.toFixed(2)}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  function bindPriceHistoryTabEvents(container, data, reqIcao) {
+    if (!container || !data) return;
+    container.querySelectorAll('.history-fuel-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (!STATE.activeAirportModal || String(STATE.activeAirportModal.icao || '').toUpperCase().trim() !== reqIcao) {
+          return;
+        }
+        const grade = btn.getAttribute('data-history-fuel');
+        container.innerHTML = renderPriceHistorySparklineHtml(data, grade);
+        bindPriceHistoryTabEvents(container, data, reqIcao);
+      });
+    });
+  }
+
+  async function loadAndRenderPriceHistory(apt) {
+    const container = document.getElementById('modal-price-history-section');
+    if (!container || !apt || !apt.icao) return;
+    const reqIcao = String(apt.icao).toUpperCase().trim();
+    const fuelFilter = STATE.selectedFuelType || 'all';
+    try {
+      const res = await fetch(`/api/airports/${encodeURIComponent(reqIcao)}/history?days=90&fuel_type=${encodeURIComponent(fuelFilter)}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const targetEl = document.getElementById('modal-price-history-section');
+      if (!targetEl || !STATE.activeAirportModal || String(STATE.activeAirportModal.icao || '').toUpperCase().trim() !== reqIcao) {
+        return;
+      }
+      targetEl.innerHTML = renderPriceHistorySparklineHtml(data);
+      bindPriceHistoryTabEvents(targetEl, data, reqIcao);
+    } catch (err) {
+      const targetEl = document.getElementById('modal-price-history-section');
+      if (targetEl) {
+        targetEl.innerHTML = `<div style="font-size: 0.76rem; color: var(--text-dim);">📈 Price trend unavailable (${err.message}).</div>`;
+      }
+    }
+  }
+
+  async function confirmAirportPrice(apt, fuelInfo = null, triggerBtn = null) {
+    if (!apt || !apt.icao) return;
+    const cleanIcao = String(apt.icao).toUpperCase().trim();
+    const targetApt = STATE.airportsMap.get(cleanIcao) || apt;
+    const effFuel = fuelInfo || getEffectiveFuelInfo(targetApt);
+    if (!effFuel || typeof effFuel.price !== 'number') {
+      showToast(`⚠️ No active fuel price to confirm for ${cleanIcao}. Use Report Price instead.`);
+      return;
+    }
+
+    const origHtml = triggerBtn ? triggerBtn.innerHTML : null;
+    if (triggerBtn) {
+      triggerBtn.disabled = true;
+      triggerBtn.innerHTML = '<span>⏳ Confirming...</span>';
+    }
+
+    try {
+      const res = await fetch(`/api/airports/${encodeURIComponent(cleanIcao)}/confirm-price`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fuel_type: effFuel.type || '100LL',
+          service_type: effFuel.service || 'Self-Serve',
+          price: effFuel.price
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.status !== 'ok') {
+        const waitText = data.retry_after ? ` (${formatDurationHuman(data.retry_after)} remaining)` : '';
+        showToast(`${res.status === 429 ? '⏱️' : '⚠️'} ${data.message || 'Could not confirm price'}${waitText}`);
+        return;
+      }
+
+      if (data.airport) {
+        Object.assign(targetApt, data.airport);
+        STATE.airportsMap.set(cleanIcao, targetApt);
+        if (targetApt.faa) STATE.airportsMap.set(targetApt.faa.toUpperCase().trim(), targetApt);
+      } else if (data.confirmation) {
+        targetApt.confirm_count = Number(data.confirmation.confirm_count || 1);
+        targetApt.last_confirmed_at = data.confirmation.last_confirmed_at;
+      }
+
+      STATE.prevSidebarSignature = '';
+      renderAllAirportMarkers();
+      updateActivePopupContent(targetApt);
+      if (!STATE.radarEnabled || window.innerWidth <= 860) {
+        showSelectedAirportHUD(targetApt);
+      }
+      if (STATE.activeAirportModal && String(STATE.activeAirportModal.icao || '').toUpperCase().trim() === cleanIcao) {
+        renderModalContent(targetApt, false);
+      }
+      showToast(`✓ Confirmed $${effFuel.price.toFixed(2)}/gal ${effFuel.type} is accurate at ${cleanIcao}!`);
+    } catch (err) {
+      showToast(`⚠️ Confirmation failed (${err.message}).`);
+    } finally {
+      if (triggerBtn && triggerBtn.isConnected) {
+        triggerBtn.disabled = false;
+        if (origHtml !== null) triggerBtn.innerHTML = origHtml;
+      }
+    }
+  }
+
   // --- Airport Detail Modal ---
   function openAirportModal(apt, isLoading = false) {
     if (!apt) return;
@@ -5407,6 +6016,133 @@
     });
 
     renderModalContent(canonical, isLoading);
+  }
+
+  function buildCompactModalFrequencies(apt) {
+    if (!apt) return '';
+    const rawList = [];
+    if (Array.isArray(apt.frequencies) && apt.frequencies.length > 0) {
+      for (const f of apt.frequencies) {
+        if (!f) continue;
+        rawList.push({
+          type: String(f.type || 'RADIO').toUpperCase().trim(),
+          mhz: parseFloat(f.frequency_mhz),
+          description: String(f.description || '').trim()
+        });
+      }
+    } else {
+      const pushIfValid = (type, mhz, description = '') => {
+        const num = parseFloat(mhz);
+        if (!isNaN(num)) rawList.push({ type, mhz: num, description });
+      };
+      if (apt.weather_freq) pushIfValid((apt.weather_type || 'AWOS').toUpperCase(), apt.weather_freq, apt.weather_desc || '');
+      if (apt.clearance_freq) pushIfValid('CLNC', apt.clearance_freq, apt.clearance_desc || '');
+      if (apt.ground_freq) pushIfValid('GND', apt.ground_freq, apt.ground_desc || '');
+      if (apt.tower_freq) pushIfValid('TWR', apt.tower_freq, '');
+      if (apt.ctaf_freq) pushIfValid('CTAF', apt.ctaf_freq, '');
+      if (apt.unicom_freq) pushIfValid('UNICOM', apt.unicom_freq, '');
+      if (apt.approach_freq) pushIfValid('APP', apt.approach_freq, apt.approach_desc || '');
+      if (apt.departure_freq) pushIfValid('DEP', apt.departure_freq, apt.departure_desc || '');
+    }
+
+    const byMhz = new Map();
+    for (const item of rawList) {
+      if (isNaN(item.mhz) || item.mhz < 108.0 || item.mhz > 137.0) continue;
+      const key = item.mhz.toFixed(3);
+      let normType = item.type || 'RADIO';
+      const upperDesc = item.description.toUpperCase();
+      if (normType === 'UNIC' && upperDesc.includes('CTAF/UNICOM')) {
+        normType = 'CTAF/UNICOM';
+      } else if (normType === 'UNIC') {
+        normType = 'UNICOM';
+      } else if (normType === 'CLD') {
+        normType = 'CLNC';
+      }
+
+      if (!byMhz.has(key)) {
+        byMhz.set(key, {
+          mhz: item.mhz,
+          types: [normType],
+          rawDescs: item.description ? [item.description] : []
+        });
+      } else {
+        const entry = byMhz.get(key);
+        for (const part of normType.split('/')) {
+          if (part && !entry.types.includes(part)) {
+            entry.types.push(part);
+          }
+        }
+        if (item.description && !entry.rawDescs.includes(item.description)) {
+          entry.rawDescs.push(item.description);
+        }
+      }
+    }
+
+    if (byMhz.size === 0) return '';
+
+    const rankType = (types) => {
+      const joined = types.join('/');
+      if (/ATIS|AWOS|ASOS|WX/.test(joined)) return 1;
+      if (/CLNC|CLD/.test(joined)) return 2;
+      if (/GND/.test(joined)) return 3;
+      if (/TWR|CTAF/.test(joined)) return 4;
+      if (/UNICOM|UNIC/.test(joined)) return 5;
+      if (/APP|DEP|A\/D/.test(joined)) return 6;
+      return 7;
+    };
+
+    const entries = Array.from(byMhz.values()).sort((a, b) => {
+      const ra = rankType(a.types);
+      const rb = rankType(b.types);
+      if (ra !== rb) return ra - rb;
+      return a.mhz - b.mhz;
+    });
+
+    const redundantDescSet = new Set([
+      'ATIS', 'AWOS', 'ASOS', 'GND', 'TWR', 'CTAF', 'UNIC', 'UNICOM',
+      'CTAF/UNICOM', 'APP', 'DEP', 'APP/DEP', 'A/D', 'CLNC', 'CLNC DEL',
+      'CLEARANCE DELIVERY', 'RADIO'
+    ]);
+
+    const freqChips = entries.map(entry => {
+      let typeLabel = entry.types.join('/');
+      if (entry.types.includes('CTAF') && entry.types.includes('UNICOM') && entry.types.length === 2) {
+        typeLabel = 'CTAF/UNICOM';
+      } else if (entry.types.includes('APP') && entry.types.includes('DEP') && entry.types.length === 2) {
+        typeLabel = 'A/D';
+      }
+
+      const fullDesc = entry.rawDescs.join(' / ');
+      let shortDesc = '';
+      if (fullDesc) {
+        let cleaned = fullDesc
+          .replace(/\b(CTAF\/UNICOM|APP\/DEP|CLNC DEL|ATIS|AWOS|ASOS|CTAF|UNICOM|UNIC|GND|TWR|APP|DEP)\b/gi, '')
+          .replace(/[()\/\-]+/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (cleaned && !redundantDescSet.has(cleaned.toUpperCase()) && !entry.types.includes(cleaned.toUpperCase())) {
+          shortDesc = cleaned;
+        }
+      }
+
+      const tooltip = fullDesc ? `${typeLabel} ${entry.mhz.toFixed(2)} MHz — ${fullDesc}` : `${typeLabel} ${entry.mhz.toFixed(2)} MHz`;
+      return `
+        <div class="freq-chip" title="${tooltip}">
+          <span class="freq-type">${typeLabel}</span>
+          <span class="freq-mhz">${entry.mhz.toFixed(2)}</span>
+          ${shortDesc ? `<span class="freq-desc">${shortDesc}</span>` : ''}
+        </div>
+      `;
+    }).join('');
+
+    return `
+      <div>
+        <div class="section-heading">📻 Radio Communications (MHz)</div>
+        <div class="freq-chips-bar">
+          ${freqChips}
+        </div>
+      </div>
+    `;
   }
 
   function renderModalContent(apt, isLoading = false) {
@@ -5509,82 +6245,13 @@
       freshnessBadgeModal = `<span class="modal-freshness-badge" title="Fetched at: ${apt.fetched_at}">⏱️ AirNav Quote: ${rel} ${isCached ? '(Cached)' : '(Stale)'}</span>`;
     }
 
-    const isSingleAdvisoryModal = !apt.unicom_freq || !apt.ctaf_freq || Math.abs(apt.ctaf_freq - apt.unicom_freq) < 0.001;
-    const advisoryValModal = apt.ctaf_freq ? `${apt.ctaf_freq.toFixed(2)} MHz` : (apt.unicom_freq ? `${apt.unicom_freq.toFixed(2)} MHz` : '122.80 MHz');
-    
-    let advisorySpecModal = '';
-    if (isSingleAdvisoryModal) {
-      advisorySpecModal = `
-        <div class="spec-item">
-          <div class="spec-title">CTAF / UNICOM</div>
-          <div class="spec-val">${advisoryValModal}</div>
-        </div>
-      `;
-    } else {
-      advisorySpecModal = `
-        <div class="spec-item">
-          <div class="spec-title">CTAF Frequency</div>
-          <div class="spec-val">${apt.ctaf_freq ? apt.ctaf_freq.toFixed(2) + ' MHz' : '122.80 MHz'}</div>
-        </div>
-        <div class="spec-item">
-          <div class="spec-title">UNICOM / Radio</div>
-          <div class="spec-val">${apt.unicom_freq ? apt.unicom_freq.toFixed(2) + ' MHz' : '122.95 MHz'}</div>
-        </div>
-      `;
-    }
+    const frequenciesHtml = buildCompactModalFrequencies(apt);
 
-    let weatherSpecModal = '';
-    if (apt.weather_freq) {
-      const wType = apt.weather_type || 'AWOS / ATIS';
-      weatherSpecModal = `
-        <div class="spec-item">
-          <div class="spec-title">${wType} Weather</div>
-          <div class="spec-val">${apt.weather_freq.toFixed(2)} MHz</div>
-        </div>
-      `;
-    }
-
-    let approachSpecModal = '';
-    if (apt.approach_freq) {
-      approachSpecModal = `
-        <div class="spec-item">
-          <div class="spec-title">Approach / Radar</div>
-          <div class="spec-val">${apt.approach_freq.toFixed(2)} MHz</div>
-        </div>
-      `;
-    } else if (apt.ground_freq) {
-      approachSpecModal = `
-        <div class="spec-item">
-          <div class="spec-title">Ground Control</div>
-          <div class="spec-val">${apt.ground_freq.toFixed(2)} MHz</div>
-        </div>
-      `;
-    }
-
-    let frequenciesHtml = '';
-    if (apt.frequencies && apt.frequencies.length > 0) {
-      const freqChips = apt.frequencies.map(f => {
-        const typeLabel = f.type || 'RADIO';
-        const mhz = typeof f.frequency_mhz === 'number' ? f.frequency_mhz.toFixed(2) : f.frequency_mhz;
-        const desc = f.description && f.description !== f.type ? ` title="${f.description}"` : '';
-        return `
-          <div class="popup-fuel-chip" style="padding: 4px 8px; border-radius: var(--radius-sm); font-size: 0.78rem;"${desc}>
-            <span class="popup-fuel-type-label" style="font-weight: 700;">${typeLabel}</span>
-            <span class="popup-fuel-price-val" style="color: #38bdf8; font-family: monospace;">${mhz} MHz</span>
-            ${f.description && f.description !== f.type ? `<span style="font-size: 0.7rem; color: var(--text-muted); margin-left: 4px;">(${f.description})</span>` : ''}
-          </div>
-        `;
-      }).join('');
-
-      frequenciesHtml = `
-        <div style="margin-top: 10px;">
-          <div class="section-heading">📻 All Radio Communications (${apt.frequencies.length})</div>
-          <div style="background: rgba(30, 41, 59, 0.4); border: 1px solid var(--card-border); border-radius: var(--radius-md); padding: 8px 10px; display: flex; flex-wrap: wrap; gap: 6px;">
-            ${freqChips}
-          </div>
-        </div>
-      `;
-    }
+    const isFavModal = isFavoriteAirport(apt.icao);
+    const modalEffectiveFuel = !isLoading ? getEffectiveFuelInfo(apt) : null;
+    const modalConfirmBadge = (modalDateInfo && modalDateInfo.isConfirmed)
+      ? `<span class="confirm-badge" title="Confirmed accurate by ${modalDateInfo.confirmCount} pilot${modalDateInfo.confirmCount > 1 ? 's' : ''}">✓ Confirmed${modalDateInfo.confirmCount > 1 ? ' ×' + modalDateInfo.confirmCount : ''}</span>`
+      : '';
 
     modalBackdrop.innerHTML = `
       <div class="modal-card">
@@ -5593,7 +6260,10 @@
             <h2>✈️ ${apt.name} (${identHeader})</h2>
             <div class="modal-subtitle">📍 ${apt.city}, ${apt.state}, USA • Elev: ${apt.elevation_ft} ft MSL${modalDateInfo ? ` • <span class="modal-meta-date ${modalDateInfo.isStale ? 'is-stale' : 'is-fresh'}" title="${modalDateInfo.title}">📅 ${modalDateInfo.label}</span>` : ''}</div>
           </div>
-          <button class="modal-close-btn" id="modal-close-x">&times;</button>
+          <div class="modal-header-actions">
+            <button type="button" class="btn-fav-star ${isFavModal ? 'is-fav' : ''}" id="btn-modal-favorite" title="${isFavModal ? 'Remove from Watchlist' : 'Star Airport to Watchlist'}">${isFavModal ? '★ Starred' : '☆ Star'}</button>
+            <button class="modal-close-btn" id="modal-close-x">&times;</button>
+          </div>
         </div>
         <div class="modal-body">
           <!-- Quick Specs Grid -->
@@ -5603,9 +6273,6 @@
               <div class="spec-title">Tower / Control</div>
               <div class="spec-val">${apt.tower ? '🗼 Towered' : '📻 Non-Towered'}</div>
             </div>
-            ${advisorySpecModal}
-            ${weatherSpecModal}
-            ${approachSpecModal}
             <div class="spec-item">
               <div class="spec-title">Coordinates</div>
               <div class="spec-val">${apt.lat.toFixed(4)}°, ${apt.lon.toFixed(4)}°</div>
@@ -5620,8 +6287,16 @@
             </div>
           </div>
 
-          <!-- All Radio Communications -->
+          <!-- Compact Radio Communications -->
           ${frequenciesHtml}
+
+          <!-- Price Trend & History Sparkline -->
+          <div id="modal-price-history-section" class="price-history-card">
+            <div class="price-history-header">
+              <div class="section-heading" style="margin-bottom: 0;">📈 90-Day Price Trend</div>
+              <span class="trend-pill is-flat">⏳ Loading...</span>
+            </div>
+          </div>
 
           <!-- FBO & Fuel Rates -->
           <div>
@@ -5629,8 +6304,10 @@
               <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
                 <div class="section-heading" style="margin-bottom: 0;">⛽ FBO Directory & Fuel Rates</div>
                 ${freshnessBadgeModal}
+                ${modalConfirmBadge}
               </div>
               <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                ${modalEffectiveFuel ? `<button class="btn-hud btn-confirm-price" id="btn-confirm-price" style="font-size: 0.74rem; padding: 4px 10px;" title="Confirm $${modalEffectiveFuel.price.toFixed(2)}/gal ${modalEffectiveFuel.type} is still accurate"><span>✓ Confirm Price</span></button>` : ''}
                 <button class="btn-hud" id="btn-toggle-report-price" style="font-size: 0.74rem; padding: 4px 10px;" title="Submit a recent pump price observed at this airport">
                   <span>📝 Report Price</span>
                 </button>
@@ -5703,6 +6380,22 @@
     modalBackdrop.addEventListener('click', function (e) {
       if (e.target === modalBackdrop) closeModal();
     });
+
+    const btnModalFav = document.getElementById('btn-modal-favorite');
+    if (btnModalFav) {
+      btnModalFav.addEventListener('click', () => {
+        toggleFavoriteAirport(apt);
+      });
+    }
+
+    const btnConfirmPrice = document.getElementById('btn-confirm-price');
+    if (btnConfirmPrice) {
+      btnConfirmPrice.addEventListener('click', () => {
+        confirmAirportPrice(apt, modalEffectiveFuel, btnConfirmPrice);
+      });
+    }
+
+    loadAndRenderPriceHistory(apt);
 
     // Set Origin Button Listener
     const btnSetOrigin = document.getElementById('btn-modal-set-origin');
@@ -6843,6 +7536,16 @@
       });
     }
 
+    // Quote Freshness / Staleness Filter Select
+    const freshnessSelect = document.getElementById('freshness-select');
+    if (freshnessSelect) {
+      freshnessSelect.addEventListener('change', function () {
+        const parsed = parseInt(this.value, 10);
+        STATE.selectedMaxAgeDays = isNaN(parsed) || parsed < 0 ? 0 : parsed;
+        renderAllAirportMarkers();
+      });
+    }
+
     // Sidebar Minimizable & Expandable Toggle
     const sidebar = document.getElementById('radar-sidebar');
     const sidebarHeaderToggle = document.getElementById('sidebar-header-toggle');
@@ -7215,6 +7918,32 @@
         if (targetApt) {
           setOriginAirport(targetApt);
         }
+        return;
+      }
+
+      const btnConfirm = e.target.closest('.btn-popup-confirm-price');
+      if (btnConfirm) {
+        e.preventDefault();
+        e.stopPropagation();
+        const icao = btnConfirm.getAttribute('data-icao');
+        const cleanIcao = (icao || '').toUpperCase().trim();
+        const targetApt = STATE.airportsMap.get(cleanIcao) || STATE.airportsMap.get('K' + cleanIcao) || STATE.airports.find(a => (a.icao && a.icao.toUpperCase().trim() === cleanIcao) || (a.faa && a.faa.toUpperCase().trim() === cleanIcao));
+        if (targetApt) {
+          confirmAirportPrice(targetApt, getEffectiveFuelInfo(targetApt), btnConfirm);
+        }
+        return;
+      }
+
+      const btnFav = e.target.closest('.btn-popup-favorite');
+      if (btnFav) {
+        e.preventDefault();
+        e.stopPropagation();
+        const icao = btnFav.getAttribute('data-icao');
+        const cleanIcao = (icao || '').toUpperCase().trim();
+        const targetApt = STATE.airportsMap.get(cleanIcao) || STATE.airportsMap.get('K' + cleanIcao) || STATE.airports.find(a => (a.icao && a.icao.toUpperCase().trim() === cleanIcao) || (a.faa && a.faa.toUpperCase().trim() === cleanIcao));
+        if (targetApt) {
+          toggleFavoriteAirport(targetApt);
+        }
       }
     });
 
@@ -7273,6 +8002,10 @@
       getMap: () => map,
       getRadiusCircle: () => radiusCircle,
       getCenterReticle: () => centerReticleMarker,
+      toggleFavoriteAirport: toggleFavoriteAirport,
+      confirmAirportPrice: confirmAirportPrice,
+      getAirportQuoteAgeDays: getAirportQuoteAgeDays,
+      isNexradEnabled: () => isNexradEnabled,
       getState: () => STATE
     };
 

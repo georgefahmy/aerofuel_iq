@@ -20,14 +20,17 @@ from .core import (
     CACHE_DIR,
     DATA_DIR,
     airnav,
+    apply_confirmations_to_catalog,
     apply_pilot_reports_to_catalog,
     cache_warmer,
+    compute_best_piston_price,
     find_catalog_airport,
     get_cached_nearby_airports,
     get_public_ourairports_lookup,
     get_summary_catalog_bytes,
     load_catalog,
     pilot_reports,
+    price_intel,
     update_stored_fuel_data,
 )
 from .airnav_client import DEFAULT_USER_AGENT, _urlopen_with_ssl_fallback
@@ -42,6 +45,7 @@ from .airnav_guard import (
 from .airnav_route import fetch_route, is_route_cached
 from .local_router import compute_local_route
 from .pilot_reports import PilotReportRateLimitError, merge_pilot_reports_into_airport
+from .price_intelligence import PISTON_FUEL_GRADES, PriceConfirmationRateLimitError
 
 aerofuel_bp = Blueprint("aerofuel", __name__)
 _IDENT_RE = re.compile(r"^[A-Z0-9]{3,5}$")
@@ -201,6 +205,9 @@ def api_single_airport(target_code):
         rep_list = pilot_reports.get_active_reports_for_icao(matched["icao"])
         if rep_list:
             matched = merge_pilot_reports_into_airport(matched, rep_list)
+        conf_summary = price_intel.get_confirmation_summary(matched["icao"])
+        matched["confirm_count"] = int(conf_summary.get("confirm_count", 0) or 0)
+        matched["last_confirmed_at"] = conf_summary.get("last_confirmed_at")
         return jsonify({"status": "ok", "airport": matched})
     return jsonify({"status": "error", "message": f"Airport '{clean_code}' not found in catalog"}), 404
 
@@ -254,10 +261,145 @@ def api_submit_pilot_report(target_code):
     except ValueError as val_err:
         return jsonify({"status": "error", "message": str(val_err)}), 400
 
+    try:
+        price_intel.record_point(
+            icao=canon,
+            fuel_type=report["fuel_type"],
+            service_type=report["service_type"],
+            price=report["price"],
+            source="pilot",
+        )
+    except Exception:
+        pass
     updated_apt = apply_pilot_reports_to_catalog(canon, directory=DATA_DIR) or matched
     return jsonify({
         "status": "ok",
         "report": report,
+        "airport": updated_apt,
+    }), 201
+
+
+@aerofuel_bp.route("/api/airports/<target_code>/history", methods=["GET"])
+def api_get_airport_history(target_code):
+    """Return historical daily fuel price trend and confirmation summary for an airport."""
+    clean_code = target_code.strip().upper()
+    matched = find_catalog_airport(clean_code, directory=DATA_DIR)
+    if not matched:
+        return jsonify({"status": "error", "message": f"Airport '{clean_code}' not found in catalog"}), 404
+    canon = matched["icao"]
+    try:
+        days = int(request.args.get("days", "90"))
+    except ValueError:
+        days = 90
+    days = max(7, min(365, days))
+    fuel_type = (request.args.get("fuel_type", "all") or "all").strip()
+    history = price_intel.get_airport_history(canon, fuel_type=fuel_type, days=days)
+    confirmations = price_intel.get_confirmation_summary(canon)
+    return jsonify({
+        "status": "ok",
+        **history,
+        "confirmations": confirmations,
+    })
+
+
+def _infer_effective_piston_fuel(apt_obj):
+    """Pick default (fuel_type, service_type, price) matching 100LL-priority rules."""
+    ll_best = None
+    other_best = None
+    for fbo in apt_obj.get("fbos") or []:
+        if not isinstance(fbo, dict):
+            continue
+        for _fk, fobj in (fbo.get("fuels") or {}).items():
+            if not isinstance(fobj, dict):
+                continue
+            ftype = fobj.get("type")
+            pval = fobj.get("price")
+            if ftype not in PISTON_FUEL_GRADES or pval is None:
+                continue
+            try:
+                pnum = round(float(pval), 2)
+            except (TypeError, ValueError):
+                continue
+            if pnum <= 0:
+                continue
+            svc = fobj.get("service") or "Self-Serve"
+            cand = (pnum, ftype, svc)
+            if ftype == "100LL":
+                if ll_best is None or pnum < ll_best[0]:
+                    ll_best = cand
+            elif other_best is None or pnum < other_best[0]:
+                other_best = cand
+    chosen = ll_best or other_best
+    if chosen:
+        return chosen[1], chosen[2], chosen[0]
+    fallback_price = apt_obj.get("best_price")
+    if fallback_price is None:
+        fallback_price = compute_best_piston_price(apt_obj.get("fbos"))
+    if fallback_price is not None:
+        prim = apt_obj.get("primary_fuel") or "100LL"
+        if prim not in PISTON_FUEL_GRADES:
+            prim = "100LL"
+        return prim, "Self-Serve", round(float(fallback_price), 2)
+    return None, None, None
+
+
+@aerofuel_bp.route("/api/airports/<target_code>/confirm-price", methods=["POST"])
+def api_confirm_airport_price(target_code):
+    """Record a 1-click pilot confirmation that an airport's fuel price is accurate."""
+    clean_code = target_code.strip().upper()
+    matched = find_catalog_airport(clean_code, directory=DATA_DIR)
+    if not matched:
+        return jsonify({"status": "error", "message": f"Airport '{clean_code}' not found in catalog"}), 404
+
+    payload = request.get_json(silent=True) or {}
+    if payload.get("website"):
+        return jsonify({"status": "error", "message": "Invalid submission"}), 400
+
+    canon = matched["icao"]
+    fuel_type = (payload.get("fuel_type") or "").strip()
+    service_type = (payload.get("service_type") or "").strip()
+    price = payload.get("price")
+
+    if price is None or not fuel_type or not service_type:
+        eff_fuel, eff_svc, eff_price = _infer_effective_piston_fuel(matched)
+        fuel_type = fuel_type or (eff_fuel or "")
+        service_type = service_type or (eff_svc or "Self-Serve")
+        if price is None:
+            price = eff_price
+
+    if price is None or not fuel_type:
+        return jsonify({"status": "error", "message": f"No active fuel quote found to confirm for {canon}."}), 400
+
+    try:
+        confirmation = price_intel.confirm_price(
+            icao=canon,
+            fuel_type=fuel_type,
+            service_type=service_type,
+            price=price,
+            ip=_get_client_ip(),
+            is_admin=_is_admin_request(),
+        )
+    except PriceConfirmationRateLimitError as rl_err:
+        resp = jsonify({
+            "status": "error",
+            "rate_limited": True,
+            "retry_after": rl_err.retry_after,
+            "message": str(rl_err),
+        })
+        resp.status_code = 429
+        resp.headers["Retry-After"] = str(rl_err.retry_after)
+        return resp
+    except ValueError as val_err:
+        return jsonify({"status": "error", "message": str(val_err)}), 400
+
+    updated_apt = apply_confirmations_to_catalog(canon, directory=DATA_DIR) or {
+        **matched,
+        "confirm_count": int(confirmation.get("confirm_count", 0) or 0),
+        "last_confirmed_at": confirmation.get("last_confirmed_at"),
+    }
+    return jsonify({
+        "status": "ok",
+        "confirmation": confirmation,
         "airport": updated_apt,
     }), 201
 
@@ -295,6 +437,7 @@ def api_airnav_health():
         "guard": airnav.guard.get_metrics(),
         "warmer": cache_warmer.get_status(),
         "pilot_reports": pilot_reports.get_stats(),
+        "price_intelligence": price_intel.get_stats(),
     })
 
 

@@ -32,6 +32,7 @@ try:
         parse_retry_after,
     )
     from .db import connect_db, get_default_db_path, init_cache_tables, write_tx
+    from .price_intelligence import record_snapshot_in_tx
 except ImportError:
     from airnav_guard import (
         AirNavGuard,
@@ -44,6 +45,7 @@ except ImportError:
         parse_retry_after,
     )
     from db import connect_db, get_default_db_path, init_cache_tables, write_tx
+    from price_intelligence import record_snapshot_in_tx
 
 DEFAULT_USER_AGENT = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -584,6 +586,15 @@ class AirNavClient:
                     data_json,
                 ),
             )
+            if not is_negative and (to_store.get("fbos") or best_price is not None):
+                record_snapshot_in_tx(
+                    conn=conn,
+                    icao=clean_icao,
+                    airport_data=to_store,
+                    source="airnav",
+                    recorded_at=now,
+                    recorded_day=last_updated,
+                )
 
     def set_cache_timestamp(self, icao, cached_at: float) -> None:
         """Update cached_at timestamp for an airport in SQLite."""

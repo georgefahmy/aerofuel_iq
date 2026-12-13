@@ -21,12 +21,14 @@ try:
     from .cache_warmer import AirNavCacheWarmer
     from .db import get_default_db_path, migrate_legacy_files_to_db
     from .pilot_reports import PilotReportStore, merge_pilot_reports_into_airport
+    from .price_intelligence import PriceIntelligenceStore
 except ImportError:
     from airnav_client import AirNavClient
     from airnav_guard import DEFAULT_CACHE_TTL, DEFAULT_MIN_REQUEST_DELAY
     from cache_warmer import AirNavCacheWarmer
     from db import get_default_db_path, migrate_legacy_files_to_db
     from pilot_reports import PilotReportStore, merge_pilot_reports_into_airport
+    from price_intelligence import PriceIntelligenceStore
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.abspath(os.path.join(BASE_DIR, ".."))
@@ -50,6 +52,11 @@ airnav = AirNavClient(
 )
 
 pilot_reports = PilotReportStore(DB_PATH)
+price_intel = PriceIntelligenceStore(DB_PATH)
+try:
+    price_intel.seed_history_from_cache()
+except Exception as _seed_err:
+    print(f"Notice: Price history seed skipped ({_seed_err})", file=sys.stderr)
 cache_warmer = AirNavCacheWarmer(airnav_client=airnav, data_dir=DATA_DIR)
 
 # In-memory master catalog cache & fast identifier index
@@ -187,6 +194,7 @@ def load_catalog(directory: str = DATA_DIR, force_reload: bool = False) -> Dict[
         airports_list = fetch_fuel_data.build_dataset()
         cache_map = load_all_airnav_cache() if directory == DATA_DIR else load_all_airnav_cache(cache_dir=os.path.join(directory, ".airnav_cache"))
         active_reports_map = pilot_reports.get_all_active_reports_by_icao() if directory == DATA_DIR else {}
+        confirmations_map = price_intel.get_all_confirmation_summaries() if directory == DATA_DIR else {}
         for idx_apt, apt in enumerate(airports_list):
             icao = (apt.get("icao") or "").upper().strip()
             faa = (apt.get("faa") or "").upper().strip()
@@ -210,6 +218,13 @@ def load_catalog(directory: str = DATA_DIR, force_reload: bool = False) -> Dict[
                     apt["source"] = cached_fuel.get("source")
             if icao in active_reports_map:
                 airports_list[idx_apt] = merge_pilot_reports_into_airport(apt, active_reports_map[icao])
+            conf_summary = confirmations_map.get(icao) or (confirmations_map.get(faa) if faa else None)
+            if conf_summary:
+                airports_list[idx_apt]["confirm_count"] = int(conf_summary.get("confirm_count", 0) or 0)
+                airports_list[idx_apt]["last_confirmed_at"] = conf_summary.get("last_confirmed_at")
+            else:
+                airports_list[idx_apt]["confirm_count"] = 0
+                airports_list[idx_apt]["last_confirmed_at"] = None
     except Exception as e:
         print(
             f"Notice: Error building in-memory catalog from CSV: {e}", file=sys.stderr
@@ -399,6 +414,8 @@ def get_summary_catalog_bytes(directory: str = DATA_DIR, force_reload: bool = Fa
             "no_fuel_reported": bool(apt.get("no_fuel_reported", False)),
             "has_pilot_reports": bool(apt.get("has_pilot_reports", False)),
             "pilot_report_count": int(apt.get("pilot_report_count", 0) or 0),
+            "confirm_count": int(apt.get("confirm_count", 0) or 0),
+            "last_confirmed_at": apt.get("last_confirmed_at"),
             "last_updated": apt.get("last_updated"),
             "fetched_at": apt.get("fetched_at"),
         }
@@ -407,7 +424,7 @@ def get_summary_catalog_bytes(directory: str = DATA_DIR, force_reload: bool = Fa
     now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     now_human = time.strftime("%b %d, %Y %I:%M %p UTC", time.gmtime())
     summary_payload = {
-        "version": catalog.get("version", "2.9.0"),
+        "version": catalog.get("version", "3.0.0"),
         "last_synced": now_iso,
         "last_synced_human": now_human,
         "total_airports": len(summary_airports),
@@ -756,8 +773,43 @@ def apply_pilot_reports_to_catalog(icao: str, directory: str = DATA_DIR) -> Opti
 
     reports = pilot_reports.get_active_reports_for_icao(canon_icao)
     updated_apt = merge_pilot_reports_into_airport(base_apt, reports)
+    conf_summary = price_intel.get_confirmation_summary(canon_icao)
+    updated_apt["confirm_count"] = int(conf_summary.get("confirm_count", 0) or 0)
+    updated_apt["last_confirmed_at"] = conf_summary.get("last_confirmed_at")
     airports[matched_idx] = updated_apt
     _catalog_ident_index = _rebuild_ident_index(airports)
     _summary_bytes_cache = None
     _summary_dirty = True
     return updated_apt
+
+
+def apply_confirmations_to_catalog(icao: str, directory: str = DATA_DIR) -> Optional[Dict[str, Any]]:
+    """
+    Attach latest pilot price confirmation summary onto matching catalog airport
+    and mark summary catalog dirty so /api/airports updates immediately.
+    """
+    global _catalog_ident_index, _summary_bytes_cache, _summary_dirty
+    clean_icao = (icao or "").upper().strip()
+    if not clean_icao:
+        return None
+    catalog = load_catalog(directory=directory, force_reload=False)
+    if not catalog:
+        return None
+
+    airports = catalog.get("airports", [])
+    matched_idx = None
+    for idx, apt in enumerate(airports):
+        if (apt.get("icao") or "").upper() == clean_icao or (apt.get("faa") or "").upper() == clean_icao:
+            matched_idx = idx
+            break
+    if matched_idx is None:
+        return None
+
+    canon_icao = (airports[matched_idx].get("icao") or clean_icao).upper()
+    conf_summary = price_intel.get_confirmation_summary(canon_icao)
+    airports[matched_idx]["confirm_count"] = int(conf_summary.get("confirm_count", 0) or 0)
+    airports[matched_idx]["last_confirmed_at"] = conf_summary.get("last_confirmed_at")
+    _catalog_ident_index = _rebuild_ident_index(airports)
+    _summary_bytes_cache = None
+    _summary_dirty = True
+    return airports[matched_idx]

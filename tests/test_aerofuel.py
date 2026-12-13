@@ -1139,6 +1139,7 @@ class TestLocalRouterPilotReportsAndWarmer:
         from aerofuel.airnav_guard import AirNavGuard
         from aerofuel.cache_warmer import AirNavCacheWarmer
         from aerofuel.pilot_reports import PilotReportStore
+        from aerofuel.price_intelligence import PriceIntelligenceStore
 
         db_path = str(tmp_path / "aerofuel.db")
         guard = AirNavGuard(db_path=db_path, jitter_max=0.0, **guard_kwargs)
@@ -1151,6 +1152,7 @@ class TestLocalRouterPilotReportsAndWarmer:
             guard=guard,
         )
         store = PilotReportStore(db_path)
+        intel = PriceIntelligenceStore(db_path)
         warmer = AirNavCacheWarmer(
             airnav_client=test_client,
             data_dir=core.DATA_DIR,
@@ -1165,6 +1167,9 @@ class TestLocalRouterPilotReportsAndWarmer:
         monkeypatch.setattr(core, "pilot_reports", store)
         monkeypatch.setattr(routes, "pilot_reports", store)
         monkeypatch.setattr(admin_insights, "pilot_reports", store)
+        monkeypatch.setattr(core, "price_intel", intel)
+        monkeypatch.setattr(routes, "price_intel", intel)
+        monkeypatch.setattr(admin_insights, "price_intel", intel)
         monkeypatch.setattr(core, "cache_warmer", warmer)
         monkeypatch.setattr(routes, "cache_warmer", warmer)
         monkeypatch.setattr(admin_insights, "cache_warmer", warmer)
@@ -1519,3 +1524,119 @@ class TestLocalRouterPilotReportsAndWarmer:
         res_ul = compute_local_route(origin_apt, dest_apt, catalog, range_nm=220, fuel_type="100UL")
         assert res_ul["success"] is True
         assert "KULL" in res_ul["routes"][0]["route"]
+
+    def test_price_intelligence_history_and_confirmations(self, app, client, tmp_path, monkeypatch):
+        """Price history seeding/trends and 1-click pilot confirmations work cleanly end-to-end."""
+        import time
+        from aerofuel import core
+        from aerofuel.price_intelligence import PriceIntelligenceStore
+
+        test_airnav, _guard, _store, _warmer = self._setup_isolated_env(
+            tmp_path, monkeypatch, min_request_delay=0.0
+        )
+        intel = core.price_intel
+        assert isinstance(intel, PriceIntelligenceStore)
+
+        now = time.time()
+        # 1. Saving cache entries logs baseline snapshot, and seed_history_from_cache backfills safely
+        test_airnav.save_to_cache(
+            "KSQL",
+            {
+                "icao": "KSQL",
+                "faa": "SQL",
+                "best_price": 7.10,
+                "primary_fuel": "100LL",
+                "last_updated": time.strftime("%Y-%m-%d", time.gmtime(now - 20 * 86400)),
+                "fbos": [
+                    {
+                        "name": "SC Avgas",
+                        "fuels": {
+                            "100LL_SS": {"type": "100LL", "service": "Self-Serve", "price": 7.10},
+                            "100UL_FS": {"type": "100UL", "service": "Full-Serve", "price": 5.50},
+                            "JET_A": {"type": "Jet-A", "service": "Full-Serve", "price": 6.25},
+                        },
+                    }
+                ],
+            },
+        )
+        # Backdate first snapshot and add multi-day trend points (falling price)
+        intel.record_point("KSQL", "100LL", "Self-Serve", 7.40, source="airnav", recorded_at=now - 15 * 86400)
+        intel.record_point("KSQL", "100LL", "Self-Serve", 7.20, source="airnav", recorded_at=now - 5 * 86400)
+        intel.record_point("KSQL", "100LL", "Self-Serve", 6.80, source="pilot", recorded_at=now - 1 * 86400)
+
+        # Duplicate point on same day+source updates cleanly instead of creating duplicates
+        intel.record_point("KSQL", "100LL", "Self-Serve", 6.75, source="pilot", recorded_at=now - 1 * 86400)
+
+        hist = intel.get_airport_history("KSQL", fuel_type="all", days=90)
+        assert hist["fuel_type"] == "100LL"
+        assert hist["current_price"] == 6.75
+        assert hist["trend"] == "down"
+        assert hist["delta_vs_30d"] < 0
+        assert hist["sample_count"] >= 3
+        assert hist["available_fuels"] == ["100LL", "100UL", "Jet-A"]
+        assert hist["series"]["100UL"]["current_price"] == 5.50
+        assert hist["series"]["Jet-A"]["current_price"] == 6.25
+
+        # Non-100LL airport falls back to 100UL cleanly in 'all' history mode
+        intel.record_point("KRHV", "100UL", "Full-Serve", 6.99, source="airnav", recorded_at=now - 2 * 86400)
+        rhv_hist = intel.get_airport_history("KRHV", fuel_type="all", days=90)
+        assert rhv_hist["fuel_type"] == "100UL"
+        assert rhv_hist["current_price"] == 6.99
+
+        with app.app_context():
+            # 2. History HTTP endpoint (200 for known airport, 404 for unknown)
+            r_hist = client.get("/api/airports/KSQL/history?days=90&fuel_type=all")
+            assert r_hist.status_code == 200
+            d_hist = r_hist.get_json()
+            assert d_hist["status"] == "ok"
+            assert d_hist["icao"] == "KSQL"
+            assert d_hist["available_fuels"] == ["100LL", "100UL", "Jet-A"]
+            assert d_hist["series"]["Jet-A"]["current_price"] == 6.25
+            assert len(d_hist["points"]) >= 3
+            assert client.get("/api/airports/ZZZZ/history").status_code == 404
+
+            # 3. 1-Click Confirm Price endpoint
+            r_conf = client.post(
+                "/api/airports/KSQL/confirm-price",
+                json={"fuel_type": "100LL", "service_type": "Self-Serve", "price": 6.75},
+                headers={"CF-Connecting-IP": "198.51.100.55"},
+            )
+            assert r_conf.status_code == 201
+            d_conf = r_conf.get_json()
+            assert d_conf["status"] == "ok"
+            assert d_conf["confirmation"]["confirm_count"] == 1
+            assert d_conf["airport"]["confirm_count"] == 1
+            assert d_conf["airport"]["last_confirmed_at"] is not None
+
+            # Subsequent confirmation from another pilot increments count
+            r_conf2 = client.post(
+                "/api/airports/KSQL/confirm-price",
+                json={"fuel_type": "100LL", "service_type": "Self-Serve", "price": 6.75},
+                headers={"CF-Connecting-IP": "198.51.100.56"},
+            )
+            assert r_conf2.status_code == 201
+            assert r_conf2.get_json()["confirmation"]["confirm_count"] == 2
+
+            # Duplicate confirmation from same IP within 24h returns 429 with Retry-After
+            r_dup = client.post(
+                "/api/airports/KSQL/confirm-price",
+                json={"fuel_type": "100LL", "service_type": "Self-Serve", "price": 6.75},
+                headers={"CF-Connecting-IP": "198.51.100.55"},
+            )
+            assert r_dup.status_code == 429
+            assert int(r_dup.headers.get("Retry-After", "0")) >= 60
+
+            # Honeypot and unknown airport validation
+            assert client.post("/api/airports/KSQL/confirm-price", json={"price": 6.75, "website": "http://bot.example"}).status_code == 400
+            assert client.post("/api/airports/ZZZZ/confirm-price", json={"price": 6.75}).status_code == 404
+
+            # GET /api/airport/KSQL surfaces confirmation fields
+            apt_json = client.get("/api/airport/KSQL").get_json()["airport"]
+            assert apt_json["confirm_count"] == 2
+            assert apt_json["last_confirmed_at"] is not None
+
+            # GET /api/airnav/health reports price_intelligence telemetry
+            health_json = client.get("/api/airnav/health").get_json()
+            assert "price_intelligence" in health_json
+            assert health_json["price_intelligence"]["active_confirmations"] == 2
+            assert health_json["price_intelligence"]["history_points"] >= 4

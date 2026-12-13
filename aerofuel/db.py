@@ -115,6 +115,41 @@ def init_cache_tables(db_path: str) -> None:
                 "key TEXT PRIMARY KEY, "
                 "value TEXT NOT NULL)"
             )
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS price_history ("
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                "icao TEXT NOT NULL, "
+                "fuel_type TEXT NOT NULL, "
+                "service_type TEXT NOT NULL DEFAULT 'Any', "
+                "price REAL NOT NULL, "
+                "source TEXT NOT NULL DEFAULT 'airnav', "
+                "recorded_day TEXT NOT NULL, "
+                "recorded_at REAL NOT NULL, "
+                "UNIQUE(icao, fuel_type, service_type, recorded_day, source))"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_price_history_icao_day "
+                "ON price_history(icao, fuel_type, recorded_at)"
+            )
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS price_confirmations ("
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                "icao TEXT NOT NULL, "
+                "fuel_type TEXT NOT NULL, "
+                "service_type TEXT NOT NULL DEFAULT 'Any', "
+                "price REAL NOT NULL, "
+                "confirmer_ip_hash TEXT NOT NULL, "
+                "confirmed_at REAL NOT NULL, "
+                "confirmed_iso TEXT NOT NULL)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_price_confirmations_icao "
+                "ON price_confirmations(icao, confirmed_at)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_price_confirmations_ip "
+                "ON price_confirmations(confirmer_ip_hash, icao, confirmed_at)"
+            )
         finally:
             conn.close()
 

@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from flask import Blueprint, abort, current_app, jsonify, request
 
-from aerofuel.core import DATA_DIR, DB_PATH, airnav, cache_warmer, load_catalog, pilot_reports
+from aerofuel.core import DATA_DIR, DB_PATH, airnav, cache_warmer, load_catalog, pilot_reports, price_intel
 
 VIEWS = [
     {
@@ -250,6 +250,7 @@ def _build_status_report() -> dict:
     guard_metrics = airnav.guard.get_metrics()
     warmer_status = cache_warmer.get_status()
     pilot_stats = pilot_reports.get_stats()
+    intel_stats = price_intel.get_stats()
     circuit_status = (
         f"OPEN (retry in {guard_metrics['circuit_retry_after']}s) — {guard_metrics['circuit_reason']}"
         if guard_metrics["circuit_open"]
@@ -347,6 +348,16 @@ def _build_status_report() -> dict:
                     {"label": "Airports with Pilot Reports", "value": f"{pilot_stats['airports_with_reports']:,}"},
                     {"label": "Reports (Last 24h)", "value": f"{pilot_stats['reports_24h']:,}"},
                     {"label": "Retention TTL", "value": f"{pilot_stats['ttl_days']} days"},
+                ],
+            },
+            {
+                "title": "Price Intelligence",
+                "type": "kv",
+                "items": [
+                    {"label": "Price History Points", "value": f"{intel_stats['history_points']:,}"},
+                    {"label": "Airports Tracked in History", "value": f"{intel_stats['history_airports']:,}"},
+                    {"label": "Pilot Confirmations (14d)", "value": f"{intel_stats['active_confirmations']:,}"},
+                    {"label": "Confirmed Airports (14d)", "value": f"{intel_stats['confirmed_airports']:,}"},
                 ],
             },
         ],
