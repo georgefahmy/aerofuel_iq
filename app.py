@@ -41,7 +41,7 @@ from admin_insights import admin_insights_bp
 from aerofuel.core import DATA_DIR, cache_warmer
 from aerofuel.routes import aerofuel_bp
 
-APP_VERSION = "3.6.1"
+APP_VERSION = "3.6.3"
 
 
 def _load_or_create_secret_key() -> str:

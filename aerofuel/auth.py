@@ -38,6 +38,24 @@ AUTH_PASSWORD_MAX_LEN = 128
 AUTH_LOGIN_FAIL_WINDOW_SECONDS = 60
 AUTH_LOGIN_FAIL_LIMIT = 15
 DEFAULT_ADMIN_EMAILS = "geofahm@gmail.com"
+DEFAULT_PRIORITY_FUEL = "100LL"
+VALID_PRIORITY_FUELS = ("100LL", "94UL", "100UL", "100R", "Mogas", "Jet-A", "SAF", "none")
+_PRIORITY_FUEL_LOOKUP = {f.lower(): f for f in VALID_PRIORITY_FUELS}
+_PRIORITY_FUEL_LOOKUP.update({
+    "ul94": "94UL",
+    "g100ul": "100UL",
+    "jeta": "Jet-A",
+    "jet a": "Jet-A",
+    "any": "none",
+    "lowest": "none",
+})
+
+
+def normalize_priority_fuel(raw: Any) -> Optional[str]:
+    """Normalize user priority fuel preference, returning None when invalid."""
+    if raw is None or not isinstance(raw, str):
+        return None
+    return _PRIORITY_FUEL_LOOKUP.get(raw.strip().lower())
 
 
 def get_configured_admin_emails() -> frozenset[str]:
@@ -231,7 +249,7 @@ def append_audit_log(log_file: Optional[str], tag: str, detail: str) -> None:
 
 _USER_COLUMNS = (
     "id, email, email_verified, created_at, created_iso, verified_at, verified_iso, "
-    "last_login_at, last_login_iso, last_ip, report_count, status, password_hash, role"
+    "last_login_at, last_login_iso, last_ip, report_count, status, password_hash, role, priority_fuel"
 )
 
 
@@ -285,7 +303,8 @@ class AuthStore:
                     "report_count INTEGER NOT NULL DEFAULT 0, "
                     "status TEXT NOT NULL DEFAULT 'active', "
                     "password_hash TEXT NOT NULL DEFAULT '', "
-                    "role TEXT NOT NULL DEFAULT 'user')"
+                    "role TEXT NOT NULL DEFAULT 'user', "
+                    "priority_fuel TEXT NOT NULL DEFAULT '100LL')"
                 )
                 cols = {
                     row[1]
@@ -298,6 +317,10 @@ class AuthStore:
                 if "role" not in cols:
                     conn.execute(
                         "ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'"
+                    )
+                if "priority_fuel" not in cols:
+                    conn.execute(
+                        "ALTER TABLE users ADD COLUMN priority_fuel TEXT NOT NULL DEFAULT '100LL'"
                     )
                 admin_emails = sorted(get_configured_admin_emails())
                 if admin_emails:
@@ -378,6 +401,8 @@ class AuthStore:
         email_verified = bool(row[2])
         status = row[11]
         raw_role = (row[13] or "user").strip().lower() if len(row) > 13 else "user"
+        raw_pf = row[14] if len(row) > 14 else DEFAULT_PRIORITY_FUEL
+        priority_fuel = normalize_priority_fuel(raw_pf) or DEFAULT_PRIORITY_FUEL
         is_admin = bool(
             email_verified
             and status == "active"
@@ -400,6 +425,7 @@ class AuthStore:
             "password_hash": pw_hash,
             "role": "admin" if is_admin else "user",
             "is_admin": is_admin,
+            "priority_fuel": priority_fuel,
         }
 
     @staticmethod
@@ -415,6 +441,7 @@ class AuthStore:
             "report_count": user["report_count"],
             "role": user.get("role", "user"),
             "is_admin": bool(user.get("is_admin", False)),
+            "priority_fuel": user.get("priority_fuel") or DEFAULT_PRIORITY_FUEL,
         }
 
     @staticmethod
@@ -1292,6 +1319,59 @@ class AuthStore:
                 now=now,
             )
         return True, f"Updated {email} role to {clean_role}."
+
+    def update_user_preferences(
+        self,
+        user_id: Any,
+        priority_fuel: Any,
+        ip: str = "unknown",
+    ) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
+        """Persist user preferences (such as priority fuel grade) for an active verified account."""
+        try:
+            uid = int(user_id)
+        except (TypeError, ValueError):
+            return False, "Invalid account session.", None
+
+        norm_fuel = normalize_priority_fuel(priority_fuel)
+        if not norm_fuel:
+            return (
+                False,
+                f"Invalid priority fuel. Choose one of: {', '.join(VALID_PRIORITY_FUELS)}.",
+                None,
+            )
+
+        clean_ip = str(ip or "unknown").strip()[:64] or "unknown"
+        now = time.time()
+
+        with self._write_tx() as conn:
+            row = conn.execute(
+                f"SELECT {_USER_COLUMNS} FROM users WHERE id = ? AND status = 'active' AND email_verified = 1",
+                (uid,),
+            ).fetchone()
+            user = self._user_row_to_dict(row)
+            if not user:
+                return False, "Account unavailable.", None
+
+            conn.execute(
+                "UPDATE users SET priority_fuel = ?, last_ip = ? WHERE id = ?",
+                (norm_fuel, clean_ip, uid),
+            )
+            self._insert_event(
+                conn,
+                event_type="PREFERENCES_UPDATED",
+                email=user["email"],
+                user_id=uid,
+                ip=clean_ip,
+                detail=f"priority_fuel={norm_fuel}",
+                now=now,
+            )
+            fresh_row = conn.execute(
+                f"SELECT {_USER_COLUMNS} FROM users WHERE id = ?",
+                (uid,),
+            ).fetchone()
+            fresh_user = self._user_row_to_dict(fresh_row)
+
+        return True, "Preferences saved.", self._public_user_dict(fresh_user)
 
     def list_users(self, limit: int = 200) -> List[Dict[str, Any]]:
         lim = max(1, min(1000, int(limit)))

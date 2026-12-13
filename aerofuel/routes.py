@@ -20,6 +20,7 @@ from .core import (
     CACHE_DIR,
     DATA_DIR,
     airnav,
+    apply_confirmation_fields_to_airport,
     apply_confirmations_to_catalog,
     apply_direct_fbo_prices,
     apply_pilot_reports_to_catalog,
@@ -424,6 +425,31 @@ def api_account_profile():
     })
 
 
+@aerofuel_bp.route("/api/account/preferences", methods=["PATCH", "POST"])
+def api_account_preferences():
+    """Save profile preferences (such as priority fuel) for the signed-in pilot."""
+    user = _get_current_user()
+    if not user:
+        return jsonify({"status": "error", "auth_required": True, "message": "Please sign in first."}), 401
+
+    payload = request.get_json(silent=True) or {}
+    raw_pf = payload.get("priority_fuel")
+    if raw_pf is None:
+        raw_pf = payload.get("priorityFuel")
+
+    ip = _get_client_ip()
+    ok, msg, updated_user = auth_store.update_user_preferences(user["id"], raw_pf, ip=ip)
+    if not ok or not updated_user:
+        return jsonify({"status": "error", "message": msg}), 400
+
+    _audit_log("AUTH", f"PREFERENCES_UPDATED | ip={ip} | user={user['email']} | priority_fuel={updated_user['priority_fuel']}")
+    return jsonify({
+        "status": "ok",
+        "message": msg,
+        "user": updated_user,
+    })
+
+
 @aerofuel_bp.route("/api/account/password", methods=["POST"])
 def api_account_password():
     """Change password for the currently signed-in pilot."""
@@ -594,8 +620,7 @@ def api_single_airport(target_code):
         if rep_list:
             matched = merge_pilot_reports_into_airport(matched, rep_list)
         conf_summary = price_intel.get_confirmation_summary(matched["icao"])
-        matched["confirm_count"] = int(conf_summary.get("confirm_count", 0) or 0)
-        matched["last_confirmed_at"] = conf_summary.get("last_confirmed_at")
+        apply_confirmation_fields_to_airport(matched, conf_summary)
         return jsonify({"status": "ok", "airport": matched})
     return jsonify({"status": "error", "message": f"Airport '{clean_code}' not found in catalog"}), 404
 
@@ -818,11 +843,10 @@ def api_confirm_airport_price(target_code):
     except ValueError as val_err:
         return jsonify({"status": "error", "message": str(val_err)}), 400
 
-    updated_apt = apply_confirmations_to_catalog(canon, directory=DATA_DIR) or {
-        **matched,
-        "confirm_count": int(confirmation.get("confirm_count", 0) or 0),
-        "last_confirmed_at": confirmation.get("last_confirmed_at"),
-    }
+    updated_apt = apply_confirmations_to_catalog(canon, directory=DATA_DIR)
+    if not updated_apt:
+        updated_apt = dict(matched)
+        apply_confirmation_fields_to_airport(updated_apt, confirmation)
     confirm_actor = confirm_user["email"] if confirm_user else "anonymous"
     _audit_log(
         "PRICE_CONFIRM",
@@ -1400,6 +1424,8 @@ def _merge_catalog_with_cached(catalog_apt: dict, cached_data: dict) -> dict:
         rep_list = pilot_reports.get_active_reports_for_icao(canon)
         if rep_list:
             merged = merge_pilot_reports_into_airport(merged, rep_list)
+        conf_summary = price_intel.get_confirmation_summary(canon)
+        apply_confirmation_fields_to_airport(merged, conf_summary)
     return merged
 
 
@@ -1581,12 +1607,17 @@ def api_airnav(icao_param=None):
             else:
                 cache_warmer.enqueue_demand(canonical_icao)
 
-            # Attach any active pilot reports to returned airports
+            # Attach any active pilot reports and confirmations to returned airports
+            confirmations_map = price_intel.get_all_confirmation_summaries()
             merged_airports = []
             for a in filtered_airports_list:
                 a_icao = (a.get("icao") or "").upper().strip()
+                a_faa = (a.get("faa") or "").upper().strip()
                 reps = pilot_reports.get_active_reports_for_icao(a_icao) if a_icao else []
-                merged_airports.append(merge_pilot_reports_into_airport(a, reps) if reps else a)
+                item = merge_pilot_reports_into_airport(a, reps) if reps else dict(a)
+                conf_summary = confirmations_map.get(a_icao) or (confirmations_map.get(a_faa) if a_faa else None)
+                apply_confirmation_fields_to_airport(item, conf_summary)
+                merged_airports.append(item)
 
             target_data = next(
                 (

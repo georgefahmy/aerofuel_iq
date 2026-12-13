@@ -3583,6 +3583,264 @@ class TestAdminUserAccess:
         assert store.get_user_by_email("pilot2@gmail.com")["is_admin"] is False
 
 
+class TestConfirmedPublishedDatePriority:
+    """Tests ensuring direct user price confirmations update published dates with AirNav quotes as fallback."""
+
+    def test_confirmation_updates_last_updated_while_preserving_airnav_quote_fallback(
+        self, app, client, tmp_path, monkeypatch
+    ):
+        """Confirming an older AirNav quote updates last_updated/last_confirmed_at while keeping cached FBO quote_date."""
+        import time as _time
+        from aerofuel import core, routes
+        from aerofuel.airnav_client import AirNavClient
+        from aerofuel.airnav_guard import AirNavGuard
+        from aerofuel.pilot_reports import PilotReportStore
+        from aerofuel.price_intelligence import PriceIntelligenceStore
+
+        data_dir = tmp_path / "data"
+        data_dir.mkdir(parents=True, exist_ok=True)
+        (data_dir / "airports_catalog.json").write_text(
+            json.dumps({
+                "schema_version": "3.3.0",
+                "total_airports": 1,
+                "airports": [
+                    {
+                        "icao": "KWMC",
+                        "faa": "WMC",
+                        "name": "Winnemucca Municipal Airport",
+                        "city": "Winnemucca",
+                        "state": "NV",
+                        "country": "US",
+                        "lat": 40.8966,
+                        "lon": -117.806,
+                        "elevation_ft": 4308,
+                        "fbos": [],
+                    }
+                ],
+            }),
+            encoding="utf-8",
+        )
+        db_path = str(data_dir / "aerofuel.db")
+        guard = AirNavGuard(db_path=db_path, jitter_max=0.0, min_request_delay=0.0)
+        an = AirNavClient(db_path=db_path, cache_ttl=259200, request_delay=0.0, guard=guard)
+        pi = PriceIntelligenceStore(db_path=db_path, confirm_ttl_days=14)
+        pr = PilotReportStore(db_path=db_path)
+
+        an.save_to_cache(
+            "KWMC",
+            {
+                "icao": "KWMC",
+                "faa": "WMC",
+                "name": "Winnemucca Municipal Airport",
+                "fbos": [
+                    {
+                        "name": "Winnemucca Air Service",
+                        "brand": "AVFUEL",
+                        "phone": "N/A",
+                        "quote_date": "19-Oct",
+                        "notes": "AVFUEL • Quote: 19-Oct",
+                        "fuels": {
+                            "100LL_SS": {"price": 6.85, "type": "100LL", "service": "Self-Serve"}
+                        },
+                    }
+                ],
+                "best_price": 6.85,
+                "primary_fuel": "100LL",
+                "fuels_available": ["100LL"],
+                "last_updated": "2025-10-19",
+                "fetched_at": "2025-10-19T12:00:00Z",
+            },
+        )
+
+        for mod in (core, routes):
+            monkeypatch.setattr(mod, "airnav", an)
+            monkeypatch.setattr(mod, "price_intel", pi)
+            monkeypatch.setattr(mod, "pilot_reports", pr)
+            monkeypatch.setattr(mod, "DATA_DIR", str(data_dir))
+        monkeypatch.setattr(core, "DB_PATH", db_path)
+        monkeypatch.setattr(core, "_catalog_cache", None, raising=False)
+        monkeypatch.setattr(core, "_cached_directory", None, raising=False)
+        monkeypatch.setattr(core, "_summary_bytes_cache", None, raising=False)
+        monkeypatch.setattr(core, "_summary_dirty", True, raising=False)
+
+        with app.app_context():
+            # Before any confirmation -> AirNav fallback date/quote intact
+            pre_apt = client.get("/api/airport/KWMC").get_json()["airport"]
+            assert pre_apt["confirm_count"] == 0
+            assert pre_apt["last_confirmed_at"] is None
+            assert pre_apt["last_updated"] == "2025-10-19"
+            assert pre_apt["fbos"][0]["quote_date"] == "19-Oct"
+
+            # Pilot confirms price -> today's UTC date promotes last_updated + surfaces last_confirmed_at everywhere
+            today_utc = _time.strftime("%Y-%m-%d", _time.gmtime())
+            r_conf = client.post(
+                "/api/airports/KWMC/confirm-price",
+                json={"fuel_type": "100LL", "service_type": "Self-Serve", "price": 6.85},
+                headers={"CF-Connecting-IP": "198.51.100.77"},
+            )
+            assert r_conf.status_code == 201
+            conf_json = r_conf.get_json()
+            assert conf_json["airport"]["confirm_count"] == 1
+            assert conf_json["airport"]["last_confirmed_at"] is not None
+            assert conf_json["airport"]["last_updated"] == today_utc
+            # Underlying AirNav quote_date remains intact as fallback in SQLite cache
+            cached_raw = an.get_from_cache("KWMC", allow_expired=True)
+            assert cached_raw["fbos"][0]["quote_date"] == "19-Oct"
+
+            # /api/airport/KWMC, /api/airports, and /api/airnav?icao=KWMC all surface updated confirmation fields
+            apt_after = client.get("/api/airport/KWMC").get_json()["airport"]
+            assert apt_after["last_updated"] == today_utc
+            assert apt_after["last_confirmed_at"] is not None
+
+            airports_payload = json.loads(client.get("/api/airports").data.decode("utf-8"))
+            wmc_summary = next(a for a in airports_payload["airports"] if a["icao"] == "KWMC")
+            assert wmc_summary["last_updated"] == today_utc
+            assert wmc_summary["last_confirmed_at"] is not None
+            assert wmc_summary["confirm_count"] == 1
+
+            airnav_res = client.get("/api/airnav?icao=KWMC").get_json()
+            assert airnav_res["target"]["last_updated"] == today_utc
+            assert airnav_res["target"]["last_confirmed_at"] is not None
+
+    def test_confirmation_timestamp_preserved_past_active_badge_ttl(self, tmp_path):
+        """Confirmations >14d old expire the active badge count (0) while keeping last_confirmed_at."""
+        import time as _time
+        from aerofuel.price_intelligence import PriceIntelligenceStore
+
+        db_path = str(tmp_path / "ttl_test.db")
+        pi = PriceIntelligenceStore(db_path=db_path, confirm_ttl_days=14)
+        pi.confirm_price("KWMC", "100LL", "Self-Serve", 6.85, ip="198.51.100.88")
+
+        # Age confirmation to 20 days ago (> 14-day confirm_ttl_seconds)
+        twenty_days_ago = _time.time() - (20 * 86400)
+        old_iso = _time.strftime("%Y-%m-%dT%H:%M:%SZ", _time.gmtime(twenty_days_ago))
+        conn = sqlite3.connect(db_path)
+        conn.execute(
+            "UPDATE price_confirmations SET confirmed_at = ?, confirmed_iso = ? WHERE icao = 'KWMC'",
+            (twenty_days_ago, old_iso),
+        )
+        conn.commit()
+        conn.close()
+
+        summary = pi.get_confirmation_summary("KWMC")
+        assert summary["confirm_count"] == 0
+        assert summary["last_confirmed_at"] == old_iso
+
+        all_summaries = pi.get_all_confirmation_summaries()
+        assert "KWMC" in all_summaries
+        assert all_summaries["KWMC"]["confirm_count"] == 0
+        assert all_summaries["KWMC"]["last_confirmed_at"] == old_iso
+
+    def test_frontend_date_priority_helpers_present(self):
+        """app.js prioritizes direct confirmations/reports over AirNav quote fallback cleanly."""
+        root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        js = open(os.path.join(root_dir, "static", "js", "app.js"), "r", encoding="utf-8").read()
+        assert "function formatShortDate(dateOrIso)" in js
+        assert "function formatFboNotesForDisplay(fbo, dateInfo)" in js
+        assert "usedConfirmation" in js
+        assert "Fallback quote:" in js
+
+
+class TestUserPriorityFuelPreference:
+    """Tests for user profile priority fuel persistence, migration default, API validation, and UI wiring."""
+
+    def test_priority_fuel_default_migration_and_api_lifecycle(self, app, client, tmp_path, monkeypatch):
+        """Legacy/new users default to 100LL and can persist priority_fuel via PATCH /api/account/preferences."""
+        from aerofuel import core, routes
+        from aerofuel.auth import AuthStore
+
+        db_path = str(tmp_path / "pref_auth.db")
+        # Simulate legacy users table without priority_fuel column
+        conn = sqlite3.connect(db_path)
+        conn.execute(
+            "CREATE TABLE users ("
+            "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+            "email TEXT UNIQUE NOT NULL, "
+            "email_verified INTEGER NOT NULL DEFAULT 0, "
+            "created_at REAL NOT NULL, "
+            "created_iso TEXT NOT NULL, "
+            "verified_at REAL, "
+            "verified_iso TEXT, "
+            "last_login_at REAL, "
+            "last_login_iso TEXT, "
+            "last_ip TEXT NOT NULL DEFAULT '', "
+            "report_count INTEGER NOT NULL DEFAULT 0, "
+            "status TEXT NOT NULL DEFAULT 'active', "
+            "password_hash TEXT NOT NULL DEFAULT '', "
+            "role TEXT NOT NULL DEFAULT 'user')"
+        )
+        conn.execute(
+            "INSERT INTO users (email, email_verified, created_at, created_iso, status, role) "
+            "VALUES ('pilotpref@gmail.com', 1, 1000.0, '2026-01-01T00:00:00Z', 'active', 'user')"
+        )
+        conn.commit()
+        conn.close()
+
+        auth = AuthStore(db_path, email_window_limit=20, ip_hourly_limit=100)
+        monkeypatch.setattr(core, "auth_store", auth)
+        monkeypatch.setattr(routes, "auth_store", auth)
+        monkeypatch.delenv("SMTP_USER", raising=False)
+        monkeypatch.delenv("SMTP_PASSWORD", raising=False)
+        app.config["AEROFUEL_LOG_FILE"] = str(tmp_path / "aerofuel.log")
+        app.secret_key = "test-pref-secret"
+
+        migrated = auth.get_user_by_email("pilotpref@gmail.com")
+        assert migrated is not None
+        assert migrated["priority_fuel"] == "100LL"
+
+        # Signed-out PATCH is rejected with 401
+        r_anon = client.patch("/api/account/preferences", json={"priority_fuel": "94UL"})
+        assert r_anon.status_code == 401
+
+        # Verify OTP & establish session
+        assert client.post("/api/auth/request-code", json={"email": "pilotpref@gmail.com"}).status_code == 200
+        log_txt = open(app.config["AEROFUEL_LOG_FILE"], "r", encoding="utf-8").read()
+        code = re.findall(r"DEV_CODE_CODE \| .*email=pilotpref@gmail\.com \| code=(\d{6})", log_txt)[-1]
+        r_ver = client.post("/api/auth/verify-code", json={"email": "pilotpref@gmail.com", "code": code})
+        assert r_ver.status_code == 200
+        assert r_ver.get_json()["user"]["priority_fuel"] == "100LL"
+
+        # Invalid grade rejected with 400
+        assert client.patch("/api/account/preferences", json={"priority_fuel": "RocketFuel"}).status_code == 400
+
+        # Valid grades & aliases persist across /api/auth/me and /api/account/profile
+        for raw_val, expected in (
+            ("ul94", "94UL"),
+            ("100UL", "100UL"),
+            ("100R", "100R"),
+            ("Mogas", "Mogas"),
+            ("Jet-A", "Jet-A"),
+            ("SAF", "SAF"),
+            ("none", "none"),
+        ):
+            r_upd = client.patch("/api/account/preferences", json={"priority_fuel": raw_val})
+            assert r_upd.status_code == 200
+            assert r_upd.get_json()["user"]["priority_fuel"] == expected
+
+        me_data = client.get("/api/auth/me").get_json()
+        assert me_data["user"]["priority_fuel"] == "none"
+        prof_data = client.get("/api/account/profile").get_json()
+        assert prof_data["user"]["priority_fuel"] == "none"
+
+        # Audit log records PREFERENCES_UPDATED
+        assert "PREFERENCES_UPDATED" in open(app.config["AEROFUEL_LOG_FILE"], "r", encoding="utf-8").read()
+
+    def test_frontend_priority_fuel_profile_ui_present(self):
+        """app.js & index.html expose profile priority fuel helpers, preferences UI, and turbine filter options."""
+        root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        js = open(os.path.join(root_dir, "static", "js", "app.js"), "r", encoding="utf-8").read()
+        html = open(os.path.join(root_dir, "templates", "index.html"), "r", encoding="utf-8").read()
+
+        assert "function getActivePriorityFuel()" in js
+        assert "function applyPriorityFuelSetting(" in js
+        assert "profile-priority-fuel" in js
+        assert "/api/account/preferences" in js
+        assert '<option value="Jet-A">' in html
+        assert '<option value="SAF">' in html
+
+
+
+
 
 
 

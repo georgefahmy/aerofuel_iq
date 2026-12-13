@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
 
   <!-- Application CSS -->
-  <link rel="stylesheet" href="/static/css/style.css?v=3.6.1">
+  <link rel="stylesheet" href="/static/css/style.css?v=3.6.3">
 
   <!-- Favicon -->
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>✈️</text></svg>">
@@ -57,13 +57,15 @@
         <!-- Fuel Type Selector -->
         <div class="filter-group">
           <div class="select-wrapper">
-            <select id="fuel-type-select" class="hud-select" title="Filter Piston Fuel Type">
+            <select id="fuel-type-select" class="hud-select" title="Filter Fuel Type">
               <option value="all">⛽ All Avgas (100LL Priority)</option>
               <option value="100LL">100LL (Low Lead Avgas)</option>
               <option value="94UL">94UL / UL94 (Unleaded)</option>
               <option value="100UL">100UL (G100UL Unleaded)</option>
               <option value="100R">100R (Swift Avgas)</option>
               <option value="Mogas">Mogas (Ethanol-Free)</option>
+              <option value="Jet-A">Jet-A (Turbine / Diesel)</option>
+              <option value="SAF">SAF (Sustainable Aviation Fuel)</option>
             </select>
           </div>
         </div>
@@ -468,8 +470,8 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 
   <!-- Application JS -->
-  <script src="/static/js/app.js?v=3.6.1"></script>
-  <script src="/static/js/duo_layout.js?v=3.6.1"></script>
+  <script src="/static/js/app.js?v=3.6.3"></script>
+  <script src="/static/js/duo_layout.js?v=3.6.3"></script>
 
 </body>
 </html>

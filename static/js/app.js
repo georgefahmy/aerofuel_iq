@@ -30,7 +30,8 @@
     radiusValue: 50, // default 50
     radiusUnit: 'mi', // 'mi' (statute miles), 'NM' (nautical miles), 'km'
     isLocked: true, // true = anchored circle (default), false = follows mouse (Free Scan)
-    selectedFuelType: 'all', // 'all', '100LL', '94UL', '100UL', '100R', 'Mogas'
+    selectedFuelType: 'all', // 'all', '100LL', '94UL', '100UL', '100R', 'Mogas', 'Jet-A', 'SAF'
+    priorityFuel: '100LL', // User profile preference when selectedFuelType === 'all' ('none' = lowest price)
     selectedService: 'any', // 'any', 'self', 'full'
     selectedPriceTier: 'all', // 'all', 'ultra-cheap', 'budget', 'avg', 'high', 'exp', 'priced-only', 'unpriced', 'no-fuel'
     selectedMaxAgeDays: 0, // 0 = any quote age, > 0 = max age in days
@@ -1076,6 +1077,55 @@
       .trim() || 'Airport Fuel Island';
   }
 
+  function formatShortDate(dateOrIso) {
+    if (!dateOrIso || typeof dateOrIso !== 'string') return '';
+    const trimmed = dateOrIso.trim();
+    if (!trimmed) return '';
+    if (/^\d{1,2}-[A-Za-z]{3}(?:-\d{2,4})?$/i.test(trimmed)) {
+      return trimmed;
+    }
+    const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const nowYear = new Date().getFullYear();
+
+    const mIso = trimmed.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+    if (mIso) {
+      const y = parseInt(mIso[1], 10);
+      const m = parseInt(mIso[2], 10);
+      const d = parseInt(mIso[3], 10);
+      if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+        const dd = String(d).padStart(2, '0');
+        return y === nowYear ? `${dd}-${monthNames[m - 1]}` : `${dd}-${monthNames[m - 1]}-${y}`;
+      }
+    }
+
+    const parsedMs = Date.parse(trimmed);
+    if (!isNaN(parsedMs)) {
+      const dt = new Date(parsedMs);
+      const dd = String(dt.getDate()).padStart(2, '0');
+      const mon = monthNames[dt.getMonth()];
+      const yr = dt.getFullYear();
+      return yr === nowYear ? `${dd}-${mon}` : `${dd}-${mon}-${yr}`;
+    }
+
+    return trimmed;
+  }
+
+  function formatFboNotesForDisplay(fbo, dateInfo) {
+    if (!fbo || !fbo.notes) return '';
+    let cleaned = cleanFboNotes(fbo.notes);
+    if (!cleaned) return '';
+    if (dateInfo && dateInfo.usedConfirmation && !fbo.pilot_reported) {
+      cleaned = cleaned.replace(/Quote:\s*([^\s•]+)/gi, (match, oldDate) => {
+        const oldAge = _parseQuoteDateAgeDays(oldDate);
+        if (oldAge === null || (typeof dateInfo.ageDays === 'number' && oldAge > dateInfo.ageDays)) {
+          return `Confirmed: ${dateInfo.dateStr}`;
+        }
+        return match;
+      });
+    }
+    return cleaned;
+  }
+
   function _parseQuoteDateAgeDays(quoteDate) {
     if (!quoteDate || typeof quoteDate !== 'string') return null;
     const nowMs = Date.now();
@@ -1107,13 +1157,24 @@
    */
   const STALE_QUOTE_DAYS = 30;
 
-  function _getFreshestQuoteDateForAirport(canonical, fuelInfo = null) {
-    if (!canonical) return null;
-    if (fuelInfo && fuelInfo.quote_date && isValidQuoteDate(fuelInfo.quote_date)) {
-      return fuelInfo.quote_date;
+  function _getFreshestFboQuoteInfo(canonical, fuelInfo = null) {
+    if (!canonical) return { quoteDate: null, ageDays: null, isPilotReported: false, reportedAt: null };
+    const nowMs = Date.now();
+    const quoteDate = (fuelInfo && fuelInfo.quote_date) || null;
+    if (quoteDate && isValidQuoteDate(quoteDate)) {
+      let fAge = _parseQuoteDateAgeDays(quoteDate);
+      if (fuelInfo.reported_at && !isNaN(Date.parse(fuelInfo.reported_at))) {
+        fAge = Math.max(0, (nowMs - Date.parse(fuelInfo.reported_at)) / 86400000);
+      }
+      return {
+        quoteDate: quoteDate,
+        ageDays: fAge,
+        isPilotReported: Boolean(fuelInfo.pilot_reported),
+        reportedAt: fuelInfo.reported_at || null,
+      };
     }
-    let bestQuote = null;
-    let bestAge = Infinity;
+
+    let best = null;
     const fbos = canonical.fbos || [];
     for (let i = 0; i < fbos.length; i++) {
       const fbo = fbos[i];
@@ -1127,17 +1188,40 @@
           cand = m[1];
         }
       }
+      let fboReportedAt = null;
+      if (fbo.pilot_reported && fbo.fuels) {
+        for (const fval of Object.values(fbo.fuels)) {
+          if (fval && fval.reported_at && (!fboReportedAt || fval.reported_at > fboReportedAt)) {
+            fboReportedAt = fval.reported_at;
+          }
+        }
+      }
+      if (!cand && fboReportedAt) {
+        cand = fboReportedAt.slice(0, 10);
+      }
       if (cand) {
-        const qAge = _parseQuoteDateAgeDays(cand);
-        if (qAge !== null && qAge < bestAge) {
-          bestAge = qAge;
-          bestQuote = cand;
-        } else if (!bestQuote) {
-          bestQuote = cand;
+        let qAge = _parseQuoteDateAgeDays(cand);
+        if (fboReportedAt && !isNaN(Date.parse(fboReportedAt))) {
+          qAge = Math.max(0, (nowMs - Date.parse(fboReportedAt)) / 86400000);
+        }
+        if (
+          !best
+          || (qAge !== null && (best.ageDays === null || qAge < best.ageDays))
+        ) {
+          best = {
+            quoteDate: cand,
+            ageDays: qAge,
+            isPilotReported: Boolean(fbo.pilot_reported),
+            reportedAt: fboReportedAt,
+          };
         }
       }
     }
-    return bestQuote;
+    return best || { quoteDate: null, ageDays: null, isPilotReported: false, reportedAt: null };
+  }
+
+  function _getFreshestQuoteDateForAirport(canonical, fuelInfo = null) {
+    return _getFreshestFboQuoteInfo(canonical, fuelInfo).quoteDate;
   }
 
   function getAirportQuoteAgeDays(apt, fuelInfo = null) {
@@ -1155,8 +1239,8 @@
       }
     }
 
-    const quoteDate = _getFreshestQuoteDateForAirport(canonical, fuelInfo);
-    const quoteAge = _parseQuoteDateAgeDays(quoteDate);
+    const fboInfo = _getFreshestFboQuoteInfo(canonical, fuelInfo);
+    const quoteAge = fboInfo.ageDays;
     if (quoteAge !== null) {
       return confirmAge !== null ? Math.min(quoteAge, confirmAge) : quoteAge;
     }
@@ -1188,7 +1272,7 @@
 
   /**
    * Evaluates and formats the airport fuel quote/update date and staleness.
-   * Returns { dateStr, quoteDate, fetchedAt, lastUpdated, relStr, label, isStale, ageDays, isConfirmed, confirmCount, lastConfirmedAt, title } or null.
+   * Direct pilot confirmations/reports take precedence over older AirNav FBO quotes.
    */
   function getAirportDateInfo(apt, fuelInfo) {
     if (!apt) return null;
@@ -1197,27 +1281,10 @@
     const canonical = STATE.airportsMap.get(cleanIcao) || (cleanFaa ? STATE.airportsMap.get(cleanFaa) : null) || apt;
     setSelectedMarkerHighlight(canonical.icao);
 
-    // 1. Check for FBO quote date
-    let quoteDate = (fuelInfo && fuelInfo.quote_date) || null;
-    if (quoteDate && !isValidQuoteDate(quoteDate)) {
-      quoteDate = null;
-    }
-    if (!quoteDate && canonical.fbos && canonical.fbos.length > 0) {
-      for (let i = 0; i < canonical.fbos.length; i++) {
-        const fbo = canonical.fbos[i];
-        if (fbo.quote_date && isValidQuoteDate(fbo.quote_date)) {
-          quoteDate = fbo.quote_date;
-          break;
-        }
-        if (fbo.notes) {
-          const m = fbo.notes.match(/Quote:\s*([^\s•]+)/i);
-          if (m && isValidQuoteDate(m[1])) {
-            quoteDate = m[1];
-            break;
-          }
-        }
-      }
-    }
+    // 1. Check freshest FBO / AirNav / Pilot-Reported quote
+    const fboInfo = _getFreshestFboQuoteInfo(canonical, fuelInfo);
+    const fboQuoteDate = fboInfo.quoteDate;
+    const fboAgeDays = fboInfo.ageDays;
 
     // 2. Check fetched_at / last_updated / confirmation
     const fetchedAt = canonical.fetched_at || (STATE.customPrices[cleanIcao] && STATE.customPrices[cleanIcao].fetched_at) || (cleanFaa && STATE.customPrices[cleanFaa] && STATE.customPrices[cleanFaa].fetched_at) || null;
@@ -1228,55 +1295,65 @@
       ? Math.max(0, (Date.now() - Date.parse(lastConfirmedAt)) / 86400000)
       : null;
     const isConfirmed = Boolean(confirmCount > 0 && confirmAgeDays !== null && confirmAgeDays <= 14);
+    const usedConfirmation = Boolean(
+      lastConfirmedAt
+      && confirmAgeDays !== null
+      && (fboAgeDays === null || confirmAgeDays <= fboAgeDays)
+    );
     const ageDays = getAirportQuoteAgeDays(canonical, fuelInfo);
 
     let dateStr = '';
     let relStr = '';
-    let isStale = ageDays !== null ? ageDays > 30 : false;
+    let prefix = 'Updated: ';
+    const isStale = ageDays !== null ? ageDays > 30 : false;
     let title = '';
 
-    if (fetchedAt) {
-      relStr = formatRelativeTime(fetchedAt);
-    }
-
-    if (quoteDate) {
-      dateStr = quoteDate;
-      title = `FBO Fuel Quote: ${quoteDate}${fetchedAt ? ` (Fetched ${fetchedAt})` : ''}`;
-    } else if (lastUpdated) {
-      let formattedLastUpdated = lastUpdated;
-      const mIso = lastUpdated.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
-      if (mIso) {
-        const y = parseInt(mIso[1], 10);
-        const m = parseInt(mIso[2], 10);
-        const d = parseInt(mIso[3], 10);
-        const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-        if (m >= 1 && m <= 12) {
-          formattedLastUpdated = `${monthNames[m - 1]} ${d}, ${y}`;
-        }
+    if (usedConfirmation) {
+      dateStr = formatShortDate(lastConfirmedAt) || formatRelativeTime(lastConfirmedAt) || 'Today';
+      relStr = formatRelativeTime(lastConfirmedAt);
+      prefix = 'Confirmed: ';
+      title = `Pilot Confirmed: ${dateStr}${relStr ? ` (${relStr})` : ''}${fboQuoteDate ? ` • Fallback quote: ${formatShortDate(fboQuoteDate)}` : ''}`;
+    } else if (fboQuoteDate) {
+      dateStr = formatShortDate(fboQuoteDate);
+      if (fboInfo.isPilotReported && fboInfo.reportedAt) {
+        relStr = formatRelativeTime(fboInfo.reportedAt);
+      } else if (fetchedAt) {
+        relStr = formatRelativeTime(fetchedAt);
       }
-      dateStr = formattedLastUpdated;
-      title = `Last Updated: ${formattedLastUpdated}${fetchedAt ? ` (Fetched ${fetchedAt})` : ''}`;
+      prefix = fboInfo.isPilotReported ? 'Reported: ' : 'Quote: ';
+      title = fboInfo.isPilotReported
+        ? `Pilot Price Report: ${dateStr}${relStr ? ` (${relStr})` : ''}`
+        : `FBO Fuel Quote: ${dateStr}${fetchedAt ? ` (Fetched ${fetchedAt})` : ''}`;
+    } else if (lastUpdated) {
+      dateStr = formatShortDate(lastUpdated) || lastUpdated;
+      relStr = fetchedAt ? formatRelativeTime(fetchedAt) : '';
+      prefix = 'Updated: ';
+      title = `Last Updated: ${dateStr}${fetchedAt ? ` (Fetched ${fetchedAt})` : ''}`;
     } else if (fetchedAt) {
+      relStr = formatRelativeTime(fetchedAt);
       dateStr = relStr || 'Recently';
+      prefix = 'Updated: ';
       title = `Fetched: ${fetchedAt}`;
-    } else if (isConfirmed) {
-      dateStr = formatRelativeTime(lastConfirmedAt) || 'Today';
-      title = `Pilot Confirmed ${formatRelativeTime(lastConfirmedAt)}`;
     }
 
     if (!dateStr) {
       return null;
     }
 
-    if (isConfirmed) {
+    if (isConfirmed && !usedConfirmation) {
       title = `✓ Confirmed by ${confirmCount} pilot${confirmCount > 1 ? 's' : ''} (${formatRelativeTime(lastConfirmedAt)}) • ${title}`;
+    } else if (isConfirmed && usedConfirmation && confirmCount > 1) {
+      title = `✓ Confirmed by ${confirmCount} pilots • ${title}`;
     } else if (isStale && ageDays !== null) {
       title = `⚠️ Quote is ${Math.floor(ageDays)}d old • ${title}`;
     }
 
     return {
       dateStr: dateStr,
-      quoteDate: quoteDate,
+      quoteDate: usedConfirmation ? null : fboQuoteDate,
+      fallbackQuoteDate: fboQuoteDate,
+      usedConfirmation: usedConfirmation,
+      prefix: prefix,
       fetchedAt: fetchedAt,
       lastUpdated: lastUpdated,
       relStr: relStr,
@@ -1288,6 +1365,75 @@
       lastConfirmedAt: lastConfirmedAt,
       title: title
     };
+  }
+
+  // --- Priority Fuel Profile Preference Helpers ---
+  const VALID_PRIORITY_FUELS = ['100LL', '94UL', '100UL', '100R', 'Mogas', 'Jet-A', 'SAF', 'none'];
+
+  function normalizePriorityFuel(raw) {
+    if (!raw || typeof raw !== 'string') return '100LL';
+    const trimmed = raw.trim();
+    const hit = VALID_PRIORITY_FUELS.find(v => v.toLowerCase() === trimmed.toLowerCase());
+    if (hit) return hit;
+    const lower = trimmed.toLowerCase();
+    if (lower === 'ul94') return '94UL';
+    if (lower === 'g100ul') return '100UL';
+    if (lower === 'jeta' || lower === 'jet a') return 'Jet-A';
+    if (lower === 'any' || lower === 'lowest') return 'none';
+    return '100LL';
+  }
+
+  function getActivePriorityFuel() {
+    const raw = (STATE.authUser && STATE.authUser.priority_fuel) || STATE.priorityFuel || '100LL';
+    return normalizePriorityFuel(raw);
+  }
+
+  function updateFuelFilterAllOptionLabel() {
+    const select = document.getElementById('fuel-type-select');
+    if (!select) return;
+    const opt = select.querySelector('option[value="all"]');
+    if (!opt) return;
+    const pf = getActivePriorityFuel();
+    if (pf === 'none') {
+      opt.textContent = '⛽ All Avgas (Lowest Price)';
+    } else if (pf === 'Jet-A' || pf === 'SAF') {
+      opt.textContent = `⛽ All Fuels (${pf} Priority)`;
+    } else {
+      opt.textContent = `⛽ All Avgas (${pf} Priority)`;
+    }
+  }
+
+  function applyPriorityFuelSetting(rawFuel, { refreshUI = true } = {}) {
+    const nextPf = normalizePriorityFuel(rawFuel);
+    const changed = STATE.priorityFuel !== nextPf;
+    STATE.priorityFuel = nextPf;
+    updateFuelFilterAllOptionLabel();
+
+    if (refreshUI && changed && STATE.airportsMap && STATE.airportsMap.size > 0) {
+      STATE.prevSidebarSignature = '';
+      renderAllAirportMarkers();
+      renderFavoritesPanel();
+      if (STATE.activePopupIcao) {
+        const popApt = STATE.airportsMap.get(STATE.activePopupIcao);
+        if (popApt) updateActivePopupContent(popApt);
+      }
+      if (STATE.selectedAirport) {
+        showSelectedAirportHUD(STATE.selectedAirport);
+      }
+      if (STATE.activeAirportModal && typeof renderModalContent === 'function') {
+        const cleanModalIcao = String(STATE.activeAirportModal.icao || '').toUpperCase().trim();
+        const freshModalApt = STATE.airportsMap.get(cleanModalIcao) || STATE.activeAirportModal;
+        renderModalContent(freshModalApt, false);
+      }
+    }
+    return nextPf;
+  }
+
+  function syncPriorityFuelFromAuthUser(refreshUI = true) {
+    const targetPf = (STATE.authUser && STATE.authUser.priority_fuel)
+      ? STATE.authUser.priority_fuel
+      : '100LL';
+    return applyPriorityFuelSetting(targetPf, { refreshUI });
   }
 
   // --- Price Extraction & Filtering ---
@@ -1340,6 +1486,7 @@
     }
 
     const custom = STATE.customPrices[cleanIcao] || (cleanFaa ? STATE.customPrices[cleanFaa] : null) || STATE.customPrices[airport.icao];
+    const priorityFuel = getActivePriorityFuel();
     const eligiblePrices = [];
 
     // Scan all FBOs at this airport
@@ -1348,7 +1495,12 @@
       const fuels = fbo.fuels || {};
       for (const [fuelKey, fuelObj] of Object.entries(fuels)) {
         if (!fuelObj || fuelObj.price === undefined) continue;
-        if (fuelObj.type === 'Jet-A' || fuelObj.type === 'SAF') continue; // Always ignore Jet-A and SAF for piston search
+        // Ignore Jet-A/SAF by default unless explicitly filtered or chosen as profile priority fuel
+        if (fuelObj.type === 'Jet-A' || fuelObj.type === 'SAF') {
+          const explicitlyFiltered = STATE.selectedFuelType === fuelObj.type;
+          const profilePrioritized = STATE.selectedFuelType === 'all' && priorityFuel === fuelObj.type;
+          if (!explicitlyFiltered && !profilePrioritized) continue;
+        }
 
         // Filter by Fuel Type
         if (STATE.selectedFuelType !== 'all') {
@@ -1382,12 +1534,12 @@
       return null;
     }
 
-    // Prioritize 100LL over unleaded grades when viewing All Avgas, even if UL is cheaper
+    // Prioritize the user's configured priority fuel when viewing All Avgas/Fuels
     let pool = eligiblePrices;
-    if (STATE.selectedFuelType === 'all') {
-      const llPrices = eligiblePrices.filter(p => p.type === '100LL');
-      if (llPrices.length > 0) {
-        pool = llPrices;
+    if (STATE.selectedFuelType === 'all' && priorityFuel !== 'none') {
+      const prioPrices = eligiblePrices.filter(p => p.type === priorityFuel);
+      if (prioPrices.length > 0) {
+        pool = prioPrices;
       }
     }
 
@@ -3742,13 +3894,14 @@
       // If the checkbox is not checked (or no starting airport), sort by fuel price.
       const shouldSortByTripCost = Boolean(STATE.originAirport && STATE.sortByTripCost);
 
+      const priorityFuelSort = getActivePriorityFuel();
       inRadiusList.sort((a, b) => {
         if (a.hasFuel && b.hasFuel) {
-          if (STATE.selectedFuelType === 'all') {
-            const aIs100LL = Boolean(a.effectiveFuel && a.effectiveFuel.type === '100LL');
-            const bIs100LL = Boolean(b.effectiveFuel && b.effectiveFuel.type === '100LL');
-            if (aIs100LL !== bIs100LL) {
-              return aIs100LL ? -1 : 1;
+          if (STATE.selectedFuelType === 'all' && priorityFuelSort !== 'none') {
+            const aIsPrio = Boolean(a.effectiveFuel && a.effectiveFuel.type === priorityFuelSort);
+            const bIsPrio = Boolean(b.effectiveFuel && b.effectiveFuel.type === priorityFuelSort);
+            if (aIsPrio !== bIsPrio) {
+              return aIsPrio ? -1 : 1;
             }
           }
           if (shouldSortByTripCost) {
@@ -4809,7 +4962,7 @@
       const popupDateInfo = getAirportDateInfo(canonical);
       let freshnessBadge = '';
       if (popupDateInfo) {
-        freshnessBadge = `<span class="popup-timestamp-badge ${popupDateInfo.isStale ? 'is-stale' : ''}" title="${popupDateInfo.title}">⏱️ ${popupDateInfo.quoteDate ? 'Quote: ' : 'Updated: '}${popupDateInfo.dateStr}${popupDateInfo.relStr ? ` (${popupDateInfo.relStr})` : ''}</span>`;
+        freshnessBadge = `<span class="popup-timestamp-badge ${popupDateInfo.isStale ? 'is-stale' : ''}" title="${popupDateInfo.title}">⏱️ ${popupDateInfo.prefix || (popupDateInfo.quoteDate ? 'Quote: ' : 'Updated: ')}${popupDateInfo.dateStr}${popupDateInfo.relStr ? ` (${popupDateInfo.relStr})` : ''}</span>`;
       } else if (canonical.last_updated) {
         freshnessBadge = `<span class="popup-timestamp-badge">Updated: ${canonical.last_updated}</span>`;
       } else {
@@ -5974,10 +6127,11 @@
 
     if (priced.length > 0) {
       let summaryPool = priced;
-      if (STATE.selectedFuelType === 'all') {
-        const llPriced = priced.filter(a => a.effectiveFuel && a.effectiveFuel.type === '100LL');
-        if (llPriced.length > 0) {
-          summaryPool = llPriced;
+      const priorityFuelSummary = getActivePriorityFuel();
+      if (STATE.selectedFuelType === 'all' && priorityFuelSummary !== 'none') {
+        const prioPriced = priced.filter(a => a.effectiveFuel && a.effectiveFuel.type === priorityFuelSummary);
+        if (prioPriced.length > 0) {
+          summaryPool = prioPriced;
         }
       }
       const prices = summaryPool.map(a => a.effectiveFuel.price);
@@ -6483,13 +6637,14 @@
       return;
     }
 
+    const priorityFuelFav = getActivePriorityFuel();
     favEntries.sort((a, b) => {
       const ap = a.fuelInfo && typeof a.fuelInfo.price === 'number' ? a.fuelInfo.price : Infinity;
       const bp = b.fuelInfo && typeof b.fuelInfo.price === 'number' ? b.fuelInfo.price : Infinity;
-      const a100 = Boolean(a.fuelInfo && a.fuelInfo.type === '100LL');
-      const b100 = Boolean(b.fuelInfo && b.fuelInfo.type === '100LL');
-      if (STATE.selectedFuelType === 'all' && a100 !== b100 && ap !== Infinity && bp !== Infinity) {
-        return a100 ? -1 : 1;
+      const aPrio = Boolean(priorityFuelFav !== 'none' && a.fuelInfo && a.fuelInfo.type === priorityFuelFav);
+      const bPrio = Boolean(priorityFuelFav !== 'none' && b.fuelInfo && b.fuelInfo.type === priorityFuelFav);
+      if (STATE.selectedFuelType === 'all' && priorityFuelFav !== 'none' && aPrio !== bPrio && ap !== Infinity && bp !== Infinity) {
+        return aPrio ? -1 : 1;
       }
       return ap - bp;
     });
@@ -6698,7 +6853,11 @@
       if (!targetEl || !STATE.activeAirportModal || String(STATE.activeAirportModal.icao || '').toUpperCase().trim() !== reqIcao) {
         return;
       }
-      targetEl.innerHTML = renderPriceHistorySparklineHtml(data);
+      const pfSpark = getActivePriorityFuel();
+      const preferredSparkFuel = (STATE.selectedFuelType && STATE.selectedFuelType !== 'all')
+        ? STATE.selectedFuelType
+        : (pfSpark !== 'none' ? pfSpark : null);
+      targetEl.innerHTML = renderPriceHistorySparklineHtml(data, preferredSparkFuel);
       bindPriceHistoryTabEvents(targetEl, data, reqIcao);
     } catch (err) {
       const targetEl = document.getElementById('modal-price-history-section');
@@ -6937,6 +7096,8 @@
       : 'Not listed in FAA/OurAirports';
     const runwaysList = (apt.runways || []).map(r => `<strong>${r.id}</strong>: ${r.length.toLocaleString()} ft (${r.surface})`).join(' • ') || runwayEmptyText;
 
+    const modalDateInfo = getAirportDateInfo(apt);
+
     // FBO Cards HTML
     const modalFbosWithFuels = (apt.fbos || []).filter(fbo => fbo && fbo.fuels && Object.keys(fbo.fuels).length > 0);
     let fbosHtml = '';
@@ -6965,6 +7126,7 @@
 
         const isPilotCard = Boolean(fbo.pilot_reported);
         const pilotBadge = isPilotCard ? `<span class="pilot-reported-badge">🧑‍✈️ Pilot Reported</span>` : '';
+        const displayNotes = formatFboNotesForDisplay(fbo, modalDateInfo);
 
         fbosHtml += `
           <div class="fbo-card${isPilotCard ? ' is-pilot-reported' : ''}">
@@ -6972,7 +7134,7 @@
               <span class="fbo-name">🏢 ${cleanFboDisplayName(fbo.name)} ${pilotBadge}</span>
               <span class="fbo-phone">📞 ${fbo.phone}</span>
             </div>
-            ${cleanFboNotes(fbo.notes) ? `<p style="font-size: 0.76rem; color: var(--text-muted); margin-bottom: 6px;">ℹ️ ${cleanFboNotes(fbo.notes)}</p>` : ''}
+            ${displayNotes ? `<p style="font-size: 0.76rem; color: var(--text-muted); margin-bottom: 6px;">ℹ️ ${displayNotes}</p>` : ''}
             <table class="fuels-table">
               <thead>
                 <tr>
@@ -7023,10 +7185,9 @@
       `;
     }
 
-    const modalDateInfo = getAirportDateInfo(apt);
     let freshnessBadgeModal = '';
     if (modalDateInfo) {
-      freshnessBadgeModal = `<span class="modal-freshness-badge ${modalDateInfo.isStale ? 'is-stale' : ''}" title="${modalDateInfo.title}">⏱️ ${modalDateInfo.quoteDate ? 'Quote: ' : 'Updated: '}${modalDateInfo.dateStr}${modalDateInfo.relStr ? ` (${modalDateInfo.relStr})` : ''}</span>`;
+      freshnessBadgeModal = `<span class="modal-freshness-badge ${modalDateInfo.isStale ? 'is-stale' : ''}" title="${modalDateInfo.title}">⏱️ ${modalDateInfo.prefix || (modalDateInfo.quoteDate ? 'Quote: ' : 'Updated: ')}${modalDateInfo.dateStr}${modalDateInfo.relStr ? ` (${modalDateInfo.relStr})` : ''}</span>`;
     } else if (apt.fetched_at) {
       const rel = formatRelativeTime(apt.fetched_at);
       const isCached = (Date.now() - new Date(apt.fetched_at).getTime()) < 72 * 60 * 60 * 1000;
@@ -7112,13 +7273,11 @@
                 <div>
                   <label class="pilot-report-label" for="pilot-report-fuel">Fuel Grade</label>
                   <select id="pilot-report-fuel" class="hud-select" style="width: 100%;">
-                    <option value="100LL">100LL</option>
-                    <option value="94UL">94UL</option>
-                    <option value="100UL">100UL</option>
-                    <option value="100R">100R</option>
-                    <option value="Mogas">Mogas</option>
-                    <option value="Jet-A">Jet-A</option>
-                    <option value="SAF">SAF</option>
+                    ${['100LL', '94UL', '100UL', '100R', 'Mogas', 'Jet-A', 'SAF'].map((grade) => {
+                      const pfDefault = getActivePriorityFuel();
+                      const selectedAttr = (pfDefault !== 'none' && pfDefault === grade) ? ' selected' : '';
+                      return `<option value="${grade}"${selectedAttr}>${grade}</option>`;
+                    }).join('')}
                   </select>
                 </div>
                 <div>
@@ -7289,6 +7448,7 @@
           if (res.status === 401 && data.auth_required) {
             STATE.authUser = null;
             updateAuthNavButton();
+            syncPriorityFuelFromAuthUser(true);
             showToast('🔒 Please sign in with a verified email to update fuel prices.');
             openAuthModal({
               reason: data.message || 'Sign in with a verified email to update fuel prices.',
@@ -7769,6 +7929,7 @@
       STATE.authUser = null;
     }
     updateAuthNavButton();
+    syncPriorityFuelFromAuthUser(Boolean(STATE.airportsMap && STATE.airportsMap.size > 0));
     return STATE.authUser;
   }
 
@@ -7982,6 +8143,7 @@
     const completeAuthSuccess = (user, toastMsg) => {
       STATE.authUser = user;
       updateAuthNavButton();
+      syncPriorityFuelFromAuthUser(true);
       const cb = pendingAuthSuccessCallback;
       closeAuthModal();
       showToast(toastMsg || `✅ Signed in as ${user.email}`);
@@ -8284,6 +8446,7 @@
         <div class="modal-body">
           <div class="auth-tabs profile-tabs" role="tablist">
             <button type="button" class="auth-tab-btn active" id="profile-tab-btn-activity" data-profile-tab="activity" role="tab" aria-selected="true">My Activity</button>
+            <button type="button" class="auth-tab-btn" id="profile-tab-btn-preferences" data-profile-tab="preferences" role="tab" aria-selected="false">Preferences</button>
             <button type="button" class="auth-tab-btn" id="profile-tab-btn-password" data-profile-tab="password" role="tab" aria-selected="false">Password</button>
             <button type="button" class="auth-tab-btn is-danger-tab" id="profile-tab-btn-delete" data-profile-tab="delete" role="tab" aria-selected="false">Delete Profile</button>
           </div>
@@ -8314,6 +8477,33 @@
               <div class="profile-empty-note">Loading airport history...</div>
             </div>
           </div>
+
+          <form id="profile-pane-preferences" class="auth-step-form profile-tab-pane" style="display: none;">
+            <label class="pilot-report-label" for="profile-priority-fuel">Priority Fuel Grade</label>
+            <select id="profile-priority-fuel" class="hud-select auth-text-input">
+              ${[
+                ['100LL', '100LL — Low Lead Avgas (Default)'],
+                ['94UL', '94UL / UL94 — Unleaded Avgas'],
+                ['100UL', '100UL / G100UL — Unleaded Avgas'],
+                ['100R', '100R — Swift Unleaded Avgas'],
+                ['Mogas', 'Mogas — Ethanol-Free Auto Fuel'],
+                ['Jet-A', 'Jet-A — Turbine / Jet Fuel'],
+                ['SAF', 'SAF — Sustainable Aviation Fuel'],
+                ['none', 'Lowest Price — Any Avgas (No Priority)']
+              ].map(([val, label]) => {
+                const selectedAttr = ((user.priority_fuel || '100LL') === val) ? ' selected' : '';
+                return `<option value="${val}"${selectedAttr}>${label}</option>`;
+              }).join('')}
+            </select>
+            <div class="auth-password-hint">
+              When the map fuel filter is set to <strong>All Avgas / Fuels</strong>, airports carrying your priority fuel display and rank that grade first (falling back to other available grades if they don’t carry it).
+            </div>
+            <div class="auth-form-actions">
+              <button type="submit" class="btn-hud btn-hud-primary" id="btn-profile-save-prefs" style="width: 100%; justify-content: center; padding: 8px 14px;">
+                <span>💾 Save Preferences</span>
+              </button>
+            </div>
+          </form>
 
           <form id="profile-pane-password" class="auth-step-form profile-tab-pane" style="display: none;">
             ${hasPassword ? `
@@ -8384,6 +8574,7 @@
 
     const panes = {
       activity: document.getElementById('profile-pane-activity'),
+      preferences: document.getElementById('profile-pane-preferences'),
       password: document.getElementById('profile-pane-password'),
       delete: document.getElementById('profile-pane-delete')
     };
@@ -8476,6 +8667,11 @@
           if (data.user) {
             STATE.authUser = data.user;
             updateAuthNavButton();
+            syncPriorityFuelFromAuthUser(true);
+            const prefSelect = document.getElementById('profile-priority-fuel');
+            if (prefSelect && data.user.priority_fuel) {
+              prefSelect.value = data.user.priority_fuel;
+            }
           }
           renderActivityList(data.activity);
         } else {
@@ -8487,6 +8683,43 @@
         const contentEl = document.getElementById('profile-activity-content');
         if (contentEl) contentEl.innerHTML = `<div class="profile-empty-note">Failed to load activity: ${escapeHtmlAttr(err.message)}</div>`;
       });
+
+    panes.preferences?.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const selectedPf = document.getElementById('profile-priority-fuel')?.value || '100LL';
+      const btn = document.getElementById('btn-profile-save-prefs');
+      if (btn) { btn.disabled = true; btn.innerHTML = '<span>⏳ Saving...</span>'; }
+      setBanner('');
+      try {
+        const res = await fetch('/api/account/preferences', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ priority_fuel: selectedPf })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.status !== 'ok') {
+          setBanner(data.message || 'Unable to save preferences.', 'error');
+          return;
+        }
+        if (data.user) {
+          STATE.authUser = data.user;
+        } else if (STATE.authUser) {
+          STATE.authUser.priority_fuel = selectedPf;
+        }
+        const appliedPf = applyPriorityFuelSetting(
+          (STATE.authUser && STATE.authUser.priority_fuel) || selectedPf,
+          { refreshUI: true }
+        );
+        setBanner(`Priority fuel updated to ${appliedPf === 'none' ? 'Lowest Price (Any Avgas)' : appliedPf}.`, 'success');
+        showToast(`⛽ Priority fuel set to ${appliedPf === 'none' ? 'Lowest Price' : appliedPf}`);
+      } catch (err) {
+        setBanner(`Network error: ${err.message}`, 'error');
+      } finally {
+        const b = document.getElementById('btn-profile-save-prefs');
+        if (b) { b.disabled = false; b.innerHTML = '<span>💾 Save Preferences</span>'; }
+      }
+    });
 
     panes.password?.addEventListener('submit', async (ev) => {
       ev.preventDefault();
@@ -8512,7 +8745,10 @@
           setBanner(data.message || 'Unable to update password.', 'error');
           return;
         }
-        if (data.user) STATE.authUser = data.user;
+        if (data.user) {
+          STATE.authUser = data.user;
+          syncPriorityFuelFromAuthUser(true);
+        }
         panes.password.reset();
         setBanner(data.message || 'Password updated successfully.', 'success');
         showToast('✅ Password updated');
@@ -8549,6 +8785,7 @@
         }
         STATE.authUser = null;
         updateAuthNavButton();
+        syncPriorityFuelFromAuthUser(true);
         closeAuthModal();
         const hintEl = document.getElementById('pilot-report-auth-hint');
         if (hintEl) {
@@ -8569,6 +8806,7 @@
       } catch (_e) {}
       STATE.authUser = null;
       updateAuthNavButton();
+      syncPriorityFuelFromAuthUser(true);
       closeAuthModal();
       const hintEl = document.getElementById('pilot-report-auth-hint');
       if (hintEl) {

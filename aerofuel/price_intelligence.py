@@ -521,7 +521,7 @@ class PriceIntelligenceStore:
         return summary
 
     def get_confirmation_summary(self, icao: str) -> Dict[str, Any]:
-        """Return confirmation count and latest metadata for an airport within TTL."""
+        """Return active confirmation count (within TTL) and latest confirmation metadata."""
         clean_icao = re.sub(r"[^A-Z0-9]", "", (icao or "").upper().strip())
         if not clean_icao:
             return {
@@ -536,17 +536,27 @@ class PriceIntelligenceStore:
         with self._lock:
             conn = connect_db(self.db_path)
             try:
-                rows = conn.execute(
+                latest = conn.execute(
                     "SELECT price, fuel_type, service_type, confirmed_at, confirmed_iso "
                     "FROM price_confirmations "
-                    "WHERE icao = ? AND confirmed_at >= ? "
-                    "ORDER BY confirmed_at DESC",
-                    (clean_icao, cutoff),
-                ).fetchall()
+                    "WHERE icao = ? "
+                    "ORDER BY confirmed_at DESC, id DESC LIMIT 1",
+                    (clean_icao,),
+                ).fetchone()
+                active_count = 0
+                if latest:
+                    active_count = int(
+                        conn.execute(
+                            "SELECT COUNT(*) FROM price_confirmations "
+                            "WHERE icao = ? AND confirmed_at >= ?",
+                            (clean_icao, cutoff),
+                        ).fetchone()[0]
+                        or 0
+                    )
             finally:
                 conn.close()
 
-        if not rows:
+        if not latest:
             return {
                 "confirm_count": 0,
                 "last_confirmed_at": None,
@@ -555,9 +565,8 @@ class PriceIntelligenceStore:
                 "confirmed_fuel_type": None,
                 "confirmed_service_type": None,
             }
-        latest = rows[0]
         return {
-            "confirm_count": len(rows),
+            "confirm_count": active_count,
             "last_confirmed_at": latest[4],
             "last_confirmed_iso": latest[4],
             "confirmed_price": round(float(latest[0]), 2),
@@ -566,7 +575,7 @@ class PriceIntelligenceStore:
         }
 
     def get_all_confirmation_summaries(self) -> Dict[str, Dict[str, Any]]:
-        """Return confirmation summaries keyed by ICAO for all recently confirmed airports."""
+        """Return confirmation summaries keyed by ICAO (retaining latest timestamp + active TTL count)."""
         cutoff = time.time() - self.confirm_ttl_seconds
         with self._lock:
             conn = connect_db(self.db_path)
@@ -574,25 +583,24 @@ class PriceIntelligenceStore:
                 rows = conn.execute(
                     "SELECT icao, price, fuel_type, service_type, confirmed_at, confirmed_iso "
                     "FROM price_confirmations "
-                    "WHERE confirmed_at >= ? "
-                    "ORDER BY confirmed_at DESC",
-                    (cutoff,),
+                    "ORDER BY confirmed_at DESC, id DESC"
                 ).fetchall()
             finally:
                 conn.close()
 
         summaries: Dict[str, Dict[str, Any]] = {}
-        for icao, price, fuel_type, service_type, _cat, ciso in rows:
+        for icao, price, fuel_type, service_type, cat, ciso in rows:
+            is_active = 1 if (cat is not None and float(cat) >= cutoff) else 0
             if icao not in summaries:
                 summaries[icao] = {
-                    "confirm_count": 1,
+                    "confirm_count": is_active,
                     "last_confirmed_at": ciso,
                     "last_confirmed_iso": ciso,
                     "confirmed_price": round(float(price), 2),
                     "confirmed_fuel_type": fuel_type,
                     "confirmed_service_type": service_type,
                 }
-            else:
+            elif is_active:
                 summaries[icao]["confirm_count"] += 1
         return summaries
 

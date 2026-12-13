@@ -5586,7 +5586,13 @@ html, body {
 }
 
 .auth-tabs.profile-tabs {
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.auth-tabs.profile-tabs .auth-tab-btn {
+  padding: 7px 6px;
+  font-size: 0.74rem;
+  white-space: nowrap;
 }
 
 .auth-tab-btn {

@@ -238,12 +238,7 @@ def load_catalog(directory: str = DATA_DIR, force_reload: bool = False) -> Dict[
             if icao in active_reports_map:
                 airports_list[idx_apt] = merge_pilot_reports_into_airport(apt, active_reports_map[icao])
             conf_summary = confirmations_map.get(icao) or (confirmations_map.get(faa) if faa else None)
-            if conf_summary:
-                airports_list[idx_apt]["confirm_count"] = int(conf_summary.get("confirm_count", 0) or 0)
-                airports_list[idx_apt]["last_confirmed_at"] = conf_summary.get("last_confirmed_at")
-            else:
-                airports_list[idx_apt]["confirm_count"] = 0
-                airports_list[idx_apt]["last_confirmed_at"] = None
+            apply_confirmation_fields_to_airport(airports_list[idx_apt], conf_summary)
     except Exception as e:
         print(
             f"Notice: Error building in-memory catalog from CSV: {e}", file=sys.stderr
@@ -688,6 +683,11 @@ def update_stored_fuel_data(
                     merged_back = merge_pilot_reports_into_airport(target_apt, rep_list)
                     target_apt.clear()
                     target_apt.update(merged_back)
+                try:
+                    conf_summary = price_intel.get_confirmation_summary(clean_save_ident)
+                    apply_confirmation_fields_to_airport(target_apt, conf_summary)
+                except Exception:
+                    pass
 
             recorded_ident = target_apt.get("icao") or icao_code
             if recorded_ident and recorded_ident not in updated_icaos:
@@ -808,8 +808,7 @@ def apply_pilot_reports_to_catalog(icao: str, directory: str = DATA_DIR) -> Opti
     reports = pilot_reports.get_active_reports_for_icao(canon_icao)
     updated_apt = merge_pilot_reports_into_airport(base_apt, reports)
     conf_summary = price_intel.get_confirmation_summary(canon_icao)
-    updated_apt["confirm_count"] = int(conf_summary.get("confirm_count", 0) or 0)
-    updated_apt["last_confirmed_at"] = conf_summary.get("last_confirmed_at")
+    apply_confirmation_fields_to_airport(updated_apt, conf_summary)
     airports[matched_idx] = updated_apt
     _catalog_ident_index = _rebuild_ident_index(airports)
     _summary_bytes_cache = None
@@ -908,6 +907,29 @@ def apply_direct_fbo_prices(
     }
 
 
+def apply_confirmation_fields_to_airport(
+    apt: Dict[str, Any],
+    conf_summary: Optional[Dict[str, Any]],
+) -> None:
+    """Attach confirmation summary onto an airport dict and advance last_updated when newer."""
+    if not isinstance(apt, dict):
+        return
+    if not conf_summary:
+        apt["confirm_count"] = 0
+        apt["last_confirmed_at"] = None
+        return
+
+    apt["confirm_count"] = int(conf_summary.get("confirm_count", 0) or 0)
+    last_confirmed_at = conf_summary.get("last_confirmed_at")
+    apt["last_confirmed_at"] = last_confirmed_at
+    if last_confirmed_at:
+        conf_day = str(last_confirmed_at)[:10]
+        if len(conf_day) == 10 and conf_day[4:5] == "-" and conf_day[7:8] == "-":
+            existing_updated = str(apt.get("last_updated") or "")[:10]
+            if not existing_updated or existing_updated < conf_day:
+                apt["last_updated"] = conf_day
+
+
 def apply_confirmations_to_catalog(icao: str, directory: str = DATA_DIR) -> Optional[Dict[str, Any]]:
     """
     Attach latest pilot price confirmation summary onto matching catalog airport
@@ -932,8 +954,7 @@ def apply_confirmations_to_catalog(icao: str, directory: str = DATA_DIR) -> Opti
 
     canon_icao = (airports[matched_idx].get("icao") or clean_icao).upper()
     conf_summary = price_intel.get_confirmation_summary(canon_icao)
-    airports[matched_idx]["confirm_count"] = int(conf_summary.get("confirm_count", 0) or 0)
-    airports[matched_idx]["last_confirmed_at"] = conf_summary.get("last_confirmed_at")
+    apply_confirmation_fields_to_airport(airports[matched_idx], conf_summary)
     _catalog_ident_index = _rebuild_ident_index(airports)
     _summary_bytes_cache = None
     _summary_dirty = True
