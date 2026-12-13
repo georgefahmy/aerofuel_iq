@@ -476,14 +476,27 @@ def api_ourairports_status():
         else "Never"
     )
 
+    nasr_meta = {}
+    nasr_meta_path = os.path.join(DATA_DIR, "faa_nasr", ".nasr_meta.json")
+    if os.path.isfile(nasr_meta_path):
+        try:
+            with open(nasr_meta_path, "r", encoding="utf-8") as nf:
+                nasr_meta = json.load(nf)
+        except Exception:
+            nasr_meta = {}
+
     catalog = load_catalog(DATA_DIR)
-    total_airports = meta.get("total_airports") or (len(catalog.get("airports", [])) if catalog else 0)
+    total_airports = (len(catalog.get("airports", [])) if catalog else 0) or meta.get("total_airports") or 0
+    try:
+        from .faa_nasr import DEFAULT_FAA_NASR_AUTO_SYNC, DEFAULT_FAA_NASR_CHECK_INTERVAL_SECONDS
+    except ImportError:
+        from faa_nasr import DEFAULT_FAA_NASR_AUTO_SYNC, DEFAULT_FAA_NASR_CHECK_INTERVAL_SECONDS
 
     return jsonify({
         "status": "ok",
-        "service": "OurAirports Authoritative Source Sync",
-        "source_url": "https://ourairports.com/data/",
-        "last_synced_human": meta.get("last_synced_human") or airports_mtime_human,
+        "service": "FAA 28-Day NASR & Airport Catalog Sync",
+        "source_url": "https://www.faa.gov/air_traffic/flight_info/aeronav/aero_data/NASR_Subscription/",
+        "last_synced_human": nasr_meta.get("synced_at_human") or meta.get("last_synced_human") or airports_mtime_human,
         "last_synced_iso": meta.get("last_synced_iso"),
         "airports_csv_mtime": airports_mtime,
         "airports_csv_mtime_human": airports_mtime_human,
@@ -492,17 +505,44 @@ def api_ourairports_status():
         "total_airports": total_airports,
         "total_frequencies_indexed": meta.get("total_frequencies_indexed") or 0,
         "total_runways_indexed": meta.get("total_runways_indexed") or 0,
+        "nasr_active": os.path.isfile(os.path.join(DATA_DIR, "faa_nasr", "APT_BASE.csv")),
+        "nasr_effective_date": nasr_meta.get("effective_date"),
+        "nasr_synced_human": nasr_meta.get("synced_at_human"),
+        "nasr_auto_sync": DEFAULT_FAA_NASR_AUTO_SYNC,
+        "nasr_check_interval_hours": round(DEFAULT_FAA_NASR_CHECK_INTERVAL_SECONDS / 3600.0, 1),
     })
+
+
+@aerofuel_bp.route("/api/faa-nasr/sync", methods=["POST"])
+def api_faa_nasr_sync():
+    """Admin-protected endpoint to refresh the active FAA 28-Day NASR cycle immediately."""
+    auth_err = _require_sync_admin()
+    if auth_err is not None:
+        return auth_err
+    try:
+        res = cache_warmer.maybe_refresh_faa_nasr(force=True)
+        if res.get("reason") == "error":
+            return jsonify({"status": "error", "message": res.get("error", "FAA NASR sync failed")}), 500
+        catalog = load_catalog(DATA_DIR, force_reload=True)
+        get_summary_catalog_bytes(directory=DATA_DIR, force_reload=True)
+        return jsonify({
+            "status": "ok",
+            "total_airports": len(catalog.get("airports", [])) if catalog else 0,
+            **res,
+        })
+    except Exception as e:
+        return jsonify({"status": "error", "message": f"Failed to sync FAA NASR data: {e}"}), 500
 
 
 @aerofuel_bp.route("/api/ourairports/sync", methods=["GET", "POST"])
 def api_ourairports_sync():
-    """Downloads authoritative OurAirports CSV datasets and rebuilds local database."""
+    """Downloads authoritative OurAirports + FAA NASR CSV datasets and rebuilds local database."""
     auth_err = _require_sync_admin()
     if auth_err is not None:
         return auth_err
     try:
         from . import build_airport_database
+        from .faa_nasr import sync_faa_nasr_data
 
         airports_url = "https://davidmegginson.github.io/ourairports-data/airports.csv"
         freq_url = "https://davidmegginson.github.io/ourairports-data/airport-frequencies.csv"
@@ -529,13 +569,20 @@ def api_ourairports_sync():
             with open(runways_dest, "wb") as f_out:
                 f_out.write(resp.read())
 
+        nasr_warning = None
+        try:
+            sync_faa_nasr_data(DATA_DIR)
+        except Exception as nasr_err:
+            nasr_warning = str(nasr_err)
+
         meta = build_airport_database.build_database()
         load_catalog(directory=DATA_DIR, force_reload=True)
         get_summary_catalog_bytes(directory=DATA_DIR, force_reload=True)
 
         return jsonify({
             "status": "ok",
-            "message": "Successfully downloaded OurAirports data (airports, frequencies, runways) and rebuilt airport database",
+            "message": "Successfully downloaded FAA NASR & OurAirports data and rebuilt airport database",
+            **({"nasr_warning": nasr_warning} if nasr_warning else {}),
             **meta,
         })
     except Exception as e:

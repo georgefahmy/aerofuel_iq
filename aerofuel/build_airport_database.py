@@ -10,6 +10,7 @@ Preserves existing fuel price and FBO cache across rebuilds.
 import csv
 import json
 import os
+import re
 import sys
 from datetime import datetime, timezone
 
@@ -27,45 +28,72 @@ METADATA_JSON = os.path.join(DATA_DIR, ".ourairports_meta.json")
 
 # Normalize OurAirports surface codes to human-readable labels
 SURFACE_MAP = {
-    "ASPH": "Asphalt",
-    "ASPH-G": "Asphalt",
     "ASPH-CONC": "Asphalt/Concrete",
-    "ASP": "Asphalt",
-    "ASPH-F": "Asphalt",
     "ASPH-G-F": "Asphalt",
-    "CONC": "Concrete",
-    "CONC-G": "Concrete",
+    "ASPH-G": "Asphalt",
+    "ASPH-F": "Asphalt",
+    "ASPH": "Asphalt",
+    "ASP": "Asphalt",
     "CONC-ASPH": "Concrete/Asphalt",
-    "TURF": "Turf",
-    "TURF-G": "Turf",
+    "CONC-G": "Concrete",
+    "CONC-E": "Concrete",
+    "CONC-F": "Concrete",
+    "CONC-P": "Concrete",
+    "CONC": "Concrete",
+    "CON": "Concrete",
+    "COP": "Asphalt/Concrete",
+    "COM": "Asphalt/Concrete",
+    "PEM": "Paved",
+    "PER": "Paved",
     "TURF-ASPH": "Turf/Asphalt",
+    "TURF-G": "Turf",
+    "TURF": "Turf",
+    "GRASS / SOD": "Grass",
+    "GRASS": "Grass",
+    "GRS": "Grass",
+    "GRE": "Grass",
+    "GRVL-TURF": "Gravel/Turf",
     "GRVL": "Gravel",
     "GVL": "Gravel",
-    "GRVL-TURF": "Gravel/Turf",
-    "DIRT": "Dirt",
+    "GRAVEL": "Gravel",
     "DIRT-G": "Dirt",
+    "DIRT": "Dirt",
+    "NATURAL SOIL": "Dirt",
+    "SOIL": "Dirt",
+    "TREATED-G": "Treated",
+    "TREATED-E": "Treated",
+    "TREATED": "Treated",
     "SAND": "Sand",
+    "SUMMER WATER": "Water",
     "WATER": "Water",
+    "WAT": "Water",
     "SNOW": "Snow",
     "ICE": "Ice",
     "MATS": "PSP/Mats",
+    "PSP": "PSP/Mats",
     "OIL": "Oil/Chip",
     "ROOFTOP": "Rooftop",
+    "UNK": "Unknown",
 }
+
+_SURFACE_PREFIX_KEYS = sorted(SURFACE_MAP.keys(), key=len, reverse=True)
+_HELIPAD_ID_RE = re.compile(
+    r"^(?:H\d*|HELI\d*|PAD\d*)(?:/(?:H\d*|HELI\d*|PAD\d*))?$",
+    re.IGNORECASE,
+)
 
 
 def normalize_surface(raw):
     """Convert an OurAirports surface code to a human-readable string."""
     if not raw:
         return "Paved"
-    upper = raw.strip().upper()
+    upper = raw.strip().upper().rstrip(".")
     if upper in SURFACE_MAP:
         return SURFACE_MAP[upper]
-    # Try prefix match (e.g. "ASPH-G-F" → Asphalt)
-    for key, label in SURFACE_MAP.items():
+    # Try longest-key prefix match first (e.g. "CONC-ASPH" before "CON", "GRAVEL / ..." -> "Gravel")
+    for key in _SURFACE_PREFIX_KEYS:
         if upper.startswith(key):
-            return label
-    # Capitalise unknown codes as-is
+            return SURFACE_MAP[key]
     return raw.strip().title()
 
 
@@ -128,6 +156,10 @@ def load_runways():
             else:
                 rwy_id = "Unknown"
 
+            # Exclude helipads and tiny taxi/pad stubs from fixed-wing runways list
+            if _HELIPAD_ID_RE.match(rwy_id) or (0 < length < 300):
+                continue
+
             rwy = {
                 "id": rwy_id,
                 "length": length,
@@ -182,7 +214,7 @@ def load_frequencies():
             desc = clean_str(row.get("description"))
             mhz_raw = parse_float(row.get("frequency_mhz"), 0.0)
 
-            if mhz_raw <= 0:
+            if not (108.0 <= mhz_raw <= 137.0):
                 continue
 
             freq_item = {
@@ -354,6 +386,8 @@ def build_database():
             "lat": apt_obj["lat"],
             "lon": apt_obj["lon"],
             "elevation_ft": apt_obj["elevation_ft"],
+            "facility_type": apt_obj.get("facility_type", "public"),
+            "faa_reports_fuel": bool(apt_obj.get("faa_reports_fuel", False)),
             "tower": apt_obj["tower"],
             "tower_freq": apt_obj.get("tower_freq"),
             "ctaf_freq": apt_obj["ctaf_freq"],
@@ -391,7 +425,7 @@ def build_database():
     # Save compact lightweight airports_summary.json for 1.2MB ultra-fast initial catalog load
     summary_path = os.path.join(DATA_DIR, "airports_summary.json")
     summary_payload = {
-        "version": "2.5.29",
+        "version": "3.3.0",
         "last_synced": now_iso,
         "last_synced_human": now_human,
         "total_airports": len(summary_airports),

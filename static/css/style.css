@@ -955,7 +955,7 @@ html, body {
 
 .lock-toggle-row {
   display: flex;
-  gap: 8px;
+  gap: 6px;
 }
 
 .btn-lock {
@@ -963,6 +963,72 @@ html, body {
   padding: 6px 10px;
   font-size: 0.78rem;
   justify-content: center;
+}
+
+.btn-snap-origin {
+  flex-shrink: 0;
+  padding: 6px 10px;
+  font-size: 0.76rem;
+  justify-content: center;
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #7dd3fc;
+}
+
+.btn-snap-origin:hover {
+  background: rgba(2, 132, 199, 0.25);
+  border-color: var(--accent-cyan);
+  color: #fff;
+}
+
+/* Direct-Manipulation Radar Crosshair & Resize Handles */
+.radar-center-handle {
+  width: 28px;
+  height: 28px;
+  border: 2px solid #38bdf8;
+  border-radius: 50%;
+  position: relative;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.8);
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  cursor: grab;
+  transition: box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.radar-center-handle:hover {
+  border-color: #7dd3fc;
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.95);
+}
+
+.radar-center-handle:active {
+  cursor: grabbing;
+}
+
+.radar-resize-handle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1.5px solid rgba(56, 189, 248, 0.78);
+  border-radius: 999px;
+  color: #7dd3fc;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.65), 0 0 10px rgba(56, 189, 248, 0.35);
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  cursor: ew-resize;
+  user-select: none;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.radar-resize-handle:hover,
+.radar-resize-handle:active {
+  background: rgba(2, 132, 199, 0.38);
+  border-color: #bae6fd;
+  color: #fff;
 }
 
 /* --------------------------------------------------------------------------
@@ -1266,6 +1332,25 @@ html, body {
   color: #f472b6;
 }
 
+/* Outdated (>30d) Fuel Quotes: Muted Dashed Slate Pill + Clock Icon (No Tier Glow) */
+.tier-stale .fuel-price-badge,
+.fuel-price-badge.tier-stale,
+.tier-stale .fuel-price-badge.has-fuel-price,
+.airport-marker-container.tier-stale.has-fuel-price .fuel-price-badge {
+  border: 1.5px dashed #94a3b8;
+  background: rgba(30, 41, 59, 0.90);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+}
+.tier-stale .badge-price,
+.fuel-price-badge.tier-stale .badge-price {
+  color: #cbd5e1;
+}
+.badge-stale-icon {
+  font-size: 0.72rem;
+  margin-left: 2px;
+  opacity: 0.85;
+}
+
 /* Badges WITHOUT Fuel Prices: Muted, Neutral Dark/Gray Border */
 .tier-unreported .fuel-price-badge,
 .fuel-price-badge.tier-unreported,
@@ -1399,6 +1484,12 @@ html, body {
 .airport-marker-container.in-radius.tier-expensive .marker-dot {
   background: #ec4899;
   box-shadow: 0 0 6px rgba(236, 72, 153, 0.85);
+}
+
+.airport-marker-container.in-radius.tier-stale .marker-dot {
+  background: #0f172a;
+  border: 2px solid #94a3b8;
+  box-shadow: 0 0 4px rgba(148, 163, 184, 0.45);
 }
 
 .airport-marker-container.in-radius.tier-ident .marker-dot,
@@ -2299,6 +2390,14 @@ html, body {
   box-shadow: 0 2px 8px rgba(239, 68, 68, 0.2);
 }
 
+.radar-airport-card.has-fuel-card.tier-stale,
+.radar-airport-card.has-fuel-price.tier-stale,
+.radar-airport-card.tier-stale.is-lowest-card {
+  border: 1px dashed rgba(148, 163, 184, 0.40);
+  background: rgba(15, 23, 42, 0.55);
+  box-shadow: none;
+}
+
 .radar-airport-card.is-lowest-card {
   border: 2px solid rgba(16, 185, 129, 0.85);
   background: rgba(6, 78, 59, 0.4);
@@ -2459,6 +2558,17 @@ html, body {
 .radar-airport-card.tier-exp .card-price,
 .radar-airport-card.tier-expensive .card-price {
   color: #f472b6;
+}
+
+.radar-airport-card.tier-stale .card-price,
+.radar-airport-card.tier-stale.is-lowest-card .card-price {
+  color: #94a3b8;
+}
+
+.legend-color-dot.legend-dot-stale {
+  background: #0f172a;
+  border: 2px solid #94a3b8;
+  box-shadow: none;
 }
 
 .is-lowest-card .card-price {
@@ -4869,6 +4979,20 @@ html, body {
   white-space: nowrap;
 }
 
+.card-save-tag {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.64rem;
+  font-weight: 700;
+  font-family: var(--font-mono);
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.34);
+  border-radius: 999px;
+  padding: 1px 6px;
+  white-space: nowrap;
+}
+
 .modal-header-actions {
   display: inline-flex;
   align-items: center;
@@ -5014,6 +5138,29 @@ html, body {
 
 .fav-row-remove:hover {
   color: #fb7185;
+}
+
+.facility-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.facility-badge.is-military {
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+}
+
+.facility-badge.is-seaplane {
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.15);
+  border: 1px solid rgba(56, 189, 248, 0.35);
 }
 
 

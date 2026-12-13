@@ -25,6 +25,7 @@ try:
         load_frequencies,
         normalize_surface,
     )
+    from .faa_nasr import load_faa_nasr_overlay, sync_faa_nasr_data
 except ImportError:
     from airnav_client import AirNavClient, _urlopen_with_ssl_fallback
     from build_airport_database import (
@@ -33,6 +34,7 @@ except ImportError:
         load_frequencies,
         normalize_surface,
     )
+    from faa_nasr import load_faa_nasr_overlay, sync_faa_nasr_data
 
 DIRECTORY = os.path.dirname(os.path.abspath(__file__))
 
@@ -161,6 +163,33 @@ PRIVATE_KEYWORDS = [
     "heliport",
 ]
 
+MILITARY_NAME_KEYWORDS = (
+    "air force",
+    "afb",
+    "naval air",
+    "nas ",
+    "army airfield",
+    "army air field",
+    "mcaf",
+    "mcas",
+    "marine corps air",
+    "coast guard",
+    "space force",
+    "air national guard",
+    "reserve base",
+    "federal airfield",
+)
+
+
+def classify_facility_type(name: str, raw_type: str) -> str:
+    """Classify an airfield as 'seaplane', 'military', or 'public'."""
+    if (raw_type or "").strip().lower() == "seaplane_base":
+        return "seaplane"
+    name_lower = (name or "").lower()
+    if any(kw in name_lower for kw in MILITARY_NAME_KEYWORDS):
+        return "military"
+    return "public"
+
 
 def is_private_facility(row):
     """
@@ -287,7 +316,7 @@ def load_authoritative_airports():
                     continue
 
                 elev_str = row.get("elevation_ft", "").strip()
-                elevation_ft = int(float(elev_str)) if elev_str else 100
+                elevation_ft = int(float(elev_str)) if elev_str else None
 
                 entry = {
                     "icao": icao,
@@ -301,6 +330,7 @@ def load_authoritative_airports():
                     "lon": lon,
                     "elevation_ft": elevation_ft,
                     "type": t,
+                    "facility_type": classify_facility_type(name, t),
                     "raw_ident": row.get("ident", "").strip().upper(),
                     "airport_ref": row.get("id", "").strip(),
                 }
@@ -323,10 +353,72 @@ def load_authoritative_airports():
 
 
 def build_dataset():
-    """Generates the unified 5,000+ US public-use airport catalog directly from OurAirports CSVs."""
+    """Generates the unified 5,000+ US public-use airport catalog using FAA NASR + OurAirports CSVs."""
     raw_airports = load_authoritative_airports()
     runways_by_ident, runways_by_ref = load_runways()
     freqs_by_ident, freqs_by_ref = load_frequencies()
+    nasr_overlay = load_faa_nasr_overlay()
+    nasr_by_ident = nasr_overlay.get("by_ident", {}) if nasr_overlay else {}
+    nasr_rwys_site = nasr_overlay.get("runways_by_site", {}) if nasr_overlay else {}
+    nasr_rwys_ident = nasr_overlay.get("runways_by_ident", {}) if nasr_overlay else {}
+    nasr_freqs = nasr_overlay.get("freqs_by_ident", {}) if nasr_overlay else {}
+    nasr_eff = nasr_overlay.get("effective_date") if nasr_overlay else None
+
+    if nasr_overlay:
+        closed_idents = nasr_overlay.get("closed_idents", set())
+        priv_nonmil = nasr_overlay.get("private_nonmil_idents", set())
+        pruned_raw = {}
+        existing_keys = set()
+        for icao_k, raw_v in raw_airports.items():
+            faa_k = raw_v.get("faa", "")
+            raw_id = raw_v.get("raw_ident", "")
+            keys = [k for k in (icao_k, faa_k, raw_id, icao_k[1:] if icao_k.startswith("K") else "") if k]
+            # Keep if it matches an open FAA record, unless confirmed closed or non-military private
+            matched_open = any(
+                k in nasr_by_ident and nasr_by_ident[k].get("arpt_status") == "O"
+                and (nasr_by_ident[k].get("facility_use_code") == "PU" or nasr_by_ident[k].get("facility_type") == "military")
+                for k in keys
+            )
+            if not matched_open and any((k in closed_idents or k in priv_nonmil) for k in keys):
+                continue
+            pruned_raw[icao_k] = raw_v
+            for k in keys:
+                existing_keys.add(k)
+        raw_airports = pruned_raw
+
+        # Add every operational public-use US airport / seaplane base missing from OurAirports
+        for pub_rec in nasr_overlay.get("public_airports", []):
+            pub_icao = (pub_rec.get("icao") or "").upper().strip()
+            pub_arpt = (pub_rec.get("arpt_id") or "").upper().strip()
+            pub_state = (pub_rec.get("state") or "").upper().strip()
+            pub_country = (pub_rec.get("country") or "").upper().strip()
+            pub_lat = pub_rec.get("lat")
+            pub_lon = pub_rec.get("lon")
+            if not pub_icao or not pub_state or pub_country != "US" or pub_lat is None or pub_lon is None:
+                continue
+            cand_keys = [k for k in (pub_icao, pub_arpt, f"K{pub_arpt}" if len(pub_arpt) == 3 and pub_arpt.isalpha() else "") if k]
+            if any(k in existing_keys for k in cand_keys):
+                continue
+            if not is_valid_us_coord(pub_state, pub_lat, pub_lon):
+                continue
+            raw_airports[pub_icao] = {
+                "icao": pub_icao,
+                "faa": pub_arpt or pub_icao,
+                "iata": "",
+                "name": pub_rec.get("name") or f"{pub_icao} Airport",
+                "city": pub_rec.get("city") or pub_icao,
+                "state": pub_state,
+                "country": "US",
+                "lat": pub_lat,
+                "lon": pub_lon,
+                "elevation_ft": pub_rec.get("elevation_ft"),
+                "type": "seaplane_base" if pub_rec.get("site_type_code") == "C" else "small_airport",
+                "facility_type": pub_rec.get("facility_type", "public"),
+                "raw_ident": pub_arpt or pub_icao,
+                "airport_ref": "",
+            }
+            for k in cand_keys:
+                existing_keys.add(k)
 
     dataset = []
 
@@ -339,9 +431,20 @@ def build_dataset():
         raw_ident = raw.get("raw_ident", "")
         ref = raw.get("airport_ref", "")
 
-        # Look up authentic runways from runways.csv
+        nasr_apt = (
+            nasr_by_ident.get(icao)
+            or (nasr_by_ident.get(faa) if faa else None)
+            or (nasr_by_ident.get(raw_ident) if raw_ident else None)
+            or (nasr_by_ident.get(icao[1:]) if icao.startswith("K") else None)
+        )
+
+        # Prefer FAA NASR runways when present, falling back to OurAirports runways.csv
+        nasr_site_no = nasr_apt.get("site_no") if nasr_apt else None
+        nasr_arpt_id = nasr_apt.get("arpt_id") if nasr_apt else None
         csv_runways = (
-            runways_by_ref.get(ref)
+            (nasr_rwys_site.get(nasr_site_no) if nasr_site_no else None)
+            or (nasr_rwys_ident.get(nasr_arpt_id) if nasr_arpt_id else None)
+            or runways_by_ref.get(ref)
             or runways_by_ident.get(icao)
             or runways_by_ident.get(raw_ident)
             or runways_by_ident.get(faa)
@@ -349,9 +452,13 @@ def build_dataset():
             or (runways_by_ident.get("K" + faa) if len(faa) == 3 else None)
         )
 
-        # Look up authentic frequencies from airport-frequencies.csv
+        # Prefer FAA NASR civil VHF frequencies when present, else OurAirports
         freq_list = (
-            freqs_by_ref.get(ref)
+            (nasr_freqs.get(icao) if nasr_freqs else None)
+            or (nasr_freqs.get(nasr_arpt_id) if nasr_arpt_id else None)
+            or (nasr_freqs.get(faa) if faa and nasr_freqs else None)
+            or (nasr_freqs.get(icao[1:]) if icao.startswith("K") and nasr_freqs else None)
+            or freqs_by_ref.get(ref)
             or freqs_by_ident.get(icao)
             or freqs_by_ident.get(raw_ident)
             or freqs_by_ident.get(faa)
@@ -376,9 +483,13 @@ def build_dataset():
         cld_freq = None
         cld_desc = None
 
+        clean_freq_list = []
         for f_item in freq_list:
             ftype = f_item["type"]
             fmhz = f_item["frequency_mhz"]
+            if not (108.0 <= fmhz <= 137.0):
+                continue
+            clean_freq_list.append(f_item)
             fdesc = f_item.get("description") or ftype
             fdesc_upper = fdesc.upper()
 
@@ -414,10 +525,19 @@ def build_dataset():
                 cld_freq = fmhz
                 cld_desc = fdesc
 
-        if not has_tower and raw.get("type") in ("large_airport", "medium_airport"):
-            has_tower = True
+        # Override with authoritative FAA NASR 28-Day tower, elevation, and facility class
+        if nasr_apt:
+            has_tower = bool(nasr_apt["tower"])
+            if not tower_freq and nasr_apt.get("tower"):
+                # Keep authentic TWR freq if listed under another label
+                for f_item in clean_freq_list:
+                    if f_item["type"] == "TWR":
+                        tower_freq = f_item["frequency_mhz"]
+                        break
+        else:
+            pass
 
-        # Harmonize CTAF and UNICOM frequencies so there is no artificial divergence
+        # Harmonize CTAF and UNICOM only from authentic frequencies (do not invent 122.8 / 122.95)
         if ctaf_freq is None and unicom_freq is not None:
             ctaf_freq = unicom_freq
         elif unicom_freq is None and ctaf_freq is not None:
@@ -425,14 +545,23 @@ def build_dataset():
         elif ctaf_freq is None and unicom_freq is None:
             if has_tower and tower_freq:
                 ctaf_freq = tower_freq
-                unicom_freq = 122.95
-            else:
-                ctaf_freq = 122.8
-                unicom_freq = 122.8
 
-        # Fallback runway if missing from runways.csv
-        if not csv_runways:
-            csv_runways = [{"id": "09/27", "length": 3500, "surface": "Paved"}]
+        csv_runways = csv_runways or []
+        elev_out = (
+            nasr_apt["elevation_ft"]
+            if (nasr_apt and nasr_apt.get("elevation_ft") is not None)
+            else raw["elevation_ft"]
+        )
+        fac_type_out = (
+            nasr_apt["facility_type"]
+            if (nasr_apt and nasr_apt.get("facility_type"))
+            else raw.get("facility_type", "public")
+        )
+        source_out = (
+            f"FAA NASR 28-Day Subscription ({nasr_eff})"
+            if nasr_apt
+            else "FAA National Airspace System Resource (NASR) / OurAirports"
+        )
 
         entry = {
             "icao": icao,
@@ -444,11 +573,14 @@ def build_dataset():
             "country": "US",
             "lat": raw["lat"],
             "lon": raw["lon"],
-            "elevation_ft": raw["elevation_ft"],
+            "elevation_ft": elev_out,
+            "facility_type": fac_type_out,
+            "faa_reports_fuel": bool(nasr_apt.get("faa_reports_fuel", False)) if nasr_apt else False,
+            "faa_fuel_types": list(nasr_apt.get("faa_fuel_types", [])) if nasr_apt else [],
             "tower": has_tower,
             "tower_freq": round(tower_freq, 3) if tower_freq else None,
-            "ctaf_freq": round(ctaf_freq, 3),
-            "unicom_freq": round(unicom_freq, 3),
+            "ctaf_freq": round(ctaf_freq, 3) if ctaf_freq is not None else None,
+            "unicom_freq": round(unicom_freq, 3) if unicom_freq is not None else None,
             "weather_freq": round(weather_freq, 3) if weather_freq else None,
             "weather_type": weather_type,
             "weather_desc": weather_desc,
@@ -460,14 +592,14 @@ def build_dataset():
             "ground_desc": ground_desc,
             "clearance_freq": round(cld_freq, 3) if cld_freq else None,
             "clearance_desc": cld_desc,
-            "frequencies": freq_list,
+            "frequencies": clean_freq_list,
             "runways": csv_runways,
             "fbos": [],
             "best_price": None,
             "primary_fuel": None,
             "fuels_available": [],
             "last_updated": None,
-            "source": "FAA National Airspace System Resource (NASR) / OurAirports",
+            "source": source_out,
             "raw_ident": raw_ident,
             "airport_ref": ref,
         }
@@ -656,7 +788,14 @@ if __name__ == "__main__":
                     f_out.write(resp.read())
             print(f"     ✅ Saved {dest} ({os.path.getsize(dest):,} bytes)")
 
-        print("🔨 Rebuilding database with fresh OurAirports data...")
+        print("📡 Syncing active FAA 28-Day NASR CSVs...")
+        try:
+            nasr_meta = sync_faa_nasr_data(build_airport_database.DATA_DIR)
+            print(f"     ✅ Synced FAA NASR effective {nasr_meta['effective_date']}")
+        except Exception as nasr_err:
+            print(f"     ⚠️ FAA NASR sync skipped: {nasr_err}")
+
+        print("🔨 Rebuilding database with fresh FAA NASR + OurAirports data...")
         build_airport_database.build_database()
         print("✅ OurAirports sync complete. All files saved to /data/ folder.")
         sys.exit(0)

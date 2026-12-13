@@ -15,7 +15,7 @@ from admin_insights import admin_insights_bp
 from aerofuel.core import DATA_DIR, cache_warmer
 from aerofuel.routes import aerofuel_bp
 
-APP_VERSION = "3.0.2"
+APP_VERSION = "3.3.1"
 
 app = Flask(__name__)
 app.config["APP_VERSION"] = APP_VERSION

@@ -19,14 +19,14 @@ try:
     from .airnav_client import AirNavClient
     from .airnav_guard import DEFAULT_CACHE_TTL, DEFAULT_MIN_REQUEST_DELAY
     from .cache_warmer import AirNavCacheWarmer
-    from .db import get_default_db_path, migrate_legacy_files_to_db
+    from .db import get_default_db_path, migrate_legacy_files_to_db, sanitize_cached_fuel_data
     from .pilot_reports import PilotReportStore, merge_pilot_reports_into_airport
     from .price_intelligence import PriceIntelligenceStore
 except ImportError:
     from airnav_client import AirNavClient
     from airnav_guard import DEFAULT_CACHE_TTL, DEFAULT_MIN_REQUEST_DELAY
     from cache_warmer import AirNavCacheWarmer
-    from db import get_default_db_path, migrate_legacy_files_to_db
+    from db import get_default_db_path, migrate_legacy_files_to_db, sanitize_cached_fuel_data
     from pilot_reports import PilotReportStore, merge_pilot_reports_into_airport
     from price_intelligence import PriceIntelligenceStore
 
@@ -37,11 +37,19 @@ CACHE_DIR = os.path.join(DATA_DIR, ".airnav_cache")  # Legacy path kept for back
 DB_PATH = get_default_db_path(DATA_DIR)
 os.makedirs(DATA_DIR, exist_ok=True)
 
+CATALOG_SCHEMA_VERSION = "3.3.0"
+
 # One-time automatic migration from legacy .airnav_cache/*.json / .pilot_reports.db / .airnav_guard.db
 try:
     migrate_legacy_files_to_db(DB_PATH, DATA_DIR)
 except Exception as _mig_err:
     print(f"Notice: Legacy DB migration skipped ({_mig_err})", file=sys.stderr)
+
+# One-time idempotent sanitization of corrupt cached fuel records & history
+try:
+    sanitize_cached_fuel_data(DB_PATH)
+except Exception as _san_err:
+    print(f"Notice: DB fuel sanitizer skipped ({_san_err})", file=sys.stderr)
 
 # Global AirNav client, pilot reports store, and background warmer sharing unified SQLite DB
 airnav = AirNavClient(
@@ -235,7 +243,7 @@ def load_catalog(directory: str = DATA_DIR, force_reload: bool = False) -> Dict[
     now_human = time.strftime("%b %d, %Y %I:%M %p UTC", time.gmtime())
 
     _catalog_cache = {
-        "version": "2.9.0",
+        "version": CATALOG_SCHEMA_VERSION,
         "last_synced": now_iso,
         "last_synced_human": now_human,
         "source": "https://ourairports.com/data/",
@@ -356,13 +364,19 @@ def get_summary_catalog_bytes(directory: str = DATA_DIR, force_reload: bool = Fa
     cache_newer_than_summary = False
     if os.path.exists(summary_file):
         try:
-            summary_mtime = os.path.getmtime(summary_file)
-            if directory == DATA_DIR:
-                cache_newer_than_summary = airnav.get_latest_cache_timestamp() > summary_mtime
+            with open(summary_file, "rb") as fh_chk:
+                hdr_bytes = fh_chk.read(256)
+            expected_ver = f'"version":"{CATALOG_SCHEMA_VERSION}"'.encode("utf-8")
+            if expected_ver not in hdr_bytes:
+                cache_newer_than_summary = True
             else:
-                legacy_dir = os.path.join(directory, ".airnav_cache")
-                if os.path.isdir(legacy_dir):
-                    cache_newer_than_summary = os.path.getmtime(legacy_dir) > summary_mtime
+                summary_mtime = os.path.getmtime(summary_file)
+                if directory == DATA_DIR:
+                    cache_newer_than_summary = airnav.get_latest_cache_timestamp() > summary_mtime
+                else:
+                    legacy_dir = os.path.join(directory, ".airnav_cache")
+                    if os.path.isdir(legacy_dir):
+                        cache_newer_than_summary = os.path.getmtime(legacy_dir) > summary_mtime
         except OSError:
             cache_newer_than_summary = False
 
@@ -390,6 +404,8 @@ def get_summary_catalog_bytes(directory: str = DATA_DIR, force_reload: bool = Fa
             "lat": apt.get("lat"),
             "lon": apt.get("lon"),
             "elevation_ft": apt.get("elevation_ft"),
+            "facility_type": apt.get("facility_type", "public"),
+            "faa_reports_fuel": bool(apt.get("faa_reports_fuel", False)),
             "tower": apt.get("tower", False),
             "tower_freq": apt.get("tower_freq"),
             "ctaf_freq": apt.get("ctaf_freq"),
@@ -475,9 +491,9 @@ def get_public_ourairports_lookup(directory: str = DATA_DIR) -> Dict[str, Any]:
     if os.path.exists(csv_path):
         try:
             try:
-                from .fetch_fuel_data import is_private_facility
+                from .fetch_fuel_data import classify_facility_type, is_private_facility
             except ImportError:
-                from fetch_fuel_data import is_private_facility
+                from fetch_fuel_data import classify_facility_type, is_private_facility
 
             with open(csv_path, "r", encoding="utf-8") as f:
                 reader = csv.DictReader(f)
@@ -497,6 +513,8 @@ def get_public_ourairports_lookup(directory: str = DATA_DIR) -> Dict[str, Any]:
                                 local = (r.get("local_code") or "").upper().strip()
                                 iata = (r.get("iata_code") or "").upper().strip()
                                 gps = (r.get("gps_code") or "").upper().strip()
+                                elev_str = (r.get("elevation_ft") or "").strip()
+                                apt_name = r.get("name") or f"{ident} Airport"
                                 entry = {
                                     "icao": icao or ident,
                                     "faa": local
@@ -508,7 +526,7 @@ def get_public_ourairports_lookup(directory: str = DATA_DIR) -> Dict[str, Any]:
                                         else ident
                                     ),
                                     "iata": iata,
-                                    "name": r.get("name") or f"{ident} Airport",
+                                    "name": apt_name,
                                     "city": r.get("municipality") or "",
                                     "state": (
                                         r.get("iso_region", "").split("-")[-1]
@@ -518,18 +536,11 @@ def get_public_ourairports_lookup(directory: str = DATA_DIR) -> Dict[str, Any]:
                                     "country": "US",
                                     "lat": float(r.get("latitude_deg") or 0.0),
                                     "lon": float(r.get("longitude_deg") or 0.0),
-                                    "elevation_ft": int(
-                                        float(r.get("elevation_ft") or 0)
-                                    ),
-                                    "ctaf_freq": 122.8,
-                                    "unicom_freq": 122.8,
-                                    "runways": [
-                                        {
-                                            "id": "01/19",
-                                            "length": 3000,
-                                            "surface": "Asphalt",
-                                        }
-                                    ],
+                                    "elevation_ft": int(float(elev_str)) if elev_str else None,
+                                    "facility_type": classify_facility_type(apt_name, r.get("type", "")),
+                                    "ctaf_freq": None,
+                                    "unicom_freq": None,
+                                    "runways": [],
                                 }
                                 for k in (ident, icao, local, iata, gps):
                                     if k and k not in lookup:

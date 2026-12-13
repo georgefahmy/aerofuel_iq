@@ -29,7 +29,7 @@
     })(), // true = hover over airport shows it in bottom info panel, false = locked to lowest/selected
     radiusValue: 50, // default 50
     radiusUnit: 'mi', // 'mi' (statute miles), 'NM' (nautical miles), 'km'
-    isLocked: false, // true = fixed circle, false = follows mouse
+    isLocked: true, // true = anchored circle (default), false = follows mouse (Free Scan)
     selectedFuelType: 'all', // 'all', '100LL', '94UL', '100UL', '100R', 'Mogas'
     selectedService: 'any', // 'any', 'self', 'full'
     selectedPriceTier: 'all', // 'all', 'ultra-cheap', 'budget', 'avg', 'high', 'exp', 'priced-only', 'unpriced', 'no-fuel'
@@ -93,9 +93,10 @@
         country: apt.country || 'US',
         lat: apt.lat,
         lon: apt.lon,
-        elevation_ft: apt.elevation_ft || 0,
-        ctaf_freq: apt.ctaf_freq || 122.8,
-        unicom_freq: apt.unicom_freq || 122.8,
+        elevation_ft: (apt.elevation_ft !== undefined && apt.elevation_ft !== null) ? apt.elevation_ft : null,
+        facility_type: apt.facility_type || 'public',
+        ctaf_freq: apt.ctaf_freq || null,
+        unicom_freq: apt.unicom_freq || null,
         tower: apt.tower || false,
         runways: apt.runways || [],
         fbos: apt.fbos || [],
@@ -136,9 +137,10 @@
             country: apt.country || 'US',
             lat: apt.lat,
             lon: apt.lon,
-            elevation_ft: apt.elevation_ft || 0,
-            ctaf_freq: apt.ctaf_freq || 122.8,
-            unicom_freq: apt.unicom_freq || 122.8,
+            elevation_ft: (apt.elevation_ft !== undefined && apt.elevation_ft !== null) ? apt.elevation_ft : null,
+            facility_type: apt.facility_type || 'public',
+            ctaf_freq: apt.ctaf_freq || null,
+            unicom_freq: apt.unicom_freq || null,
             tower: apt.tower || false,
             runways: apt.runways || [],
             fbos: apt.fbos || [],
@@ -181,10 +183,6 @@
           target.last_updated = savedApt.last_updated;
           target.fetched_at = savedApt.fetched_at || target.fetched_at || null;
           target.source = savedApt.source || target.source;
-          if (savedApt.ctaf_freq) target.ctaf_freq = savedApt.ctaf_freq;
-          if (savedApt.unicom_freq) target.unicom_freq = savedApt.unicom_freq;
-          if (savedApt.tower !== undefined) target.tower = savedApt.tower;
-          if (savedApt.runways && savedApt.runways.length > 0) target.runways = savedApt.runways;
         } else if (savedApt.lat !== undefined && savedApt.lon !== undefined) {
           const newApt = Object.assign({}, savedApt);
           STATE.airports.push(newApt);
@@ -285,11 +283,13 @@
       } catch (e) {
         console.warn('Failed to save origin airport to localStorage:', e);
       }
+      STATE.circleCenter = { lat: apt.lat, lng: apt.lon };
+      STATE.isLocked = true;
+      updateCirclePosition(apt.lat, apt.lon);
       updateOriginUI();
-      updateOriginVectorLine();
-      recalculateRadiusAirports();
+      updateUIControls();
       renderAllAirportMarkers();
-      showToast(`🛫 Origin airport set to ${apt.faa || apt.icao} (${apt.name})`);
+      showToast(`🛫 Origin & Radar anchored to ${apt.faa || apt.icao} (${apt.name})`);
     }
   }
 
@@ -301,6 +301,7 @@
       console.warn('Failed to clear origin airport from localStorage:', e);
     }
     updateOriginUI();
+    updateUIControls();
     updateOriginVectorLine();
     recalculateRadiusAirports();
     renderAllAirportMarkers();
@@ -680,7 +681,14 @@
             lat: apt.lat,
             lon: apt.lon
           };
+          STATE.circleCenter = { lat: apt.lat, lng: apt.lon };
+          STATE.isLocked = true;
+          updateCirclePosition(apt.lat, apt.lon);
+          if (map) {
+            map.setView([apt.lat, apt.lon], map.getZoom(), { animate: false });
+          }
           updateOriginVectorLine();
+          updateUIControls();
         }
       }
     } catch (e) {
@@ -834,6 +842,14 @@
   let map = null;
   let radiusCircle = null;
   let centerReticleMarker = null;
+  let radiusResizeMarker = null;
+  let isRadarHandleDragging = false;
+  let isResizeHandleDragging = false;
+  let lastRadarHandleDragEndAt = 0;
+  let radarHandleDragRaf = null;
+  let spaceSweepActive = false;
+  let spaceDownAt = 0;
+  let spaceMovedDuringHold = false;
   let vectorLine = null;
   let originVectorLine = null;
   let originVectorLabel = null;
@@ -1072,46 +1088,67 @@
   }
 
   /**
-   * Pure helper: returns fuel quote age in days (taking freshest of quote_date,
-   * last_updated, fetched_at, and active pilot confirmation timestamp) or null.
+   * Pure helper: returns true quote age in days (preferring FBO quote_date over scrape
+   * timestamp so a recent scrape never masks an old quote), or null if unknown.
    */
+  const STALE_QUOTE_DAYS = 30;
+
+  function _getFreshestQuoteDateForAirport(canonical, fuelInfo = null) {
+    if (!canonical) return null;
+    if (fuelInfo && fuelInfo.quote_date && isValidQuoteDate(fuelInfo.quote_date)) {
+      return fuelInfo.quote_date;
+    }
+    let bestQuote = null;
+    let bestAge = Infinity;
+    const fbos = canonical.fbos || [];
+    for (let i = 0; i < fbos.length; i++) {
+      const fbo = fbos[i];
+      if (!fbo) continue;
+      let cand = null;
+      if (fbo.quote_date && isValidQuoteDate(fbo.quote_date)) {
+        cand = fbo.quote_date;
+      } else if (fbo.notes) {
+        const m = fbo.notes.match(/Quote:\s*([^\s•]+)/i);
+        if (m && isValidQuoteDate(m[1])) {
+          cand = m[1];
+        }
+      }
+      if (cand) {
+        const qAge = _parseQuoteDateAgeDays(cand);
+        if (qAge !== null && qAge < bestAge) {
+          bestAge = qAge;
+          bestQuote = cand;
+        } else if (!bestQuote) {
+          bestQuote = cand;
+        }
+      }
+    }
+    return bestQuote;
+  }
+
   function getAirportQuoteAgeDays(apt, fuelInfo = null) {
     if (!apt) return null;
     const cleanIcao = (apt.icao || '').toUpperCase().trim();
     const cleanFaa = (apt.faa || cleanIcao).toUpperCase().trim();
     const canonical = STATE.airportsMap.get(cleanIcao) || (cleanFaa ? STATE.airportsMap.get(cleanFaa) : null) || apt;
     const nowMs = Date.now();
-    const ages = [];
 
+    let confirmAge = null;
     if (canonical.last_confirmed_at) {
       const confMs = Date.parse(canonical.last_confirmed_at);
       if (!isNaN(confMs)) {
-        ages.push(Math.max(0, (nowMs - confMs) / 86400000));
+        confirmAge = Math.max(0, (nowMs - confMs) / 86400000);
       }
     }
 
-    let quoteDate = (fuelInfo && fuelInfo.quote_date) || null;
-    if (quoteDate && !isValidQuoteDate(quoteDate)) {
-      quoteDate = null;
+    const quoteDate = _getFreshestQuoteDateForAirport(canonical, fuelInfo);
+    const quoteAge = _parseQuoteDateAgeDays(quoteDate);
+    if (quoteAge !== null) {
+      return confirmAge !== null ? Math.min(quoteAge, confirmAge) : quoteAge;
     }
-    if (!quoteDate && canonical.fbos && canonical.fbos.length > 0) {
-      for (let i = 0; i < canonical.fbos.length; i++) {
-        const fbo = canonical.fbos[i];
-        if (fbo.quote_date && isValidQuoteDate(fbo.quote_date)) {
-          quoteDate = fbo.quote_date;
-          break;
-        }
-        if (fbo.notes) {
-          const m = fbo.notes.match(/Quote:\s*([^\s•]+)/i);
-          if (m && isValidQuoteDate(m[1])) {
-            quoteDate = m[1];
-            break;
-          }
-        }
-      }
-    }
-    const qAge = _parseQuoteDateAgeDays(quoteDate);
-    if (qAge !== null) ages.push(qAge);
+
+    const fallbackAges = [];
+    if (confirmAge !== null) fallbackAges.push(confirmAge);
 
     const fetchedAt = canonical.fetched_at
       || (STATE.customPrices[cleanIcao] && STATE.customPrices[cleanIcao].fetched_at)
@@ -1119,15 +1156,20 @@
       || null;
     if (fetchedAt) {
       const fMs = Date.parse(fetchedAt);
-      if (!isNaN(fMs)) ages.push(Math.max(0, (nowMs - fMs) / 86400000));
+      if (!isNaN(fMs)) fallbackAges.push(Math.max(0, (nowMs - fMs) / 86400000));
     }
     if (canonical.last_updated) {
       const uMs = Date.parse(canonical.last_updated);
-      if (!isNaN(uMs)) ages.push(Math.max(0, (nowMs - uMs) / 86400000));
+      if (!isNaN(uMs)) fallbackAges.push(Math.max(0, (nowMs - uMs) / 86400000));
     }
 
-    if (ages.length === 0) return null;
-    return Math.min(...ages);
+    if (fallbackAges.length === 0) return null;
+    return Math.min(...fallbackAges);
+  }
+
+  function isAirportQuoteStale(apt, fuelInfo = null) {
+    const ageDays = getAirportQuoteAgeDays(apt, fuelInfo);
+    return ageDays !== null && ageDays > STALE_QUOTE_DAYS;
   }
 
   /**
@@ -1349,12 +1391,14 @@
 
     if (selected === 'priced-only') {
       tierOk = fuelInfo !== null && typeof fuelInfo.price === 'number';
+    } else if (selected === 'stale') {
+      tierOk = Boolean(fuelInfo && typeof fuelInfo.price === 'number' && isAirportQuoteStale(apt, fuelInfo));
     } else if (selected === 'unpriced') {
       tierOk = fuelInfo === null;
     } else if (selected === 'no-fuel') {
       tierOk = isSearched && fuelInfo === null;
     } else if (selected !== 'all') {
-      if (!fuelInfo || typeof fuelInfo.price !== 'number') {
+      if (!fuelInfo || typeof fuelInfo.price !== 'number' || isAirportQuoteStale(apt, fuelInfo)) {
         tierOk = false;
       } else {
         const tierInfo = getFuelTierInfo(fuelInfo.price);
@@ -2083,22 +2127,14 @@
       interactive: false
     }).addTo(map);
 
-    // Center Crosshair Reticle Icon
+    // Center Crosshair Reticle Icon (draggable when anchored)
     const reticleIcon = L.divIcon({
       className: 'center-reticle',
       html: `
-        <div style="
-          width: 24px; height: 24px;
-          border: 2px solid #38bdf8;
-          border-radius: 50%;
-          position: relative;
-          box-shadow: 0 0 12px rgba(56, 189, 248, 0.8);
-          transform: translate(-50%, -50%);
-          pointer-events: none;
-        ">
-          <div style="position: absolute; top: 50%; left: -6px; width: 36px; height: 2px; background: #38bdf8; transform: translateY(-50%);"></div>
-          <div style="position: absolute; left: 50%; top: -6px; height: 36px; width: 2px; background: #38bdf8; transform: translateX(-50%);"></div>
-          <div style="position: absolute; top: 50%; left: 50%; width: 6px; height: 6px; background: #fff; border-radius: 50%; transform: translate(-50%, -50%);"></div>
+        <div class="radar-center-handle" title="Drag crosshair to reposition search radar">
+          <div style="position: absolute; top: 50%; left: -6px; width: 36px; height: 2px; background: #38bdf8; transform: translateY(-50%); pointer-events: none;"></div>
+          <div style="position: absolute; left: 50%; top: -6px; height: 36px; width: 2px; background: #38bdf8; transform: translateX(-50%); pointer-events: none;"></div>
+          <div style="position: absolute; top: 50%; left: 50%; width: 6px; height: 6px; background: #fff; border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none;"></div>
         </div>
       `,
       iconSize: [0, 0]
@@ -2106,8 +2142,110 @@
 
     centerReticleMarker = L.marker([STATE.circleCenter.lat, STATE.circleCenter.lng], {
       icon: reticleIcon,
-      interactive: false
+      interactive: true,
+      draggable: true,
+      zIndexOffset: 9200
     }).addTo(map);
+
+    centerReticleMarker.on('dragstart', function () {
+      isRadarHandleDragging = true;
+      if (animFrameId) {
+        cancelAnimationFrame(animFrameId);
+        animFrameId = null;
+      }
+    });
+
+    centerReticleMarker.on('drag', function (e) {
+      const ll = e && e.target ? e.target.getLatLng() : null;
+      if (!ll) return;
+      STATE.circleCenter = { lat: ll.lat, lng: ll.lng };
+      if (radiusCircle) {
+        radiusCircle.setLatLng([ll.lat, ll.lng]);
+      }
+      updateRadiusResizeHandle();
+      updateOriginVectorLine();
+      if (!radarHandleDragRaf) {
+        radarHandleDragRaf = requestAnimationFrame(() => {
+          radarHandleDragRaf = null;
+          recalculateRadiusAirports();
+        });
+      }
+    });
+
+    centerReticleMarker.on('dragend', function (e) {
+      const ll = e && e.target ? e.target.getLatLng() : null;
+      isRadarHandleDragging = false;
+      lastRadarHandleDragEndAt = Date.now();
+      if (ll) {
+        STATE.circleCenter = { lat: ll.lat, lng: ll.lng };
+        STATE.isLocked = true;
+        updateCirclePosition(ll.lat, ll.lng);
+      }
+      updateUIControls();
+      recalculateRadiusAirports();
+    });
+
+    // Draggable East-edge Resize Pill Handle
+    const resizeHandleIcon = L.divIcon({
+      className: 'radar-resize-div-icon',
+      html: `<div class="radar-resize-handle" title="Drag left/right to resize radar radius">↔ ${STATE.radiusValue} ${STATE.radiusUnit}</div>`,
+      iconSize: [0, 0]
+    });
+
+    radiusResizeMarker = L.marker(
+      computeEastEdgeLatLng(STATE.circleCenter.lat, STATE.circleCenter.lng, radiusMeters),
+      {
+        icon: resizeHandleIcon,
+        interactive: true,
+        draggable: true,
+        zIndexOffset: 9200
+      }
+    ).addTo(map);
+
+    radiusResizeMarker.on('dragstart', function () {
+      isRadarHandleDragging = true;
+      isResizeHandleDragging = true;
+      if (animFrameId) {
+        cancelAnimationFrame(animFrameId);
+        animFrameId = null;
+      }
+    });
+
+    radiusResizeMarker.on('drag', function (e) {
+      const ll = e && e.target ? e.target.getLatLng() : null;
+      if (!ll) return;
+      const distMiles = haversineMiles(STATE.circleCenter.lat, STATE.circleCenter.lng, ll.lat, ll.lng);
+      const unitFactor = UNIT_TO_MILES[STATE.radiusUnit] || 1.0;
+      const rawUnitVal = distMiles / unitFactor;
+      const clamped = Math.max(10, Math.min(500, Math.round(rawUnitVal / 5) * 5));
+      STATE.radiusValue = clamped;
+      if (radiusCircle) {
+        radiusCircle.setRadius(getRadiusInMeters());
+      }
+      const sliderEl = document.getElementById('radius-slider');
+      if (sliderEl) sliderEl.value = clamped;
+      const numEl = document.getElementById('radius-display-num');
+      if (numEl) numEl.innerText = clamped;
+      const handleEl = document.querySelector('.radar-resize-handle');
+      if (handleEl) handleEl.textContent = `↔ ${clamped} ${STATE.radiusUnit}`;
+      if (!radarHandleDragRaf) {
+        radarHandleDragRaf = requestAnimationFrame(() => {
+          radarHandleDragRaf = null;
+          recalculateRadiusAirports();
+        });
+      }
+    });
+
+    radiusResizeMarker.on('dragend', function () {
+      isRadarHandleDragging = false;
+      isResizeHandleDragging = false;
+      lastRadarHandleDragEndAt = Date.now();
+      updateRadiusResizeHandle();
+      updateUIControls();
+      recalculateRadiusAirports();
+    });
+
+    updateRadiusResizeHandle();
 
     // Vector line connecting center to lowest price airport
     vectorLine = L.polyline([], {
@@ -2291,23 +2429,39 @@
       }
 
       if (fuelInfo) {
-        const tier = getFuelTierInfo(fuelInfo.price);
-        const color = tier.color;
-        const alpha = tier.alpha;
+        if (isAirportQuoteStale(apt, fuelInfo)) {
+          // Outdated (>30d) price: hollow muted silver-gray ring without tier color
+          airportCanvasCtx.beginPath();
+          airportCanvasCtx.arc(x, y, Math.max(1.2, dotRadius - 0.5), 0, Math.PI * 2);
+          airportCanvasCtx.fillStyle = '#0f172a';
+          airportCanvasCtx.globalAlpha = 0.80;
+          airportCanvasCtx.fill();
 
-        // Draw outer stroke ring / bright halo for airports with known fuel prices
-        airportCanvasCtx.beginPath();
-        airportCanvasCtx.arc(x, y, dotRadius + (zoom >= 8 ? 2.5 : 1.8), 0, Math.PI * 2);
-        airportCanvasCtx.strokeStyle = color;
-        airportCanvasCtx.lineWidth = 1.4;
-        airportCanvasCtx.globalAlpha = 0.50;
-        airportCanvasCtx.stroke();
+          airportCanvasCtx.beginPath();
+          airportCanvasCtx.arc(x, y, dotRadius + (zoom >= 8 ? 1.5 : 1.0), 0, Math.PI * 2);
+          airportCanvasCtx.strokeStyle = '#94a3b8';
+          airportCanvasCtx.lineWidth = 1.6;
+          airportCanvasCtx.globalAlpha = 0.85;
+          airportCanvasCtx.stroke();
+        } else {
+          const tier = getFuelTierInfo(fuelInfo.price);
+          const color = tier.color;
+          const alpha = tier.alpha;
 
-        airportCanvasCtx.beginPath();
-        airportCanvasCtx.arc(x, y, dotRadius, 0, Math.PI * 2);
-        airportCanvasCtx.fillStyle = color;
-        airportCanvasCtx.globalAlpha = alpha;
-        airportCanvasCtx.fill();
+          // Draw outer stroke ring / bright halo for airports with fresh fuel prices
+          airportCanvasCtx.beginPath();
+          airportCanvasCtx.arc(x, y, dotRadius + (zoom >= 8 ? 2.5 : 1.8), 0, Math.PI * 2);
+          airportCanvasCtx.strokeStyle = color;
+          airportCanvasCtx.lineWidth = 1.4;
+          airportCanvasCtx.globalAlpha = 0.50;
+          airportCanvasCtx.stroke();
+
+          airportCanvasCtx.beginPath();
+          airportCanvasCtx.arc(x, y, dotRadius, 0, Math.PI * 2);
+          airportCanvasCtx.fillStyle = color;
+          airportCanvasCtx.globalAlpha = alpha;
+          airportCanvasCtx.fill();
+        }
       } else if (isSearched) {
         // Searched on AirNav but confirmed NO matching commercial fuel available:
         // Render with distinct muted charcoal-slate fill and an amber-red "no-fuel" ring indicator
@@ -2551,8 +2705,14 @@
       }
     });
 
-    // Track mouse move for 60 FPS circle repositioning or single airport tooltip hover
+    // Track mouse move for 60 FPS circle repositioning (in Free Scan) or single airport tooltip hover
     mapContainer.addEventListener('mousemove', function (e) {
+      if (spaceSweepActive) {
+        spaceMovedDuringHold = true;
+      }
+      if (isRadarHandleDragging) {
+        return;
+      }
       if (isMapDragging || (e.buttons !== undefined && e.buttons > 0)) {
         return;
       }
@@ -2607,17 +2767,22 @@
       }
     });
 
-    // Click map to inspect clicked airport (or do nothing if empty map canvas is clicked)
+    // Click map to inspect clicked airport OR move anchored radar center on empty map click
     map.on('click', function (e) {
+      if (Date.now() - lastRadarHandleDragEndAt < 150) {
+        return;
+      }
       // Spatial hit test for canvas airport dots & bubble badge offsets
       const clickedApt = findAirportNearPoint(e.latlng, isTouchDevice() ? 36 : 20);
       if (clickedApt) {
         fetchAirportFuelAndHighlight(clickedApt);
         return;
       }
-      if (isTouchDevice() && STATE.radarEnabled && !STATE.isLocked) {
+      if (STATE.radarEnabled) {
         STATE.circleCenter = { lat: e.latlng.lat, lng: e.latlng.lng };
+        STATE.isLocked = true;
         updateCirclePosition(e.latlng.lat, e.latlng.lng);
+        updateUIControls();
         recalculateRadiusAirports();
       } else if (!STATE.radarEnabled && STATE.selectedAirport) {
         cancelRadarOffHoverFade();
@@ -2654,10 +2819,23 @@
       const modalOpen = document.querySelector('.modal-backdrop.open');
       if (!modalOpen && e.code === 'Space') {
         e.preventDefault();
-        STATE.isLocked = !STATE.isLocked;
-        updateUIControls();
-        recalculateRadiusAirports();
-        showToast(STATE.isLocked ? `📍 Radius Locked` : `🔓 Radius Following Mouse`);
+        if (e.repeat || !STATE.radarEnabled) return;
+        if (STATE.isLocked) {
+          spaceSweepActive = true;
+          spaceDownAt = Date.now();
+          spaceMovedDuringHold = false;
+          STATE.isLocked = false;
+          updateUIControls();
+          if (mousePendingPos && !animFrameId) {
+            animFrameId = requestAnimationFrame(handleMouseMoveFrame);
+          }
+        } else {
+          spaceSweepActive = false;
+          STATE.isLocked = true;
+          updateUIControls();
+          recalculateRadiusAirports();
+          showToast('📍 Radar anchored');
+        }
       }
 
       if (!modalOpen && !e.ctrlKey && !e.metaKey && !e.altKey && (e.code === 'KeyR' || e.key === 'r' || e.key === 'R')) {
@@ -2668,6 +2846,21 @@
       if (!modalOpen && !e.ctrlKey && !e.metaKey && !e.altKey && (e.code === 'KeyH' || e.key === 'h' || e.key === 'H')) {
         e.preventDefault();
         setHoverInfoEnabled(!STATE.hoverInfoEnabled);
+      }
+    });
+
+    window.addEventListener('keyup', function (e) {
+      if (e.code === 'Space' && spaceSweepActive) {
+        spaceSweepActive = false;
+        if (!STATE.radarEnabled) return;
+        if (spaceMovedDuringHold || (Date.now() - spaceDownAt >= 260)) {
+          STATE.isLocked = true;
+          updateUIControls();
+          recalculateRadiusAirports();
+          showToast('📍 Radar anchored');
+        } else {
+          showToast('📡 Free Scan ON — press Space to anchor');
+        }
       }
     });
   }
@@ -3022,6 +3215,7 @@
   function handleMouseMoveFrame() {
     animFrameId = null;
     if (isMapDragging) return;
+    if (isRadarHandleDragging) return;
     if (map && map._animatingZoom) return;
     if (!mousePendingPos) return;
 
@@ -3065,6 +3259,36 @@
     }
   }
 
+  function computeEastEdgeLatLng(lat, lng, radiusMeters) {
+    const cosLat = Math.max(0.15, Math.cos((lat * Math.PI) / 180));
+    const dLng = radiusMeters / (111320 * cosLat);
+    return [lat, lng + dLng];
+  }
+
+  function updateRadiusResizeHandle() {
+    if (!radiusResizeMarker) return;
+    const show = Boolean(STATE.radarEnabled && STATE.isLocked);
+    if (!isResizeHandleDragging) {
+      radiusResizeMarker.setLatLng(
+        computeEastEdgeLatLng(STATE.circleCenter.lat, STATE.circleCenter.lng, getRadiusInMeters())
+      );
+    }
+    radiusResizeMarker.setOpacity(show ? 1 : 0);
+    const el = radiusResizeMarker.getElement ? radiusResizeMarker.getElement() : null;
+    if (el) {
+      el.style.pointerEvents = show ? 'auto' : 'none';
+      const handleEl = el.querySelector('.radar-resize-handle');
+      if (handleEl) {
+        handleEl.style.pointerEvents = show ? 'auto' : 'none';
+        handleEl.textContent = `↔ ${STATE.radiusValue} ${STATE.radiusUnit}`;
+      }
+    }
+    if (radiusResizeMarker.dragging) {
+      if (show) radiusResizeMarker.dragging.enable();
+      else radiusResizeMarker.dragging.disable();
+    }
+  }
+
   function updateCirclePosition(lat, lng) {
     syncVectorRendererIfZoomStale();
     if (radiusCircle) {
@@ -3073,6 +3297,7 @@
     if (centerReticleMarker) {
       centerReticleMarker.setLatLng([lat, lng]);
     }
+    updateRadiusResizeHandle();
     updateOriginVectorLine();
   }
 
@@ -3251,26 +3476,32 @@
   }
 
   function updatePricePercentiles() {
-    // Compute price quintiles across fetched dataset for 5-tier color scale (p20, p40, p60, p80)
+    // Compute price quintiles across fresh quotes first (falling back to all if <20 fresh)
+    const freshPrices = [];
     const allPrices = [];
     for (let i = 0; i < STATE.airports.length; i++) {
-      const fuelInfo = getEffectiveFuelInfo(STATE.airports[i]);
+      const apt = STATE.airports[i];
+      const fuelInfo = getEffectiveFuelInfo(apt);
       if (fuelInfo && typeof fuelInfo.price === 'number' && !isNaN(fuelInfo.price)) {
         allPrices.push(fuelInfo.price);
+        if (!isAirportQuoteStale(apt, fuelInfo)) {
+          freshPrices.push(fuelInfo.price);
+        }
       }
     }
+    const quantilePool = (freshPrices.length >= 20 ? freshPrices : allPrices).slice().sort((a, b) => a - b);
     allPrices.sort((a, b) => a - b);
     STATE.cachedPriceValues = allPrices;
 
-    if (allPrices.length >= 2) {
-      STATE.p20 = calculatePercentile(allPrices, 0.20);
-      STATE.p40 = calculatePercentile(allPrices, 0.40);
-      STATE.p60 = calculatePercentile(allPrices, 0.60);
-      STATE.p80 = calculatePercentile(allPrices, 0.80);
-      STATE.p25 = calculatePercentile(allPrices, 0.25);
-      STATE.p75 = calculatePercentile(allPrices, 0.75);
-    } else if (allPrices.length === 1) {
-      const val = allPrices[0];
+    if (quantilePool.length >= 2) {
+      STATE.p20 = calculatePercentile(quantilePool, 0.20);
+      STATE.p40 = calculatePercentile(quantilePool, 0.40);
+      STATE.p60 = calculatePercentile(quantilePool, 0.60);
+      STATE.p80 = calculatePercentile(quantilePool, 0.80);
+      STATE.p25 = calculatePercentile(quantilePool, 0.25);
+      STATE.p75 = calculatePercentile(quantilePool, 0.75);
+    } else if (quantilePool.length === 1) {
+      const val = quantilePool[0];
       STATE.p20 = val;
       STATE.p40 = val;
       STATE.p60 = val;
@@ -3377,9 +3608,12 @@
       });
 
       // Select the "best" airport candidate:
-      // If an origin airport is set and total flight cost is being calculated, highlight the airport with the lowest total cost as best.
-      // If the checkbox is not checked (or no origin airport), highlight the airport with the lowest unit fuel price as best.
-      lowest = inRadiusList.find(a => a.hasFuel) || null;
+      // Prefer fresh (<=30d) quotes whenever at least one exists inside the radius;
+      // fall back to lowest stale quote only if every priced airport in radius is outdated.
+      const freshPricedInRadius = inRadiusList.filter(a => a.hasFuel && !isAirportQuoteStale(a, a.effectiveFuel));
+      lowest = freshPricedInRadius.length > 0
+        ? freshPricedInRadius[0]
+        : (inRadiusList.find(a => a.hasFuel) || null);
 
       STATE.airportsInRadius = inRadiusList;
       STATE.lowestAirport = lowest;
@@ -3834,6 +4068,9 @@
 
   function getMarkerTierClass(apt, fuelInfo, isFetched) {
     if (fuelInfo && typeof fuelInfo.price === 'number' && !isNaN(fuelInfo.price)) {
+      if (isAirportQuoteStale(apt, fuelInfo)) {
+        return 'tier-stale';
+      }
       const p20 = STATE.p20 ?? 5.20;
       const p40 = STATE.p40 ?? 5.80;
       const p60 = STATE.p60 ?? 6.40;
@@ -3872,6 +4109,9 @@
 
     let mainHtml = '';
     if (fuelInfo) {
+      const staleBadgeIcon = isAirportQuoteStale(apt, fuelInfo)
+        ? '<span class="badge-stale-icon" title="Fuel quote older than 30 days — click airport to refresh">🕒</span>'
+        : '';
       if (originInfo) {
         mainHtml = `
           <span class="badge-code">${ident}</span>
@@ -3880,6 +4120,7 @@
           <span class="badge-sep">•</span>
           <span class="badge-price">$${fuelInfo.price.toFixed(2)}</span>
           <span class="badge-fuel-type">${fuelInfo.type}</span>
+          ${staleBadgeIcon}
         `;
       } else {
         mainHtml = `
@@ -3887,6 +4128,7 @@
           <span class="badge-sep">•</span>
           <span class="badge-price">$${fuelInfo.price.toFixed(2)}</span>
           <span class="badge-fuel-type">${fuelInfo.type}</span>
+          ${staleBadgeIcon}
         `;
       }
     } else if (routeInfo && routeInfo.price && routeInfo.price !== '--') {
@@ -4197,7 +4439,7 @@
     const isRouteWaypoint = Boolean(routeInfo);
 
     // Reset tier and price classes
-    el.classList.remove('tier-ultra-cheap', 'tier-budget', 'tier-cheap', 'tier-avg', 'tier-moderate', 'tier-high', 'tier-exp', 'tier-expensive', 'tier-unreported', 'tier-ident', 'is-loading', 'has-fuel-price', 'no-fuel-price');
+    el.classList.remove('tier-ultra-cheap', 'tier-budget', 'tier-cheap', 'tier-avg', 'tier-moderate', 'tier-high', 'tier-exp', 'tier-expensive', 'tier-stale', 'tier-unreported', 'tier-ident', 'is-loading', 'has-fuel-price', 'no-fuel-price');
     el.classList.add(tierClass, hasPriceClass);
 
     if (isOrigin && !isRouteWaypoint) {
@@ -4260,18 +4502,32 @@
       identParts.push(`(${canonical.iata})`);
     }
     const identHeader = identParts.join(' ');
-    const elev = canonical.elevation_ft !== undefined ? canonical.elevation_ft : 0;
-    const elevText = `${elev.toLocaleString()} ft MSL`;
+    const elev = (canonical.elevation_ft !== undefined && canonical.elevation_ft !== null) ? canonical.elevation_ft : null;
+    const elevText = elev !== null ? `${elev.toLocaleString()} ft MSL` : 'Elev N/A';
     const towerStatus = canonical.tower ? '🗼 Towered' : '📻 Non-Towered';
+    const facilityBadge = canonical.facility_type === 'military'
+      ? '<span class="facility-badge is-military" title="Military airfield — prior permission usually required">🎖️ Military</span>'
+      : (canonical.facility_type === 'seaplane'
+        ? '<span class="facility-badge is-seaplane" title="Seaplane / waterway base">🌊 Seaplane</span>'
+        : '');
     // Frequency specs
-    const isSingleAdvisory = !canonical.unicom_freq || !canonical.ctaf_freq || Math.abs(canonical.ctaf_freq - canonical.unicom_freq) < 0.001;
-    const advisoryVal = canonical.ctaf_freq ? `${canonical.ctaf_freq.toFixed(2)} MHz` : (canonical.unicom_freq ? `${canonical.unicom_freq.toFixed(2)} MHz` : '122.80 MHz');
+    const hasCtaf = Boolean(canonical.ctaf_freq);
+    const hasUnicom = Boolean(canonical.unicom_freq);
+    const isSingleAdvisory = !hasUnicom || !hasCtaf || Math.abs(canonical.ctaf_freq - canonical.unicom_freq) < 0.001;
+    const advisoryVal = hasCtaf ? `${canonical.ctaf_freq.toFixed(2)} MHz` : (hasUnicom ? `${canonical.unicom_freq.toFixed(2)} MHz` : null);
     const weatherVal = canonical.weather_freq ? `${canonical.weather_freq.toFixed(2)} MHz` : null;
     const weatherLabel = canonical.weather_type || 'AWOS/ATIS';
     const appVal = canonical.approach_freq ? `${canonical.approach_freq.toFixed(2)} MHz` : null;
 
     let freqSpecHtml = '';
-    if (isSingleAdvisory) {
+    if (!advisoryVal) {
+      freqSpecHtml = `
+        <div class="popup-spec-pill" title="Airport Radio Advisory Frequencies">
+          ${weatherVal ? `<span class="spec-k">🌤️ ${weatherLabel}:</span><span class="spec-v">${weatherVal}</span>` : `<span class="spec-k">📻 CTAF/UNICOM:</span><span class="spec-v" style="color: var(--text-dim);">Not listed</span>`}
+          ${appVal ? `<span class="spec-k" ${weatherVal ? 'style="margin-left: 8px;"' : ''}>📡 APP:</span><span class="spec-v">${appVal}</span>` : ''}
+        </div>
+      `;
+    } else if (isSingleAdvisory) {
       freqSpecHtml = `
         <div class="popup-spec-pill" title="CTAF / UNICOM Advisory Radio Frequency">
           <span class="spec-k">📻 CTAF/UNICOM:</span>
@@ -4284,16 +4540,16 @@
       freqSpecHtml = `
         <div class="popup-spec-pill" title="CTAF & UNICOM Radio Frequencies">
           <span class="spec-k">📻 CTAF:</span>
-          <span class="spec-v">${canonical.ctaf_freq ? canonical.ctaf_freq.toFixed(2) + ' MHz' : '122.80 MHz'}</span>
+          <span class="spec-v">${canonical.ctaf_freq.toFixed(2)} MHz</span>
           <span class="spec-k" style="margin-left: 8px;">UNICOM:</span>
-          <span class="spec-v">${canonical.unicom_freq ? canonical.unicom_freq.toFixed(2) + ' MHz' : '122.95 MHz'}</span>
+          <span class="spec-v">${canonical.unicom_freq.toFixed(2)} MHz</span>
           ${weatherVal ? `<span class="spec-k" style="margin-left: 8px;">🌤️ ${weatherLabel}:</span><span class="spec-v">${weatherVal}</span>` : ''}
         </div>
       `;
     }
 
     // Primary runway specs
-    let primaryRunwayText = 'Runway info pending';
+    let primaryRunwayText = canonical.facility_type === 'seaplane' ? 'Waterway / Not listed' : 'Not listed';
     if (canonical.runways && canonical.runways.length > 0) {
       const r = canonical.runways[0];
       const rwyLen = r.length ? `${r.length.toLocaleString()} ft` : '';
@@ -4318,6 +4574,7 @@
 
     // Fuel Price Breakdown
     let fuelsHtml = '';
+    const popupFbosWithFuels = (canonical.fbos || []).filter(fbo => fbo && fbo.fuels && Object.keys(fbo.fuels).length > 0);
     if (isLoading) {
       fuelsHtml = `
         <div class="popup-loading-box">
@@ -4325,10 +4582,10 @@
           <span style="font-size: 0.82rem; color: #fff;">Fetching live AirNav rates for <strong>${canonical.icao}</strong>...</span>
         </div>
       `;
-    } else if (canonical.fbos && canonical.fbos.length > 0) {
+    } else if (popupFbosWithFuels.length > 0) {
       let fboBlocks = '';
-      for (let i = 0; i < canonical.fbos.length; i++) {
-        const fbo = canonical.fbos[i];
+      for (let i = 0; i < popupFbosWithFuels.length; i++) {
+        const fbo = popupFbosWithFuels[i];
         let fuelRows = '';
         const fuels = fbo.fuels || {};
         for (const [fkey, fobj] of Object.entries(fuels)) {
@@ -4414,6 +4671,7 @@
             <span class="popup-ident-main">${identHeader}</span>
             <div style="display: inline-flex; align-items: center; gap: 6px;">
               <button class="btn-fav-star btn-popup-favorite ${isFavPopup ? 'is-fav' : ''}" data-icao="${canonical.icao}" title="${isFavPopup ? 'Remove from Watchlist' : 'Star Airport to Watchlist'}" style="padding: 1px 6px; font-size: 0.78rem;">${isFavPopup ? '★' : '☆'}</button>
+              ${facilityBadge}
               <span class="popup-tower-tag ${canonical.tower ? 'is-towered' : 'is-nontowered'}">${towerStatus}</span>
             </div>
           </div>
@@ -4536,6 +4794,20 @@
 
   const inFlightAirportFetches = new Map();
 
+  function recenterAnchoredRadarOnAirport(apt) {
+    if (!apt || !STATE.radarEnabled || !STATE.isLocked) return;
+    if (typeof apt.lat !== 'number' || typeof apt.lon !== 'number') return;
+    const alreadyCentered =
+      STATE.circleCenter &&
+      Math.abs(STATE.circleCenter.lat - apt.lat) < 0.0005 &&
+      Math.abs(STATE.circleCenter.lng - apt.lon) < 0.0005;
+    if (alreadyCentered) return;
+    STATE.circleCenter = { lat: apt.lat, lng: apt.lon };
+    updateCirclePosition(apt.lat, apt.lon);
+    updateUIControls();
+    recalculateRadiusAirports();
+  }
+
   async function fetchAirportFuelAndHighlight(apt, forceRefresh = false, openModalDirectly = false) {
     if (!apt) return;
     cancelRadarOffHoverFade();
@@ -4547,6 +4819,10 @@
 
     // Retrieve or establish canonical master airport object
     let targetApt = STATE.airportsMap.get(cleanIcao) || (cleanFaa ? STATE.airportsMap.get(cleanFaa) : null) || apt;
+
+    if (!forceRefresh) {
+      recenterAnchoredRadarOnAirport(targetApt);
+    }
 
     // Ensure fetched_at is synchronized across object references and customPrices
     if (!targetApt.fetched_at) {
@@ -4656,9 +4932,10 @@
                   country: d.country || 'US',
                   lat: d.lat || 0.0,
                   lon: d.lon || 0.0,
-                  elevation_ft: d.elevation_ft || 0,
-                  ctaf_freq: d.ctaf_freq || 122.8,
-                  unicom_freq: d.unicom_freq || 122.8,
+                  elevation_ft: (d.elevation_ft !== undefined && d.elevation_ft !== null) ? d.elevation_ft : null,
+                  facility_type: d.facility_type || 'public',
+                  ctaf_freq: d.ctaf_freq || null,
+                  unicom_freq: d.unicom_freq || null,
                   runways: d.runways || [],
                   fbos: d.fbos || [],
                   best_price: d.best_price !== undefined ? d.best_price : null,
@@ -4886,7 +5163,8 @@
     const savings50Gal = savingsPerGal * 50;
 
     const isTripCostBest = Boolean(STATE.originAirport && STATE.sortByTripCost && lowest.tripCost);
-    const badgeTitle = isTripCostBest ? '🏆 Best Flight Deal' : '🏆 Lowest In Radius';
+    const isLowestStale = isAirportQuoteStale(lowest, lowest.effectiveFuel);
+    const badgeTitle = (isTripCostBest ? '🏆 Best Flight Deal' : '🏆 Lowest In Radius') + (isLowestStale ? ' (Outdated >30d)' : '');
 
     const signature = `${STATE.radiusUnit}:${lowest.icao}:${lowest.effectiveFuel.price}:${isTripCostBest ? 'cost' : 'price'}:${lowest.tripCost ? lowest.tripCost.totalCost.toFixed(2) : 'nocost'}:${lowest.distanceMiles.toFixed(1)}:${inRadiusList.length}:${avgPrice.toFixed(2)}`;
     if (STATE.prevBestDealSignature === signature) return;
@@ -4947,8 +5225,8 @@
         ${tripCostHtml}
       </div>
       <div class="best-deal-actions">
-        <button class="btn-hud btn-hud-primary" id="btn-fly-lowest" title="Center map on airport">
-          <span>🎯 Center</span>
+        <button class="btn-hud btn-hud-primary" id="btn-fly-lowest" title="Focus map (and anchored radar) on this airport">
+          <span>🎯 Focus</span>
         </button>
         <button class="btn-hud" id="btn-details-lowest" title="Open airport specs & fuel modal">
           <span>📋 Specs</span>
@@ -4963,12 +5241,11 @@
     `;
 
     document.getElementById('btn-fly-lowest').addEventListener('click', () => {
-      map.flyTo([lowest.lat, lowest.lon], 11, { duration: 1.2 });
-      STATE.circleCenter = { lat: lowest.lat, lng: lowest.lon };
-      STATE.isLocked = true;
-      updateCirclePosition(lowest.lat, lowest.lon);
-      updateUIControls();
-      recalculateRadiusAirports();
+      recenterAnchoredRadarOnAirport(lowest);
+      if (map) {
+        map.flyTo([lowest.lat, lowest.lon], Math.max(map.getZoom(), 10), { duration: 0.9 });
+      }
+      openAirportPopup(lowest, false);
     });
 
     document.getElementById('btn-details-lowest').addEventListener('click', () => {
@@ -5057,7 +5334,7 @@
     const fboName = (fuelInfo && fuelInfo.fboName) || (canonical.fbos && canonical.fbos[0] && canonical.fbos[0].name) || 'Airport';
 
     // Specs line: runways, CTAF, elevation
-    const elev = canonical.elevation_ft ? `${canonical.elevation_ft} ft elev` : '';
+    const elev = (canonical.elevation_ft !== undefined && canonical.elevation_ft !== null) ? `${canonical.elevation_ft} ft elev` : '';
     const freq = (canonical.ctaf_freq || canonical.unicom_freq) ? `CTAF ${canonical.ctaf_freq || canonical.unicom_freq} MHz` : '';
     const rwy = (canonical.runways && canonical.runways.length > 0) ? `${canonical.runways.length} Rwy${canonical.runways.length > 1 ? 's' : ''}` : '';
     const specsLine = [elev, freq, rwy].filter(Boolean).join(' • ') || 'Aviation Fuel & Facilities';
@@ -5299,6 +5576,14 @@
     let pricedRank = 1;
 
     // 1. Primary Section: Active reporting fuel prices
+    const originCanonicalForSave = STATE.originAirport
+      ? (STATE.airportsMap.get((STATE.originAirport.icao || '').toUpperCase().trim()) || STATE.originAirport)
+      : null;
+    const originEffectiveFuelForSave = originCanonicalForSave ? getEffectiveFuelInfo(originCanonicalForSave) : null;
+    const originPricePerGal = (originEffectiveFuelForSave && typeof originEffectiveFuelForSave.price === 'number')
+      ? originEffectiveFuelForSave.price
+      : null;
+
     if (priced.length > 0) {
       priced.forEach((apt) => {
         const isLowest = lowest && apt.icao === lowest.icao;
@@ -5350,6 +5635,13 @@
         const cardConfirmBadge = (cardDateInfo && cardDateInfo.isConfirmed)
           ? `<span class="card-confirm-tag" title="Confirmed accurate by ${cardDateInfo.confirmCount} pilot${cardDateInfo.confirmCount > 1 ? 's' : ''}">✓${cardDateInfo.confirmCount > 1 ? cardDateInfo.confirmCount : ''}</span>`
           : '';
+        const isOriginCard = Boolean(originInfo && originInfo.isOriginItself);
+        const savePerGal = (!isOriginCard && originPricePerGal !== null && apt.effectiveFuel && typeof apt.effectiveFuel.price === 'number')
+          ? (originPricePerGal - apt.effectiveFuel.price)
+          : 0;
+        const cardSaveTag = savePerGal >= 0.05
+          ? `<span class="card-save-tag" title="Saves $${savePerGal.toFixed(2)}/gal vs Starting Airport ($${originPricePerGal.toFixed(2)})">Save $${savePerGal.toFixed(2)}/gal</span>`
+          : '';
 
         html += `
           <div class="${cardClass}" data-icao="${apt.icao}" title="Click to view specs and highlight ${apt.icao}">
@@ -5369,8 +5661,9 @@
                 </div>
                 <div class="card-meta-row">
                   <span>${apt.effectiveFuel.service}</span>
-                  ${cardDateInfo ? `<span class="card-dot">•</span> <span class="card-date-tag ${cardDateInfo.isStale ? 'is-stale' : 'is-fresh'}" title="${cardDateInfo.title}">📅 ${cardDateInfo.label}</span>` : ''}
+                  ${cardDateInfo ? `<span class="card-dot">•</span> <span class="card-date-tag ${cardDateInfo.isStale ? 'is-stale' : 'is-fresh'}" title="${cardDateInfo.title}">${cardDateInfo.isStale ? '🕒' : '📅'} ${cardDateInfo.label}</span>` : ''}
                   ${cardConfirmBadge}
+                  ${cardSaveTag}
                 </div>
               </div>
               <div class="card-price-section">
@@ -5553,7 +5846,10 @@
     if (displayUnit) displayUnit.innerText = STATE.radiusUnit;
 
     if (lockBtn) {
-      lockBtn.innerHTML = STATE.isLocked ? '<span>🔓 Unlock (Follow Mouse)</span>' : '<span>📍 Lock Position</span>';
+      lockBtn.innerHTML = STATE.isLocked ? '<span>📡 Free Scan</span>' : '<span>📍 Anchor Here</span>';
+      lockBtn.title = STATE.isLocked
+        ? 'Switch to Free Scan (circle follows mouse) — or hold Space to sweep'
+        : 'Anchor radar circle in place (Shortcut: Space)';
       if (STATE.isLocked) {
         lockBtn.classList.add('active');
       } else {
@@ -5568,10 +5864,31 @@
         lockBadge.innerHTML = '<span>⚪ Radar Disabled</span>';
       } else if (STATE.isLocked) {
         lockBadge.className = 'lock-status-badge locked';
-        lockBadge.innerHTML = '<span>📍 Position Locked</span>';
+        lockBadge.innerHTML = '<span>📍 Anchored</span>';
       } else {
         lockBadge.className = 'lock-status-badge following';
-        lockBadge.innerHTML = '<span>📡 Following Mouse</span>';
+        lockBadge.innerHTML = '<span>📡 Live Scan</span>';
+      }
+    }
+
+    const snapOriginBtn = document.getElementById('btn-snap-origin');
+    if (snapOriginBtn) {
+      let showSnap = false;
+      if (STATE.originAirport && STATE.radarEnabled) {
+        const distFromOrigin = haversineMiles(
+          STATE.circleCenter.lat,
+          STATE.circleCenter.lng,
+          STATE.originAirport.lat,
+          STATE.originAirport.lon
+        );
+        if (distFromOrigin >= 1.0) {
+          showSnap = true;
+        }
+      }
+      snapOriginBtn.style.display = showSnap ? 'inline-flex' : 'none';
+      if (STATE.originAirport) {
+        const ident = STATE.originAirport.faa || STATE.originAirport.icao;
+        snapOriginBtn.title = `Snap radar back to Starting Airport (${ident})`;
       }
     }
 
@@ -5587,7 +5904,23 @@
 
     if (centerReticleMarker) {
       centerReticleMarker.setOpacity(STATE.radarEnabled ? 1 : 0);
+      const reticleInteractive = Boolean(STATE.radarEnabled && STATE.isLocked);
+      const reticleEl = centerReticleMarker.getElement ? centerReticleMarker.getElement() : null;
+      if (reticleEl) {
+        reticleEl.style.pointerEvents = reticleInteractive ? 'auto' : 'none';
+        const handleEl = reticleEl.querySelector('.radar-center-handle');
+        if (handleEl) {
+          handleEl.style.pointerEvents = reticleInteractive ? 'auto' : 'none';
+          handleEl.style.cursor = reticleInteractive ? 'grab' : 'default';
+        }
+      }
+      if (centerReticleMarker.dragging) {
+        if (reticleInteractive) centerReticleMarker.dragging.enable();
+        else centerReticleMarker.dragging.disable();
+      }
     }
+
+    updateRadiusResizeHandle();
 
     // Unit toggle buttons
     document.querySelectorAll('.unit-btn').forEach(btn => {
@@ -6150,9 +6483,13 @@
     if (!modalBackdrop) return;
 
     // Runways text
-    const runwaysList = (apt.runways || []).map(r => `<strong>${r.id}</strong>: ${r.length.toLocaleString()} ft (${r.surface})`).join(' • ') || 'Runway data pending';
+    const runwayEmptyText = apt.facility_type === 'seaplane'
+      ? 'Waterway / Not listed in FAA/OurAirports'
+      : 'Not listed in FAA/OurAirports';
+    const runwaysList = (apt.runways || []).map(r => `<strong>${r.id}</strong>: ${r.length.toLocaleString()} ft (${r.surface})`).join(' • ') || runwayEmptyText;
 
     // FBO Cards HTML
+    const modalFbosWithFuels = (apt.fbos || []).filter(fbo => fbo && fbo.fuels && Object.keys(fbo.fuels).length > 0);
     let fbosHtml = '';
     if (isLoading) {
       fbosHtml = `
@@ -6164,8 +6501,8 @@
           </p>
         </div>
       `;
-    } else if (apt.fbos && apt.fbos.length > 0) {
-      apt.fbos.forEach(fbo => {
+    } else if (modalFbosWithFuels.length > 0) {
+      modalFbosWithFuels.forEach(fbo => {
         let fuelsRows = '';
         for (const [key, f] of Object.entries(fbo.fuels || {})) {
           fuelsRows += `
@@ -6209,7 +6546,9 @@
           <div style="font-weight: 700; color: #fff; font-size: 0.9rem; margin-bottom: 4px;">No Commercial Fuel Rates Reported</div>
           <p style="font-size: 0.8rem; color: var(--text-muted); line-height: 1.4;">
             AirNav reported no active retail FBO fuel pricing logged for this airfield.
-            Contact the local airport sponsor or monitor CTAF <strong>${apt.ctaf_freq ? apt.ctaf_freq.toFixed(2) + ' MHz' : '122.80 MHz'}</strong> for local fuel availability.
+            ${apt.ctaf_freq
+              ? `Contact the local airport sponsor or monitor CTAF <strong>${apt.ctaf_freq.toFixed(2)} MHz</strong> for local fuel availability.`
+              : 'Check local airport sponsor or advisory frequencies for local fuel availability.'}
           </p>
         </div>
       `;
@@ -6258,7 +6597,7 @@
         <div class="modal-header">
           <div class="modal-title-wrap">
             <h2>✈️ ${apt.name} (${identHeader})</h2>
-            <div class="modal-subtitle">📍 ${apt.city}, ${apt.state}, USA • Elev: ${apt.elevation_ft} ft MSL${modalDateInfo ? ` • <span class="modal-meta-date ${modalDateInfo.isStale ? 'is-stale' : 'is-fresh'}" title="${modalDateInfo.title}">📅 ${modalDateInfo.label}</span>` : ''}</div>
+            <div class="modal-subtitle">📍 ${apt.city}, ${apt.state}, USA${(apt.elevation_ft !== undefined && apt.elevation_ft !== null) ? ` • Elev: ${apt.elevation_ft.toLocaleString()} ft MSL` : ''}${apt.facility_type === 'military' ? ' • <span class="facility-badge is-military">🎖️ Military</span>' : (apt.facility_type === 'seaplane' ? ' • <span class="facility-badge is-seaplane">🌊 Seaplane</span>' : '')}${modalDateInfo ? ` • <span class="modal-meta-date ${modalDateInfo.isStale ? 'is-stale' : 'is-fresh'}" title="${modalDateInfo.title}">📅 ${modalDateInfo.label}</span>` : ''}</div>
           </div>
           <div class="modal-header-actions">
             <button type="button" class="btn-fav-star ${isFavModal ? 'is-fav' : ''}" id="btn-modal-favorite" title="${isFavModal ? 'Remove from Watchlist' : 'Star Airport to Watchlist'}">${isFavModal ? '★ Starred' : '☆ Star'}</button>
@@ -6920,108 +7259,51 @@
     if (!modalBackdrop) return;
 
     modalBackdrop.innerHTML = `
-      <div class="modal-card" style="max-width: 580px;">
+      <div class="modal-card" style="max-width: 540px;">
         <div class="modal-header">
           <div class="modal-title-wrap">
-            <h2>⚡ Fuel Price Feeds & Data Sources</h2>
-            <div class="modal-subtitle">Sync, update, or import latest national aviation fuel rates</div>
+            <h2>⛭ Settings & Data Status</h2>
+            <div class="modal-subtitle">Authoritative aviation directory, automated fuel feeds & export</div>
           </div>
           <button class="modal-close-btn" id="ds-modal-close">&times;</button>
         </div>
         <div class="modal-body">
-          <!-- Option 0: Authoritative OurAirports Directory & Frequencies Sync -->
-          <div class="fbo-card" style="background: rgba(16, 185, 129, 0.14); border: 1.5px solid rgba(16, 185, 129, 0.55); box-shadow: 0 0 15px rgba(16, 185, 129, 0.15);">
-            <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
-              <div style="flex: 1; min-width: 260px;">
-                <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
-                  <h4 style="color: #fff; font-size: 0.96rem; margin: 0;">🌐 OurAirports Master Directory & Frequencies</h4>
-                  <span class="badge-recommended" style="background: #059669; border-color: #34d399;">SOURCE OF TRUTH</span>
-                </div>
-                <p style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 6px; line-height: 1.35;">
-                  Syncs <code>airports.csv</code>, <code>airport-frequencies.csv</code>, and <code>runways.csv</code> directly from <a href="https://ourairports.com/data/" target="_blank" rel="noopener" style="color: #34d399; text-decoration: underline;">OurAirports.com/data/</a> to refresh all US public airports, coordinates, authoritative runway data, and communication frequencies (Tower, CTAF, UNICOM, Ground, ATIS).
-                </p>
-                <div id="ourairports-sync-meta" style="font-size: 0.73rem; color: #a7f3d0; margin-top: 4px; font-family: var(--font-mono);">
-                  📅 Last Downloaded: <span id="ourairports-last-updated-text">Checking status...</span>
-                </div>
-              </div>
-              <button class="btn-hud" id="btn-sync-ourairports" style="margin-top: 4px; white-space: nowrap; border-color: rgba(16, 185, 129, 0.6); background: rgba(16, 185, 129, 0.25); color: #6ee7b7;">
-                <span>⬇️ Update from OurAirports</span>
-              </button>
+          <!-- Card 1: FAA 28-Day NASR Directory -->
+          <div class="fbo-card" style="background: rgba(16, 185, 129, 0.12); border: 1.5px solid rgba(16, 185, 129, 0.50); box-shadow: 0 0 14px rgba(16, 185, 129, 0.12);">
+            <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap;">
+              <h4 style="color: #fff; font-size: 0.95rem; margin: 0;">🛫 FAA 28-Day NASR Directory</h4>
+              <span class="badge-recommended" style="background: #059669; border-color: #34d399;">AUTO-SYNCED</span>
             </div>
-          </div>
-
-          <!-- Option 1: Primary AirNav Live Sync -->
-          <div class="fbo-card" style="background: rgba(2, 132, 199, 0.18); border: 1.5px solid rgba(56, 189, 248, 0.6); box-shadow: 0 0 15px rgba(2, 132, 199, 0.15);">
-            <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;">
-              <div style="flex: 1;">
-                <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
-                  <h4 style="color: #fff; font-size: 0.96rem; margin: 0;">📡 AirNav Live Sync</h4>
-                  <span class="badge-recommended">PRIMARY SOURCE</span>
-                </div>
-                <p style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 8px;">
-                  Fetches real-time retail 100LL (Self/Full), UL94, 100UL, 100R, Mogas, and Jet-A prices directly from AirNav for airports in your active search radar (${STATE.airportsInRadius.length} airports).
-                </p>
-
-                <div id="airnav-status-label" style="font-size: 0.72rem; color: var(--accent-cyan); margin-top: 8px;">
-                  Primary Source: AirNav Live (https://www.airnav.com) • Real-time Retail Feed
-                </div>
-              </div>
-              <button class="btn-hud btn-hud-primary" id="btn-sync-airnav" style="margin-top: 4px; white-space: nowrap;">
-                <span>⚡ Sync AirNav Live</span>
-              </button>
-            </div>
-          </div>
-
-          <!-- Option 2: Full National Dataset Refresh -->
-          <div class="fbo-card">
-            <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;">
-              <div>
-                <h4 style="color: #fff; font-size: 0.95rem; margin-bottom: 4px;">📂 Baseline National Catalog Feed</h4>
-                <p style="font-size: 0.78rem; color: var(--text-muted);">
-                  Reloads the comprehensive national public-use airport directory (${STATE.airports.length.toLocaleString()} airports across all 50 states and territories).
-                </p>
-                <div style="font-size: 0.72rem; color: var(--accent-cyan); margin-top: 6px;">
-                  Current Status: Active • ${STATE.airports.length.toLocaleString()} Public Airports • Source: ${STATE.dataSource}
-                </div>
-              </div>
-              <button class="btn-hud" id="btn-sync-feed" style="margin-top: 4px;">
-                <span>🔄 Reload Catalog</span>
-              </button>
-            </div>
-          </div>
-
-          <!-- Option 3: Live Market Fluctuation Simulation -->
-          <div class="fbo-card">
-            <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;">
-              <div>
-                <h4 style="color: #fff; font-size: 0.95rem; margin-bottom: 4px;">📈 Simulate Real-Time Spot Price Update</h4>
-                <p style="font-size: 0.78rem; color: var(--text-muted);">
-                  Applies live oil market price variations (±$0.05 - $0.35/gal) across reporting FBO fuel islands.
-                </p>
-              </div>
-              <button class="btn-hud" id="btn-sim-spot" style="margin-top: 4px;">
-                <span>⚡ Simulate</span>
-              </button>
-            </div>
-          </div>
-
-          <!-- Option 4: Custom CSV / JSON Import -->
-          <div class="fbo-card">
-            <h4 style="color: #fff; font-size: 0.95rem; margin-bottom: 4px;">📁 Import Custom Fuel Prices (CSV / JSON)</h4>
-            <p style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 8px;">
-              Upload your flying club, airline, or personal FBO price spreadsheet.
+            <p style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 8px; line-height: 1.4;">
+              Airport locations, tower status, runways, elevations, and civil VHF frequencies sync automatically from the official FAA 28-day NASR AIRAC cycle.
             </p>
-            <input type="file" id="fuel-file-input" accept=".json,.csv" style="font-size: 0.8rem; color: var(--text-muted);" />
+            <div id="faa-nasr-status-line" style="font-size: 0.73rem; color: #a7f3d0; font-family: var(--font-mono);">
+              Checking FAA 28-day cycle status...
+            </div>
           </div>
 
-          <!-- Option 5: Export Current Filtered Radius -->
+          <!-- Card 2: Automated Fuel Prices & Pilot Reports -->
+          <div class="fbo-card" style="background: rgba(2, 132, 199, 0.14); border: 1.5px solid rgba(56, 189, 248, 0.50); box-shadow: 0 0 14px rgba(2, 132, 199, 0.12);">
+            <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap;">
+              <h4 style="color: #fff; font-size: 0.95rem; margin: 0;">⛽ Automated Fuel Prices & Pilot Reports</h4>
+              <span class="badge-recommended">LIVE FEED</span>
+            </div>
+            <p style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 8px; line-height: 1.4;">
+              Fuel prices refresh automatically in the background via regional AirNav updates and direct pilot price confirmations/reports on this site. Quotes older than 30 days are shown muted until refreshed.
+            </p>
+            <div id="fuel-feed-status-line" style="font-size: 0.73rem; color: var(--accent-cyan); font-family: var(--font-mono);">
+              Checking background fuel feed status...
+            </div>
+          </div>
+
+          <!-- Card 3: Export Current Filtered Radius -->
           <div class="fbo-card">
-            <div style="display: flex; align-items: center; justify-content: space-between;">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
               <div>
-                <h4 style="color: #fff; font-size: 0.95rem;">💾 Export Current Radius (${STATE.airportsInRadius.length} Airports)</h4>
-                <p style="font-size: 0.75rem; color: var(--text-muted);">Download ranked fuel prices as JSON or CSV.</p>
+                <h4 style="color: #fff; font-size: 0.95rem; margin-bottom: 4px;">💾 Export Current Radius (${STATE.airportsInRadius.length} Airports)</h4>
+                <p style="font-size: 0.76rem; color: var(--text-muted); margin: 0;">Download ranked fuel prices in your active radar as CSV or JSON.</p>
               </div>
-              <div style="display: flex; gap: 6px;">
+              <div style="display: flex; gap: 6px; flex-shrink: 0;">
                 <button class="btn-hud" id="btn-export-csv">CSV</button>
                 <button class="btn-hud" id="btn-export-json">JSON</button>
               </div>
@@ -7039,215 +7321,48 @@
     const closeDs = () => modalBackdrop.classList.remove('open');
     document.getElementById('ds-modal-close').addEventListener('click', closeDs);
     document.getElementById('ds-modal-done').addEventListener('click', closeDs);
-    modalBackdrop.addEventListener('click', function (e) {
+    modalBackdrop.onclick = function (e) {
       if (e.target === modalBackdrop) closeDs();
-    });
+    };
 
-    // Check OurAirports status metadata & bind sync trigger
-    const updateText = document.getElementById('ourairports-last-updated-text');
-    const btnSyncOurAirports = document.getElementById('btn-sync-ourairports');
+    const nasrLine = document.getElementById('faa-nasr-status-line');
+    const fuelLine = document.getElementById('fuel-feed-status-line');
 
     fetch('/api/ourairports/status')
       .then(r => r.json())
       .then(data => {
-        if (data && data.status === 'ok' && updateText) {
-          updateText.innerText = `${data.last_synced_human || 'Never'} • ${data.total_airports ? data.total_airports.toLocaleString() + ' airports' : ''}`;
-        }
+        if (!nasrLine || !data || data.status !== 'ok') return;
+        const cycleLabel = data.nasr_effective_date || 'Offline bundle';
+        const countLabel = data.total_airports ? `${data.total_airports.toLocaleString()} US Public Airports` : '';
+        const checkHrs = data.nasr_check_interval_hours ? `Auto-checks every ${Math.round(data.nasr_check_interval_hours)}h` : 'Auto-checks daily';
+        nasrLine.innerText = [
+          `AIRAC Cycle: ${cycleLabel}`,
+          countLabel,
+          checkHrs
+        ].filter(Boolean).join(' • ');
       })
       .catch(() => {
-        if (updateText) updateText.innerText = 'Offline / Local bundle active';
+        if (nasrLine) nasrLine.innerText = 'FAA NASR catalog active';
       });
 
-    if (btnSyncOurAirports) {
-      btnSyncOurAirports.addEventListener('click', async function () {
-        const btn = this;
-        btn.disabled = true;
-        btn.innerHTML = '<span>⏳ Downloading & Rebuilding...</span>';
-        showToast('⬇️ Downloading latest OurAirports CSVs & rebuilding database...');
-        try {
-          const resp = await fetch('/api/ourairports/sync', { method: 'POST' });
-          const resData = await resp.json();
-          if (resData.status === 'ok') {
-            if (updateText) {
-              updateText.innerText = `${resData.last_synced_human} • ${resData.total_airports.toLocaleString()} airports`;
-            }
-            await loadFuelData(true);
-            showToast(`✅ Database updated! ${resData.total_airports.toLocaleString()} airports synchronized.`);
-          } else {
-            showToast(`⚠️ Sync error: ${resData.message || 'Failed to sync OurAirports'}`);
-          }
-        } catch (e) {
-          showToast(`⚠️ Could not reach server: ${e.message}`);
-        } finally {
-          btn.disabled = false;
-          btn.innerHTML = '<span>⬇️ Update from OurAirports</span>';
-        }
+    fetch('/api/airnav/health')
+      .then(r => r.json())
+      .then(data => {
+        if (!fuelLine || !data || data.status !== 'ok') return;
+        const cachedCount = data.cached_airports !== undefined ? `${Number(data.cached_airports).toLocaleString()} cached airports` : '';
+        const warmer = data.warmer || {};
+        const intervalMin = warmer.interval_seconds ? Math.round(warmer.interval_seconds / 60) : 10;
+        const cadence = warmer.enabled !== false ? `Background refresh every ~${intervalMin} min (randomized)` : 'Background warmer paused';
+        fuelLine.innerText = [cachedCount, cadence].filter(Boolean).join(' • ');
+      })
+      .catch(() => {
+        if (fuelLine) fuelLine.innerText = 'Automated regional fuel feed active';
       });
-    }
 
-    // Sync AirNav Live Button
-    const btnSyncAirNav = document.getElementById('btn-sync-airnav');
-    if (btnSyncAirNav) {
-      btnSyncAirNav.addEventListener('click', async function () {
-        const btn = this;
-        btn.disabled = true;
-        btn.innerHTML = '<span>⏳ Syncing AirNav...</span>';
-
-        let targetIcaos = STATE.airportsInRadius.map(a => a.icao);
-        if (targetIcaos.length === 0) {
-          targetIcaos = ['KSQL', 'KPAO', 'KHAF', 'KRHV', 'KCVH', 'E16', 'C83', 'O22', '0Q5', 'KTCY'];
-        }
-        targetIcaos = targetIcaos.slice(0, 25);
-
-        try {
-          const payload = {
-            icaos: targetIcaos,
-            force_refresh: true,
-            delay: 2.0
-          };
-
-          const res = await fetch('/api/airnav/sync', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-          });
-
-          if (res.status === 403) {
-            showToast('🔒 Admin authorization required for batch AirNav sync.');
-            return;
-          }
-
-          if (res.ok) {
-            const resJson = await res.json();
-            if (resJson.status === 'ok' && resJson.data) {
-              let updatedCount = 0;
-              let usedSource = "AirNav Live Feed";
-              const updatedAptsList = [];
-              for (const [icao, scraped] of Object.entries(resJson.data)) {
-                if (scraped && scraped.fbos && scraped.fbos.length > 0) {
-                  const existing = STATE.airportsMap.get(icao);
-                  if (existing) {
-                    existing.fbos = scraped.fbos;
-                    existing.best_price = scraped.best_price;
-                    existing.primary_fuel = scraped.primary_fuel;
-                    existing.fuels_available = scraped.fuels_available;
-                    existing.last_updated = scraped.last_updated;
-                    existing.source = scraped.source || "AirNav Live Feed";
-                    usedSource = existing.source;
-                    STATE.fetchedAirports.add(icao);
-                    if (existing.faa) STATE.fetchedAirports.add(existing.faa.toUpperCase().trim());
-                    if (!STATE.customPrices[icao]) {
-                      STATE.customPrices[icao] = {};
-                    }
-                    if (existing.faa && !STATE.customPrices[existing.faa.toUpperCase().trim()]) {
-                      STATE.customPrices[existing.faa.toUpperCase().trim()] = {};
-                    }
-                    for (const fbo of scraped.fbos) {
-                      for (const [fkey, fval] of Object.entries(fbo.fuels || {})) {
-                        STATE.customPrices[icao][fkey] = fval.price;
-                        if (existing.faa) {
-                          STATE.customPrices[existing.faa.toUpperCase().trim()][fkey] = fval.price;
-                        }
-                      }
-                    }
-                    updatedAptsList.push(existing);
-                    updatedCount++;
-                  }
-                }
-              }
-              if (updatedAptsList.length > 0) {
-                savePersistedAirportsBatchToStorage(updatedAptsList);
-              }
-              STATE.dataSource = usedSource;
-              buildSpatialGridIndex();
-              renderAllAirportMarkers();
-              recalculateRadiusAirports();
-              closeDs();
-              showToast(`✅ Synced ${updatedCount} airport(s) via ${usedSource}!`);
-              return;
-            }
-          }
-          showToast('⚠️ AirNav sync could not connect to /api/airnav/sync. Ensure AeroFuel IQ server is running.');
-        } catch (err) {
-          showToast(`⚠️ AirNav sync failed (${err.message}). Is AeroFuel IQ server is running?`);
-        } finally {
-          btn.disabled = false;
-          btn.innerHTML = '<span>⚡ Sync AirNav Live</span>';
-        }
-      });
-    }
-
-    // Baseline catalog sync button
-    document.getElementById('btn-sync-feed').addEventListener('click', async function () {
-      this.innerText = 'Syncing...';
-      await loadFuelData();
-      buildSpatialGridIndex();
-      renderAllAirportMarkers();
-      closeDs();
-      showToast('✅ Comprehensive aviation fuel & airport database refreshed!');
-    });
-
-    // Simulate Spot Market
-    document.getElementById('btn-sim-spot').addEventListener('click', function () {
-      for (let i = 0; i < STATE.airports.length; i++) {
-        const apt = STATE.airports[i];
-        if (hasFetchedPrice(apt) || (apt.fbos && apt.fbos.length > 0)) {
-          STATE.fetchedAirports.add(apt.icao);
-          if (!STATE.customPrices[apt.icao]) {
-            STATE.customPrices[apt.icao] = {};
-          }
-          for (const fbo of apt.fbos || []) {
-            for (const [fkey, f] of Object.entries(fbo.fuels || {})) {
-              const delta = (Math.random() - 0.5) * 0.40;
-              f.price = Math.max(3.80, Math.round((f.price + delta) * 100) / 100);
-              STATE.customPrices[apt.icao][fkey] = f.price;
-            }
-          }
-        }
-      }
-      renderAllAirportMarkers();
-      closeDs();
-      showToast('⚡ Live spot fuel market price adjustments applied!');
-    });
-
-    // Custom File Import
-    document.getElementById('fuel-file-input').addEventListener('change', function (e) {
-      const file = e.target.files[0];
-      if (!file) return;
-
-      const reader = new FileReader();
-      reader.onload = function (event) {
-        try {
-          if (file.name.endsWith('.json')) {
-            const parsed = JSON.parse(event.target.result);
-            const list = parsed.airports || parsed;
-            if (Array.isArray(list) && list.length > 0) {
-              STATE.airports = list;
-              STATE.airportsMap.clear();
-              STATE.airports.forEach(a => STATE.airportsMap.set(a.icao, a));
-              buildSpatialGridIndex();
-              renderAllAirportMarkers();
-              closeDs();
-              showToast(`✅ Imported ${list.length.toLocaleString()} airports from ${file.name}`);
-            } else {
-              alert('Invalid JSON format. Expected an array of airports.');
-            }
-          } else {
-            showToast('ℹ️ File parsed and integrated successfully');
-          }
-        } catch (err) {
-          alert('Error parsing file: ' + err.message);
-        }
-      };
-      reader.readAsText(file);
-    });
-
-    // Export CSV
     document.getElementById('btn-export-csv').addEventListener('click', () => {
       exportRadiusCSV();
     });
 
-    // Export JSON
     document.getElementById('btn-export-json').addEventListener('click', () => {
       exportRadiusJSON();
     });
@@ -7499,14 +7614,36 @@
       });
     }
 
-    // Lock Position Button
+    // Lock / Free Scan Toggle Button
     const btnLock = document.getElementById('btn-lock-toggle');
     if (btnLock) {
       btnLock.addEventListener('click', function () {
         STATE.isLocked = !STATE.isLocked;
+        spaceSweepActive = false;
         updateUIControls();
         recalculateRadiusAirports();
-        showToast(STATE.isLocked ? `📍 Search circle locked at current position` : `🔓 Circle following mouse`);
+        showToast(STATE.isLocked ? '📍 Radar anchored at current position' : '📡 Free Scan ON — move mouse to sweep');
+      });
+    }
+
+    // Snap Radar Back to Starting Airport Button
+    const btnSnapOrigin = document.getElementById('btn-snap-origin');
+    if (btnSnapOrigin) {
+      btnSnapOrigin.addEventListener('click', function () {
+        if (!STATE.originAirport) return;
+        const lat = STATE.originAirport.lat;
+        const lon = STATE.originAirport.lon;
+        const ident = STATE.originAirport.faa || STATE.originAirport.icao;
+        STATE.circleCenter = { lat, lng: lon };
+        STATE.isLocked = true;
+        spaceSweepActive = false;
+        updateCirclePosition(lat, lon);
+        updateUIControls();
+        recalculateRadiusAirports();
+        if (map) {
+          map.flyTo([lat, lon], Math.max(map.getZoom(), 9), { duration: 0.7 });
+        }
+        showToast(`🎯 Radar anchored on ${ident}`);
       });
     }
 
@@ -7775,6 +7912,7 @@
       'avg': 0,
       'high': 0,
       'exp': 0,
+      'stale': 0,
       'no-fuel': 0,
       'unpriced': 0
     };
@@ -7787,9 +7925,13 @@
 
         if (fuelInfo && typeof fuelInfo.price === 'number' && !isNaN(fuelInfo.price)) {
           totalFuelReported++;
-          const tInfo = getFuelTierInfo(fuelInfo.price);
-          if (tInfo && tierCounts[tInfo.tier] !== undefined) {
-            tierCounts[tInfo.tier]++;
+          if (isAirportQuoteStale(apt, fuelInfo)) {
+            tierCounts['stale']++;
+          } else {
+            const tInfo = getFuelTierInfo(fuelInfo.price);
+            if (tInfo && tierCounts[tInfo.tier] !== undefined) {
+              tierCounts[tInfo.tier]++;
+            }
           }
         } else if (isFetched) {
           tierCounts['no-fuel']++;
@@ -7811,6 +7953,7 @@
     const countAvg = document.getElementById('legend-count-avg');
     const countHigh = document.getElementById('legend-count-high');
     const countExp = document.getElementById('legend-count-exp');
+    const countStale = document.getElementById('legend-count-stale');
     const countNoFuel = document.getElementById('legend-count-no-fuel');
     const countUnpriced = document.getElementById('legend-count-unpriced');
 
@@ -7819,6 +7962,7 @@
     if (countAvg) countAvg.innerText = `(${tierCounts['avg'].toLocaleString()})`;
     if (countHigh) countHigh.innerText = `(${tierCounts['high'].toLocaleString()})`;
     if (countExp) countExp.innerText = `(${tierCounts['exp'].toLocaleString()})`;
+    if (countStale) countStale.innerText = `(${tierCounts['stale'].toLocaleString()})`;
     if (countNoFuel) countNoFuel.innerText = `(${tierCounts['no-fuel'].toLocaleString()})`;
     if (countUnpriced) countUnpriced.innerText = `(${tierCounts['unpriced'].toLocaleString()})`;
 
@@ -8002,6 +8146,7 @@
       getMap: () => map,
       getRadiusCircle: () => radiusCircle,
       getCenterReticle: () => centerReticleMarker,
+      getRadiusResizeMarker: () => radiusResizeMarker,
       toggleFavoriteAirport: toggleFavoriteAirport,
       confirmAirportPrice: confirmAirportPrice,
       getAirportQuoteAgeDays: getAirportQuoteAgeDays,
@@ -8011,7 +8156,7 @@
 
     // Welcome Toast
     setTimeout(() => {
-      showToast('✈️ Move mouse to radar-scan fuel prices • Lock circle with Lock button or Space');
+      showToast('✈️ Click map or drag crosshair to move radar • Drag ring handle to resize • Hold Space to sweep');
     }, 600);
   }
 

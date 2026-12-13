@@ -51,6 +51,11 @@ rsync -avz --delete \
   "${PROJECT_DIR}/deploy" \
   "${HOST}:${REMOTE_DIR}/"
 
+if [ -d "${PROJECT_DIR}/data/faa_nasr" ]; then
+  echo "🛫 Syncing FAA 28-Day NASR CSVs..."
+  rsync -avz "${PROJECT_DIR}/data/faa_nasr/" "${HOST}:${REMOTE_DIR}/data/faa_nasr/"
+fi
+
 if [ -d "${PROJECT_DIR}/data" ]; then
   echo "🗂️  Seeding missing airport data & unified DB (preserving existing Pi database)..."
   rsync -avz --ignore-existing \

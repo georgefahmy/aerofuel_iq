@@ -150,6 +150,17 @@ def init_cache_tables(db_path: str) -> None:
                 "CREATE INDEX IF NOT EXISTS idx_price_confirmations_ip "
                 "ON price_confirmations(confirmer_ip_hash, icao, confirmed_at)"
             )
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS warmer_no_fuel_flags ("
+                "icao TEXT PRIMARY KEY, "
+                "flagged_at REAL NOT NULL, "
+                "reason TEXT NOT NULL DEFAULT 'no_fuel_reported')"
+            )
+            conn.execute(
+                "INSERT OR IGNORE INTO warmer_no_fuel_flags (icao, flagged_at, reason) "
+                "SELECT icao, cached_at, 'no_fuel_reported' "
+                "FROM airnav_cache WHERE is_negative = 1"
+            )
         finally:
             conn.close()
 
@@ -349,4 +360,90 @@ def migrate_legacy_files_to_db(
         "airports_migrated": airports_migrated,
         "routes_migrated": routes_migrated,
         "pilot_reports_migrated": pilot_reports_migrated,
+    }
+
+
+def sanitize_cached_fuel_data(db_path: str, force: bool = False) -> Dict[str, Any]:
+    """
+    Idempotent SQLite data scrubber:
+    - Removes corrupt fuel prices (< $2.25 or > $22.00) from airnav_cache & price_history
+    - Removes empty FBO cards and section-heading FBO names
+    - Clears invalid quote_date strings (e.g. '18/36')
+    - Deletes cache rows that only existed due to bogus scraped prices so they re-fetch cleanly
+    """
+    if not os.path.isfile(db_path):
+        return {"skipped": True, "rows_updated": 0, "rows_deleted": 0, "history_deleted": 0}
+
+    init_cache_tables(db_path)
+
+    conn_check = connect_db(db_path)
+    try:
+        flag_row = conn_check.execute(
+            "SELECT value FROM kv_state WHERE key = 'data_sanitizer_version'"
+        ).fetchone()
+    finally:
+        conn_check.close()
+
+    if flag_row and flag_row[0] == "v1" and not force:
+        return {"skipped": True, "rows_updated": 0, "rows_deleted": 0, "history_deleted": 0}
+
+    try:
+        from .airnav_client import AirNavClient
+    except ImportError:
+        from airnav_client import AirNavClient
+
+    rows_updated = 0
+    rows_deleted = 0
+    history_deleted = 0
+
+    with write_tx(db_path) as conn:
+        rows = conn.execute(
+            "SELECT icao, data_json, is_negative FROM airnav_cache"
+        ).fetchall()
+
+        for icao, raw_json, is_neg in rows:
+            try:
+                data = json.loads(raw_json)
+            except Exception:
+                continue
+            if not isinstance(data, dict):
+                continue
+
+            cleaned, was_modified, had_bogus_only = AirNavClient.sanitize_airport_record(data)
+            if not was_modified:
+                continue
+
+            if had_bogus_only:
+                conn.execute("DELETE FROM airnav_cache WHERE icao = ?", (icao,))
+                rows_deleted += 1
+            else:
+                has_fuels = bool(cleaned.get("fbos")) or (cleaned.get("best_price") is not None)
+                new_neg = 1 if (not has_fuels and (bool(is_neg) or bool(cleaned.get("no_fuel_reported")))) else 0
+                conn.execute(
+                    "UPDATE airnav_cache SET "
+                    "is_negative = ?, best_price = ?, primary_fuel = ?, data_json = ? "
+                    "WHERE icao = ?",
+                    (
+                        new_neg,
+                        cleaned.get("best_price"),
+                        cleaned.get("primary_fuel"),
+                        json.dumps(cleaned, separators=(",", ":")),
+                        icao,
+                    ),
+                )
+                rows_updated += 1
+
+        cur = conn.execute("DELETE FROM price_history WHERE price < 2.25 OR price > 22.0")
+        history_deleted = cur.rowcount if cur.rowcount is not None and cur.rowcount >= 0 else 0
+
+        conn.execute(
+            "INSERT INTO kv_state(key, value) VALUES ('data_sanitizer_version', 'v1') "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+        )
+
+    return {
+        "skipped": False,
+        "rows_updated": rows_updated,
+        "rows_deleted": rows_deleted,
+        "history_deleted": history_deleted,
     }

@@ -61,6 +61,27 @@ NON_FBO_SLUGS = {
     'notams', 'contacts', 'links', 'feed'
 }
 
+MIN_VALID_FUEL_PRICE = 2.25
+MAX_VALID_FUEL_PRICE = 22.0
+
+BOGUS_FBO_NAME_SUBSTRINGS = (
+    "fbo, fuel providers",
+    "aircraft ground support",
+    "fuel providers",
+    "aviation fuel",
+    "fuel prices",
+)
+BOGUS_FBO_EXACT_NAMES = {"fbo", "fuel", "airport fuel facility"}
+
+
+def _is_bogus_fbo_name(name: str) -> bool:
+    clean = (name or "").strip().lower()
+    if not clean:
+        return True
+    if clean in BOGUS_FBO_EXACT_NAMES:
+        return True
+    return any(sub in clean for sub in BOGUS_FBO_NAME_SUBSTRINGS)
+
 
 def _read_http_text(response) -> str:
     """Read HTTP response bytes, decompressing gzip if needed, and decode as UTF-8."""
@@ -337,11 +358,11 @@ def normalize_service_type(raw_service, default="Self-Serve"):
 
 
 def parse_price_val(raw_price):
-    """Extract float fuel price from strings like '$6.15', '6.15/gal', '$5.999', '$6.5', '$6'."""
+    """Extract float fuel price from strings like '$6.15', '6.15/gal', '$5.999', '$6.5'."""
     if raw_price is None:
         return None
     if isinstance(raw_price, (int, float)):
-        if 1.0 <= raw_price <= 35.0:
+        if MIN_VALID_FUEL_PRICE <= raw_price <= MAX_VALID_FUEL_PRICE:
             return round(float(raw_price), 2)
         return None
 
@@ -354,7 +375,7 @@ def parse_price_val(raw_price):
     if match:
         try:
             val = float(match.group(1))
-            if 1.0 <= val <= 35.0:  # Sensible physical bounds for aviation fuel
+            if MIN_VALID_FUEL_PRICE <= val <= MAX_VALID_FUEL_PRICE:
                 return round(val, 2)
         except ValueError:
             pass
@@ -458,6 +479,101 @@ class AirNavClient:
         if other_prices:
             return round(min(other_prices), 2)
         return fallback
+
+    @classmethod
+    def sanitize_airport_record(cls, data):
+        """
+        Clean a cached AirNav airport dict in place:
+        - Drops implausible fuel prices (< $2.25 or > $22.00)
+        - Clears invalid quote_date strings (e.g. '18/36')
+        - Drops empty FBO cards and section-heading FBO names without fuels
+        - Recomputes best_price, primary_fuel, and fuels_available
+        Returns (cleaned_dict, was_modified, had_bogus_fuels_only).
+        """
+        if not isinstance(data, dict):
+            return data, False, False
+
+        orig_fbos = data.get("fbos") or []
+        had_orig_fuels = any(
+            isinstance(fbo, dict) and bool(fbo.get("fuels"))
+            for fbo in orig_fbos
+        )
+        modified = False
+        cleaned_fbos = []
+        fuels_available_set = set()
+
+        for fbo in orig_fbos:
+            if not isinstance(fbo, dict):
+                modified = True
+                continue
+            fbo_copy = dict(fbo)
+            raw_name = str(fbo_copy.get("name") or "").strip()
+            raw_fuels = fbo_copy.get("fuels") or {}
+            clean_fuels = {}
+
+            if isinstance(raw_fuels, dict):
+                for fkey, fobj in raw_fuels.items():
+                    if not isinstance(fobj, dict):
+                        modified = True
+                        continue
+                    pval = fobj.get("price")
+                    try:
+                        pnum = float(pval)
+                    except (TypeError, ValueError):
+                        modified = True
+                        continue
+                    if not (MIN_VALID_FUEL_PRICE <= pnum <= MAX_VALID_FUEL_PRICE):
+                        modified = True
+                        continue
+                    f_copy = dict(fobj)
+                    f_copy["price"] = round(pnum, 2)
+                    clean_fuels[fkey] = f_copy
+                    if f_copy.get("type"):
+                        fuels_available_set.add(f_copy["type"])
+
+            # Drop empty FBO cards (non-fuel flight schools, headings, blank placeholders)
+            if not clean_fuels:
+                modified = True
+                continue
+
+            if _is_bogus_fbo_name(raw_name):
+                if any(sub in raw_name.lower() for sub in BOGUS_FBO_NAME_SUBSTRINGS) or raw_name.lower() in {"fbo", "fuel"}:
+                    fbo_copy["name"] = "Airport Fuel Island"
+                    modified = True
+
+            # Validate quote_date
+            qdate = fbo_copy.get("quote_date")
+            if qdate and not cls._is_valid_date_str(str(qdate)):
+                fbo_copy["quote_date"] = None
+                notes_val = str(fbo_copy.get("notes") or "")
+                if notes_val:
+                    parts = [p.strip() for p in notes_val.split("•") if p.strip() and not p.strip().lower().startswith("quote:")]
+                    fbo_copy["notes"] = " • ".join(parts) if parts else "Retail FBO Fuel & Line Services"
+                modified = True
+
+            fbo_copy["fuels"] = clean_fuels
+            cleaned_fbos.append(fbo_copy)
+
+        if len(cleaned_fbos) != len(orig_fbos):
+            modified = True
+
+        had_bogus_fuels_only = bool(had_orig_fuels and not cleaned_fbos)
+
+        if modified:
+            cleaned = dict(data)
+            cleaned["fbos"] = cleaned_fbos
+            cleaned["fuels_available"] = sorted(list(fuels_available_set))
+            cleaned["best_price"] = cls._prioritized_best_price(cleaned_fbos, None)
+            if "100LL" in fuels_available_set:
+                cleaned["primary_fuel"] = "100LL"
+            elif cleaned["best_price"] is not None:
+                piston_only = [f for f in cleaned["fuels_available"] if f not in ("Jet-A", "SAF")]
+                cleaned["primary_fuel"] = piston_only[0] if piston_only else "None"
+            else:
+                cleaned["primary_fuel"] = "None"
+            return cleaned, True, had_bogus_fuels_only
+
+        return data, False, False
 
     def get_cache_entry(self, icao):
         """Retrieve cache metadata and data for an airport directly from SQLite."""
@@ -586,7 +702,21 @@ class AirNavClient:
                     data_json,
                 ),
             )
-            if not is_negative and (to_store.get("fbos") or best_price is not None):
+            if is_negative:
+                conn.execute(
+                    "INSERT INTO warmer_no_fuel_flags (icao, flagged_at, reason) "
+                    "VALUES (?, ?, 'no_fuel_reported') "
+                    "ON CONFLICT(icao) DO UPDATE SET "
+                    "flagged_at = excluded.flagged_at, reason = excluded.reason",
+                    (clean_icao, now),
+                )
+            elif to_store.get("fbos") or best_price is not None:
+                clear_keys = list({k for k in (clean_icao, faa, clean_icao[1:] if clean_icao.startswith("K") and len(clean_icao) == 4 else f"K{clean_icao}" if len(clean_icao) == 3 else "") if k})
+                placeholders = ",".join("?" for _ in clear_keys)
+                conn.execute(
+                    f"DELETE FROM warmer_no_fuel_flags WHERE icao IN ({placeholders})",
+                    tuple(clear_keys),
+                )
                 record_snapshot_in_tx(
                     conn=conn,
                     icao=clean_icao,
@@ -772,7 +902,11 @@ class AirNavClient:
 
         for block in fbo_blocks:
             fbo_obj = self._parse_single_fbo_block(block, found_icao)
-            if fbo_obj and (fbo_obj["fuels"] or (fbo_obj["name"] and fbo_obj["name"] != "Airport Fuel Facility")):
+            if fbo_obj and fbo_obj.get("fuels"):
+                if _is_bogus_fbo_name(fbo_obj.get("name", "")) and any(
+                    sub in fbo_obj["name"].lower() for sub in BOGUS_FBO_NAME_SUBSTRINGS
+                ):
+                    fbo_obj["name"] = "Airport Fuel Island"
                 fbos.append(fbo_obj)
                 for f_key, f_data in fbo_obj["fuels"].items():
                     if f_data.get("price"):
@@ -944,12 +1078,14 @@ class AirNavClient:
         if fbo_name == "Airport Fuel Facility":
             m_header = re.search(r'<h[234][^>]*>([^<]+)</h[234]>', block_html, re.IGNORECASE)
             if m_header:
-                fbo_name = clean_text(m_header.group(1))
-            else:
+                cand_hdr = clean_text(m_header.group(1))
+                if not _is_bogus_fbo_name(cand_hdr):
+                    fbo_name = cand_hdr
+            if fbo_name == "Airport Fuel Facility":
                 m_bold = re.search(r'<b>([^<]+)</b>', block_html, re.IGNORECASE)
                 if m_bold:
                     cand = clean_text(m_bold.group(1))
-                    if len(cand) > 3 and not any(k in cand.lower() for k in ('fuel', 'price', 'phone', 'unicom', 'guaranteed')):
+                    if len(cand) > 3 and not _is_bogus_fbo_name(cand) and not any(k in cand.lower() for k in ('fuel', 'price', 'phone', 'unicom', 'guaranteed')):
                         fbo_name = cand
 
         # 2. Phone Number
@@ -1030,14 +1166,15 @@ class AirNavClient:
                     if any(cells):
                         self._parse_row_into_fuels(cells, fuels)
 
-        # 2. Also use robust regex search for standalone lines / text blocks
+        # 2. Text fallback only on stripped plain text and requiring explicit $ + decimal price
+        plain_text = clean_text(html_snippet)
         fuel_patterns = [
-            r'(?:^|[^\w])(100LL|94UL|UL94|100UL|G100UL|100R|MOGAS|SAF|JET[\s\-]?A)\s*(?:\(([^)]+)\)|([A-Za-z\s]+))?[:\s]+\$?\s*([0-9]+(?:\.[0-9]{1,3})?)',
-            r'\$?\s*([0-9]+(?:\.[0-9]{1,3})?)\s+(?:for\s+)?(100LL|94UL|UL94|100UL|G100UL|100R|MOGAS|SAF|JET[\s\-]?A)\s*(?:\(([^)]+)\)|([A-Za-z\s]+))?'
+            r'(?:^|[^\w])(100LL|94UL|UL94|100UL|G100UL|100R|MOGAS|SAF|JET[\s\-]?A)\s*(?:\(([^)]+)\)|([A-Za-z\s]{1,24}))?[:\s]+\$\s*([0-9]+\.[0-9]{1,3})',
+            r'\$\s*([0-9]+\.[0-9]{1,3})\s+(?:for\s+)?(100LL|94UL|UL94|100UL|G100UL|100R|MOGAS|SAF|JET[\s\-]?A)\s*(?:\(([^)]+)\)|([A-Za-z\s]{1,24}))?'
         ]
 
         for pat in fuel_patterns:
-            for m in re.finditer(pat, html_snippet, re.IGNORECASE):
+            for m in re.finditer(pat, plain_text, re.IGNORECASE):
                 groups = m.groups()
                 if '(100LL' in pat:
                     raw_type, s1, s2, raw_price = groups[0], groups[1], groups[2], groups[3]

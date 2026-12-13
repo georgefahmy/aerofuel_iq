@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
 
   <!-- Application CSS -->
-  <link rel="stylesheet" href="/static/css/style.css?v=3.0.2">
+  <link rel="stylesheet" href="/static/css/style.css?v=3.3.1">
 
   <!-- Favicon -->
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>✈️</text></svg>">
@@ -78,6 +78,7 @@
               <option value="avg" class="tier-opt-avg">🔷 40%–60% (Moderate)</option>
               <option value="high" class="tier-opt-high">🟠 60%–80% (High)</option>
               <option value="exp" class="tier-opt-exp">🔴 Top 20% (Expensive)</option>
+              <option value="stale">🕒 Outdated (&gt;30d)</option>
               <option value="priced-only">⛽ All Priced Only</option>
               <option value="unpriced">⚪ Unsearched / No Price</option>
             </select>
@@ -108,8 +109,8 @@
           </div>
         </div>
 
-        <!-- Load / Refresh Fuel Prices Button -->
-        <button id="btn-load-prices" class="btn-hud" title="Sync Airports, Frequencies & Fuel Data">
+        <!-- Settings & Data Status Button -->
+        <button id="btn-load-prices" class="btn-hud" title="Settings & Data Status">
           <span>⛭</span>
         </button>
       </div>
@@ -255,8 +256,8 @@
               <span id="radius-display-num" class="radius-num">50</span>
               <span id="radius-display-unit" class="radius-unit-label">mi</span>
             </div>
-            <div id="lock-status-badge" class="lock-status-badge following">
-              <span>📡 Following Mouse</span>
+            <div id="lock-status-badge" class="lock-status-badge locked">
+              <span>📍 Anchored</span>
             </div>
           </div>
 
@@ -274,10 +275,13 @@
             <button class="chip-btn" data-val="500">500</button>
           </div>
 
-          <!-- Lock/Unlock Toggle Row -->
+          <!-- Lock/Unlock & Snap-to-Origin Row -->
           <div class="lock-toggle-row">
-            <button id="btn-lock-toggle" class="btn-hud btn-lock" title="Lock circle in place (Shortcut: Space)">
-              <span>📍 Lock Position</span>
+            <button id="btn-lock-toggle" class="btn-hud btn-lock active" title="Toggle Free Scan (Follow Mouse) — or hold Space to sweep">
+              <span>📡 Free Scan</span>
+            </button>
+            <button id="btn-snap-origin" class="btn-hud btn-snap-origin" title="Snap radar center back to Starting Airport" style="display: none;">
+              <span>🎯 Origin</span>
             </button>
           </div>
         </div>
@@ -372,6 +376,13 @@
               <span class="legend-tier-val" id="legend-range-exp">> $7.00</span>
             </div>
           </div>
+          <div class="legend-tier-row tier-stale" data-tier="stale" title="Fuel prices older than 30 days — click airport to refresh">
+            <div class="legend-color-dot legend-dot-stale"></div>
+            <div class="legend-tier-info">
+              <span class="legend-tier-name">Outdated (&gt;30d) <span class="legend-tier-count" id="legend-count-stale">(--)</span></span>
+              <span class="legend-tier-val" style="color: #94a3b8; font-size: 0.62rem;">Click to refresh</span>
+            </div>
+          </div>
           <div class="legend-tier-row tier-no-fuel" data-tier="no-fuel" title="Airports checked on AirNav with no commercial fuel reported">
             <div class="legend-color-dot" style="background: #475569; border-color: #f43f5e; box-shadow: 0 0 6px rgba(244, 63, 94, 0.6);"></div>
             <div class="legend-tier-info">
@@ -447,8 +458,8 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 
   <!-- Application JS -->
-  <script src="/static/js/app.js?v=3.0.2"></script>
-  <script src="/static/js/duo_layout.js?v=3.0.2"></script>
+  <script src="/static/js/app.js?v=3.3.1"></script>
+  <script src="/static/js/duo_layout.js?v=3.3.1"></script>
 
 </body>
 </html>

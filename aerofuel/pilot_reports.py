@@ -246,6 +246,16 @@ class PilotReportStore:
                 (clean_icao, clean_fbo, norm_fuel, norm_service, price_val, clean_notes, ip_hash, now, reported_iso),
             )
             new_id = cur.lastrowid
+            # A human pilot reporting live fuel clears any automated no-fuel flag
+            clear_keys = list({k for k in (clean_icao, clean_icao[1:] if clean_icao.startswith("K") and len(clean_icao) == 4 else f"K{clean_icao}" if len(clean_icao) == 3 else "") if k})
+            try:
+                placeholders = ",".join("?" for _ in clear_keys)
+                conn.execute(
+                    f"DELETE FROM warmer_no_fuel_flags WHERE icao IN ({placeholders})",
+                    tuple(clear_keys),
+                )
+            except Exception:
+                pass
 
         return {
             "id": int(new_id),

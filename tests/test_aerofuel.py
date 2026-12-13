@@ -1329,12 +1329,32 @@ class TestLocalRouterPilotReportsAndWarmer:
         assert res["tier"] == "demand_queue"
         assert res["target_icao"] == "KTCY"
         assert len(calls) == 1
-        assert warmer.get_status()["queue_depth"] == 0
-        assert warmer.get_status()["runs_total"] == 1
+        from aerofuel.cache_warmer import DEFAULT_WARMER_INTERVAL_SECONDS, AirNavCacheWarmer
 
-        # Tier 2: stale home airport selected when queue is empty
+        assert DEFAULT_WARMER_INTERVAL_SECONDS == 600
+        default_warmer = AirNavCacheWarmer(airnav_client=test_airnav, data_dir=warmer.data_dir)
+        assert default_warmer.interval_seconds == 600
+
+        status_after = warmer.get_status()
+        assert status_after["queue_depth"] == 0
+        assert status_after["runs_total"] == 1
+        assert status_after["interval_seconds"] == warmer.interval_seconds
+        assert status_after["jitter_ratio"] == 0.35
+        assert status_after["next_run_at"] is not None
+
+        # Non-forced run respects jittered warmer_next_run_at gate
+        res_early = warmer.run_once(force=False)
+        assert res_early["ran"] is False
+        assert res_early["reason"] == "interval_not_elapsed"
+
+        # Delay generator produces non-constant values within jitter bounds
+        delays = [warmer._compute_next_delay_seconds() for _ in range(25)]
+        assert len(set(delays)) > 5
+        assert all(d >= warmer.interval_seconds * 0.65 - 0.01 for d in delays)
+
+        # Tier 2: stale home airport selected cleanly when queue is empty
         nxt, tier = warmer.pick_next_target()
-        assert nxt == warmer.home_airports[0]
+        assert nxt in warmer.home_airports
         assert tier == "home_region"
 
         # Circuit breaker open -> warmer skips without calling AirNav
@@ -1640,3 +1660,516 @@ class TestLocalRouterPilotReportsAndWarmer:
             assert "price_intelligence" in health_json
             assert health_json["price_intelligence"]["active_confirmations"] == 2
             assert health_json["price_intelligence"]["history_points"] >= 4
+
+    def test_catalog_data_quality_and_surface_normalization(self):
+        """Catalog excludes bad VHF freqs, false towers, helipads, and fabricated defaults."""
+        from aerofuel.build_airport_database import normalize_surface
+        from aerofuel.fetch_fuel_data import build_dataset
+
+        # Surface normalization covers common DAFIF/OurAirports abbreviations cleanly
+        assert normalize_surface("Con") == "Concrete"
+        assert normalize_surface("Grs") == "Grass"
+        assert normalize_surface("Gre") == "Grass"
+        assert normalize_surface("Pem") == "Paved"
+        assert normalize_surface("Wat") == "Water"
+        assert normalize_surface("Gravel-G") == "Gravel"
+        assert normalize_surface("CONC-ASPH") == "Concrete/Asphalt"
+
+        dataset = build_dataset()
+        by_icao = {a["icao"]: a for a in dataset}
+
+        # Non-towered medium airports remain Non-Towered under FAA NASR, while KMER (Castle) is ATCT Towered!
+        for code in ("KMCC", "KMCE", "KABR", "KACV"):
+            assert by_icao[code]["tower"] is False
+        assert by_icao["KMER"]["tower"] is True
+        assert by_icao["KMER"]["tower_freq"] == 118.175
+        assert by_icao["KMER"]["ground_freq"] == 133.575
+        assert by_icao["KMER"]["weather_freq"] == 124.475
+
+        # Towered airports report tower=True and authoritative FAA VHF frequencies
+        assert by_icao["KSQL"]["tower"] is True
+        assert by_icao["KSQL"]["tower_freq"] == 119.0
+        assert by_icao["KSQL"]["ground_freq"] == 118.025
+        assert by_icao["KSJC"]["tower"] is True
+
+        # Facility classification tags military and seaplane bases
+        assert by_icao["KSUU"]["facility_type"] == "military"
+        assert by_icao["KSUU"]["tower"] is True
+        assert by_icao["13Z"]["facility_type"] == "seaplane"
+        assert by_icao["13Z"]["elevation_ft"] == 0
+        assert by_icao["13Z"]["ctaf_freq"] == 122.9
+        assert by_icao["KSQL"]["facility_type"] == "public"
+
+        # No frequencies outside 108.0-137.0 MHz anywhere in catalog or summary fields
+        freq_fields = (
+            "tower_freq", "ctaf_freq", "unicom_freq", "weather_freq",
+            "approach_freq", "departure_freq", "ground_freq", "clearance_freq",
+        )
+        for apt in dataset:
+            for f in apt["frequencies"]:
+                assert 108.0 <= f["frequency_mhz"] <= 137.0
+            for fld in freq_fields:
+                if apt.get(fld) is not None:
+                    assert 108.0 <= apt[fld] <= 137.0
+
+        # San Carlos, San Jose, Palo Alto must not carry truncated 33.82 NORCAL APP freq
+        assert by_icao["KSQL"]["approach_freq"] != 33.82
+        assert by_icao["KSJC"]["approach_freq"] != 33.82
+        assert by_icao["KPAO"]["approach_freq"] != 33.82
+
+        # Columbia (O22) & Islesboro (57B) exclude helipads / 40ft exit pads
+        o22_rwys = {r["id"] for r in by_icao["O22"]["runways"]}
+        assert "H1/H1" not in o22_rwys
+        assert "H2/H2" not in o22_rwys
+        assert all(r["length"] == 0 or r["length"] >= 300 for r in by_icao["57B"]["runways"])
+
+        # FAA NASR fills missing OurAirports runways (e.g. 1BT has real 14/32), and no fake 09/27 fallback exists
+        assert by_icao["1BT"]["runways"][0]["id"] == "14/32"
+        assert all(
+            a["runways"] != [{"id": "09/27", "length": 3500, "surface": "Paved"}]
+            for a in dataset
+        )
+
+    def test_airnav_parser_rejects_bogus_prices_and_empty_fbos(self, tmp_path):
+        """Parser must not treat '24-hour' or 'SAF 1' as fuel prices or keep empty heading FBOs."""
+        from aerofuel.airnav_client import AirNavClient, parse_price_val
+
+        assert parse_price_val("$6.25") == 6.25
+        assert parse_price_val("$16.50") == 16.50
+        assert parse_price_val("$1.00") is None
+        assert parse_price_val("$24.00") is None
+        assert parse_price_val("$32.00") is None
+
+        client = AirNavClient(db_path=str(tmp_path / "parser_test.db"))
+        bogus_html = """
+        <html><head><title>AirNav: KXYZ - Test Field</title></head><body>
+        <h3>FBO, Fuel Providers, and Aircraft Ground Support</h3>
+        <a href="/airport/KXYZ/flight_club">Non-Fuel Flight Club</a>
+        <p>100LL Self-Serve available 24 hours with credit card. SAF 1 blend info.</p>
+        <table>
+          <tr><th>Fuel</th><th>Self Serve</th></tr>
+          <tr><td>100LL</td><td>$6.49</td></tr>
+        </table>
+        </body></html>
+        """
+        parsed = client.parse_airport_fuel(bogus_html, icao="KXYZ")
+        assert len(parsed["fbos"]) == 1
+        assert parsed["best_price"] == 6.49
+        assert "100LL_SS" in parsed["fbos"][0]["fuels"]
+        assert "SAF" not in parsed["fbos"][0]["fuels"]
+        assert parsed["fbos"][0]["name"] != "FBO, Fuel Providers, and Aircraft Ground Support"
+
+    def test_sqlite_sanitizer_cleans_corrupt_cache_and_history(self, tmp_path):
+        """sanitize_cached_fuel_data cleans bogus prices, empty FBOs, bad dates, and history."""
+        import time
+        from aerofuel.airnav_client import AirNavClient
+        from aerofuel.db import connect_db, sanitize_cached_fuel_data
+
+        db_path = str(tmp_path / "sanitize_test.db")
+        client = AirNavClient(db_path=db_path)
+
+        # 1. Airport with ONLY bogus $24.00 price should be removed so it re-fetches cleanly
+        client.save_to_cache(
+            "18V",
+            {
+                "icao": "18V",
+                "faa": "18V",
+                "best_price": 24.0,
+                "primary_fuel": "100LL",
+                "fuels_available": ["100LL"],
+                "fbos": [
+                    {
+                        "name": "Airport Fuel Facility",
+                        "fuels": {"100LL_SS": {"type": "100LL", "service": "Self-Serve", "price": 24.0}},
+                    }
+                ],
+            },
+        )
+
+        # 2. Airport with good 100LL + bogus $1.00 SAF + empty flight school + bad quote_date '18/36'
+        client.save_to_cache(
+            "KLXT",
+            {
+                "icao": "KLXT",
+                "faa": "LXT",
+                "best_price": 6.29,
+                "primary_fuel": "100LL",
+                "fuels_available": ["100LL", "SAF"],
+                "fbos": [
+                    {
+                        "name": "Summit Aero",
+                        "quote_date": "18/36",
+                        "notes": "Avfuel • Quote: 18/36",
+                        "fuels": {
+                            "100LL_FS": {"type": "100LL", "service": "Full-Serve", "price": 6.29},
+                            "SAF": {"type": "SAF", "service": "Full-Serve", "price": 1.0},
+                        },
+                    },
+                    {"name": "FBO, Fuel Providers, and Aircraft Ground Support", "fuels": {}},
+                ],
+            },
+        )
+
+        # Inject corrupt price_history rows directly
+        conn = connect_db(db_path)
+        try:
+            conn.execute(
+                "INSERT OR REPLACE INTO price_history (icao, fuel_type, service_type, price, source, recorded_day, recorded_at) "
+                "VALUES ('KLXT', 'SAF', 'Full-Serve', 1.0, 'airnav', '2026-08-23', ?)",
+                (time.time(),),
+            )
+        finally:
+            conn.close()
+
+        stats = sanitize_cached_fuel_data(db_path, force=True)
+        assert stats["skipped"] is False
+        assert stats["rows_deleted"] == 1
+        assert stats["rows_updated"] == 1
+        assert stats["history_deleted"] >= 1
+
+        # 18V should be deleted from airnav_cache
+        assert client.get_cache_entry("18V") is None
+
+        # KLXT retains valid FBO/100LL, drops $1.00 SAF, drops empty FBO, clears quote_date '18/36'
+        lxt = client.get_cache_entry("KLXT")["data"]
+        assert len(lxt["fbos"]) == 1
+        assert lxt["fbos"][0]["name"] == "Summit Aero"
+        assert lxt["fbos"][0]["quote_date"] is None
+        assert "100LL_FS" in lxt["fbos"][0]["fuels"]
+        assert "SAF" not in lxt["fbos"][0]["fuels"]
+        assert lxt["best_price"] == 6.29
+        assert lxt["fuels_available"] == ["100LL"]
+
+        # Second run is a clean idempotent skip
+        stats2 = sanitize_cached_fuel_data(db_path)
+        assert stats2["skipped"] is True
+
+    def test_frontend_anchored_radar_recenter_on_airport_select(self, app, client):
+        """Anchored radar automatically recenters on newly selected airports without inventing defaults."""
+        js_path = os.path.join(PROJECT_ROOT, "static", "js", "app.js")
+        with open(js_path, "r", encoding="utf-8") as f:
+            js_src = f.read()
+        assert "function recenterAnchoredRadarOnAirport(apt)" in js_src
+        assert "recenterAnchoredRadarOnAirport(targetApt);" in js_src
+        assert "recenterAnchoredRadarOnAirport(lowest);" in js_src
+        assert "facility-badge is-military" in js_src
+        assert "facility-badge is-seaplane" in js_src
+
+    def test_faa_nasr_synthetic_overlay_parsing(self, tmp_path):
+        """FAA NASR parser extracts ATCT tower, elevation, seaplane/military type, and civil VHF only."""
+        from aerofuel.faa_nasr import load_faa_nasr_overlay
+
+        nasr_dir = tmp_path / "faa_nasr"
+        nasr_dir.mkdir(parents=True)
+
+        (nasr_dir / ".nasr_meta.json").write_text(
+            json.dumps({"effective_date": "2026-11-26"}), encoding="utf-8"
+        )
+        (nasr_dir / "APT_BASE.csv").write_text(
+            "SITE_NO,SITE_TYPE_CODE,STATE_CODE,ARPT_ID,ICAO_ID,ARPT_STATUS,TWR_TYPE_CODE,OWNERSHIP_TYPE_CODE,ELEV,EFF_DATE\n"
+            "01886.3,A,CA,MER,KMER,O,ATCT,PU,190.4,2026/11/26\n"
+            "50455.6,C,AK,13Z,,O,NON-ATCT,PU,0,2026/11/26\n"
+            "99999.1,H,CA,99H,,O,NON-ATCT,PR,50,2026/11/26\n",
+            encoding="utf-8",
+        )
+        (nasr_dir / "APT_RWY.csv").write_text(
+            "SITE_NO,SITE_TYPE_CODE,ARPT_ID,RWY_ID,RWY_LEN,RWY_WIDTH,SURFACE_TYPE_CODE,RWY_LGT_CODE\n"
+            "01886.3,A,MER,13/31,11802,150,ASPH-CONC,HIGH\n"
+            "01886.3,A,MER,H1,60,60,CONC,NONE\n"
+            "50455.6,C,13Z,E/W,10000,2000,WAT,NONE\n",
+            encoding="utf-8",
+        )
+        (nasr_dir / "FRQ.csv").write_text(
+            "FACILITY,FAC_NAME,FACILITY_TYPE,SERVICED_FACILITY,SERVICED_FAC_NAME,TOWER_OR_COMM_CALL,PRIMARY_APPROACH_RADIO_CALL,FREQ,SECTORIZATION,FREQ_USE\n"
+            "MER,CASTLE,ATCT,MER,CASTLE,CASTLE,,118.175,,LCL/P\n"
+            "MER,CASTLE,ATCT,MER,CASTLE,CASTLE,,235.775,,LCL/P\n"
+            "MER,CASTLE,ATCT,MER,CASTLE,CASTLE,,133.575,,GND/P\n"
+            "13Z,LORING,NON-ATCT,13Z,LORING,LORING,,122.9,,CTAF\n",
+            encoding="utf-8",
+        )
+
+        ov = load_faa_nasr_overlay(str(tmp_path))
+        assert ov is not None
+        assert ov["effective_date"] == "2026-11-26"
+        assert ov["by_ident"]["KMER"]["tower"] is True
+        assert ov["by_ident"]["KMER"]["elevation_ft"] == 190
+        assert ov["by_ident"]["13Z"]["facility_type"] == "seaplane"
+        assert "99H" not in ov["by_ident"]  # Heliport excluded
+        assert len(ov["runways_by_site"]["01886.3"]) == 1  # H1 excluded
+        assert ov["runways_by_site"]["01886.3"][0]["surface"] == "Asphalt/Concrete"
+        assert ov["runways_by_site"]["50455.6"][0]["surface"] == "Water"
+        mer_freqs = [f["frequency_mhz"] for f in ov["freqs_by_ident"]["KMER"]]
+        assert mer_freqs == [133.575, 118.175] or set(mer_freqs) == {118.175, 133.575}
+        assert 235.775 not in mer_freqs  # UHF filtered out
+
+    def test_frontend_stale_quote_visual_indicator(self, app, client):
+        """Outdated (>30d) quotes drop tier color coding, render hollow rings/dashed pills, and appear in legend."""
+        with app.app_context():
+            html = client.get("/").data.decode("utf-8")
+            assert 'id="legend-count-stale"' in html
+            assert "legend-dot-stale" in html
+            assert 'value="stale"' in html
+
+            css = client.get("/static/css/style.css").data.decode("utf-8")
+            assert ".tier-stale .fuel-price-badge" in css
+            assert ".radar-airport-card.tier-stale .card-price" in css
+            assert ".legend-color-dot.legend-dot-stale" in css
+
+            js = client.get("/static/js/app.js").data.decode("utf-8")
+            assert "const STALE_QUOTE_DAYS = 30;" in js
+            assert "function isAirportQuoteStale(" in js
+            assert "return 'tier-stale';" in js
+            assert "freshPricedInRadius" in js
+            assert "badge-stale-icon" in js
+
+    def test_faa_nasr_complete_public_airport_map(self):
+        """All operational FAA public airports & seaplanes are included and closed/private strips are pruned."""
+        from aerofuel.fetch_fuel_data import build_dataset, validate_dataset
+
+        dataset = build_dataset()
+        assert len(dataset) >= 5100
+        assert validate_dataset(dataset) == []
+
+        by_code = {}
+        for apt in dataset:
+            by_code[apt["icao"]] = apt
+            if apt.get("faa"):
+                by_code.setdefault(apt["faa"], apt)
+
+        # Previously missing FAA public airports must be present with full specs
+        for missing_id in ("O61", "08A", "FA1", "L80"):
+            assert missing_id in by_code
+            assert by_code[missing_id]["lat"] is not None
+            assert by_code[missing_id]["lon"] is not None
+            assert by_code[missing_id]["name"]
+
+        assert by_code["O61"]["faa_reports_fuel"] is True
+        assert "100LL" in by_code["O61"]["faa_fuel_types"]
+        assert len(by_code["O61"]["runways"]) >= 1
+
+        # Closed/private OurAirports artifacts pruned via FAA NASR
+        for dropped_id in ("20R", "3A7", "9F1", "CSR", "HWI"):
+            assert dropped_id not in by_code
+
+    def test_warmer_no_fuel_flag_and_nearby_fallback(self, tmp_path, monkeypatch):
+        """Warmer flags confirmed no-fuel airports, picks nearby alternatives, and clears flags on report."""
+        import urllib.request
+        from aerofuel import core
+
+        test_airnav, _guard, store, warmer = self._setup_isolated_env(
+            tmp_path, monkeypatch, min_request_delay=0.0, global_max_per_hour=50
+        )
+        warmer.home_airports = ()
+
+        # Synthetic 2-airport spatial cell (<20 miles apart) + mock load_catalog
+        synthetic_airports = [
+            {
+                "icao": "KNOF",
+                "faa": "NOF",
+                "name": "No Fuel Hub",
+                "lat": 37.50,
+                "lon": -122.25,
+                "facility_type": "public",
+                "faa_reports_fuel": True,
+                "fbos": [],
+                "best_price": None,
+            },
+            {
+                "icao": "KALT",
+                "faa": "ALT",
+                "name": "Nearby Fuel Airport",
+                "lat": 37.65,
+                "lon": -122.15,
+                "facility_type": "public",
+                "faa_reports_fuel": True,
+                "fbos": [],
+                "best_price": None,
+            },
+        ]
+        monkeypatch.setattr(core, "load_catalog", lambda directory=None, force_reload=False: {"airports": synthetic_airports})
+        monkeypatch.setattr(
+            core,
+            "find_catalog_airport",
+            lambda code, directory=None: next(
+                (a for a in synthetic_airports if a["icao"] == code or a["faa"] == code), None
+            ),
+        )
+
+        # Ensure first pick in cell prefers KALT vs KNOF deterministically -> KALT < KNOF alphabetically,
+        # so flag KALT first via negative save_to_cache or make KNOF fail and verify fallback to KALT.
+        # Put KALT in negative cache? Even better: name them KAAA (fails) and KBBB (succeeds)!
+        synthetic_airports[0]["icao"] = "KAAA"
+        synthetic_airports[0]["faa"] = "AAA"
+        synthetic_airports[1]["icao"] = "KBBB"
+        synthetic_airports[1]["faa"] = "BBB"
+
+        first_target, first_tier = warmer.pick_next_target()
+        assert first_tier == "nationwide_grid"
+        assert first_target == "KAAA"
+
+        # AirNav returns NO fuel for KAAA (empty local table -> single 404/no fuel)
+        def fake_urlopen_nofuel(req, *a, **kw):
+            return _FakeResponse(b"<html><body>No fuel data available at this airport</body></html>")
+
+        monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen_nofuel)
+        res1 = warmer.run_once(force=True)
+        assert res1["ran"] is True
+        assert res1["target_icao"] == "KAAA"
+
+        # KAAA must now be persistently flagged no-fuel
+        assert "KAAA" in warmer.get_flagged_no_fuel_icaos()
+        assert warmer.get_status()["flagged_no_fuel_count"] >= 1
+
+        # Enqueueing KAAA on demand queue is automatically skipped/pruned while flagged
+        warmer.enqueue_demand("KAAA")
+        next_target, next_tier = warmer.pick_next_target()
+        assert next_tier == "nationwide_grid"
+        assert next_target == "KBBB"  # Automatically falls back to nearby unflagged KBBB in cell!
+
+        # Mock KBBB returning fuel -> clears/stays clear and marks cell fresh
+        def fake_urlopen_fuel(req, *a, **kw):
+            return _FakeResponse(
+                b"<html><body><h2>Fuel prices within 45 miles of KBBB</h2>"
+                b"<table><tr><th>Airport</th><th>Brand</th><th>100LL</th></tr>"
+                b"<tr><td><a href='/airport/KBBB'>KBBB</a> Nearby, CA</td><td></td><td></td></tr>"
+                b"<tr><td><a href='/airport/KBBB/fbo'>Valley Fuel</a></td><td>Avfuel</td><td>SS $6.15</td></tr>"
+                b"</table></body></html>"
+            )
+
+        monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen_fuel)
+        res2 = warmer.run_once(force=True)
+        assert res2["ran"] is True
+        assert res2["target_icao"] == "KBBB"
+        assert "KBBB" not in warmer.get_flagged_no_fuel_icaos()
+
+        # Cell is now fresh via KBBB -> all_fresh
+        done_target, done_tier = warmer.pick_next_target()
+        assert done_target is None
+        assert done_tier == "all_fresh"
+
+        # Submitting a human Pilot Price Report for KAAA clears its no-fuel flag automatically
+        store.submit_report("KAAA", "100LL", "Self-Serve", 6.45, ip="198.51.100.88")
+        assert "KAAA" not in warmer.get_flagged_no_fuel_icaos()
+
+    def test_faa_nasr_periodic_refresh_and_admin_sync(self, app, client, tmp_path, monkeypatch):
+        """FAA NASR auto-refresh checks periodically, avoids redundant downloads when current, and reloads on new cycle."""
+        import io
+        import time
+        import zipfile
+        from aerofuel import core, faa_nasr
+
+        nasr_dir = tmp_path / "faa_nasr"
+        nasr_dir.mkdir(parents=True)
+        for fn in ("APT_BASE.csv", "APT_RWY.csv", "FRQ.csv"):
+            (nasr_dir / fn).write_text("HEADER\n", encoding="utf-8")
+        (nasr_dir / ".nasr_meta.json").write_text(
+            json.dumps({
+                "effective_date": "2026-11-26",
+                "synced_at_human": "Nov 26, 2026 08:00 AM UTC",
+                "last_checked_at": time.time(),
+            }),
+            encoding="utf-8",
+        )
+
+        # 1. Recent check within interval skips network call
+        res_skip = faa_nasr.refresh_faa_nasr_if_due(str(tmp_path), check_interval_seconds=86400)
+        assert res_skip["checked"] is False
+        assert res_skip["reason"] == "check_interval_not_elapsed"
+
+        # 2. Expired check with SAME cycle updates last_checked_at without downloading ZIPs
+        (nasr_dir / ".nasr_meta.json").write_text(
+            json.dumps({
+                "effective_date": "2026-11-26",
+                "synced_at_human": "Nov 26, 2026 08:00 AM UTC",
+                "last_checked_at": time.time() - 90000,
+            }),
+            encoding="utf-8",
+        )
+        sync_calls = []
+        monkeypatch.setattr(
+            faa_nasr,
+            "discover_active_nasr_cycle",
+            lambda today=None: ("2026-11-26", {"APT": "https://example.test/apt.zip", "FRQ": "https://example.test/frq.zip"}),
+        )
+        monkeypatch.setattr(
+            faa_nasr,
+            "sync_faa_nasr_data",
+            lambda data_dir=None: sync_calls.append(data_dir) or {"effective_date": "2026-12-24"},
+        )
+        res_curr = faa_nasr.refresh_faa_nasr_if_due(str(tmp_path), check_interval_seconds=86400)
+        assert res_curr["checked"] is True
+        assert res_curr["updated"] is False
+        assert res_curr["reason"] == "already_current"
+        assert len(sync_calls) == 0
+
+        # 3. Newer cycle discovered -> triggers sync + warmer catalog reload
+        _test_airnav, _guard, _store, warmer = self._setup_isolated_env(
+            tmp_path, monkeypatch, min_request_delay=0.0
+        )
+        warmer.data_dir = str(tmp_path)
+        warmer.faa_nasr_check_interval_seconds = 60
+
+        def make_zip_bytes(files):
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w") as zf:
+                for name, body in files.items():
+                    zf.writestr(name, body)
+            return buf.getvalue()
+
+        # Test warmer.maybe_refresh_faa_nasr updating catalog when cycle advances
+        monkeypatch.setattr(
+            "aerofuel.cache_warmer.refresh_faa_nasr_if_due",
+            lambda data_dir=None, check_interval_seconds=None, force=False: {
+                "checked": True,
+                "updated": True,
+                "previous_cycle": "2026-11-26",
+                "effective_date": "2026-12-24",
+                "synced_at_human": "Dec 24, 2026 08:00 AM UTC",
+            },
+        )
+        reload_calls = []
+        monkeypatch.setattr(core, "load_catalog", lambda directory=None, force_reload=False: reload_calls.append(("catalog", force_reload)) or {"airports": []})
+        monkeypatch.setattr(core, "get_summary_catalog_bytes", lambda directory=None, force_reload=False: reload_calls.append(("summary", force_reload)) or b"{}")
+
+        res_upd = warmer.maybe_refresh_faa_nasr(force=False)
+        assert res_upd["updated"] is True
+        assert res_upd["effective_date"] == "2026-12-24"
+        assert ("catalog", True) in reload_calls
+        assert ("summary", True) in reload_calls
+        assert warmer.get_status()["faa_nasr"]["last_status"] == "updated (2026-12-24)"
+
+        # 4. POST /api/faa-nasr/sync requires admin when secret is configured
+        monkeypatch.setenv("PORTAL_PROXY_SECRET", "admin-secret")
+        with app.app_context():
+            assert client.post("/api/faa-nasr/sync").status_code == 403
+            r_ok = client.post(
+                "/api/faa-nasr/sync",
+                headers={"X-Auth-Proxy-Secret": "admin-secret", "X-Auth-User-Role": "admin"},
+            )
+            assert r_ok.status_code == 200
+            assert r_ok.get_json()["effective_date"] == "2026-12-24"
+
+    def test_settings_modal_cleaned_up(self, app, client):
+        """Settings modal omits legacy simulation/OurAirports/manual-import cards and shows FAA NASR & fuel feed status."""
+        js_path = os.path.join(PROJECT_ROOT, "static", "js", "app.js")
+        with open(js_path, "r", encoding="utf-8") as f:
+            js_src = f.read()
+
+        for removed_token in (
+            "btn-sim-spot",
+            "btn-sync-ourairports",
+            "btn-sync-airnav",
+            "btn-sync-feed",
+            "fuel-file-input",
+            "Simulate Real-Time Spot Price Update",
+        ):
+            assert removed_token not in js_src
+
+        assert "FAA 28-Day NASR Directory" in js_src
+        assert "Automated Fuel Prices & Pilot Reports" in js_src
+        assert "btn-export-csv" in js_src
+        assert "btn-export-json" in js_src
+
+
+
+

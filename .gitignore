@@ -4,6 +4,7 @@ __pycache__/
 .env
 .DS_Store
 data/*.csv
+data/faa_nasr/
 data/.airnav_cache/
 data/.airnav_guard.db*
 data/.airnav_route_cache/
