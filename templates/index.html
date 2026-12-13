@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
 
   <!-- Application CSS -->
-  <link rel="stylesheet" href="/static/css/style.css?v=2.7.0">
+  <link rel="stylesheet" href="/static/css/style.css?v=2.9.1">
 
   <!-- Favicon -->
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>✈️</text></svg>">
@@ -58,7 +58,7 @@
         <div class="filter-group">
           <div class="select-wrapper">
             <select id="fuel-type-select" class="hud-select" title="Filter Piston Fuel Type">
-              <option value="all">⛽ All Avgas (Best Price)</option>
+              <option value="all">⛽ All Avgas (100LL Priority)</option>
               <option value="100LL">100LL (Low Lead Avgas)</option>
               <option value="94UL">94UL / UL94 (Unleaded)</option>
               <option value="100UL">100UL (G100UL Unleaded)</option>
@@ -213,9 +213,19 @@
               <input type="number" id="route-range-input" class="hud-number-input" value="400" min="50" max="3000" step="25" title="Aircraft Fuel Range in Nautical Miles" />
               <span class="range-unit-tag">NM</span>
             </div>
-            <button id="btn-plan-route" class="btn-hud btn-hud-primary btn-plan-route" title="Calculate multi-stop fuel route using AirNav Fuel Plan">
+            <button id="btn-plan-route" class="btn-hud btn-hud-primary btn-plan-route" title="Calculate multi-stop fuel route using local engine (0 AirNav calls)">
               <span>✈️ Plan Route</span>
             </button>
+          </div>
+          <div class="route-options-row">
+            <label for="route-min-runway-select" class="route-range-label">Min Rwy:</label>
+            <select id="route-min-runway-select" class="hud-select route-min-runway-select" title="Minimum Runway Length for Fuel Stops">
+              <option value="0">Any Length</option>
+              <option value="2500">2,500+ ft</option>
+              <option value="3000">3,000+ ft</option>
+              <option value="4000">4,000+ ft</option>
+              <option value="5000">5,000+ ft</option>
+            </select>
           </div>
           <button id="btn-clear-route" class="btn-hud btn-clear-route" title="Clear Flight Route" style="display: none;">
             <span>✕ Clear Route</span>
@@ -421,8 +431,8 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 
   <!-- Application JS -->
-  <script src="/static/js/app.js?v=2.7.0"></script>
-  <script src="/static/js/duo_layout.js?v=2.7.0"></script>
+  <script src="/static/js/app.js?v=2.9.1"></script>
+  <script src="/static/js/duo_layout.js?v=2.9.1"></script>
 
 </body>
 </html>

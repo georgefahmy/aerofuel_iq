@@ -1,0 +1,317 @@
+#!/usr/bin/env python3
+"""
+db.py
+Unified SQLite storage layer, connection/lock coordinator, and one-time legacy
+JSON/DB migrator for AeroFuel IQ (single-file persistence in data/aerofuel.db).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import threading
+import time
+from contextlib import contextmanager
+from typing import Any, Dict, Optional
+
+_REGISTRY_LOCK = threading.Lock()
+_DB_LOCKS: Dict[str, threading.RLock] = {}
+
+
+def get_default_db_path(data_dir: Optional[str] = None) -> str:
+    """Return the unified SQLite database path (default: <DATA_DIR>/aerofuel.db)."""
+    env_db = os.environ.get("AEROFUEL_DB_PATH", "").strip()
+    if env_db:
+        return os.path.abspath(env_db)
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    resolved_data = data_dir or os.environ.get("AEROFUEL_DATA_DIR") or os.path.join(base_dir, "..", "data")
+    return os.path.abspath(os.path.join(resolved_data, "aerofuel.db"))
+
+
+def get_db_lock(db_path: str) -> threading.RLock:
+    """Return a shared re-entrant lock per normalized database file path."""
+    norm = os.path.abspath(db_path)
+    with _REGISTRY_LOCK:
+        lock = _DB_LOCKS.get(norm)
+        if lock is None:
+            lock = threading.RLock()
+            _DB_LOCKS[norm] = lock
+        return lock
+
+
+def connect_db(db_path: str) -> sqlite3.Connection:
+    """Open a WAL-mode SQLite connection with generous busy timeout."""
+    norm = os.path.abspath(db_path)
+    parent = os.path.dirname(norm)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    conn = sqlite3.connect(norm, timeout=15.0, isolation_level=None)
+    conn.execute("PRAGMA busy_timeout=10000")
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA synchronous=NORMAL")
+    return conn
+
+
+@contextmanager
+def write_tx(db_path: str):
+    """Serialize write transactions per DB path inside the process and across workers."""
+    lock = get_db_lock(db_path)
+    with lock:
+        conn = connect_db(db_path)
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            yield conn
+            conn.execute("COMMIT")
+        except Exception:
+            try:
+                conn.execute("ROLLBACK")
+            except Exception:
+                pass
+            raise
+        finally:
+            conn.close()
+
+
+def init_cache_tables(db_path: str) -> None:
+    """Create unified cache and state tables if they do not exist."""
+    with get_db_lock(db_path):
+        conn = connect_db(db_path)
+        try:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS airnav_cache ("
+                "icao TEXT PRIMARY KEY, "
+                "faa TEXT NOT NULL DEFAULT '', "
+                "iata TEXT NOT NULL DEFAULT '', "
+                "cached_at REAL NOT NULL, "
+                "is_negative INTEGER NOT NULL DEFAULT 0, "
+                "best_price REAL, "
+                "primary_fuel TEXT, "
+                "fetched_at TEXT, "
+                "last_updated TEXT, "
+                "data_json TEXT NOT NULL)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_airnav_cache_cached_at "
+                "ON airnav_cache(cached_at)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_airnav_cache_faa "
+                "ON airnav_cache(faa)"
+            )
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS route_cache ("
+                "cache_key TEXT PRIMARY KEY, "
+                "kind TEXT NOT NULL, "
+                "cached_at REAL NOT NULL, "
+                "data_json TEXT NOT NULL)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_route_cache_cached_at "
+                "ON route_cache(cached_at)"
+            )
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS kv_state ("
+                "key TEXT PRIMARY KEY, "
+                "value TEXT NOT NULL)"
+            )
+        finally:
+            conn.close()
+
+
+def migrate_legacy_files_to_db(
+    db_path: str,
+    data_dir: str,
+    force: bool = False,
+) -> Dict[str, Any]:
+    """
+    One-time migration of legacy .airnav_cache/*.json, .airnav_route_cache/*.json,
+    .pilot_reports.db, and .airnav_guard.db into the unified aerofuel.db SQLite file.
+    """
+    init_cache_tables(db_path)
+
+    legacy_cache_dir = os.path.join(data_dir, ".airnav_cache")
+    legacy_route_dir = os.path.join(data_dir, ".airnav_route_cache")
+    legacy_reports_db = os.path.join(data_dir, ".pilot_reports.db")
+    legacy_guard_db = os.path.join(data_dir, ".airnav_guard.db")
+
+    conn_check = connect_db(db_path)
+    try:
+        flag_row = conn_check.execute(
+            "SELECT value FROM kv_state WHERE key = 'migrated_legacy_files_v1'"
+        ).fetchone()
+        existing_airports = conn_check.execute("SELECT COUNT(*) FROM airnav_cache").fetchone()[0]
+    finally:
+        conn_check.close()
+
+    has_legacy_json = os.path.isdir(legacy_cache_dir) and any(
+        fn.endswith(".json") for fn in os.listdir(legacy_cache_dir)
+    )
+    if flag_row and not force and (existing_airports > 0 or not has_legacy_json):
+        return {
+            "skipped": True,
+            "airports_migrated": 0,
+            "routes_migrated": 0,
+            "pilot_reports_migrated": 0,
+        }
+
+    airports_migrated = 0
+    routes_migrated = 0
+    pilot_reports_migrated = 0
+
+    with write_tx(db_path) as conn:
+        # 1. Legacy .airnav_cache/*.json
+        if os.path.isdir(legacy_cache_dir):
+            for fname in os.listdir(legacy_cache_dir):
+                if not fname.endswith(".json"):
+                    continue
+                fpath = os.path.join(legacy_cache_dir, fname)
+                try:
+                    with open(fpath, "r", encoding="utf-8") as fh:
+                        obj = json.load(fh)
+                    data = obj.get("data") if isinstance(obj, dict) else None
+                    if not isinstance(data, dict):
+                        continue
+                    icao = str(obj.get("icao") or data.get("icao") or fname[:-5]).upper().strip()
+                    if not icao:
+                        continue
+                    cached_at = float(obj.get("_cached_at") or 0)
+                    if cached_at <= 0:
+                        cached_at = os.stat(fpath).st_mtime
+                    is_negative = 1 if (
+                        obj.get("_negative")
+                        or (not data.get("fbos") and data.get("best_price") is None and bool(data.get("no_fuel_reported")))
+                    ) else 0
+                    faa = str(data.get("faa") or "").upper().strip()
+                    iata = str(data.get("iata") or "").upper().strip()
+                    best_price = data.get("best_price")
+                    primary_fuel = data.get("primary_fuel")
+                    fetched_at = data.get("fetched_at")
+                    last_updated = data.get("last_updated")
+                    conn.execute(
+                        "INSERT INTO airnav_cache "
+                        "(icao, faa, iata, cached_at, is_negative, best_price, primary_fuel, fetched_at, last_updated, data_json) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                        "ON CONFLICT(icao) DO UPDATE SET "
+                        "faa = excluded.faa, "
+                        "iata = excluded.iata, "
+                        "cached_at = excluded.cached_at, "
+                        "is_negative = excluded.is_negative, "
+                        "best_price = excluded.best_price, "
+                        "primary_fuel = excluded.primary_fuel, "
+                        "fetched_at = excluded.fetched_at, "
+                        "last_updated = excluded.last_updated, "
+                        "data_json = excluded.data_json "
+                        "WHERE excluded.cached_at > airnav_cache.cached_at",
+                        (
+                            icao,
+                            faa,
+                            iata,
+                            cached_at,
+                            is_negative,
+                            best_price,
+                            primary_fuel,
+                            fetched_at,
+                            last_updated,
+                            json.dumps(data, separators=(",", ":")),
+                        ),
+                    )
+                    airports_migrated += 1
+                except Exception:
+                    continue
+
+        # 2. Legacy .airnav_route_cache/*.json
+        if os.path.isdir(legacy_route_dir):
+            for fname in os.listdir(legacy_route_dir):
+                if not fname.endswith(".json"):
+                    continue
+                fpath = os.path.join(legacy_route_dir, fname)
+                try:
+                    with open(fpath, "r", encoding="utf-8") as fh:
+                        obj = json.load(fh)
+                    data = obj.get("data") if isinstance(obj, dict) else None
+                    if data is None:
+                        continue
+                    cache_key = fname[:-5]
+                    kind = "plan" if cache_key.startswith("plan_") else "detail"
+                    cached_at = float(obj.get("_cached_at") or os.stat(fpath).st_mtime)
+                    conn.execute(
+                        "INSERT INTO route_cache(cache_key, kind, cached_at, data_json) "
+                        "VALUES (?, ?, ?, ?) "
+                        "ON CONFLICT(cache_key) DO UPDATE SET "
+                        "cached_at = excluded.cached_at, data_json = excluded.data_json "
+                        "WHERE excluded.cached_at > route_cache.cached_at",
+                        (cache_key, kind, cached_at, json.dumps(data, separators=(",", ":"))),
+                    )
+                    routes_migrated += 1
+                except Exception:
+                    continue
+
+        # 3. Legacy .pilot_reports.db
+        if os.path.isfile(legacy_reports_db):
+            try:
+                conn.execute(
+                    "CREATE TABLE IF NOT EXISTS pilot_reports ("
+                    "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                    "icao TEXT NOT NULL, "
+                    "fbo_name TEXT NOT NULL, "
+                    "fuel_type TEXT NOT NULL, "
+                    "service_type TEXT NOT NULL, "
+                    "price REAL NOT NULL, "
+                    "notes TEXT NOT NULL DEFAULT '', "
+                    "reporter_ip_hash TEXT NOT NULL, "
+                    "reported_at REAL NOT NULL, "
+                    "reported_iso TEXT NOT NULL, "
+                    "status TEXT NOT NULL DEFAULT 'active')"
+                )
+                existing_rep = conn.execute("SELECT COUNT(*) FROM pilot_reports").fetchone()[0]
+                if existing_rep == 0:
+                    src_conn = sqlite3.connect(legacy_reports_db, timeout=5.0)
+                    try:
+                        rows = src_conn.execute(
+                            "SELECT icao, fbo_name, fuel_type, service_type, price, notes, "
+                            "reporter_ip_hash, reported_at, reported_iso, status FROM pilot_reports"
+                        ).fetchall()
+                        for r in rows:
+                            conn.execute(
+                                "INSERT INTO pilot_reports "
+                                "(icao, fbo_name, fuel_type, service_type, price, notes, "
+                                "reporter_ip_hash, reported_at, reported_iso, status) "
+                                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                r,
+                            )
+                            pilot_reports_migrated += 1
+                    finally:
+                        src_conn.close()
+            except Exception:
+                pass
+
+        # 4. Legacy .airnav_guard.db kv_state (preserve warmer stats/timestamps)
+        if os.path.isfile(legacy_guard_db):
+            try:
+                src_guard = sqlite3.connect(legacy_guard_db, timeout=5.0)
+                try:
+                    kv_rows = src_guard.execute("SELECT key, value FROM kv_state").fetchall()
+                    for k, v in kv_rows:
+                        if k != "migrated_legacy_files_v1":
+                            conn.execute(
+                                "INSERT OR IGNORE INTO kv_state(key, value) VALUES (?, ?)",
+                                (k, v),
+                            )
+                finally:
+                    src_guard.close()
+            except Exception:
+                pass
+
+        conn.execute(
+            "INSERT INTO kv_state(key, value) VALUES ('migrated_legacy_files_v1', ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (str(int(time.time())),),
+        )
+
+    return {
+        "skipped": False,
+        "airports_migrated": airports_migrated,
+        "routes_migrated": routes_migrated,
+        "pilot_reports_migrated": pilot_reports_migrated,
+    }

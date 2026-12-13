@@ -17,6 +17,11 @@ import uuid
 from contextlib import contextmanager
 from typing import Optional
 
+try:
+    from .db import connect_db, get_db_lock
+except ImportError:
+    from db import connect_db, get_db_lock
+
 DEFAULT_CACHE_TTL = int(os.environ.get("AIRNAV_CACHE_TTL", "259200"))  # 72 hours
 DEFAULT_NEGATIVE_CACHE_TTL = int(os.environ.get("AIRNAV_NEGATIVE_CACHE_TTL", "604800"))  # 7 days
 DEFAULT_REFRESH_COOLDOWN = int(os.environ.get("AIRNAV_REFRESH_COOLDOWN", "21600"))  # 6 hours
@@ -128,20 +133,16 @@ class AirNavGuard:
             DEFAULT_IP_ROUTE_LIMIT if ip_route_limit is None else ip_route_limit
         )
         self.jitter_max = max(0.0, float(jitter_max))
-        self._thread_lock = threading.Lock()
+        self._thread_lock = get_db_lock(self.db_path)
         self._init_db()
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.db_path, timeout=15.0, isolation_level=None)
-        conn.execute("PRAGMA busy_timeout=10000")
-        return conn
+        return connect_db(self.db_path)
 
     def _init_db(self) -> None:
         with self._thread_lock:
             conn = self._connect()
             try:
-                conn.execute("PRAGMA journal_mode=WAL")
-                conn.execute("PRAGMA synchronous=NORMAL")
                 conn.execute(
                     "CREATE TABLE IF NOT EXISTS kv_state ("
                     "key TEXT PRIMARY KEY, "

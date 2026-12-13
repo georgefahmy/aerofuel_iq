@@ -416,6 +416,12 @@
     const destCode = STATE.destinationAirport.faa || STATE.destinationAirport.icao;
     const rangeInput = document.getElementById('route-range-input');
     const rangeVal = rangeInput ? (parseInt(rangeInput.value, 10) || 400) : 400;
+    const minRunwaySel = document.getElementById('route-min-runway-select');
+    const minRunwayVal = minRunwaySel ? (parseInt(minRunwaySel.value, 10) || 0) : 0;
+    const speedVal = Math.max(40, Number(STATE.flightSpeed) || 135);
+    const gphVal = Math.max(2, Number(STATE.flightGph) || 8.0);
+    const fuelTypeVal = STATE.selectedFuelType || 'all';
+    const serviceVal = STATE.selectedService || 'any';
 
     const btnPlan = document.getElementById('btn-plan-route');
     if (btnPlan) {
@@ -424,13 +430,13 @@
     }
 
     try {
-      const url = `/api/airnav/route?origin=${encodeURIComponent(originCode)}&destination=${encodeURIComponent(destCode)}&range=${rangeVal}&selected=${selectedRouteIdx}`;
+      const url = `/api/airnav/route?origin=${encodeURIComponent(originCode)}&destination=${encodeURIComponent(destCode)}&range=${rangeVal}&selected=${selectedRouteIdx}&speed=${encodeURIComponent(speedVal)}&gph=${encodeURIComponent(gphVal)}&fuel_type=${encodeURIComponent(fuelTypeVal)}&service=${encodeURIComponent(serviceVal)}&min_runway=${minRunwayVal}`;
       const res = await fetch(url);
       const data = await res.json();
 
       if (!res.ok || !data.success) {
         if (res.status === 429 || res.status === 503 || data.rate_limited) {
-          const waitHint = data.retry_after ? ` (try again in ${data.retry_after}s)` : '';
+          const waitHint = data.retry_after ? ` (try again in ${formatDurationHuman(data.retry_after)})` : '';
           showToast(`⏱️ ${data.message || data.error || 'Route planner temporarily rate-limited'}${waitHint}`);
         } else {
           showToast(`⚠️ ${data.message || data.error || 'Failed to compute fuel route'}`);
@@ -445,8 +451,8 @@
       const btnClear = document.getElementById('btn-clear-route');
       if (btnClear) btnClear.style.display = 'block';
 
-      const cacheSuffix = data.stale_fallback ? ' (cached)' : (data.from_cache ? ' (cached)' : '');
-      showToast(`✈️ Route computed${cacheSuffix}: ${data.route_string} (${data.total_distance || ''})`);
+      const sourceTag = data.engine === 'local' ? ' (local)' : ((data.stale_fallback || data.from_cache) ? ' (cached)' : '');
+      showToast(`✈️ Route computed${sourceTag}: ${data.route_string} (${data.total_distance || ''})`);
     } catch (err) {
       showToast(`⚠️ Fuel route calculation failed (${err.message}).`);
     } finally {
@@ -585,25 +591,47 @@
     const savingsHtml = routeData.savings && routeData.savings > 0
       ? `<div class="route-stat-pill route-stat-savings">Est. Savings: <span class="route-stat-val">$${routeData.savings.toFixed(2)}</span></div>`
       : '';
+    const estCostHtml = routeData.est_fuel_cost
+      ? `<div class="route-stat-pill">Est. Fuel: <span class="route-stat-val">$${Number(routeData.est_fuel_cost).toFixed(0)}</span></div>`
+      : '';
+    const engineBadge = routeData.engine === 'local'
+      ? `<span class="route-engine-badge" title="Computed locally from cached fuel data (0 AirNav calls)">⚡ Local${routeData.fuel_type && routeData.fuel_type !== 'all' ? ' • ' + routeData.fuel_type : ''}</span>`
+      : '';
+
+    const altRoutes = Array.isArray(routeData.routes) ? routeData.routes : [];
+    const activeRouteIdx = Number(routeData.selected_route_idx || 0);
+    const altChipsHtml = altRoutes.length > 1
+      ? `<div class="route-alt-chips">${altRoutes.map(r => `<button type="button" class="route-alt-chip ${r.idx === activeRouteIdx ? 'active' : ''}" data-route-idx="${r.idx}" title="${r.route} (${r.distance})">#${r.idx + 1} ${r.distance}${r.est_fuel_cost ? ' • $' + Number(r.est_fuel_cost).toFixed(0) : ''}</button>`).join('')}</div>`
+      : '';
 
     hud.innerHTML = `
       <div class="route-itinerary-header">
         <div class="route-itinerary-title">
           <span>✈️ Fuel Plan Itinerary</span>
+          ${engineBadge}
         </div>
         <span style="font-size: 0.7rem; color: var(--text-dim);">${stops.length} Stops</span>
       </div>
       <div class="route-itinerary-stats">
         <div class="route-stat-pill">Dist: <span class="route-stat-val">${routeData.total_distance || '--'}</span></div>
         <div class="route-stat-pill">Max Leg: <span class="route-stat-val">${routeData.longest_leg || '--'}</span></div>
+        ${estCostHtml}
         ${savingsHtml}
       </div>
+      ${altChipsHtml}
       <div class="route-stops-list">
         ${stopsHtml}
       </div>
     `;
 
     hud.style.display = 'block';
+
+    hud.querySelectorAll('.route-alt-chip').forEach(btn => {
+      btn.addEventListener('click', function () {
+        const idx = parseInt(this.getAttribute('data-route-idx'), 10) || 0;
+        planFuelRoute(idx);
+      });
+    });
 
     hud.querySelectorAll('.route-stop-item').forEach(item => {
       item.addEventListener('click', function () {
@@ -930,6 +958,26 @@
   }
 
   /**
+   * Formats a duration in seconds using adaptive units:
+   * seconds (<60s), minutes (<=60m), hours (>60m..24h), and days (>24h).
+   */
+  function formatDurationHuman(totalSeconds) {
+    const secs = Math.max(1, Math.round(Number(totalSeconds) || 0));
+    if (secs < 60) return `${secs}s`;
+    const mins = Math.ceil(secs / 60);
+    if (mins <= 60) return `${mins}m`;
+    if (mins <= 1440) {
+      const hrs = Math.floor(mins / 60);
+      const remMins = mins % 60;
+      return remMins > 0 ? `${hrs}h ${remMins}m` : `${hrs}h`;
+    }
+    const totalHours = Math.floor(mins / 60);
+    const days = Math.floor(totalHours / 24);
+    const remHrs = totalHours % 24;
+    return remHrs > 0 ? `${days}d ${remHrs}h` : `${days}d`;
+  }
+
+  /**
    * Validates if a string is a legitimate quote date rather than runway heading (e.g. 18/36, 11/29) or hours (24/7).
    */
   function isValidQuoteDate(str) {
@@ -1188,9 +1236,18 @@
       return null;
     }
 
-    // Sort to find lowest price for this airport
-    eligiblePrices.sort((a, b) => a.price - b.price);
-    return eligiblePrices[0];
+    // Prioritize 100LL over unleaded grades when viewing All Avgas, even if UL is cheaper
+    let pool = eligiblePrices;
+    if (STATE.selectedFuelType === 'all') {
+      const llPrices = eligiblePrices.filter(p => p.type === '100LL');
+      if (llPrices.length > 0) {
+        pool = llPrices;
+      }
+    }
+
+    // Sort to find lowest price in the prioritized pool for this airport
+    pool.sort((a, b) => a.price - b.price);
+    return pool[0];
   }
 
   /**
@@ -1508,7 +1565,10 @@
           cancelAnimationFrame(this._zoomAnimationId);
         }
         clearTimeout(this._timeoutId);
+        this._zoomAnimationId = null;
         this._isWheeling = false;
+        this._moved = false;
+        this._zooming = false;
       },
 
       _onWheelScroll: function (e) {
@@ -1573,6 +1633,10 @@
         clearTimeout(this._timeoutId);
         this._timeoutId = setTimeout(this._onWheelEnd.bind(this), 220);
 
+        if (!this._zoomAnimationId) {
+          this._zoomAnimationId = requestAnimationFrame(this._updateWheelZoom.bind(this));
+        }
+
         L.DomEvent.preventDefault(e);
         L.DomEvent.stopPropagation(e);
       },
@@ -1581,8 +1645,23 @@
         this._isWheeling = false;
       },
 
+      _computeCenterForZoom: function (zoom) {
+        const map = this._map;
+        if (map.options.smoothWheelZoom === 'center') {
+          return this._startLatLng || map.getCenter();
+        }
+        const delta = this._wheelMousePosition && this._centerPoint
+          ? this._wheelMousePosition.subtract(this._centerPoint)
+          : L.point(0, 0);
+        if (delta.x === 0 && delta.y === 0) {
+          return this._startLatLng || map.getCenter();
+        }
+        return map.unproject(map.project(this._wheelMouseLatLng, zoom).subtract(delta), zoom);
+      },
+
       _updateWheelZoom: function () {
         const map = this._map;
+        this._zoomAnimationId = null;
 
         if (!this._prevCenter) {
           this._prevCenter = map.getCenter();
@@ -1591,38 +1670,44 @@
 
         if (!map.getCenter().equals(this._prevCenter, 1e-5) || Math.abs(map.getZoom() - this._prevZoom) > 1e-4) {
           this._isWheeling = false;
+          this._zooming = false;
+          if (this._moved) {
+            this._moved = false;
+            map._moveEnd(true);
+          }
           return;
         }
 
         const currentZoom = map.getZoom();
         const diff = this._goalZoom - currentZoom;
 
-        if (!this._isWheeling && Math.abs(diff) < 0.002) {
+        if (!this._isWheeling && Math.abs(diff) < 0.005) {
           if (this._moved) {
-            map._move(this._center || map.getCenter(), this._goalZoom);
+            const finalCenter = this._computeCenterForZoom(this._goalZoom);
+            map._move(finalCenter, this._goalZoom);
             map._moveEnd(true);
             this._moved = false;
           }
+          this._zooming = false;
           return;
         }
 
-        this._zoom = currentZoom + diff * 0.22;
-        this._zoom = Math.round(this._zoom * 1000) / 1000;
+        let nextZoom = Math.abs(diff) < 0.005 ? this._goalZoom : (currentZoom + diff * 0.22);
+        nextZoom = Math.round(nextZoom * 1000) / 1000;
+        if (nextZoom === currentZoom && Math.abs(diff) >= 0.0005) {
+          nextZoom = this._goalZoom;
+        }
+        this._zoom = nextZoom;
 
-        const delta = this._wheelMousePosition.subtract(this._centerPoint);
-        if (delta.x !== 0 || delta.y !== 0) {
-          if (map.options.smoothWheelZoom === 'center') {
-            this._center = this._startLatLng;
-          } else {
-            this._center = map.unproject(map.project(this._wheelMouseLatLng, this._zoom).subtract(delta), this._zoom);
-          }
+        if (nextZoom !== currentZoom) {
+          this._center = this._computeCenterForZoom(nextZoom);
 
           if (!this._moved) {
             map._moveStart(true, false);
             this._moved = true;
           }
 
-          map._move(this._center, this._zoom);
+          map._move(this._center, nextZoom);
           this._prevCenter = map.getCenter();
           this._prevZoom = map.getZoom();
         }
@@ -1906,14 +1991,21 @@
     });
 
     map.on('moveend', () => {
-      if (radiusCircle && radiusCircle._renderer) {
+      syncVectorRendererIfZoomStale();
+      if (radiusCircle && radiusCircle._renderer && radiusCircle._renderer._zoom === map.getZoom()) {
         radiusCircle._renderer._update();
       }
       redrawAirportCanvas();
       recalculateRadiusAirports();
     });
     map.on('zoomend', () => {
-      if (radiusCircle && radiusCircle._renderer) {
+      if (radiusCircle && radiusCircle._renderer && !map._animatingZoom) {
+        if (typeof radiusCircle._renderer._reset === 'function') {
+          radiusCircle._renderer._reset();
+        } else if (typeof radiusCircle._renderer._update === 'function') {
+          radiusCircle._renderer._update();
+        }
+      } else if (radiusCircle && radiusCircle._renderer && typeof radiusCircle._renderer._update === 'function') {
         radiusCircle._renderer._update();
       }
       redrawAirportCanvas();
@@ -2210,6 +2302,9 @@
         cancelAnimationFrame(animFrameId);
         animFrameId = null;
       }
+      if (!STATE.radarEnabled) {
+        clearRadarOffHoverMarker();
+      }
     });
 
     map.on('dragend', function (e) {
@@ -2344,6 +2439,7 @@
   }
 
   let hoveredAirportIcao = null;
+  let isMouseOverHoverBubble = false;
   let radarOffHoverTimeout = null;
   let radarOffFadeAnimTimeout = null;
   let isMouseOverHud = false;
@@ -2493,31 +2589,37 @@
     }
   }
 
-  function clearRadarOffHoverMarker() {
-    if (hoveredAirportIcao) {
-      const prevIcao = hoveredAirportIcao;
+  function clearRadarOffHoverMarker(keepIcao = null) {
+    const cleanKeep = keepIcao ? String(keepIcao).toUpperCase().trim() : null;
+    if (!cleanKeep || (hoveredAirportIcao && hoveredAirportIcao.toUpperCase().trim() !== cleanKeep)) {
       hoveredAirportIcao = null;
+      isMouseOverHoverBubble = false;
+    }
 
-      const cleanPrev = prevIcao.toUpperCase().trim();
-      const originIcao = STATE.originAirport ? (STATE.originAirport.icao || '').toUpperCase().trim() : null;
-      const originFaa = STATE.originAirport ? (STATE.originAirport.faa || '').toUpperCase().trim() : null;
-      const isOrigin = Boolean(originIcao && (cleanPrev === originIcao || (originFaa && cleanPrev === originFaa)));
-      const destIcao = STATE.destinationAirport ? (STATE.destinationAirport.icao || '').toUpperCase().trim() : null;
-      const destFaa = STATE.destinationAirport ? (STATE.destinationAirport.faa || '').toUpperCase().trim() : null;
-      const isDest = Boolean(destIcao && (cleanPrev === destIcao || (destFaa && cleanPrev === destFaa)));
-      const activePopupIcao = STATE.activePopupIcao ? STATE.activePopupIcao.toUpperCase().trim() : null;
-      const isPopupOpen = Boolean(activePopupIcao && (cleanPrev === activePopupIcao || (originFaa && cleanPrev === activePopupIcao)));
-      const aptCanonical = STATE.airportsMap.get(cleanPrev) || (cleanPrev.startsWith('K') ? STATE.airportsMap.get(cleanPrev.slice(1)) : STATE.airportsMap.get('K' + cleanPrev)) || { icao: cleanPrev, faa: cleanPrev };
-      const isRouteWaypoint = Boolean(getRouteStopInfo(aptCanonical));
+    const originIcao = STATE.originAirport ? (STATE.originAirport.icao || '').toUpperCase().trim() : null;
+    const originFaa = STATE.originAirport ? (STATE.originAirport.faa || '').toUpperCase().trim() : null;
+    const destIcao = STATE.destinationAirport ? (STATE.destinationAirport.icao || '').toUpperCase().trim() : null;
+    const destFaa = STATE.destinationAirport ? (STATE.destinationAirport.faa || '').toUpperCase().trim() : null;
+    const activePopupIcao = STATE.activePopupIcao ? STATE.activePopupIcao.toUpperCase().trim() : null;
+
+    for (const [mIcao, markerObj] of Array.from(STATE.markers.entries())) {
+      const cleanM = (mIcao || '').toUpperCase().trim();
+      if (cleanKeep && cleanM === cleanKeep) continue;
+
+      const aptObj = (markerObj && markerObj.apt) || STATE.airportsMap.get(cleanM) || (cleanM.startsWith('K') ? STATE.airportsMap.get(cleanM.slice(1)) : STATE.airportsMap.get('K' + cleanM)) || { icao: cleanM, faa: cleanM };
+      const mFaa = (aptObj.faa || '').toUpperCase().trim();
+      const isOrigin = Boolean(originIcao && (cleanM === originIcao || (originFaa && (cleanM === originFaa || mFaa === originFaa))));
+      const isDest = Boolean(destIcao && (cleanM === destIcao || (destFaa && (cleanM === destFaa || mFaa === destFaa))));
+      const isPopupOpen = Boolean(activePopupIcao && (cleanM === activePopupIcao || (mFaa && mFaa === activePopupIcao)));
+      const isRouteWaypoint = Boolean(getRouteStopInfo(aptObj));
 
       if (!isOrigin && !isDest && !isPopupOpen && !isRouteWaypoint) {
-        const markerObj = STATE.markers.get(prevIcao);
-        if (markerObj && markerObj.marker) {
+        if (markerObj && markerObj.marker && markersLayerGroup) {
           markersLayerGroup.removeLayer(markerObj.marker);
         }
-        STATE.markers.delete(prevIcao);
+        STATE.markers.delete(mIcao);
       } else {
-        const el = document.getElementById(`marker-${prevIcao}`);
+        const el = document.getElementById(`marker-${mIcao}`);
         if (el) {
           el.classList.remove('is-hover-bubble');
         }
@@ -2531,7 +2633,14 @@
 
   function handleRadarOffHover(latlng) {
     if (!latlng) {
-      clearRadarOffHoverMarker();
+      if (!isMouseOverHoverBubble) {
+        clearRadarOffHoverMarker();
+      }
+      return;
+    }
+
+    if (isMouseOverHoverBubble && hoveredAirportIcao) {
+      cancelRadarOffHoverFade();
       return;
     }
 
@@ -2550,7 +2659,8 @@
     // Switched to another airport
     cancelRadarOffHoverFade();
     isSelectedAirportPinned = false;
-    clearRadarOffHoverMarker();
+    isMouseOverHoverBubble = false;
+    clearRadarOffHoverMarker(hoveredApt.icao);
     hoveredAirportIcao = hoveredApt.icao;
     renderSingleHoverMarker(hoveredApt);
     showSelectedAirportHUD(hoveredApt);
@@ -2654,6 +2764,7 @@
 
     if (!STATE.hoverInfoEnabled) {
       hoveredAirportIcao = null;
+      isMouseOverHoverBubble = false;
       STATE.hoveredAirport = null;
       STATE.hoveredCanvasApt = null;
       if (STATE.radarEnabled) {
@@ -2662,6 +2773,8 @@
         } else {
           updateBestDealHUD(null, []);
         }
+      } else {
+        clearRadarOffHoverMarker();
       }
     }
 
@@ -2705,7 +2818,21 @@
     }
   }
 
+  function syncVectorRendererIfZoomStale() {
+    if (!map || map._animatingZoom) return;
+    const renderer = (radiusCircle && radiusCircle._renderer) || map._renderer;
+    if (!renderer) return;
+    if (renderer._zoom !== map.getZoom()) {
+      if (typeof renderer._reset === 'function') {
+        renderer._reset();
+      } else if (typeof renderer._update === 'function') {
+        renderer._update();
+      }
+    }
+  }
+
   function updateCirclePosition(lat, lng) {
+    syncVectorRendererIfZoomStale();
     if (radiusCircle) {
       radiusCircle.setLatLng([lat, lng]);
     }
@@ -2989,6 +3116,13 @@
 
       inRadiusList.sort((a, b) => {
         if (a.hasFuel && b.hasFuel) {
+          if (STATE.selectedFuelType === 'all') {
+            const aIs100LL = Boolean(a.effectiveFuel && a.effectiveFuel.type === '100LL');
+            const bIs100LL = Boolean(b.effectiveFuel && b.effectiveFuel.type === '100LL');
+            if (aIs100LL !== bIs100LL) {
+              return aIs100LL ? -1 : 1;
+            }
+          }
           if (shouldSortByTripCost) {
             const costA = (a.tripCost && typeof a.tripCost.totalCost === 'number') ? a.tripCost.totalCost : Infinity;
             const costB = (b.tripCost && typeof b.tripCost.totalCost === 'number') ? b.tripCost.totalCost : Infinity;
@@ -3746,27 +3880,36 @@
         markerObj.marker.setZIndexOffset(20000);
       }
       if (STATE.radarEnabled && !STATE.hoverInfoEnabled) return;
+      if (!STATE.radarEnabled) {
+        isMouseOverHoverBubble = true;
+        cancelRadarOffHoverFade();
+        clearRadarOffHoverMarker(apt.icao);
+      }
       hoveredAirportIcao = apt.icao;
       STATE.hoveredAirport = apt;
       showSelectedAirportHUD(apt);
     });
 
-    el.addEventListener('mouseleave', function () {
+    el.addEventListener('mouseleave', function (e) {
       const markerObj = STATE.markers.get(apt.icao);
       if (markerObj && markerObj.marker) {
         markerObj.marker.setZIndexOffset(markerObj._prevZIndex !== undefined ? markerObj._prevZIndex : 0);
       }
-      if (hoveredAirportIcao === apt.icao) {
+      if (!STATE.radarEnabled) {
+        isMouseOverHoverBubble = false;
+        const latlng = map ? map.mouseEventToLatLng(e) : null;
+        const stillNear = latlng ? findAirportNearPoint(latlng, 20) : null;
+        const stillSame = Boolean(stillNear && (stillNear.icao || '').toUpperCase().trim() === (apt.icao || '').toUpperCase().trim());
+        if (!stillSame) {
+          clearRadarOffHoverMarker();
+        }
+      } else if (hoveredAirportIcao === apt.icao) {
         hoveredAirportIcao = null;
         STATE.hoveredAirport = null;
-        if (STATE.radarEnabled) {
-          if (STATE.lowestAirport) {
-            updateBestDealHUD(STATE.lowestAirport, STATE.airportsInRadius);
-          } else {
-            updateBestDealHUD(null, []);
-          }
-        } else if (!isSelectedAirportPinned && STATE.selectedAirport) {
-          scheduleRadarOffHoverFade();
+        if (STATE.lowestAirport) {
+          updateBestDealHUD(STATE.lowestAirport, STATE.airportsInRadius);
+        } else {
+          updateBestDealHUD(null, []);
         }
       }
     });
@@ -4004,7 +4147,7 @@
         freshnessBadge = ` • ⏱️ ${popupDateInfo.label}`;
       } else if (canonical.fetched_at) {
         const rel = formatRelativeTime(canonical.fetched_at);
-        const isCached = (Date.now() - new Date(canonical.fetched_at).getTime()) < 24 * 60 * 60 * 1000;
+        const isCached = (Date.now() - new Date(canonical.fetched_at).getTime()) < 72 * 60 * 60 * 1000;
         freshnessBadge = ` • ⏱️ ${rel} ${isCached ? '(Cached)' : '(Stale)'}`;
       }
       fuelsHtml = `
@@ -4053,7 +4196,7 @@
           <button class="btn-popup-set-origin" id="popup-btn-origin-${canonical.icao}" data-icao="${canonical.icao}" title="Set as origin airport for distance reference">
             🛫 Set Origin
           </button>
-          <button class="btn-popup-refresh" id="popup-btn-refresh-${canonical.icao}" data-icao="${canonical.icao}" title="Bypass 24h cache and fetch fresh live AirNav rates" ${isLoading ? 'disabled' : ''}>
+          <button class="btn-popup-refresh" id="popup-btn-refresh-${canonical.icao}" data-icao="${canonical.icao}" title="Fetch fresh live AirNav rates (6h refresh cooldown)" ${isLoading ? 'disabled' : ''}>
             🔄 Refresh Live
           </button>
           <button class="btn-popup-open-details" id="popup-btn-details-${canonical.icao}" data-icao="${canonical.icao}">
@@ -4376,8 +4519,8 @@
             const radiusMiles = jsonRes.radius_miles !== undefined ? jsonRes.radius_miles : 45;
 
             if (jsonRes.refresh_cooldown_seconds > 0) {
-              const mins = Math.max(1, Math.ceil(jsonRes.refresh_cooldown_seconds / 60));
-              showToast(`⏱️ ${ident} was recently updated — showing cached prices (live refresh available in ~${mins}m)`);
+              const waitLabel = formatDurationHuman(jsonRes.refresh_cooldown_seconds);
+              showToast(`⏱️ ${ident} was recently updated — showing cached prices (live refresh available in ~${waitLabel})`);
             } else if (jsonRes.stale_fallback) {
               showToast(`ℹ️ AirNav temporarily busy — showing cached prices for ${ident}`);
             } else if (jsonRes.from_cache) {
@@ -4449,7 +4592,7 @@
         }
       } else {
         const errMsg = (jsonRes && jsonRes.message) ? jsonRes.message : `AirNav proxy returned HTTP ${res.status}`;
-        const retryNote = (jsonRes && jsonRes.retry_after && !errMsg.includes('s')) ? ` (retry in ${jsonRes.retry_after}s)` : '';
+        const retryNote = (jsonRes && jsonRes.retry_after && !errMsg.includes('s')) ? ` (retry in ${formatDurationHuman(jsonRes.retry_after)})` : '';
         const prefix = (res.status === 429 || res.status === 503) ? '⏱️' : '⚠️';
         showToast(`${prefix} ${errMsg}${retryNote}`);
       }
@@ -4865,7 +5008,14 @@
     }
 
     if (priced.length > 0) {
-      const prices = priced.map(a => a.effectiveFuel.price);
+      let summaryPool = priced;
+      if (STATE.selectedFuelType === 'all') {
+        const llPriced = priced.filter(a => a.effectiveFuel && a.effectiveFuel.type === '100LL');
+        if (llPriced.length > 0) {
+          summaryPool = llPriced;
+        }
+      }
+      const prices = summaryPool.map(a => a.effectiveFuel.price);
       const minP = Math.min(...prices);
       const avgP = prices.reduce((a, b) => a + b, 0) / prices.length;
       if (minPriceEl) minPriceEl.innerText = `$${minP.toFixed(2)}`;
@@ -4917,7 +5067,7 @@
           ? `radar-airport-card is-lowest-card has-fuel-card has-fuel-price ${tierCardClass}`
           : `radar-airport-card has-fuel-card has-fuel-price ${tierCardClass}`;
         const originInfo = getOriginDistanceInfo(apt);
-        const originTag = originInfo ? `<span>•</span> <span style="color: #38bdf8; font-weight: 600;" title="Distance from Origin ${originInfo.originIdent}">🛫 ${originInfo.distFormatted}</span>` : '';
+        const originTag = originInfo ? `<span class="card-dot">•</span> <span class="card-origin-dist" title="Distance from Origin ${originInfo.originIdent}">🛫 ${originInfo.distFormatted}</span>` : '';
 
         const tripCost = (apt.effectiveFuel && typeof apt.effectiveFuel.price === 'number')
           ? calculateTripFuelCost(apt, apt.effectiveFuel.price)
@@ -4961,15 +5111,16 @@
                   <span class="card-name" title="${apt.name}">${apt.name}</span>
                 </div>
                 <div class="card-sub-row">
-                  <span>${apt.city}, ${apt.state}</span>
-                  <span>•</span>
-                  <span style="color: var(--accent-cyan);">📍 ${formatDistance(apt.distanceMiles)}</span>
+                  <span class="card-city">${apt.city}, ${apt.state}</span>
+                  <span class="card-dot">•</span>
+                  <span class="card-dist-val">📍 ${formatDistance(apt.distanceMiles)}</span>
                   ${originTag}
-                  <span>•</span>
+                </div>
+                <div class="card-meta-row">
                   <span>${apt.effectiveFuel.service}</span>
                   ${(() => {
                     const dateInfo = getAirportDateInfo(apt, apt.effectiveFuel);
-                    return dateInfo ? `<span>•</span> <span class="card-date-tag ${dateInfo.isStale ? 'is-stale' : 'is-fresh'}" title="${dateInfo.title}">📅 ${dateInfo.label}</span>` : '';
+                    return dateInfo ? `<span class="card-dot">•</span> <span class="card-date-tag ${dateInfo.isStale ? 'is-stale' : 'is-fresh'}" title="${dateInfo.title}">📅 ${dateInfo.label}</span>` : '';
                   })()}
                 </div>
               </div>
@@ -4993,7 +5144,7 @@
       `;
       unfetched.forEach((apt) => {
         const originInfo = getOriginDistanceInfo(apt);
-        const originTag = originInfo ? `<span>•</span> <span style="color: #38bdf8; font-weight: 600;" title="Distance from Origin ${originInfo.originIdent}">🛫 ${originInfo.distFormatted}</span>` : '';
+        const originTag = originInfo ? `<span class="card-dot">•</span> <span class="card-origin-dist" title="Distance from Origin ${originInfo.originIdent}">🛫 ${originInfo.distFormatted}</span>` : '';
 
         html += `
           <div class="radar-airport-card is-unfetched-card" data-icao="${apt.icao}" title="Click to fetch live AirNav pricing for ${apt.icao}">
@@ -5005,11 +5156,12 @@
                   <span class="card-name" title="${apt.name}">${apt.name}</span>
                 </div>
                 <div class="card-sub-row">
-                  <span>${apt.city}, ${apt.state}</span>
-                  <span>•</span>
-                  <span style="color: var(--accent-cyan);">📍 ${formatDistance(apt.distanceMiles)}</span>
+                  <span class="card-city">${apt.city}, ${apt.state}</span>
+                  <span class="card-dot">•</span>
+                  <span class="card-dist-val">📍 ${formatDistance(apt.distanceMiles)}</span>
                   ${originTag}
-                  <span>•</span>
+                </div>
+                <div class="card-meta-row">
                   <span style="color: var(--text-muted);">AirNav On-Demand</span>
                 </div>
               </div>
@@ -5031,7 +5183,7 @@
       `;
       confirmedNoFuel.forEach((apt) => {
         const originInfo = getOriginDistanceInfo(apt);
-        const originTag = originInfo ? `<span>•</span> <span style="color: #38bdf8; font-weight: 600;" title="Distance from Origin ${originInfo.originIdent}">🛫 ${originInfo.distFormatted}</span>` : '';
+        const originTag = originInfo ? `<span class="card-dot">•</span> <span class="card-origin-dist" title="Distance from Origin ${originInfo.originIdent}">🛫 ${originInfo.distFormatted}</span>` : '';
 
         html += `
           <div class="radar-airport-card is-unreported-card" data-icao="${apt.icao}" title="AirNav reported no retail fuel pricing for ${apt.icao}">
@@ -5043,11 +5195,12 @@
                   <span class="card-name" title="${apt.name}">${apt.name}</span>
                 </div>
                 <div class="card-sub-row">
-                  <span>${apt.city}, ${apt.state}</span>
-                  <span>•</span>
-                  <span style="color: var(--accent-cyan);">📍 ${formatDistance(apt.distanceMiles)}</span>
+                  <span class="card-city">${apt.city}, ${apt.state}</span>
+                  <span class="card-dot">•</span>
+                  <span class="card-dist-val">📍 ${formatDistance(apt.distanceMiles)}</span>
                   ${originTag}
-                  <span>•</span>
+                </div>
+                <div class="card-meta-row">
                   <span style="color: var(--text-dim);">No Fuel</span>
                 </div>
               </div>
@@ -5288,10 +5441,13 @@
           `;
         }
 
+        const isPilotCard = Boolean(fbo.pilot_reported);
+        const pilotBadge = isPilotCard ? `<span class="pilot-reported-badge">🧑‍✈️ Pilot Reported</span>` : '';
+
         fbosHtml += `
-          <div class="fbo-card">
+          <div class="fbo-card${isPilotCard ? ' is-pilot-reported' : ''}">
             <div class="fbo-header">
-              <span class="fbo-name">🏢 ${fbo.name}</span>
+              <span class="fbo-name">🏢 ${fbo.name} ${pilotBadge}</span>
               <span class="fbo-phone">📞 ${fbo.phone}</span>
             </div>
             ${cleanFboNotes(fbo.notes) ? `<p style="font-size: 0.76rem; color: var(--text-muted); margin-bottom: 6px;">ℹ️ ${cleanFboNotes(fbo.notes)}</p>` : ''}
@@ -5349,7 +5505,7 @@
       freshnessBadgeModal = `<span class="modal-freshness-badge ${modalDateInfo.isStale ? 'is-stale' : ''}" title="${modalDateInfo.title}">⏱️ ${modalDateInfo.quoteDate ? 'AirNav Quote: ' : 'Updated: '}${modalDateInfo.dateStr}${modalDateInfo.relStr ? ` (${modalDateInfo.relStr})` : ''}</span>`;
     } else if (apt.fetched_at) {
       const rel = formatRelativeTime(apt.fetched_at);
-      const isCached = (Date.now() - new Date(apt.fetched_at).getTime()) < 24 * 60 * 60 * 1000;
+      const isCached = (Date.now() - new Date(apt.fetched_at).getTime()) < 72 * 60 * 60 * 1000;
       freshnessBadgeModal = `<span class="modal-freshness-badge" title="Fetched at: ${apt.fetched_at}">⏱️ AirNav Quote: ${rel} ${isCached ? '(Cached)' : '(Stale)'}</span>`;
     }
 
@@ -5474,10 +5630,53 @@
                 <div class="section-heading" style="margin-bottom: 0;">⛽ FBO Directory & Fuel Rates</div>
                 ${freshnessBadgeModal}
               </div>
-              <button class="btn-hud btn-hud-airnav" id="btn-fetch-live-airnav" style="font-size: 0.74rem; padding: 4px 10px;" title="Fetch Live AirNav Price • Bypass 24h cache" ${isLoading ? 'disabled' : ''}>
-                <span>${isLoading ? '⏳ Fetching...' : (hasFetchedPrice(apt) ? '🔄 Refresh Live' : '⚡ Fetch Live AirNav Price')}</span>
-              </button>
+              <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                <button class="btn-hud" id="btn-toggle-report-price" style="font-size: 0.74rem; padding: 4px 10px;" title="Submit a recent pump price observed at this airport">
+                  <span>📝 Report Price</span>
+                </button>
+                <button class="btn-hud btn-hud-airnav" id="btn-fetch-live-airnav" style="font-size: 0.74rem; padding: 4px 10px;" title="Fetch Live AirNav Price • Respects 6h cooldown" ${isLoading ? 'disabled' : ''}>
+                  <span>${isLoading ? '⏳ Fetching...' : (hasFetchedPrice(apt) ? '🔄 Refresh Live' : '⚡ Fetch Live AirNav Price')}</span>
+                </button>
+              </div>
             </div>
+            <form id="pilot-report-form" class="pilot-report-panel" style="display: none;">
+              <div class="pilot-report-grid">
+                <div>
+                  <label class="pilot-report-label" for="pilot-report-fuel">Fuel Grade</label>
+                  <select id="pilot-report-fuel" class="hud-select" style="width: 100%;">
+                    <option value="100LL">100LL</option>
+                    <option value="94UL">94UL</option>
+                    <option value="100UL">100UL</option>
+                    <option value="100R">100R</option>
+                    <option value="Mogas">Mogas</option>
+                    <option value="Jet-A">Jet-A</option>
+                    <option value="SAF">SAF</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="pilot-report-label" for="pilot-report-service">Service</label>
+                  <select id="pilot-report-service" class="hud-select" style="width: 100%;">
+                    <option value="Self-Serve">Self-Serve</option>
+                    <option value="Full-Serve">Full-Serve</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="pilot-report-label" for="pilot-report-price">Price ($/gal)</label>
+                  <input type="number" id="pilot-report-price" class="hud-number-input" min="2.00" max="20.00" step="0.01" placeholder="6.25" required style="width: 100%;" />
+                </div>
+                <div>
+                  <label class="pilot-report-label" for="pilot-report-fbo">FBO / Pump (optional)</label>
+                  <input type="text" id="pilot-report-fbo" class="hud-number-input" maxlength="80" placeholder="Self-Serve Island" value="${((apt.fbos || []).find(f => !f.pilot_reported && f.name) || {}).name || ''}" style="width: 100%;" />
+                </div>
+              </div>
+              <div class="pilot-report-actions">
+                <input type="text" id="pilot-report-notes" class="hud-number-input" maxlength="160" placeholder="Optional note (e.g. card reader working, cash discount)" style="flex: 1;" />
+                <input type="text" id="pilot-report-website" name="website" autocomplete="off" tabindex="-1" style="position: absolute; left: -9999px; width: 1px; height: 1px;" aria-hidden="true" />
+                <button type="submit" class="btn-hud btn-hud-primary" id="btn-submit-pilot-report" style="font-size: 0.74rem; padding: 5px 12px;">
+                  <span>✅ Submit Report</span>
+                </button>
+              </div>
+            </form>
             ${fbosHtml}
           </div>
         </div>
@@ -5529,6 +5728,93 @@
           if (btn) {
             btn.disabled = false;
             btn.innerHTML = '<span>🔄 Refresh Live</span>';
+          }
+        }
+      });
+    }
+
+    // Pilot Price Report Toggle & Submission
+    const btnToggleReport = document.getElementById('btn-toggle-report-price');
+    const pilotReportForm = document.getElementById('pilot-report-form');
+    if (btnToggleReport && pilotReportForm) {
+      btnToggleReport.addEventListener('click', () => {
+        const isHidden = pilotReportForm.style.display === 'none';
+        pilotReportForm.style.display = isHidden ? 'block' : 'none';
+        if (isHidden) {
+          const priceInput = document.getElementById('pilot-report-price');
+          if (priceInput) priceInput.focus();
+        }
+      });
+
+      pilotReportForm.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const submitBtn = document.getElementById('btn-submit-pilot-report');
+        const fuelVal = document.getElementById('pilot-report-fuel')?.value || '100LL';
+        const svcVal = document.getElementById('pilot-report-service')?.value || 'Self-Serve';
+        const priceVal = parseFloat(document.getElementById('pilot-report-price')?.value || '');
+        const fboVal = document.getElementById('pilot-report-fbo')?.value || '';
+        const notesVal = document.getElementById('pilot-report-notes')?.value || '';
+        const honeypotVal = document.getElementById('pilot-report-website')?.value || '';
+
+        if (isNaN(priceVal) || priceVal < 2.0 || priceVal > 20.0) {
+          showToast('⚠️ Price must be between $2.00 and $20.00/gal.');
+          return;
+        }
+
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.innerHTML = '<span>⏳ Saving...</span>';
+        }
+
+        try {
+          const res = await fetch(`/api/airports/${encodeURIComponent(apt.icao)}/report-price`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              fuel_type: fuelVal,
+              service_type: svcVal,
+              price: priceVal,
+              fbo_name: fboVal,
+              notes: notesVal,
+              website: honeypotVal
+            })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || data.status !== 'ok') {
+            showToast(`${res.status === 429 ? '⏱️' : '⚠️'} ${data.message || 'Failed to save pilot price report'}`);
+            return;
+          }
+
+          if (data.airport) {
+            const cleanIcao = (data.airport.icao || apt.icao).toUpperCase().trim();
+            const targetApt = STATE.airportsMap.get(cleanIcao) || apt;
+            Object.assign(targetApt, data.airport);
+            Object.assign(apt, data.airport);
+            STATE.airportsMap.set(cleanIcao, targetApt);
+            if (targetApt.faa) STATE.airportsMap.set(targetApt.faa.toUpperCase().trim(), targetApt);
+            STATE.fetchedAirports.add(cleanIcao);
+
+            buildSpatialGridIndex();
+            updatePricePercentiles();
+            recalculateRadiusAirports();
+            renderAllAirportMarkers();
+            redrawAirportCanvas();
+            updateMarkerBadgeContent(targetApt);
+            updateActivePopupContent(targetApt);
+            if (!STATE.radarEnabled || window.innerWidth <= 860) {
+              showSelectedAirportHUD(targetApt);
+            }
+            openAirportModal(targetApt, false);
+          }
+
+          showToast(`🧑‍✈️ Thanks! Reported $${priceVal.toFixed(2)}/gal ${fuelVal} for ${apt.icao}.`);
+        } catch (err) {
+          showToast(`⚠️ Failed to submit pilot report (${err.message}).`);
+        } finally {
+          const btnNow = document.getElementById('btn-submit-pilot-report');
+          if (btnNow) {
+            btnNow.disabled = false;
+            btnNow.innerHTML = '<span>✅ Submit Report</span>';
           }
         }
       });
@@ -6949,6 +7235,7 @@
       recalculateRadiusAirports: recalculateRadiusAirports,
       generateAirportPopupHtml: generateAirportPopupHtml,
       formatRelativeTime: formatRelativeTime,
+      formatDurationHuman: formatDurationHuman,
       setOriginAirport: setOriginAirport,
       clearOriginAirport: clearOriginAirport,
       getOriginAirport: () => STATE.originAirport,

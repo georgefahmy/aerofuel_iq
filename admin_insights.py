@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from flask import Blueprint, abort, current_app, jsonify, request
 
-from aerofuel.core import CACHE_DIR, DATA_DIR, airnav, load_catalog
+from aerofuel.core import DATA_DIR, DB_PATH, airnav, cache_warmer, load_catalog, pilot_reports
 
 VIEWS = [
     {
@@ -220,14 +220,22 @@ def _build_status_report() -> dict:
     airports = catalog.get("airports", [])
     priced_count = sum(1 for a in airports if a.get("best_price") is not None)
 
-    cached_count = 0
-    if os.path.isdir(CACHE_DIR):
-        try:
-            cached_count = sum(
-                1 for entry in os.scandir(CACHE_DIR) if entry.is_file() and entry.name.endswith(".json")
-            )
-        except OSError:
-            cached_count = 0
+    try:
+        cached_count = airnav.count_cached_airports()
+    except Exception:
+        cached_count = 0
+
+    db_size_label = "0.0 MB"
+    try:
+        if os.path.isfile(DB_PATH):
+            db_bytes = os.path.getsize(DB_PATH)
+            for suffix in ("-wal", "-shm"):
+                side = DB_PATH + suffix
+                if os.path.isfile(side):
+                    db_bytes += os.path.getsize(side)
+            db_size_label = f"{db_bytes / (1024 * 1024):.2f} MB"
+    except OSError:
+        pass
 
     meta_path = os.path.join(DATA_DIR, ".ourairports_meta.json")
     last_synced = "Unknown"
@@ -240,6 +248,8 @@ def _build_status_report() -> dict:
             pass
 
     guard_metrics = airnav.guard.get_metrics()
+    warmer_status = cache_warmer.get_status()
+    pilot_stats = pilot_reports.get_stats()
     circuit_status = (
         f"OPEN (retry in {guard_metrics['circuit_retry_after']}s) — {guard_metrics['circuit_reason']}"
         if guard_metrics["circuit_open"]
@@ -254,10 +264,11 @@ def _build_status_report() -> dict:
                 "title": "Dataset & Cache Summary",
                 "type": "kv",
                 "items": [
-                    {"label": "App Version", "value": str(current_app.config.get("APP_VERSION", "2.7.0"))},
+                    {"label": "App Version", "value": str(current_app.config.get("APP_VERSION", "2.9.0"))},
                     {"label": "Public Airports", "value": f"{len(airports):,}"},
                     {"label": "Priced Airports", "value": f"{priced_count:,}"},
-                    {"label": "Cached AirNav JSONs", "value": f"{cached_count:,}"},
+                    {"label": "Cached Airports (SQLite)", "value": f"{cached_count:,}"},
+                    {"label": "Unified DB (aerofuel.db)", "value": db_size_label},
                     {"label": "OurAirports Last Synced", "value": last_synced},
                     {"label": "AirNav Cache TTL", "value": f"{airnav.cache_ttl:,}s"},
                 ],
@@ -296,6 +307,46 @@ def _build_status_report() -> dict:
                         "label": "Min Delay / Refresh Cooldown",
                         "value": f"{airnav.request_delay:.1f}s / {airnav.refresh_cooldown:,}s",
                     },
+                ],
+            },
+            {
+                "title": "Background Cache Warmer",
+                "type": "kv",
+                "items": [
+                    {
+                        "label": "Enabled / Running",
+                        "value": f"{'Yes' if warmer_status['enabled'] else 'No'} / {'Running' if warmer_status['running'] else 'Stopped'}",
+                    },
+                    {
+                        "label": "Interval / Stale Threshold",
+                        "value": f"{warmer_status['interval_seconds']}s / {round(warmer_status['stale_threshold_seconds'] / 3600, 1)}h",
+                    },
+                    {
+                        "label": "Demand Queue / Grid Hubs",
+                        "value": f"{warmer_status['queue_depth']:,} / {warmer_status['grid_hubs_count']:,}",
+                    },
+                    {
+                        "label": "Total Runs / Airports Refreshed",
+                        "value": f"{warmer_status['runs_total']:,} / {warmer_status['airports_refreshed_total']:,}",
+                    },
+                    {
+                        "label": "Last Target / Status",
+                        "value": f"{warmer_status['last_icao'] or 'None'} — {warmer_status['last_status']}",
+                    },
+                    {
+                        "label": "Last Run At",
+                        "value": warmer_status["last_run_at"] or "Never",
+                    },
+                ],
+            },
+            {
+                "title": "Pilot Price Reports",
+                "type": "kv",
+                "items": [
+                    {"label": "Active Reports", "value": f"{pilot_stats['active_reports']:,}"},
+                    {"label": "Airports with Pilot Reports", "value": f"{pilot_stats['airports_with_reports']:,}"},
+                    {"label": "Reports (Last 24h)", "value": f"{pilot_stats['reports_24h']:,}"},
+                    {"label": "Retention TTL", "value": f"{pilot_stats['ttl_days']} days"},
                 ],
             },
         ],

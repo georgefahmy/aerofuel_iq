@@ -32,7 +32,7 @@ if command -v node >/dev/null 2>&1; then
 fi
 
 echo "📦 [2/4] Syncing AeroFuel IQ code to ${HOST}:${REMOTE_DIR}..."
-ssh "${HOST}" "mkdir -p ${REMOTE_DIR}/data/.airnav_cache ${REMOTE_DIR}/deploy"
+ssh "${HOST}" "mkdir -p ${REMOTE_DIR}/data ${REMOTE_DIR}/deploy"
 rsync -avz --delete \
   --exclude '.git' \
   --exclude 'data' \
@@ -52,11 +52,16 @@ rsync -avz --delete \
   "${HOST}:${REMOTE_DIR}/"
 
 if [ -d "${PROJECT_DIR}/data" ]; then
-  echo "🗂️  Seeding missing airport data & AirNav cache (preserving newer Pi cache)..."
+  echo "🗂️  Seeding missing airport data & unified DB (preserving existing Pi database)..."
   rsync -avz --ignore-existing \
     --exclude '*.log' \
+    --exclude '.airnav_cache' \
+    --exclude '.airnav_cache/' \
     --exclude '.airnav_guard.db*' \
     --exclude '.airnav_route_cache' \
+    --exclude '.pilot_reports.db*' \
+    --exclude '*.db-wal' \
+    --exclude '*.db-shm' \
     --exclude 'docker-compose.portal.yml' \
     --exclude 'docker-compose.local.yml' \
     "${PROJECT_DIR}/data/" \

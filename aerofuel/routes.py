@@ -20,11 +20,14 @@ from .core import (
     CACHE_DIR,
     DATA_DIR,
     airnav,
+    apply_pilot_reports_to_catalog,
+    cache_warmer,
     find_catalog_airport,
     get_cached_nearby_airports,
     get_public_ourairports_lookup,
     get_summary_catalog_bytes,
     load_catalog,
+    pilot_reports,
     update_stored_fuel_data,
 )
 from .airnav_client import DEFAULT_USER_AGENT, _urlopen_with_ssl_fallback
@@ -37,6 +40,8 @@ from .airnav_guard import (
     DEFAULT_SYNC_MIN_DELAY,
 )
 from .airnav_route import fetch_route, is_route_cached
+from .local_router import compute_local_route
+from .pilot_reports import PilotReportRateLimitError, merge_pilot_reports_into_airport
 
 aerofuel_bp = Blueprint("aerofuel", __name__)
 _IDENT_RE = re.compile(r"^[A-Z0-9]{3,5}$")
@@ -91,6 +96,13 @@ def _require_sync_admin():
     return jsonify({"status": "error", "message": "Admin authorization required"}), 403
 
 
+def _require_strict_admin():
+    """Strictly require verified admin credentials even when secrets are absent in dev."""
+    if _is_admin_request():
+        return None
+    return jsonify({"status": "error", "message": "Admin authorization required"}), 403
+
+
 def _get_client_ip() -> str:
     return (
         request.headers.get("CF-Connecting-IP")
@@ -101,11 +113,9 @@ def _get_client_ip() -> str:
 
 
 def _count_cached_airports() -> int:
-    if not os.path.isdir(CACHE_DIR):
-        return 0
     try:
-        return sum(1 for entry in os.scandir(CACHE_DIR) if entry.is_file() and entry.name.endswith(".json"))
-    except OSError:
+        return airnav.count_cached_airports()
+    except Exception:
         return 0
 
 
@@ -188,8 +198,86 @@ def api_single_airport(target_code):
                 "fetched_at": cached_fuel.get("fetched_at", matched.get("fetched_at")),
                 "last_updated": cached_fuel.get("last_updated", matched.get("last_updated")),
             }
+        rep_list = pilot_reports.get_active_reports_for_icao(matched["icao"])
+        if rep_list:
+            matched = merge_pilot_reports_into_airport(matched, rep_list)
         return jsonify({"status": "ok", "airport": matched})
     return jsonify({"status": "error", "message": f"Airport '{clean_code}' not found in catalog"}), 404
+
+
+@aerofuel_bp.route("/api/airports/<target_code>/reports", methods=["GET"])
+def api_get_pilot_reports(target_code):
+    """Return active pilot-submitted fuel price reports for an airport."""
+    clean_code = target_code.strip().upper()
+    matched = find_catalog_airport(clean_code, directory=DATA_DIR)
+    if not matched:
+        return jsonify({"status": "error", "message": f"Airport '{clean_code}' not found in catalog"}), 404
+    canon = matched["icao"]
+    reports = pilot_reports.get_active_reports_for_icao(canon)
+    return jsonify({"status": "ok", "icao": canon, "reports": reports})
+
+
+@aerofuel_bp.route("/api/airports/<target_code>/report-price", methods=["POST"])
+def api_submit_pilot_report(target_code):
+    """Accept a crowdsourced pilot fuel price report for a public airport."""
+    clean_code = target_code.strip().upper()
+    matched = find_catalog_airport(clean_code, directory=DATA_DIR)
+    if not matched:
+        return jsonify({"status": "error", "message": f"Airport '{clean_code}' not found in catalog"}), 404
+
+    payload = request.get_json(silent=True) or {}
+    if payload.get("website"):
+        return jsonify({"status": "error", "message": "Invalid submission"}), 400
+
+    canon = matched["icao"]
+    try:
+        report = pilot_reports.submit_report(
+            icao=canon,
+            fuel_type=payload.get("fuel_type", ""),
+            service_type=payload.get("service_type", "Self-Serve"),
+            price=payload.get("price"),
+            fbo_name=payload.get("fbo_name", ""),
+            notes=payload.get("notes", ""),
+            ip=_get_client_ip(),
+            is_admin=_is_admin_request(),
+        )
+    except PilotReportRateLimitError as rl_err:
+        resp = jsonify({
+            "status": "error",
+            "rate_limited": True,
+            "retry_after": rl_err.retry_after,
+            "message": str(rl_err),
+        })
+        resp.status_code = 429
+        resp.headers["Retry-After"] = str(rl_err.retry_after)
+        return resp
+    except ValueError as val_err:
+        return jsonify({"status": "error", "message": str(val_err)}), 400
+
+    updated_apt = apply_pilot_reports_to_catalog(canon, directory=DATA_DIR) or matched
+    return jsonify({
+        "status": "ok",
+        "report": report,
+        "airport": updated_apt,
+    }), 201
+
+
+@aerofuel_bp.route("/api/admin/pilot-reports/<int:report_id>", methods=["DELETE"])
+def api_delete_pilot_report(report_id: int):
+    """Admin endpoint to remove a pilot fuel price report."""
+    auth_err = _require_strict_admin()
+    if auth_err is not None:
+        return auth_err
+    affected_icao = pilot_reports.remove_report(report_id)
+    if not affected_icao:
+        return jsonify({"status": "error", "message": f"Pilot report #{report_id} not found"}), 404
+    updated_apt = apply_pilot_reports_to_catalog(affected_icao, directory=DATA_DIR)
+    return jsonify({
+        "status": "ok",
+        "removed_id": report_id,
+        "icao": affected_icao,
+        "airport": updated_apt,
+    })
 
 
 @aerofuel_bp.route("/api/airnav/health", methods=["GET"])
@@ -205,7 +293,19 @@ def api_airnav_health():
         "route_cache_ttl_seconds": DEFAULT_ROUTE_CACHE_TTL,
         "request_delay_seconds": airnav.request_delay,
         "guard": airnav.guard.get_metrics(),
+        "warmer": cache_warmer.get_status(),
+        "pilot_reports": pilot_reports.get_stats(),
     })
+
+
+@aerofuel_bp.route("/api/airnav/warmer/run", methods=["POST"])
+def api_airnav_warmer_run():
+    """Admin endpoint to trigger one immediate regional cache warmer tick."""
+    auth_err = _require_sync_admin()
+    if auth_err is not None:
+        return auth_err
+    result = cache_warmer.run_once(force=True)
+    return jsonify({"status": "ok", **result})
 
 
 @aerofuel_bp.route("/api/ourairports/status", methods=["GET"])
@@ -340,6 +440,44 @@ def api_airnav_route():
     except ValueError:
         selected_idx = 0
 
+    route_source = request.args.get("source", "local").strip().lower()
+    if route_source != "airnav":
+        try:
+            speed_kts = max(40.0, min(float(request.args.get("speed", "135")), 400.0))
+        except ValueError:
+            speed_kts = 135.0
+        try:
+            gph = max(2.0, min(float(request.args.get("gph", "8.0")), 100.0))
+        except ValueError:
+            gph = 8.0
+        try:
+            min_runway = max(0, min(int(request.args.get("min_runway", "0")), 15000))
+        except ValueError:
+            min_runway = 0
+        fuel_type = request.args.get("fuel_type", "all").strip()
+        service_type = request.args.get("service", "any").strip()
+
+        catalog = load_catalog(directory=DATA_DIR) or {}
+        route_res = compute_local_route(
+            origin_apt=origin_apt,
+            dest_apt=dest_apt,
+            catalog_airports=catalog.get("airports", []),
+            range_nm=float(range_int),
+            speed_kts=speed_kts,
+            gph=gph,
+            fuel_type=fuel_type,
+            service_type=service_type,
+            min_runway_ft=min_runway,
+            selected_route=selected_idx,
+        )
+        if route_res.get("success"):
+            return jsonify({"status": "ok", **route_res})
+        return jsonify({
+            "status": "error",
+            "message": route_res.get("error", "No reachable route found"),
+            **route_res,
+        }), 404
+
     if not is_route_cached(origin, destination, str(range_int), selected_idx) and not _is_admin_request():
         allowed, retry_after = airnav.guard.check_and_consume_ip_budget(_get_client_ip(), "route")
         if not allowed:
@@ -386,20 +524,24 @@ def api_airnav_route():
 
 def _merge_catalog_with_cached(catalog_apt: dict, cached_data: dict) -> dict:
     merged = dict(catalog_apt)
-    if not isinstance(cached_data, dict):
-        return merged
-    for key in (
-        "fbos",
-        "best_price",
-        "primary_fuel",
-        "fuels_available",
-        "fetched_at",
-        "last_updated",
-        "source",
-        "no_fuel_reported",
-    ):
-        if key in cached_data and cached_data[key] is not None:
-            merged[key] = cached_data[key]
+    if isinstance(cached_data, dict):
+        for key in (
+            "fbos",
+            "best_price",
+            "primary_fuel",
+            "fuels_available",
+            "fetched_at",
+            "last_updated",
+            "source",
+            "no_fuel_reported",
+        ):
+            if key in cached_data and cached_data[key] is not None:
+                merged[key] = cached_data[key]
+    canon = (merged.get("icao") or "").upper().strip()
+    if canon:
+        rep_list = pilot_reports.get_active_reports_for_icao(canon)
+        if rep_list:
+            merged = merge_pilot_reports_into_airport(merged, rep_list)
     return merged
 
 
@@ -482,10 +624,14 @@ def api_airnav(icao_param=None):
             "updated_stored": False,
         })
 
-    # 3. Live AirNav lookup required: enforce per-IP budget for non-admins
+    # 3. Live AirNav lookup required: enqueue for background warming & enforce per-IP budget
+    if not cache_entry or cache_entry.get("is_expired"):
+        cache_warmer.enqueue_demand(canonical_icao)
+
     if not is_admin:
         allowed, retry_after = airnav.guard.check_and_consume_ip_budget(_get_client_ip(), "airport")
         if not allowed:
+            cache_warmer.enqueue_demand(canonical_icao)
             if cache_entry:
                 airnav.guard.record_stale_fallback()
                 target_data = _merge_catalog_with_cached(matched_apt, cache_entry["data"])
@@ -544,19 +690,28 @@ def api_airnav(icao_param=None):
                 or (matched_faa and a.get("faa") == matched_faa)
             ]
 
-            target_data = next(
-                (
-                    a
-                    for a in filtered_airports_list
-                    if a.get("icao") in (canonical_icao, clean_icao)
-                    or (matched_faa and a.get("faa") == matched_faa)
-                ),
-                local_res.get("target") or (filtered_airports_list[0] if filtered_airports_list else matched_apt),
-            )
-
             updated_stored_icaos = []
             if not local_res.get("stale_fallback"):
                 updated_stored_icaos = update_stored_fuel_data(filtered_airports_list, directory=DATA_DIR)
+            else:
+                cache_warmer.enqueue_demand(canonical_icao)
+
+            # Attach any active pilot reports to returned airports
+            merged_airports = []
+            for a in filtered_airports_list:
+                a_icao = (a.get("icao") or "").upper().strip()
+                reps = pilot_reports.get_active_reports_for_icao(a_icao) if a_icao else []
+                merged_airports.append(merge_pilot_reports_into_airport(a, reps) if reps else a)
+
+            target_data = next(
+                (
+                    a
+                    for a in merged_airports
+                    if a.get("icao") in (canonical_icao, clean_icao)
+                    or (matched_faa and a.get("faa") == matched_faa)
+                ),
+                local_res.get("target") or (merged_airports[0] if merged_airports else matched_apt),
+            )
 
             return jsonify({
                 "status": "ok",
@@ -564,10 +719,10 @@ def api_airnav(icao_param=None):
                 "icao": canonical_icao,
                 "source_airport": canonical_icao,
                 "radius_miles": radius_val,
-                "count": len(filtered_airports_list),
+                "count": len(merged_airports),
                 "data": target_data,
                 "target": target_data,
-                "airports": filtered_airports_list,
+                "airports": merged_airports,
                 "fallback": is_fallback,
                 "from_cache": bool(local_res.get("from_cache", False)),
                 "stale_fallback": bool(local_res.get("stale_fallback", False)),

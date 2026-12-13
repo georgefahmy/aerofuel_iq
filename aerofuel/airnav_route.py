@@ -2,7 +2,6 @@ import hashlib
 import json
 import os
 import re
-import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -28,6 +27,7 @@ try:
         DEFAULT_ROUTE_CACHE_TTL,
         parse_retry_after,
     )
+    from .db import connect_db, get_default_db_path, init_cache_tables, write_tx
 except ImportError:
     from airnav_client import (
         DEFAULT_USER_AGENT,
@@ -42,6 +42,7 @@ except ImportError:
         DEFAULT_ROUTE_CACHE_TTL,
         parse_retry_after,
     )
+    from db import connect_db, get_default_db_path, init_cache_tables, write_tx
 
 BASE_URL = "https://www.airnav.com/cgi-bin/"
 HEADERS = {
@@ -183,12 +184,6 @@ def resolve_airport_coords(code_or_url: str):
     return None, None
 
 
-def _default_route_cache_dir() -> str:
-    env_data_dir = os.environ.get("AEROFUEL_DATA_DIR")
-    base_data = env_data_dir or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data")
-    return os.path.abspath(os.path.join(base_data, ".airnav_route_cache"))
-
-
 def _get_default_guard() -> AirNavGuard:
     try:
         from .core import airnav
@@ -198,42 +193,64 @@ def _get_default_guard() -> AirNavGuard:
             from core import airnav
             return airnav.guard
         except Exception:
-            env_data_dir = os.environ.get("AEROFUEL_DATA_DIR")
-            base_data = env_data_dir or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data")
-            return AirNavGuard(os.path.join(base_data, ".airnav_guard.db"))
+            return AirNavGuard(get_default_db_path())
+
+
+def _resolve_route_db_path(guard: AirNavGuard = None, db_path: str = None, cache_dir: str = None) -> str:
+    if db_path:
+        return os.path.abspath(db_path)
+    if guard is not None and getattr(guard, "db_path", None):
+        return os.path.abspath(guard.db_path)
+    if cache_dir:
+        return os.path.join(os.path.abspath(cache_dir), "aerofuel.db")
+    try:
+        from .core import airnav
+        if getattr(airnav, "db_path", None):
+            return os.path.abspath(airnav.db_path)
+    except Exception:
+        pass
+    return get_default_db_path()
 
 
 def _sanitize_key(val: str) -> str:
     return re.sub(r"[^A-Z0-9_]", "", (val or "").upper())
 
 
-def _read_route_cache_file(path: str, ttl: int, allow_expired: bool = False):
-    if not os.path.exists(path):
+def _read_route_cache_entry(db_path: str, cache_key: str, ttl: int, allow_expired: bool = False):
+    init_cache_tables(db_path)
+    conn = connect_db(db_path)
+    try:
+        row = conn.execute(
+            "SELECT cached_at, data_json FROM route_cache WHERE cache_key = ?",
+            (cache_key,),
+        ).fetchone()
+    finally:
+        conn.close()
+    if row is None:
         return None
     try:
-        with open(path, "r", encoding="utf-8") as fh:
-            obj = json.load(fh)
-        cached_at = float(obj.get("_cached_at", 0) or 0)
+        cached_at = float(row[0] or 0)
         if allow_expired or (time.time() - cached_at < ttl):
-            return obj.get("data")
+            return json.loads(row[1])
     except Exception:
         pass
     return None
 
 
-def _write_route_cache_file(path: str, data) -> None:
-    cache_dir = os.path.dirname(path)
-    os.makedirs(cache_dir, exist_ok=True)
-    fd, tmp_path = tempfile.mkstemp(prefix=".route_", suffix=".tmp", dir=cache_dir)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump({"_cached_at": time.time(), "data": data}, fh, indent=2)
-        os.replace(tmp_path, path)
-    except Exception:
-        try:
-            os.unlink(tmp_path)
-        except OSError:
-            pass
+def _write_route_cache_entry(db_path: str, cache_key: str, kind: str, data) -> None:
+    init_cache_tables(db_path)
+    now = time.time()
+    prune_before = now - 7 * 86400
+    payload_json = json.dumps(data, separators=(",", ":"))
+    with write_tx(db_path) as conn:
+        conn.execute(
+            "INSERT INTO route_cache(cache_key, kind, cached_at, data_json) "
+            "VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(cache_key) DO UPDATE SET "
+            "kind = excluded.kind, cached_at = excluded.cached_at, data_json = excluded.data_json",
+            (cache_key, kind, now, payload_json),
+        )
+        conn.execute("DELETE FROM route_cache WHERE cached_at < ?", (prune_before,))
 
 
 def is_route_cached(
@@ -243,27 +260,27 @@ def is_route_cached(
     selected_route: int = 0,
     cache_dir: str = None,
     cache_ttl: int = None,
+    db_path: str = None,
 ) -> bool:
-    """Return True if both the fuelplan summary and selected route detail are fresh in disk cache."""
+    """Return True if both the fuelplan summary and selected route detail are fresh in SQLite cache."""
     clean_origin = (origin or "").upper().strip()
     clean_dest = (destination or "").upper().strip()
     if not clean_origin or not clean_dest:
         return False
 
-    cdir = cache_dir or _default_route_cache_dir()
+    resolved_db = _resolve_route_db_path(db_path=db_path, cache_dir=cache_dir)
     ttl = DEFAULT_ROUTE_CACHE_TTL if cache_ttl is None else int(cache_ttl)
-    plan_key = f"{_sanitize_key(clean_origin)}_{_sanitize_key(clean_dest)}_{_sanitize_key(str(range_value))}"
-    plan_path = os.path.join(cdir, f"plan_{plan_key}.json")
+    plan_key = f"plan_{_sanitize_key(clean_origin)}_{_sanitize_key(clean_dest)}_{_sanitize_key(str(range_value))}"
 
-    parsed_routes = _read_route_cache_file(plan_path, ttl, allow_expired=False)
+    parsed_routes = _read_route_cache_entry(resolved_db, plan_key, ttl, allow_expired=False)
     if not parsed_routes:
         return False
 
     selected_idx = max(0, min(int(selected_route), len(parsed_routes) - 1))
     target_route = parsed_routes[selected_idx]
-    detail_key = hashlib.sha256(target_route["url"].encode("utf-8")).hexdigest()[:16]
-    detail_path = os.path.join(cdir, f"detail_{detail_key}.json")
-    return _read_route_cache_file(detail_path, ttl, allow_expired=False) is not None
+    detail_hash = hashlib.sha256(target_route["url"].encode("utf-8")).hexdigest()[:16]
+    detail_key = f"detail_{detail_hash}"
+    return _read_route_cache_entry(resolved_db, detail_key, ttl, allow_expired=False) is not None
 
 
 def _parse_fuelplan_routes(html_content: str):
@@ -391,10 +408,11 @@ def fetch_route(
     guard: AirNavGuard = None,
     cache_dir: str = None,
     cache_ttl: int = None,
+    db_path: str = None,
 ):
     """
     Compute an optimized multi-stop fuel route between origin and destination
-    using AirNav's Fuel Plan calculator, with 24h disk caching, singleflight
+    using AirNav's Fuel Plan calculator, with 24h SQLite caching, singleflight
     coalescing, and global rate-limit guardrails.
     """
     origin = (origin or "").upper().strip()
@@ -410,23 +428,23 @@ def fetch_route(
         }
 
     active_guard = guard or _get_default_guard()
-    cdir = cache_dir or _default_route_cache_dir()
+    resolved_db = _resolve_route_db_path(guard=active_guard, db_path=db_path, cache_dir=cache_dir)
     ttl = DEFAULT_ROUTE_CACHE_TTL if cache_ttl is None else int(cache_ttl)
-    plan_key = f"{_sanitize_key(origin)}_{_sanitize_key(destination)}_{_sanitize_key(str(range_value))}"
-    plan_path = os.path.join(cdir, f"plan_{plan_key}.json")
+    plan_ident = f"{_sanitize_key(origin)}_{_sanitize_key(destination)}_{_sanitize_key(str(range_value))}"
+    plan_key = f"plan_{plan_ident}"
 
     plan_from_cache = False
     detail_from_cache = False
     stale_used = False
 
     # Step A: Fetch or load cached fuelplan summary
-    parsed_routes = _read_route_cache_file(plan_path, ttl, allow_expired=False)
+    parsed_routes = _read_route_cache_entry(resolved_db, plan_key, ttl, allow_expired=False)
     if parsed_routes:
         plan_from_cache = True
     else:
-        with active_guard.singleflight(f"route_plan:{plan_key}") as (_is_leader, waited):
+        with active_guard.singleflight(f"route_plan:{plan_ident}") as (_is_leader, waited):
             if waited:
-                parsed_routes = _read_route_cache_file(plan_path, ttl, allow_expired=False)
+                parsed_routes = _read_route_cache_entry(resolved_db, plan_key, ttl, allow_expired=False)
                 if parsed_routes:
                     plan_from_cache = True
 
@@ -447,7 +465,7 @@ def fetch_route(
                 }
 
                 try:
-                    active_guard.acquire_upstream_slot("route_plan", plan_key)
+                    active_guard.acquire_upstream_slot("route_plan", plan_ident)
                     encoded_data = urllib.parse.urlencode(payload).encode("utf-8")
                     req = urllib.request.Request(
                         plan_url,
@@ -457,7 +475,7 @@ def fetch_route(
                     )
                     with _urlopen_with_ssl_fallback(req, timeout=15) as resp:
                         html_content = _read_http_text(resp)
-                        active_guard.record_upstream_result("route_plan", plan_key, 200, True)
+                        active_guard.record_upstream_result("route_plan", plan_ident, 200, True)
                     parsed_routes, err_msg = _parse_fuelplan_routes(html_content)
                     if not parsed_routes:
                         return {
@@ -467,9 +485,9 @@ def fetch_route(
                             "stops": [],
                             "route_string": "",
                         }
-                    _write_route_cache_file(plan_path, parsed_routes)
+                    _write_route_cache_entry(resolved_db, plan_key, "plan", parsed_routes)
                 except AirNavGuardBlocked as blk:
-                    stale_plan = _read_route_cache_file(plan_path, ttl, allow_expired=True)
+                    stale_plan = _read_route_cache_entry(resolved_db, plan_key, ttl, allow_expired=True)
                     if stale_plan:
                         active_guard.record_stale_fallback()
                         parsed_routes = stale_plan
@@ -487,8 +505,8 @@ def fetch_route(
                         }
                 except urllib.error.HTTPError as http_err:
                     ra = parse_retry_after(http_err.headers.get("Retry-After") if getattr(http_err, "headers", None) else None)
-                    active_guard.record_upstream_result("route_plan", plan_key, http_err.code, False, retry_after=ra, error_msg=str(http_err))
-                    stale_plan = _read_route_cache_file(plan_path, ttl, allow_expired=True)
+                    active_guard.record_upstream_result("route_plan", plan_ident, http_err.code, False, retry_after=ra, error_msg=str(http_err))
+                    stale_plan = _read_route_cache_entry(resolved_db, plan_key, ttl, allow_expired=True)
                     if stale_plan:
                         active_guard.record_stale_fallback()
                         parsed_routes = stale_plan
@@ -505,8 +523,8 @@ def fetch_route(
                             "route_string": "",
                         }
                 except Exception as e:
-                    active_guard.record_upstream_result("route_plan", plan_key, None, False, error_msg=str(e))
-                    stale_plan = _read_route_cache_file(plan_path, ttl, allow_expired=True)
+                    active_guard.record_upstream_result("route_plan", plan_ident, None, False, error_msg=str(e))
+                    stale_plan = _read_route_cache_entry(resolved_db, plan_key, ttl, allow_expired=True)
                     if stale_plan:
                         active_guard.record_stale_fallback()
                         parsed_routes = stale_plan
@@ -523,32 +541,32 @@ def fetch_route(
 
     selected_idx = max(0, min(int(selected_route), len(parsed_routes) - 1))
     target_route = parsed_routes[selected_idx]
-    detail_key = hashlib.sha256(target_route["url"].encode("utf-8")).hexdigest()[:16]
-    detail_path = os.path.join(cdir, f"detail_{detail_key}.json")
+    detail_hash = hashlib.sha256(target_route["url"].encode("utf-8")).hexdigest()[:16]
+    detail_key = f"detail_{detail_hash}"
 
     # Step B: Fetch or load cached route stop details
-    stops = _read_route_cache_file(detail_path, ttl, allow_expired=False)
+    stops = _read_route_cache_entry(resolved_db, detail_key, ttl, allow_expired=False)
     if stops is not None:
         detail_from_cache = True
     else:
-        with active_guard.singleflight(f"route_detail:{detail_key}") as (_is_leader, waited):
+        with active_guard.singleflight(f"route_detail:{detail_hash}") as (_is_leader, waited):
             if waited:
-                stops = _read_route_cache_file(detail_path, ttl, allow_expired=False)
+                stops = _read_route_cache_entry(resolved_db, detail_key, ttl, allow_expired=False)
                 if stops is not None:
                     detail_from_cache = True
 
             if stops is None:
                 try:
-                    active_guard.acquire_upstream_slot("route_detail", detail_key)
+                    active_guard.acquire_upstream_slot("route_detail", detail_hash)
                     req_route = urllib.request.Request(target_route["url"], headers=HEADERS)
                     with _urlopen_with_ssl_fallback(req_route, timeout=15) as resp:
                         route_detail_html = _read_http_text(resp)
-                        active_guard.record_upstream_result("route_detail", detail_key, 200, True)
+                        active_guard.record_upstream_result("route_detail", detail_hash, 200, True)
                     stops = _parse_route_detail_stops(route_detail_html)
                     if stops:
-                        _write_route_cache_file(detail_path, stops)
+                        _write_route_cache_entry(resolved_db, detail_key, "detail", stops)
                 except AirNavGuardBlocked as blk:
-                    stale_stops = _read_route_cache_file(detail_path, ttl, allow_expired=True)
+                    stale_stops = _read_route_cache_entry(resolved_db, detail_key, ttl, allow_expired=True)
                     if stale_stops is not None:
                         active_guard.record_stale_fallback()
                         stops = stale_stops
@@ -566,8 +584,8 @@ def fetch_route(
                         }
                 except urllib.error.HTTPError as http_err:
                     ra = parse_retry_after(http_err.headers.get("Retry-After") if getattr(http_err, "headers", None) else None)
-                    active_guard.record_upstream_result("route_detail", detail_key, http_err.code, False, retry_after=ra, error_msg=str(http_err))
-                    stale_stops = _read_route_cache_file(detail_path, ttl, allow_expired=True)
+                    active_guard.record_upstream_result("route_detail", detail_hash, http_err.code, False, retry_after=ra, error_msg=str(http_err))
+                    stale_stops = _read_route_cache_entry(resolved_db, detail_key, ttl, allow_expired=True)
                     if stale_stops is not None:
                         active_guard.record_stale_fallback()
                         stops = stale_stops
@@ -584,8 +602,8 @@ def fetch_route(
                             "route_string": target_route["route"],
                         }
                 except Exception as e:
-                    active_guard.record_upstream_result("route_detail", detail_key, None, False, error_msg=str(e))
-                    stale_stops = _read_route_cache_file(detail_path, ttl, allow_expired=True)
+                    active_guard.record_upstream_result("route_detail", detail_hash, None, False, error_msg=str(e))
+                    stale_stops = _read_route_cache_entry(resolved_db, detail_key, ttl, allow_expired=True)
                     if stale_stops is not None:
                         active_guard.record_stale_fallback()
                         stops = stale_stops

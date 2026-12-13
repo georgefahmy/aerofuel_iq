@@ -206,9 +206,26 @@ def load_frequencies():
     return freqs_by_ident, freqs_by_ref
 def load_all_airnav_cache(cache_dir=None):
     """
-    Scans and indexes all individual airport fuel cache files from .airnav_cache/*.json.
-    Returns a dict mapping clean uppercase ICAO/FAA codes to their cached airport fuel data.
+    Loads all cached airport fuel data from the unified SQLite DB (aerofuel.db),
+    falling back to legacy .airnav_cache/*.json files if the DB is empty.
     """
+    try:
+        try:
+            from .airnav_client import AirNavClient
+            from .db import get_default_db_path
+        except ImportError:
+            from airnav_client import AirNavClient
+            from db import get_default_db_path
+
+        db_path = get_default_db_path(DATA_DIR)
+        if os.path.isfile(db_path):
+            client = AirNavClient(db_path=db_path)
+            db_map = client.load_all_cached_airports()
+            if db_map:
+                return db_map
+    except Exception:
+        pass
+
     if cache_dir is None:
         candidates = [
             os.path.join(DATA_DIR, ".airnav_cache"),
@@ -237,7 +254,7 @@ def load_all_airnav_cache(cache_dir=None):
             data = obj.get("data") if isinstance(obj, dict) else None
             if not data or not isinstance(data, dict):
                 continue
-            
+
             icao = (data.get("icao") or "").upper().strip()
             faa = (data.get("faa") or "").upper().strip()
             iata = (data.get("iata") or "").upper().strip()

@@ -651,20 +651,15 @@ class TestAirNavAntiSpamGuardrails:
 
     @staticmethod
     def _make_isolated_airnav(tmp_path, monkeypatch, **guard_kwargs):
-        from aerofuel import airnav_route, core, routes
+        from aerofuel import core, routes
         import admin_insights
         from aerofuel.airnav_client import AirNavClient
         from aerofuel.airnav_guard import AirNavGuard
 
-        cache_dir = str(tmp_path / "airnav_cache")
-        route_cache_dir = str(tmp_path / "route_cache")
-        guard_db = str(tmp_path / "guard.db")
-        os.makedirs(cache_dir, exist_ok=True)
-        os.makedirs(route_cache_dir, exist_ok=True)
-
-        guard = AirNavGuard(db_path=guard_db, jitter_max=0.0, **guard_kwargs)
+        db_path = str(tmp_path / "aerofuel.db")
+        guard = AirNavGuard(db_path=db_path, jitter_max=0.0, **guard_kwargs)
         test_client = AirNavClient(
-            cache_dir=cache_dir,
+            db_path=db_path,
             cache_ttl=259200,
             negative_cache_ttl=604800,
             refresh_cooldown=21600,
@@ -674,8 +669,9 @@ class TestAirNavAntiSpamGuardrails:
         monkeypatch.setattr(core, "airnav", test_client)
         monkeypatch.setattr(routes, "airnav", test_client)
         monkeypatch.setattr(admin_insights, "airnav", test_client)
-        monkeypatch.setattr(airnav_route, "_default_route_cache_dir", lambda: route_cache_dir)
-        return test_client, guard, route_cache_dir
+        monkeypatch.setattr(core, "DB_PATH", db_path)
+        monkeypatch.setattr(admin_insights, "DB_PATH", db_path)
+        return test_client, guard, db_path
 
     def test_cache_hit_makes_zero_upstream_calls(self, app, client, tmp_path, monkeypatch):
         """Cached airport lookup on /api/airnav must make 0 AirNav HTTP requests."""
@@ -876,14 +872,8 @@ class TestAirNavAntiSpamGuardrails:
                 "fuels_available": ["100LL"],
             },
         )
-        # Expire the saved file timestamp
-        cache_path = test_airnav._get_cache_path("KSQL")
-        with open(cache_path, "r", encoding="utf-8") as fh:
-            obj = json.load(fh)
-        obj["_cached_at"] = 1000.0
-        with open(cache_path, "w", encoding="utf-8") as fh:
-            json.dump(obj, fh)
-        test_airnav._memory_cache.clear()
+        # Expire the saved cache timestamp in SQLite
+        test_airnav.set_cache_timestamp("KSQL", 1000.0)
 
         calls = []
 
@@ -1065,20 +1055,20 @@ ROUTE                          DIST      LONGEST LEG   SAVINGS
             assert resolve_airport_coords("ZZZZ9") == (None, None)
             assert len(calls) == 0
 
-            # First route request: 1 fuelplan POST + 1 detail GET = 2 calls
-            r0 = client.get("/api/airnav/route?origin=KSQL&destination=KDEN&range=400&selected=0")
+            # First AirNav proxy route request: 1 fuelplan POST + 1 detail GET = 2 calls
+            r0 = client.get("/api/airnav/route?origin=KSQL&destination=KDEN&range=400&selected=0&source=airnav")
             assert r0.status_code == 200
             assert r0.get_json()["from_cache"] is False
             assert len(calls) == 2
 
             # Repeat same route: 0 upstream calls
-            r0_again = client.get("/api/airnav/route?origin=KSQL&destination=KDEN&range=400&selected=0")
+            r0_again = client.get("/api/airnav/route?origin=KSQL&destination=KDEN&range=400&selected=0&source=airnav")
             assert r0_again.status_code == 200
             assert r0_again.get_json()["from_cache"] is True
             assert len(calls) == 2
 
             # Switch to selected=1: reuses cached fuelplan, fetches only detail1 = +1 call (total 3)
-            r1 = client.get("/api/airnav/route?origin=KSQL&destination=KDEN&range=400&selected=1")
+            r1 = client.get("/api/airnav/route?origin=KSQL&destination=KDEN&range=400&selected=1&source=airnav")
             assert r1.status_code == 200
             assert len(calls) == 3
 
@@ -1134,3 +1124,398 @@ ROUTE                          DIST      LONGEST LEG   SAVINGS
             assert admin_status.status_code == 200
             sections = admin_status.get_json()["sections"]
             assert any(s["title"] == "AirNav Traffic & Guardrails" for s in sections)
+            assert any(s["title"] == "Background Cache Warmer" for s in sections)
+            assert any(s["title"] == "Pilot Price Reports" for s in sections)
+
+
+class TestLocalRouterPilotReportsAndWarmer:
+    """Offline tests for 100% local routing, crowdsourced pilot price reports, and cache warmer."""
+
+    @staticmethod
+    def _setup_isolated_env(tmp_path, monkeypatch, **guard_kwargs):
+        from aerofuel import core, routes
+        import admin_insights
+        from aerofuel.airnav_client import AirNavClient
+        from aerofuel.airnav_guard import AirNavGuard
+        from aerofuel.cache_warmer import AirNavCacheWarmer
+        from aerofuel.pilot_reports import PilotReportStore
+
+        db_path = str(tmp_path / "aerofuel.db")
+        guard = AirNavGuard(db_path=db_path, jitter_max=0.0, **guard_kwargs)
+        test_client = AirNavClient(
+            db_path=db_path,
+            cache_ttl=259200,
+            negative_cache_ttl=604800,
+            refresh_cooldown=21600,
+            request_delay=guard.min_request_delay,
+            guard=guard,
+        )
+        store = PilotReportStore(db_path)
+        warmer = AirNavCacheWarmer(
+            airnav_client=test_client,
+            data_dir=core.DATA_DIR,
+            enabled=True,
+            interval_seconds=60,
+            stale_threshold_seconds=3600,
+        )
+
+        monkeypatch.setattr(core, "airnav", test_client)
+        monkeypatch.setattr(routes, "airnav", test_client)
+        monkeypatch.setattr(admin_insights, "airnav", test_client)
+        monkeypatch.setattr(core, "pilot_reports", store)
+        monkeypatch.setattr(routes, "pilot_reports", store)
+        monkeypatch.setattr(admin_insights, "pilot_reports", store)
+        monkeypatch.setattr(core, "cache_warmer", warmer)
+        monkeypatch.setattr(routes, "cache_warmer", warmer)
+        monkeypatch.setattr(admin_insights, "cache_warmer", warmer)
+        monkeypatch.setattr(core, "DB_PATH", db_path)
+        monkeypatch.setattr(admin_insights, "DB_PATH", db_path)
+        return test_client, guard, store, warmer
+
+    def test_local_route_engine_multistop_direct_and_filters(self, app, client, tmp_path, monkeypatch):
+        """Local fuel-route engine computes cross-country, direct, and filtered routes with 0 AirNav calls."""
+        import urllib.request
+
+        self._setup_isolated_env(tmp_path, monkeypatch, min_request_delay=0.0)
+        calls = []
+        monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **kw: calls.append(a))
+
+        with app.app_context():
+            # Multi-stop KSQL -> KDEN with 400nm range
+            r0 = client.get("/api/airnav/route?origin=KSQL&destination=KDEN&range=400&speed=140&gph=8.5&selected=0")
+            assert r0.status_code == 200
+            d0 = r0.get_json()
+            assert d0["status"] == "ok"
+            assert d0["engine"] == "local"
+            assert d0["from_cache"] is True
+            assert len(d0["stops"]) >= 3
+            assert d0["stops"][0]["airport_code"] == "KSQL"
+            assert d0["stops"][-1]["airport_code"] == "KDEN"
+            assert all(s["lat"] is not None and s["lon"] is not None for s in d0["stops"])
+            assert d0["stops"][0]["distance_to_next"] is not None
+            assert d0["stops"][0]["heading_to_next"] is not None
+            assert d0["est_fuel_cost"] > 0
+            assert len(d0["routes"]) >= 1
+
+            if len(d0["routes"]) > 1:
+                r1 = client.get("/api/airnav/route?origin=KSQL&destination=KDEN&range=400&speed=140&gph=8.5&selected=1")
+                assert r1.status_code == 200
+                assert r1.get_json()["selected_route_idx"] == 1
+
+            # Short direct trip KSQL -> KMOD
+            r_short = client.get("/api/airnav/route?origin=KSQL&destination=KMOD&range=400")
+            assert r_short.status_code == 200
+            assert r_short.get_json()["engine"] == "local"
+
+            # Filter constraints: min_runway=5000 & service=self
+            r_filt = client.get("/api/airnav/route?origin=KSQL&destination=KDEN&range=400&service=self&min_runway=5000")
+            assert r_filt.status_code == 200
+            filt_data = r_filt.get_json()
+            for mid_stop in filt_data["stops"][1:-1]:
+                assert mid_stop["longest_runway_ft"] >= 5000
+
+            # Fuel grade filter: 94UL
+            r_94 = client.get("/api/airnav/route?origin=KSQL&destination=KDEN&range=600&fuel_type=94UL")
+            assert r_94.status_code in (200, 404)
+
+            # Unreachable ultra-short range (50nm over ocean/Sierra gap) returns 404 cleanly
+            r_unreach = client.get("/api/airnav/route?origin=KSQL&destination=KDEN&range=50")
+            assert r_unreach.status_code == 404
+            assert r_unreach.get_json()["engine"] == "local"
+
+            assert len(calls) == 0
+
+    def test_pilot_price_reports_lifecycle_limits_and_idempotency(self, app, client, tmp_path, monkeypatch):
+        """Pilot reports submit, validate, rate-limit, merge idempotently, and delete via admin."""
+        monkeypatch.setenv("PORTAL_PROXY_SECRET", "pilot-admin-secret")
+        from aerofuel import core
+        from aerofuel.pilot_reports import merge_pilot_reports_into_airport
+
+        self._setup_isolated_env(tmp_path, monkeypatch, min_request_delay=0.0)
+
+        with app.app_context():
+            # Ensure clean catalog cache reset after test
+            res_post = client.post(
+                "/api/airports/KSQL/report-price",
+                json={
+                    "fuel_type": "100LL",
+                    "service_type": "Self-Serve",
+                    "price": 5.42,
+                    "fbo_name": "San Carlos Pump",
+                    "notes": "Verified at pump",
+                },
+                headers={"CF-Connecting-IP": "198.51.100.10"},
+            )
+            assert res_post.status_code == 201
+            body = res_post.get_json()
+            assert body["status"] == "ok"
+            rep_id = body["report"]["id"]
+            assert body["airport"]["best_price"] == 5.42
+            assert body["airport"]["has_pilot_reports"] is True
+            assert any(f.get("pilot_reported") for f in body["airport"]["fbos"])
+
+            # GET /api/airport/KSQL & /api/airports/KSQL/reports reflect it immediately
+            apt_res = client.get("/api/airport/KSQL").get_json()["airport"]
+            assert apt_res["best_price"] == 5.42
+            reps_res = client.get("/api/airports/KSQL/reports").get_json()
+            assert len(reps_res["reports"]) == 1
+
+            # Idempotency: merging twice must not duplicate pilot_reported FBO cards
+            once = merge_pilot_reports_into_airport(apt_res, reps_res["reports"])
+            twice = merge_pilot_reports_into_airport(once, reps_res["reports"])
+            assert sum(1 for f in twice["fbos"] if f.get("pilot_reported")) == 1
+
+            # Validation rejects out-of-bounds price, invalid fuel, honeypot, and unknown airport
+            assert client.post("/api/airports/KSQL/report-price", json={"fuel_type": "100LL", "service_type": "Self-Serve", "price": 0.50}).status_code == 400
+            assert client.post("/api/airports/KSQL/report-price", json={"fuel_type": "100LL", "service_type": "Self-Serve", "price": 99.00}).status_code == 400
+            assert client.post("/api/airports/KSQL/report-price", json={"fuel_type": "DIESEL", "service_type": "Self-Serve", "price": 5.50}).status_code == 400
+            assert client.post("/api/airports/KSQL/report-price", json={"fuel_type": "100LL", "service_type": "Self-Serve", "price": 5.50, "website": "http://spam.example"}).status_code == 400
+            assert client.post("/api/airports/FAKE9/report-price", json={"fuel_type": "100LL", "service_type": "Self-Serve", "price": 5.50}).status_code == 404
+
+            # Duplicate cooldown from same IP for same airport+fuel+service returns 429
+            dup_res = client.post(
+                "/api/airports/KSQL/report-price",
+                json={"fuel_type": "100LL", "service_type": "Self-Serve", "price": 5.45},
+                headers={"CF-Connecting-IP": "198.51.100.10"},
+            )
+            assert dup_res.status_code == 429
+            assert int(dup_res.headers.get("Retry-After", "0")) >= 1
+
+            # Unauthorized DELETE returns 403
+            assert client.delete(f"/api/admin/pilot-reports/{rep_id}").status_code == 403
+
+            # Authorized admin DELETE removes report and restores catalog airport
+            del_res = client.delete(
+                f"/api/admin/pilot-reports/{rep_id}",
+                headers={"X-Auth-Proxy-Secret": "pilot-admin-secret", "X-Auth-User-Role": "admin"},
+            )
+            assert del_res.status_code == 200
+            assert del_res.get_json()["airport"]["has_pilot_reports"] is False
+
+    def test_cache_warmer_demand_grid_and_guard_respect(self, app, client, tmp_path, monkeypatch):
+        """Cache warmer prioritizes demand queue, skips when circuit open or budget >=70%, and updates metrics."""
+        import urllib.request
+
+        test_airnav, guard, _store, warmer = self._setup_isolated_env(
+            tmp_path, monkeypatch, min_request_delay=0.0, global_max_per_hour=10
+        )
+
+        calls = []
+
+        def fake_urlopen(req, *a, **kw):
+            calls.append(req.full_url)
+            return _FakeResponse(
+                b"<html><body><h2>Fuel prices within 45 miles of KTCY</h2>"
+                b"<table><tr><th>Airport</th><th>Brand</th><th>100LL</th></tr>"
+                b"<tr><td><a href='/airport/KTCY'>KTCY</a> Tracy, CA</td><td></td><td></td></tr>"
+                b"<tr><td><a href='/airport/KTCY/fbo'>Tracy Fuel</a></td><td>Avfuel</td><td>SS $5.85</td></tr>"
+                b"</table></body></html>"
+            )
+
+        monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+
+        warmer.enqueue_demand("KTCY")
+        status_before = warmer.get_status()
+        assert status_before["queue_depth"] == 1
+        assert status_before["grid_hubs_count"] > 50
+
+        res = warmer.run_once(force=True)
+        assert res["ran"] is True
+        assert res["tier"] == "demand_queue"
+        assert res["target_icao"] == "KTCY"
+        assert len(calls) == 1
+        assert warmer.get_status()["queue_depth"] == 0
+        assert warmer.get_status()["runs_total"] == 1
+
+        # Tier 2: stale home airport selected when queue is empty
+        nxt, tier = warmer.pick_next_target()
+        assert nxt == warmer.home_airports[0]
+        assert tier == "home_region"
+
+        # Circuit breaker open -> warmer skips without calling AirNav
+        guard.record_upstream_result("local_fuel", "KSQL", 429, False, retry_after=120)
+        res_circ = warmer.run_once(force=True)
+        assert res_circ["ran"] is False
+        assert res_circ["reason"] == "circuit_open"
+        assert len(calls) == 1
+
+        # Reset circuit, fill hourly outbound budget >= 70% (7 of 10) -> warmer skips for headroom
+        guard.record_upstream_result("local_fuel", "KSQL", 200, True)
+        for i in range(7):
+            guard.record_upstream_result("airport", f"K{i:03d}", 200, True)
+        res_budget = warmer.run_once(force=True)
+        assert res_budget["ran"] is False
+        assert res_budget["reason"] == "budget_headroom"
+
+        # Verify /api/airnav/health exposes warmer & pilot_reports
+        with app.app_context():
+            health = client.get("/api/airnav/health").get_json()
+            assert "warmer" in health
+            assert "pilot_reports" in health
+            assert health["warmer"]["grid_hubs_count"] > 50
+
+    def test_frontend_contains_local_route_and_pilot_report_ui(self, app, client):
+        """Verify template, JS, and CSS expose min-runway selector, route alt chips, and pilot report form."""
+        with app.app_context():
+            html = client.get("/").data.decode("utf-8")
+            assert "route-min-runway-select" in html
+
+            js = client.get("/static/js/app.js").data.decode("utf-8")
+            assert "btn-toggle-report-price" in js
+            assert "pilot-report-form" in js
+            assert "/report-price" in js
+            assert "pilot-reported-badge" in js
+            assert "route-alt-chip" in js
+            assert "route-min-runway-select" in js
+
+            css = client.get("/static/css/style.css").data.decode("utf-8")
+            assert ".pilot-reported-badge" in css
+            assert ".pilot-report-panel" in css
+            assert ".route-alt-chip" in css
+
+    def test_sqlite_migration_and_single_db_storage(self, tmp_path):
+        """Legacy .airnav_cache JSONs migrate cleanly into unified aerofuel.db without creating JSONs."""
+        import time
+        from aerofuel.airnav_client import AirNavClient
+        from aerofuel.db import migrate_legacy_files_to_db
+        from aerofuel.pilot_reports import PilotReportStore
+
+        data_dir = tmp_path / "data"
+        legacy_cache = data_dir / ".airnav_cache"
+        legacy_route = data_dir / ".airnav_route_cache"
+        legacy_cache.mkdir(parents=True)
+        legacy_route.mkdir(parents=True)
+
+        (legacy_cache / "KSQL.json").write_text(
+            json.dumps({
+                "_cached_at": time.time(),
+                "icao": "KSQL",
+                "data": {
+                    "icao": "KSQL",
+                    "faa": "SQL",
+                    "best_price": 6.45,
+                    "primary_fuel": "100LL",
+                    "fbos": [{"name": "Test FBO", "fuels": {"100LL_SS": {"price": 6.45, "type": "100LL", "service": "Self-Serve"}}}],
+                },
+            }),
+            encoding="utf-8",
+        )
+        (legacy_route / "plan_KSQL_KDEN_400.json").write_text(
+            json.dumps({"_cached_at": time.time(), "data": [{"idx": 0, "url": "https://www.airnav.com/cgi-bin/fuelplan?r=0", "route": "KSQL KDEN", "distance": "900 nm", "longest_leg": "900 nm", "savings": 0.0}]}),
+            encoding="utf-8",
+        )
+
+        db_path = str(data_dir / "aerofuel.db")
+        summary = migrate_legacy_files_to_db(db_path, str(data_dir))
+        assert summary["skipped"] is False
+        assert summary["airports_migrated"] == 1
+        assert summary["routes_migrated"] == 1
+
+        client = AirNavClient(db_path=db_path)
+        assert client.count_cached_airports() == 1
+        loaded = client.load_all_cached_airports()
+        assert loaded["KSQL"]["best_price"] == 6.45
+        assert loaded["SQL"]["best_price"] == 6.45
+
+        # Saving another airport stores strictly in SQLite without creating new JSON files
+        client.save_to_cache("KPAO", {"icao": "KPAO", "faa": "PAO", "best_price": 6.95, "fbos": []})
+        assert client.count_cached_airports() == 2
+        assert not (legacy_cache / "KPAO.json").exists()
+
+        store = PilotReportStore(db_path)
+        rep = store.submit_report("KPAO", "100LL", "Self-Serve", 6.80, ip="198.51.100.77")
+        assert rep["price"] == 6.80
+        assert len(store.get_active_reports_for_icao("KPAO")) == 1
+
+    def test_100ll_prioritized_over_cheaper_ul(self):
+        """100LL is prioritized ahead of cheaper unleaded fuel in default All Avgas mode."""
+        from aerofuel.core import compute_best_piston_price
+        from aerofuel.pilot_reports import merge_pilot_reports_into_airport
+        from aerofuel.local_router import _best_matching_fuel_price, compute_local_route
+
+        kwvi = {
+            "icao": "KWVI",
+            "faa": "WVI",
+            "lat": 36.9357,
+            "lon": -121.7897,
+            "runway_length_ft": 4501,
+            "fbos": [
+                {
+                    "name": "Watsonville Municipal",
+                    "fuels": {
+                        "100LL_SS": {"type": "100LL", "service": "Self-Serve", "price": 6.75, "label": "100LL Avgas (Self-Serve)"},
+                        "100UL_FS": {"type": "100UL", "service": "Full-Serve", "price": 5.50, "label": "100UL Unleaded (Full-Serve)"},
+                    },
+                }
+            ],
+        }
+        krhv = {
+            "icao": "KRHV",
+            "faa": "RHV",
+            "lat": 37.3329,
+            "lon": -121.8197,
+            "runway_length_ft": 3101,
+            "fbos": [
+                {
+                    "name": "Reid-Hillview",
+                    "fuels": {
+                        "100UL_FS": {"type": "100UL", "service": "Full-Serve", "price": 6.99, "label": "100UL Unleaded (Full-Serve)"},
+                        "94UL_SS": {"type": "94UL", "service": "Self-Serve", "price": 8.30, "label": "94UL Unleaded (Self-Serve)"},
+                    },
+                }
+            ],
+        }
+
+        # 1. Airport best_price & pilot report merging choose 100LL over cheaper 100UL, falling back to UL
+        assert compute_best_piston_price(kwvi["fbos"]) == 6.75
+        assert compute_best_piston_price(krhv["fbos"]) == 6.99
+        merged_kwvi = merge_pilot_reports_into_airport(kwvi, [])
+        assert merged_kwvi["best_price"] == 6.75
+        merged_krhv = merge_pilot_reports_into_airport(krhv, [])
+        assert merged_krhv["best_price"] == 6.99
+
+        # 2. Local router price matching chooses 100LL in 'all' mode, 100UL when explicitly filtered
+        p_all, lbl_all, _ = _best_matching_fuel_price(kwvi, fuel_type="all")
+        assert p_all == 6.75
+        assert "100LL" in lbl_all
+
+        p_ul, lbl_ul, _ = _best_matching_fuel_price(kwvi, fuel_type="100UL")
+        assert p_ul == 5.50
+        assert "100UL" in lbl_ul
+
+        p_fb, lbl_fb, _ = _best_matching_fuel_price(krhv, fuel_type="all")
+        assert p_fb == 6.99
+        assert "100UL" in lbl_fb
+
+        # 3. Local router prefers a 100LL stop over a cheaper 100UL-only stop unless fuel_type='100UL'
+        origin_apt = {"icao": "KORG", "faa": "ORG", "lat": 37.0, "lon": -122.0, "runway_length_ft": 4000, "fbos": []}
+        dest_apt = {"icao": "KDST", "faa": "DST", "lat": 37.0, "lon": -116.0, "runway_length_ft": 4000, "fbos": []}
+        catalog = [
+            origin_apt,
+            {
+                "icao": "KULL",
+                "faa": "ULL",
+                "lat": 37.0,
+                "lon": -119.0,
+                "runway_length_ft": 4000,
+                "fbos": [{"name": "UL Stop", "fuels": {"100UL_SS": {"type": "100UL", "service": "Self-Serve", "price": 5.25, "label": "100UL Unleaded (Self-Serve)"}}}],
+            },
+            {
+                "icao": "KAVG",
+                "faa": "AVG",
+                "lat": 37.05,
+                "lon": -118.95,
+                "runway_length_ft": 4000,
+                "fbos": [{"name": "100LL Stop", "fuels": {"100LL_SS": {"type": "100LL", "service": "Self-Serve", "price": 6.50, "label": "100LL Avgas (Self-Serve)"}}}],
+            },
+            dest_apt,
+        ]
+
+        res_all = compute_local_route(origin_apt, dest_apt, catalog, range_nm=220, fuel_type="all")
+        assert res_all["success"] is True
+        assert "KAVG" in res_all["routes"][0]["route"]
+        assert "KULL" not in res_all["routes"][0]["route"]
+
+        res_ul = compute_local_route(origin_apt, dest_apt, catalog, range_nm=220, fuel_type="100UL")
+        assert res_ul["success"] is True
+        assert "KULL" in res_ul["routes"][0]["route"]

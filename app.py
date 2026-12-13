@@ -12,10 +12,10 @@ from datetime import datetime, timezone
 from flask import Flask, request
 
 from admin_insights import admin_insights_bp
-from aerofuel.core import DATA_DIR
+from aerofuel.core import DATA_DIR, cache_warmer
 from aerofuel.routes import aerofuel_bp
 
-APP_VERSION = "2.7.0"
+APP_VERSION = "2.9.1"
 
 app = Flask(__name__)
 app.config["APP_VERSION"] = APP_VERSION
@@ -26,6 +26,13 @@ app.config["AEROFUEL_LOG_FILE"] = os.environ.get(
 
 app.register_blueprint(aerofuel_bp)
 app.register_blueprint(admin_insights_bp)
+
+if (
+    not os.environ.get("PYTEST_CURRENT_TEST")
+    and not app.config.get("TESTING")
+    and not (os.environ.get("FLASK_DEBUG") == "1" and os.environ.get("WERKZEUG_RUN_MAIN") != "true")
+):
+    cache_warmer.start()
 
 
 @app.after_request

@@ -14,7 +14,6 @@ import os
 import re
 import ssl
 import sys
-import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -32,6 +31,7 @@ try:
         DEFAULT_REFRESH_COOLDOWN,
         parse_retry_after,
     )
+    from .db import connect_db, get_default_db_path, init_cache_tables, write_tx
 except ImportError:
     from airnav_guard import (
         AirNavGuard,
@@ -43,6 +43,7 @@ except ImportError:
         DEFAULT_REFRESH_COOLDOWN,
         parse_retry_after,
     )
+    from db import connect_db, get_default_db_path, init_cache_tables, write_tx
 
 DEFAULT_USER_AGENT = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -377,6 +378,7 @@ class AirNavClient:
         refresh_cooldown=DEFAULT_REFRESH_COOLDOWN,
         guard=None,
         guard_db_path=None,
+        db_path=None,
     ):
         self.base_url = "https://www.airnav.com"
         self.cache_ttl = cache_ttl
@@ -386,35 +388,23 @@ class AirNavClient:
         self.user_agent = user_agent
         self.last_request_time = 0.0
 
-        if cache_dir is None:
-            base_dir = os.path.dirname(os.path.abspath(__file__))
-            env_data_dir = os.environ.get("AEROFUEL_DATA_DIR")
-            candidates = [
-                os.path.join(env_data_dir, ".airnav_cache") if env_data_dir else os.path.join(base_dir, "..", "data", ".airnav_cache"),
-                os.path.join(base_dir, "..", "data", ".airnav_cache"),
-                os.path.join(base_dir, "..", ".airnav_cache"),
-                os.path.join(base_dir, ".airnav_cache"),
-            ]
-            for c in candidates:
-                if os.path.exists(c):
-                    self.cache_dir = os.path.abspath(c)
-                    break
-            else:
-                self.cache_dir = os.path.abspath(candidates[0])
+        if db_path is not None:
+            self.db_path = os.path.abspath(db_path)
+            self.cache_dir = cache_dir or os.path.dirname(self.db_path)
+        elif cache_dir is not None:
+            self.cache_dir = os.path.abspath(cache_dir)
+            self.db_path = os.path.join(self.cache_dir, "aerofuel.db")
         else:
-            self.cache_dir = cache_dir
+            self.db_path = get_default_db_path()
+            self.cache_dir = os.path.dirname(self.db_path)
+
+        init_cache_tables(self.db_path)
 
         if guard is not None:
             self.guard = guard
         else:
-            if guard_db_path is None:
-                env_data_dir = os.environ.get("AEROFUEL_DATA_DIR")
-                if env_data_dir:
-                    guard_db_path = os.path.join(env_data_dir, ".airnav_guard.db")
-                else:
-                    guard_db_path = os.path.join(os.path.dirname(os.path.abspath(self.cache_dir)), ".airnav_guard.db")
             self.guard = AirNavGuard(
-                db_path=guard_db_path,
+                db_path=guard_db_path or self.db_path,
                 min_request_delay=self.request_delay,
             )
 
@@ -428,10 +418,6 @@ class AirNavClient:
             time.sleep(self.request_delay - elapsed)
         self.last_request_time = time.time()
 
-    def _get_cache_path(self, icao):
-        clean_icao = re.sub(r'[^A-Z0-9]', '', icao.upper())
-        return os.path.join(self.cache_dir, f"{clean_icao}.json")
-
     @staticmethod
     def _is_negative_record(data, cached_obj=None):
         if cached_obj and cached_obj.get("_negative"):
@@ -440,56 +426,89 @@ class AirNavClient:
             return False
         return (not data.get("fbos")) and (data.get("best_price") is None) and bool(data.get("no_fuel_reported"))
 
+    @staticmethod
+    def _prioritized_best_price(fbos, fallback=None):
+        """Return lowest 100LL price when sold, else lowest non-jet piston price."""
+        ll_prices = []
+        other_prices = []
+        for fbo in fbos or []:
+            if not isinstance(fbo, dict):
+                continue
+            for _fk, fobj in (fbo.get("fuels") or {}).items():
+                if not isinstance(fobj, dict):
+                    continue
+                ftype = fobj.get("type")
+                pval = fobj.get("price")
+                if ftype in ("Jet-A", "SAF") or pval is None:
+                    continue
+                try:
+                    pnum = float(pval)
+                except (TypeError, ValueError):
+                    continue
+                if pnum <= 0:
+                    continue
+                if ftype == "100LL":
+                    ll_prices.append(pnum)
+                else:
+                    other_prices.append(pnum)
+        if ll_prices:
+            return round(min(ll_prices), 2)
+        if other_prices:
+            return round(min(other_prices), 2)
+        return fallback
+
     def get_cache_entry(self, icao):
-        """
-        Retrieve cache metadata and data for an airport, checking disk mtime so
-        updates written by other Gunicorn workers are immediately visible.
-        """
-        clean_icao = icao.upper().strip()
+        """Retrieve cache metadata and data for an airport directly from SQLite."""
+        clean_icao = re.sub(r"[^A-Z0-9]", "", (icao or "").upper().strip())
+        if not clean_icao:
+            return None
         now = time.time()
-        cache_file = self._get_cache_path(clean_icao)
+        conn = connect_db(self.db_path)
+        try:
+            row = conn.execute(
+                "SELECT data_json, cached_at, is_negative FROM airnav_cache WHERE icao = ?",
+                (clean_icao,),
+            ).fetchone()
+            if row is None:
+                row = conn.execute(
+                    "SELECT data_json, cached_at, is_negative FROM airnav_cache WHERE faa = ? LIMIT 1",
+                    (clean_icao,),
+                ).fetchone()
+            if row is None and clean_icao.startswith("K") and len(clean_icao) == 4:
+                row = conn.execute(
+                    "SELECT data_json, cached_at, is_negative FROM airnav_cache WHERE icao = ? OR faa = ? LIMIT 1",
+                    (clean_icao[1:], clean_icao[1:]),
+                ).fetchone()
+            elif row is None and len(clean_icao) == 3:
+                row = conn.execute(
+                    "SELECT data_json, cached_at, is_negative FROM airnav_cache WHERE icao = ? LIMIT 1",
+                    ("K" + clean_icao,),
+                ).fetchone()
+        finally:
+            conn.close()
 
-        disk_mtime = None
-        if os.path.exists(cache_file):
-            try:
-                disk_mtime = os.stat(cache_file).st_mtime
-            except OSError:
-                disk_mtime = None
+        if row is None:
+            return None
 
-        if clean_icao in self._memory_cache:
-            data, cached_time, mem_mtime, is_negative = self._memory_cache[clean_icao]
-            if disk_mtime is None or mem_mtime == disk_mtime:
-                ttl = self.negative_cache_ttl if is_negative else self.cache_ttl
-                age = max(0.0, now - cached_time)
-                return {
-                    "data": dict(data),
-                    "cached_at": cached_time,
-                    "is_expired": age >= ttl,
-                    "is_negative": is_negative,
-                    "age_seconds": age,
-                }
-
-        if disk_mtime is not None:
-            try:
-                with open(cache_file, 'r', encoding='utf-8') as f:
-                    cached_obj = json.load(f)
-                cached_time = float(cached_obj.get('_cached_at', 0) or 0)
-                data = cached_obj.get('data')
-                if isinstance(data, dict):
-                    is_negative = self._is_negative_record(data, cached_obj)
-                    self._memory_cache[clean_icao] = (data, cached_time, disk_mtime, is_negative)
-                    ttl = self.negative_cache_ttl if is_negative else self.cache_ttl
-                    age = max(0.0, now - cached_time)
-                    return {
-                        "data": dict(data),
-                        "cached_at": cached_time,
-                        "is_expired": age >= ttl,
-                        "is_negative": is_negative,
-                        "age_seconds": age,
-                    }
-            except Exception:
-                pass
-        return None
+        try:
+            data = json.loads(row[0])
+            if not isinstance(data, dict):
+                return None
+            if data.get("fbos"):
+                data["best_price"] = self._prioritized_best_price(data["fbos"], data.get("best_price"))
+            cached_time = float(row[1] or 0)
+            is_negative = bool(row[2]) or self._is_negative_record(data)
+            ttl = self.negative_cache_ttl if is_negative else self.cache_ttl
+            age = max(0.0, now - cached_time)
+            return {
+                "data": dict(data),
+                "cached_at": cached_time,
+                "is_expired": age >= ttl,
+                "is_negative": is_negative,
+                "age_seconds": age,
+            }
+        except Exception:
+            return None
 
     def get_refresh_cooldown_remaining(self, icao) -> int:
         """Return remaining cooldown seconds before a public live refresh is allowed."""
@@ -502,7 +521,7 @@ class AirNavClient:
         return max(0, rem)
 
     def get_from_cache(self, icao, allow_expired=False):
-        """Retrieve airport fuel data from memory or disk cache."""
+        """Retrieve airport fuel data from SQLite cache."""
         entry = self.get_cache_entry(icao)
         if not entry:
             return None
@@ -511,7 +530,9 @@ class AirNavClient:
         return None
 
     def save_to_cache(self, icao, data, negative=None):
-        clean_icao = icao.upper().strip()
+        clean_icao = re.sub(r"[^A-Z0-9]", "", (icao or "").upper().strip())
+        if not clean_icao:
+            return
         now = time.time()
         to_store = dict(data) if isinstance(data, dict) else {}
         if not to_store.get("fetched_at"):
@@ -527,43 +548,109 @@ class AirNavClient:
         if is_negative:
             to_store["no_fuel_reported"] = True
 
-        file_mtime = None
-        try:
-            os.makedirs(self.cache_dir, exist_ok=True)
-            cache_file = self._get_cache_path(clean_icao)
-            payload = {
-                '_cached_at': now,
-                'icao': clean_icao,
-                '_negative': is_negative,
-                'data': to_store,
-            }
-            fd, tmp_path = tempfile.mkstemp(prefix=f".{clean_icao}_", suffix=".tmp", dir=self.cache_dir)
-            try:
-                with os.fdopen(fd, 'w', encoding='utf-8') as f:
-                    json.dump(payload, f, indent=2)
-                os.replace(tmp_path, cache_file)
-                file_mtime = os.stat(cache_file).st_mtime
-            except Exception:
-                try:
-                    os.unlink(tmp_path)
-                except OSError:
-                    pass
-                raise
-        except Exception:
-            pass
+        faa = str(to_store.get("faa") or "").upper().strip()
+        iata = str(to_store.get("iata") or "").upper().strip()
+        best_price = to_store.get("best_price")
+        primary_fuel = to_store.get("primary_fuel")
+        fetched_at = to_store.get("fetched_at")
+        last_updated = to_store.get("last_updated")
+        data_json = json.dumps(to_store, separators=(",", ":"))
 
-        self._memory_cache[clean_icao] = (to_store, now, file_mtime, is_negative)
+        with write_tx(self.db_path) as conn:
+            conn.execute(
+                "INSERT INTO airnav_cache "
+                "(icao, faa, iata, cached_at, is_negative, best_price, primary_fuel, fetched_at, last_updated, data_json) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(icao) DO UPDATE SET "
+                "faa = excluded.faa, "
+                "iata = excluded.iata, "
+                "cached_at = excluded.cached_at, "
+                "is_negative = excluded.is_negative, "
+                "best_price = excluded.best_price, "
+                "primary_fuel = excluded.primary_fuel, "
+                "fetched_at = excluded.fetched_at, "
+                "last_updated = excluded.last_updated, "
+                "data_json = excluded.data_json",
+                (
+                    clean_icao,
+                    faa,
+                    iata,
+                    now,
+                    1 if is_negative else 0,
+                    best_price,
+                    primary_fuel,
+                    fetched_at,
+                    last_updated,
+                    data_json,
+                ),
+            )
+
+    def set_cache_timestamp(self, icao, cached_at: float) -> None:
+        """Update cached_at timestamp for an airport in SQLite."""
+        clean_icao = re.sub(r"[^A-Z0-9]", "", (icao or "").upper().strip())
+        if not clean_icao:
+            return
+        with write_tx(self.db_path) as conn:
+            conn.execute(
+                "UPDATE airnav_cache SET cached_at = ? WHERE icao = ? OR faa = ?",
+                (float(cached_at), clean_icao, clean_icao),
+            )
+
+    def count_cached_airports(self) -> int:
+        """Return total number of airports cached in SQLite."""
+        conn = connect_db(self.db_path)
+        try:
+            row = conn.execute("SELECT COUNT(*) FROM airnav_cache").fetchone()
+            return int(row[0]) if row else 0
+        finally:
+            conn.close()
+
+    def get_latest_cache_timestamp(self) -> float:
+        """Return the most recent cached_at epoch timestamp in SQLite."""
+        conn = connect_db(self.db_path)
+        try:
+            row = conn.execute("SELECT COALESCE(MAX(cached_at), 0.0) FROM airnav_cache").fetchone()
+            return float(row[0] or 0.0) if row else 0.0
+        finally:
+            conn.close()
+
+    def load_all_cached_airports(self):
+        """Return an ident->data dictionary for all cached airports in SQLite."""
+        cache_map = {}
+        conn = connect_db(self.db_path)
+        try:
+            rows = conn.execute("SELECT icao, faa, iata, data_json FROM airnav_cache").fetchall()
+        finally:
+            conn.close()
+
+        for row_icao, row_faa, row_iata, raw_json in rows:
+            try:
+                data = json.loads(raw_json)
+            except Exception:
+                continue
+            if not isinstance(data, dict):
+                continue
+            if data.get("fbos"):
+                data["best_price"] = self._prioritized_best_price(data["fbos"], data.get("best_price"))
+            icao = (data.get("icao") or row_icao or "").upper().strip()
+            faa = (data.get("faa") or row_faa or "").upper().strip()
+            iata = (data.get("iata") or row_iata or "").upper().strip()
+            keys = set(filter(None, [row_icao, icao, faa, iata]))
+            for k in list(keys):
+                if k.startswith("K") and len(k) == 4:
+                    keys.add(k[1:])
+                elif len(k) == 3:
+                    keys.add("K" + k)
+            for k in keys:
+                if k not in cache_map:
+                    cache_map[k] = data
+        return cache_map
 
     def clear_cache(self):
-        """Clear memory and disk cache."""
+        """Clear in-memory and SQLite airport cache."""
         self._memory_cache.clear()
-        if os.path.exists(self.cache_dir):
-            for fname in os.listdir(self.cache_dir):
-                if fname.endswith('.json'):
-                    try:
-                        os.remove(os.path.join(self.cache_dir, fname))
-                    except Exception:
-                        pass
+        with write_tx(self.db_path) as conn:
+            conn.execute("DELETE FROM airnav_cache")
 
     def _build_request_headers(self, extra=None):
         headers = {
@@ -666,6 +753,7 @@ class AirNavClient:
 
         # 2. Extract FBO Sections
         fbos = []
+        ll_prices = []
         piston_prices = []
         fuels_available_set = set()
 
@@ -677,9 +765,12 @@ class AirNavClient:
                 fbos.append(fbo_obj)
                 for f_key, f_data in fbo_obj["fuels"].items():
                     if f_data.get("price"):
-                        fuels_available_set.add(f_data.get("type"))
-                        if f_data.get("type") not in ("Jet-A", "SAF"):
+                        ftype = f_data.get("type")
+                        fuels_available_set.add(ftype)
+                        if ftype not in ("Jet-A", "SAF"):
                             piston_prices.append(f_data["price"])
+                            if ftype == "100LL":
+                                ll_prices.append(f_data["price"])
 
         # Fallback table scanning if structured FBO block extraction returned 0 fuels
         if not piston_prices:
@@ -688,11 +779,15 @@ class AirNavClient:
                 fbos.append(fallback_fbo)
                 for f_key, f_data in fallback_fuels.items():
                     if f_data.get("price"):
-                        fuels_available_set.add(f_data.get("type"))
-                        if f_data.get("type") not in ("Jet-A", "SAF"):
+                        ftype = f_data.get("type")
+                        fuels_available_set.add(ftype)
+                        if ftype not in ("Jet-A", "SAF"):
                             piston_prices.append(f_data["price"])
+                            if ftype == "100LL":
+                                ll_prices.append(f_data["price"])
 
-        best_price = min(piston_prices) if piston_prices else None
+        best_pool = ll_prices or piston_prices
+        best_price = min(best_pool) if best_pool else None
         if "100LL" in fuels_available_set:
             primary_fuel = "100LL"
         elif piston_prices:
@@ -1922,6 +2017,7 @@ class AirNavClient:
         target_airport_obj = None
 
         for icao_key, apt in airports_dict.items():
+            ll_prices = []
             piston_prices = []
             fuels_set = set()
 
@@ -1934,8 +2030,11 @@ class AirNavClient:
                             fuels_set.add(ftype)
                             if ftype not in ("Jet-A", "SAF"):
                                 piston_prices.append(pval)
+                                if ftype == "100LL":
+                                    ll_prices.append(pval)
 
-            apt["best_price"] = min(piston_prices) if piston_prices else None
+            best_pool = ll_prices or piston_prices
+            apt["best_price"] = min(best_pool) if best_pool else None
             apt["fuels_available"] = sorted(list(fuels_set))
             if "100LL" in fuels_set:
                 apt["primary_fuel"] = "100LL"

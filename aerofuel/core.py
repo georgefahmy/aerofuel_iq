@@ -18,24 +18,39 @@ from typing import Dict, List, Optional, Any
 try:
     from .airnav_client import AirNavClient
     from .airnav_guard import DEFAULT_CACHE_TTL, DEFAULT_MIN_REQUEST_DELAY
+    from .cache_warmer import AirNavCacheWarmer
+    from .db import get_default_db_path, migrate_legacy_files_to_db
+    from .pilot_reports import PilotReportStore, merge_pilot_reports_into_airport
 except ImportError:
     from airnav_client import AirNavClient
     from airnav_guard import DEFAULT_CACHE_TTL, DEFAULT_MIN_REQUEST_DELAY
+    from cache_warmer import AirNavCacheWarmer
+    from db import get_default_db_path, migrate_legacy_files_to_db
+    from pilot_reports import PilotReportStore, merge_pilot_reports_into_airport
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.abspath(os.path.join(BASE_DIR, ".."))
 DATA_DIR = os.environ.get("AEROFUEL_DATA_DIR") or os.path.join(PROJECT_ROOT, "data")
-CACHE_DIR = os.path.join(DATA_DIR, ".airnav_cache")
-GUARD_DB_PATH = os.path.join(DATA_DIR, ".airnav_guard.db")
-os.makedirs(CACHE_DIR, exist_ok=True)
+CACHE_DIR = os.path.join(DATA_DIR, ".airnav_cache")  # Legacy path kept for backward compatibility
+DB_PATH = get_default_db_path(DATA_DIR)
+os.makedirs(DATA_DIR, exist_ok=True)
 
-# Global AirNav client instance targeting the aerofuel cache & SQLite guard
+# One-time automatic migration from legacy .airnav_cache/*.json / .pilot_reports.db / .airnav_guard.db
+try:
+    migrate_legacy_files_to_db(DB_PATH, DATA_DIR)
+except Exception as _mig_err:
+    print(f"Notice: Legacy DB migration skipped ({_mig_err})", file=sys.stderr)
+
+# Global AirNav client, pilot reports store, and background warmer sharing unified SQLite DB
 airnav = AirNavClient(
-    cache_dir=CACHE_DIR,
+    db_path=DB_PATH,
     cache_ttl=DEFAULT_CACHE_TTL,
     request_delay=DEFAULT_MIN_REQUEST_DELAY,
-    guard_db_path=GUARD_DB_PATH,
+    guard_db_path=DB_PATH,
 )
+
+pilot_reports = PilotReportStore(DB_PATH)
+cache_warmer = AirNavCacheWarmer(airnav_client=airnav, data_dir=DATA_DIR)
 
 # In-memory master catalog cache & fast identifier index
 _catalog_cache = None
@@ -46,11 +61,12 @@ _summary_dirty = False
 
 def load_all_airnav_cache(cache_dir: Optional[str] = None) -> Dict[str, Any]:
     """
-    Scans and indexes all individual airport fuel cache files from .airnav_cache/*.json.
-    Returns a dict mapping clean uppercase ICAO/FAA codes to their cached airport fuel data.
+    Loads all cached airport fuel entries from the unified SQLite database
+    (or legacy JSON folder if an explicit legacy directory is passed).
     """
     if cache_dir is None:
-        cache_dir = CACHE_DIR
+        return airnav.load_all_cached_airports()
+
     if not os.path.exists(cache_dir):
         return {}
 
@@ -102,6 +118,40 @@ def _rebuild_ident_index(airports: List[Dict[str, Any]]) -> Dict[str, Dict[str, 
     return idx
 
 
+def compute_best_piston_price(fbos: Any, fallback: Optional[float] = None) -> Optional[float]:
+    """
+    Return lowest 100LL price across FBOs when available, otherwise lowest other
+    non-jet/non-SAF piston fuel price, falling back to `fallback` if none found.
+    """
+    ll_prices: List[float] = []
+    other_prices: List[float] = []
+    for fbo in fbos or []:
+        if not isinstance(fbo, dict):
+            continue
+        for _fkey, fobj in (fbo.get("fuels") or {}).items():
+            if not isinstance(fobj, dict):
+                continue
+            ftype = fobj.get("type")
+            pval = fobj.get("price")
+            if ftype in ("Jet-A", "SAF") or pval is None:
+                continue
+            try:
+                pnum = float(pval)
+            except (TypeError, ValueError):
+                continue
+            if pnum <= 0:
+                continue
+            if ftype == "100LL":
+                ll_prices.append(pnum)
+            else:
+                other_prices.append(pnum)
+    if ll_prices:
+        return round(min(ll_prices), 2)
+    if other_prices:
+        return round(min(other_prices), 2)
+    return fallback
+
+
 def load_catalog(directory: str = DATA_DIR, force_reload: bool = False) -> Dict[str, Any]:
     """
     Load or retrieve cached master public airport catalog directly from OurAirports CSVs in-memory.
@@ -135,8 +185,9 @@ def load_catalog(directory: str = DATA_DIR, force_reload: bool = False) -> Dict[
             import fetch_fuel_data
 
         airports_list = fetch_fuel_data.build_dataset()
-        cache_map = load_all_airnav_cache(cache_dir=airnav.cache_dir if directory == DATA_DIR else os.path.join(directory, ".airnav_cache"))
-        for apt in airports_list:
+        cache_map = load_all_airnav_cache() if directory == DATA_DIR else load_all_airnav_cache(cache_dir=os.path.join(directory, ".airnav_cache"))
+        active_reports_map = pilot_reports.get_all_active_reports_by_icao() if directory == DATA_DIR else {}
+        for idx_apt, apt in enumerate(airports_list):
             icao = (apt.get("icao") or "").upper().strip()
             faa = (apt.get("faa") or "").upper().strip()
             raw_ident = (apt.get("raw_ident") or "").upper().strip()
@@ -148,7 +199,7 @@ def load_catalog(directory: str = DATA_DIR, force_reload: bool = False) -> Dict[
             )
             if cached_fuel:
                 apt["fbos"] = cached_fuel.get("fbos", [])
-                apt["best_price"] = cached_fuel.get("best_price")
+                apt["best_price"] = compute_best_piston_price(apt["fbos"], cached_fuel.get("best_price"))
                 apt["primary_fuel"] = cached_fuel.get("primary_fuel")
                 apt["fuels_available"] = cached_fuel.get("fuels_available", [])
                 apt["last_updated"] = cached_fuel.get("last_updated")
@@ -157,6 +208,8 @@ def load_catalog(directory: str = DATA_DIR, force_reload: bool = False) -> Dict[
                     apt["no_fuel_reported"] = bool(cached_fuel["no_fuel_reported"])
                 if cached_fuel.get("source"):
                     apt["source"] = cached_fuel.get("source")
+            if icao in active_reports_map:
+                airports_list[idx_apt] = merge_pilot_reports_into_airport(apt, active_reports_map[icao])
     except Exception as e:
         print(
             f"Notice: Error building in-memory catalog from CSV: {e}", file=sys.stderr
@@ -167,7 +220,7 @@ def load_catalog(directory: str = DATA_DIR, force_reload: bool = False) -> Dict[
     now_human = time.strftime("%b %d, %Y %I:%M %p UTC", time.gmtime())
 
     _catalog_cache = {
-        "version": "2.7.0",
+        "version": "2.9.0",
         "last_synced": now_iso,
         "last_synced_human": now_human,
         "source": "https://ourairports.com/data/",
@@ -251,6 +304,9 @@ def get_cached_nearby_airports(
             for k in ("fbos", "best_price", "primary_fuel", "fuels_available", "last_updated", "fetched_at", "source", "no_fuel_reported"):
                 if k in cached_fresh and cached_fresh[k] is not None:
                     merged[k] = cached_fresh[k]
+        rep_list = pilot_reports.get_active_reports_for_icao(icao)
+        if rep_list:
+            merged = merge_pilot_reports_into_airport(merged, rep_list)
 
         if merged.get("fbos") or merged.get("best_price") is not None:
             merged["distance_nm"] = round(dist_mi * 0.868976, 1)
@@ -282,11 +338,16 @@ def get_summary_catalog_bytes(directory: str = DATA_DIR, force_reload: bool = Fa
     if not os.path.exists(summary_file):
         summary_file = os.path.join(DATA_DIR, "airports_summary.json")
 
-    cache_dir_to_check = airnav.cache_dir if directory == DATA_DIR else os.path.join(directory, ".airnav_cache")
     cache_newer_than_summary = False
-    if os.path.exists(summary_file) and os.path.isdir(cache_dir_to_check):
+    if os.path.exists(summary_file):
         try:
-            cache_newer_than_summary = os.path.getmtime(cache_dir_to_check) > os.path.getmtime(summary_file)
+            summary_mtime = os.path.getmtime(summary_file)
+            if directory == DATA_DIR:
+                cache_newer_than_summary = airnav.get_latest_cache_timestamp() > summary_mtime
+            else:
+                legacy_dir = os.path.join(directory, ".airnav_cache")
+                if os.path.isdir(legacy_dir):
+                    cache_newer_than_summary = os.path.getmtime(legacy_dir) > summary_mtime
         except OSError:
             cache_newer_than_summary = False
 
@@ -336,6 +397,8 @@ def get_summary_catalog_bytes(directory: str = DATA_DIR, force_reload: bool = Fa
             "primary_fuel": apt.get("primary_fuel"),
             "fuels_available": apt.get("fuels_available", []),
             "no_fuel_reported": bool(apt.get("no_fuel_reported", False)),
+            "has_pilot_reports": bool(apt.get("has_pilot_reports", False)),
+            "pilot_report_count": int(apt.get("pilot_report_count", 0) or 0),
             "last_updated": apt.get("last_updated"),
             "fetched_at": apt.get("fetched_at"),
         }
@@ -344,7 +407,7 @@ def get_summary_catalog_bytes(directory: str = DATA_DIR, force_reload: bool = Fa
     now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     now_human = time.strftime("%b %d, %Y %I:%M %p UTC", time.gmtime())
     summary_payload = {
-        "version": catalog.get("version", "2.7.0"),
+        "version": catalog.get("version", "2.9.0"),
         "last_synced": now_iso,
         "last_synced_human": now_human,
         "total_airports": len(summary_airports),
@@ -531,21 +594,14 @@ def update_stored_fuel_data(airport_data: Any, directory: str = DATA_DIR) -> Lis
             if "fbos" in scraped and scraped["fbos"] is not None:
                 target_apt["fbos"] = scraped["fbos"]
 
-            # Compute or update best_price
-            if "best_price" in scraped and scraped["best_price"] is not None:
-                target_apt["best_price"] = scraped["best_price"]
-            elif target_apt.get("fbos"):
-                prices = []
-                for fbo in target_apt["fbos"]:
-                    for fkey, fobj in fbo.get("fuels", {}).items():
-                        if isinstance(fobj, dict):
-                            ftype = fobj.get("type")
-                            pval = fobj.get("price")
-                            if ftype not in ("Jet-A", "SAF") and pval and pval > 0:
-                                prices.append(pval)
-                target_apt["best_price"] = min(prices) if prices else None
-            elif "best_price" in scraped and scraped["best_price"] is None:
-                target_apt["best_price"] = None
+            # Compute or update best_price (prioritize 100LL over UL when both are sold)
+            if target_apt.get("fbos"):
+                target_apt["best_price"] = compute_best_piston_price(
+                    target_apt["fbos"],
+                    scraped.get("best_price"),
+                )
+            elif "best_price" in scraped:
+                target_apt["best_price"] = scraped.get("best_price")
 
             # Compute or update primary_fuel and fuels_available
             if "fuels_available" in scraped and scraped["fuels_available"] is not None:
@@ -581,6 +637,11 @@ def update_stored_fuel_data(airport_data: Any, directory: str = DATA_DIR) -> Lis
             clean_save_ident = target_apt.get("icao") or icao_code
             if clean_save_ident:
                 airnav.save_to_cache(clean_save_ident, target_apt)
+                rep_list = pilot_reports.get_active_reports_for_icao(clean_save_ident)
+                if rep_list:
+                    merged_back = merge_pilot_reports_into_airport(target_apt, rep_list)
+                    target_apt.clear()
+                    target_apt.update(merged_back)
 
             recorded_ident = target_apt.get("icao") or icao_code
             if recorded_ident and recorded_ident not in updated_icaos:
@@ -661,3 +722,42 @@ def update_stored_fuel_data(airport_data: Any, directory: str = DATA_DIR) -> Lis
         _catalog_ident_index = _rebuild_ident_index(airports)
 
     return updated_icaos
+
+
+def apply_pilot_reports_to_catalog(icao: str, directory: str = DATA_DIR) -> Optional[Dict[str, Any]]:
+    """
+    Re-merge active pilot reports onto the matching catalog airport in memory
+    and mark the summary catalog dirty so /api/airports reflects updates immediately.
+    """
+    global _catalog_cache, _cached_directory, _catalog_ident_index, _summary_bytes_cache, _summary_dirty
+    clean_icao = (icao or "").upper().strip()
+    if not clean_icao:
+        return None
+    catalog = load_catalog(directory=directory, force_reload=False)
+    if not catalog:
+        return None
+
+    airports = catalog.get("airports", [])
+    matched_idx = None
+    for idx, apt in enumerate(airports):
+        if (apt.get("icao") or "").upper() == clean_icao or (apt.get("faa") or "").upper() == clean_icao:
+            matched_idx = idx
+            break
+    if matched_idx is None:
+        return None
+
+    canon_icao = (airports[matched_idx].get("icao") or clean_icao).upper()
+    base_apt = dict(airports[matched_idx])
+    cached_airnav = airnav.get_from_cache(canon_icao, allow_expired=True)
+    if cached_airnav:
+        for k in ("fbos", "best_price", "primary_fuel", "fuels_available", "last_updated", "fetched_at", "source", "no_fuel_reported"):
+            if k in cached_airnav and cached_airnav[k] is not None:
+                base_apt[k] = cached_airnav[k]
+
+    reports = pilot_reports.get_active_reports_for_icao(canon_icao)
+    updated_apt = merge_pilot_reports_into_airport(base_apt, reports)
+    airports[matched_idx] = updated_apt
+    _catalog_ident_index = _rebuild_ident_index(airports)
+    _summary_bytes_cache = None
+    _summary_dirty = True
+    return updated_apt
