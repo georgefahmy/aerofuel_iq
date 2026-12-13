@@ -7736,11 +7736,20 @@
     const btn = document.getElementById('btn-auth-account');
     if (!btn) return;
     if (STATE.authUser && STATE.authUser.email) {
+      const isAdmin = Boolean(STATE.authUser.is_admin);
       btn.classList.add('is-signed-in');
-      btn.setAttribute('title', `Signed in as ${STATE.authUser.email} (click to manage account)`);
-      btn.innerHTML = `<span class="auth-btn-label">🧑‍✈️ ${escapeHtmlAttr(STATE.authUser.email)}</span>`;
+      btn.classList.toggle('is-admin-user', isAdmin);
+      btn.setAttribute(
+        'title',
+        isAdmin
+          ? `Signed in as ${STATE.authUser.email} (Admin — click to manage account)`
+          : `Signed in as ${STATE.authUser.email} (click to manage account)`
+      );
+      const icon = isAdmin ? '🛡️' : '🧑‍✈️';
+      btn.innerHTML = `<span class="auth-btn-label">${icon} ${escapeHtmlAttr(STATE.authUser.email)}</span>`;
     } else {
       btn.classList.remove('is-signed-in');
+      btn.classList.remove('is-admin-user');
       btn.setAttribute('title', 'Sign in with your email to update fuel prices');
       btn.innerHTML = '<span class="auth-btn-label">👤 Sign In</span>';
     }
@@ -8257,14 +8266,16 @@
     const user = STATE.authUser;
     if (!modalBackdrop || !user) return;
     const hasPassword = Boolean(user.has_password);
+    const isAdmin = Boolean(user.is_admin);
 
     modalBackdrop.innerHTML = `
       <div class="modal-card auth-modal-card auth-profile-card" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
         <div class="modal-header">
           <div class="modal-title-group">
             <div class="modal-title-row">
-              <h2 id="auth-modal-title">🧑‍✈️ Pilot Profile</h2>
+              <h2 id="auth-modal-title">${isAdmin ? '🛡️ Admin Account' : '🧑‍✈️ Pilot Profile'}</h2>
               <span class="auth-verified-pill">✓ Verified Email</span>
+              ${isAdmin ? '<span class="auth-admin-pill">🛡️ Admin</span>' : ''}
             </div>
             <div class="modal-subtitle">${escapeHtmlAttr(user.email)}</div>
           </div>
@@ -8279,6 +8290,12 @@
           <div id="profile-status-banner" class="auth-status-banner" style="display: none;"></div>
 
           <div id="profile-pane-activity" class="profile-tab-pane">
+            ${isAdmin ? `
+              <div class="profile-admin-bar">
+                <span class="profile-admin-label">Administrator Tools</span>
+                <a href="/admin/fbos" class="btn-hud btn-hud-primary profile-admin-link">⛽ FBO Directory Console</a>
+              </div>
+            ` : ''}
             <div class="profile-stats-grid" id="profile-stats-grid">
               <div class="profile-stat-card">
                 <div class="profile-stat-val" id="profile-stat-reports">${Number(user.report_count || 0)}</div>

@@ -3323,6 +3323,267 @@ class TestFBODirectoryOutreachAndDirectUpdates:
         assert st["total_fbos"] >= 1
 
 
+class TestAdminUserAccess:
+    """Tests for email-based full admin role promotion, session-based admin gating, and UI hints."""
+
+    @staticmethod
+    def _setup_full_isolated_env(tmp_path, app, monkeypatch):
+        from aerofuel import core, routes
+        import admin_insights
+        from aerofuel.airnav_client import AirNavClient
+        from aerofuel.airnav_guard import AirNavGuard
+        from aerofuel.auth import AuthStore
+        from aerofuel.fbo_directory import FBODirectoryStore
+        from aerofuel.pilot_reports import PilotReportStore
+        from aerofuel.price_intelligence import PriceIntelligenceStore
+
+        data_dir = tmp_path / "data"
+        data_dir.mkdir(parents=True, exist_ok=True)
+        (data_dir / "airports_catalog.json").write_text(
+            json.dumps({
+                "schema_version": "3.3.0",
+                "total_airports": 1,
+                "airports": [
+                    {
+                        "icao": "KSQL",
+                        "faa": "SQL",
+                        "name": "San Carlos Airport",
+                        "city": "San Carlos",
+                        "state": "CA",
+                        "country": "US",
+                        "lat": 37.5119,
+                        "lon": -122.2495,
+                        "elevation_ft": 5,
+                        "fbos": [],
+                    }
+                ],
+            }),
+            encoding="utf-8",
+        )
+        db_path = str(data_dir / "aerofuel.db")
+        log_path = str(data_dir / "aerofuel.log")
+
+        guard = AirNavGuard(db_path=db_path, jitter_max=0.0, min_request_delay=0.0)
+        airnav_c = AirNavClient(
+            db_path=db_path,
+            cache_ttl=259200,
+            negative_cache_ttl=604800,
+            refresh_cooldown=21600,
+            request_delay=0.0,
+            guard=guard,
+        )
+        auth = AuthStore(db_path, email_window_limit=20, ip_hourly_limit=100)
+        fbo_dir = FBODirectoryStore(db_path)
+        pilot_rep = PilotReportStore(db_path)
+        price_in = PriceIntelligenceStore(db_path)
+
+        for mod in (core, routes, admin_insights):
+            if hasattr(mod, "auth_store"):
+                monkeypatch.setattr(mod, "auth_store", auth)
+            if hasattr(mod, "airnav"):
+                monkeypatch.setattr(mod, "airnav", airnav_c)
+            if hasattr(mod, "fbo_directory"):
+                monkeypatch.setattr(mod, "fbo_directory", fbo_dir)
+            if hasattr(mod, "pilot_reports"):
+                monkeypatch.setattr(mod, "pilot_reports", pilot_rep)
+            if hasattr(mod, "price_intel"):
+                monkeypatch.setattr(mod, "price_intel", price_in)
+            if hasattr(mod, "DB_PATH"):
+                monkeypatch.setattr(mod, "DB_PATH", db_path)
+            if hasattr(mod, "DATA_DIR"):
+                monkeypatch.setattr(mod, "DATA_DIR", str(data_dir))
+
+        monkeypatch.setattr(core, "_catalog_cache", None, raising=False)
+        monkeypatch.setattr(core, "_cached_directory", None, raising=False)
+        app.config["AEROFUEL_LOG_FILE"] = log_path
+        app.secret_key = "test-admin-secret-key"
+        return auth, airnav_c, fbo_dir, pilot_rep, db_path
+
+    def test_geofahm_full_admin_session_and_non_admin_isolation(self, app, client, tmp_path, monkeypatch):
+        """Verified geofahm@gmail.com has full admin access; unverified or regular pilots are blocked."""
+        import urllib.request
+
+        monkeypatch.setenv("PORTAL_PROXY_SECRET", "portal-secret")
+        monkeypatch.delenv("SMTP_USER", raising=False)
+        monkeypatch.delenv("SMTP_PASSWORD", raising=False)
+        auth, airnav_c, _fbo_dir, pilot_rep, _db_path = self._setup_full_isolated_env(
+            tmp_path, app, monkeypatch
+        )
+
+        # Register geofahm@gmail.com (unverified initially -> must NOT be admin yet)
+        res_reg = client.post(
+            "/api/auth/register",
+            json={"email": "geofahm@gmail.com", "password": "Password123"},
+        )
+        assert res_reg.status_code == 200
+        unverified_user = auth.get_user_by_email("geofahm@gmail.com")
+        assert unverified_user is not None
+        assert unverified_user["email_verified"] is False
+        assert unverified_user["is_admin"] is False
+        assert unverified_user["role"] == "user"
+
+        # Verify email OTP from log and establish session for geofahm@gmail.com
+        log_text = open(app.config["AEROFUEL_LOG_FILE"], "r", encoding="utf-8").read()
+        otp_match = re.findall(r"DEV_VERIFY_CODE \| .*email=geofahm@gmail\.com \| code=(\d{6})", log_text)
+        assert otp_match
+        res_verify = client.post(
+            "/api/auth/verify-code",
+            json={"email": "geofahm@gmail.com", "code": otp_match[-1]},
+        )
+        assert res_verify.status_code == 200
+        verify_data = res_verify.get_json()
+        assert verify_data["user"]["is_admin"] is True
+        assert verify_data["user"]["role"] == "admin"
+
+        # /api/auth/me exposes admin flags
+        me_data = client.get("/api/auth/me").get_json()
+        assert me_data["authenticated"] is True
+        assert me_data["user"]["email"] == "geofahm@gmail.com"
+        assert me_data["user"]["is_admin"] is True
+        assert me_data["user"]["role"] == "admin"
+
+        # Full admin access via session cookie (no X-Admin-Token or proxy headers)
+        assert client.get("/admin/fbos").status_code == 200
+        assert client.get("/api/admin/fbos").status_code == 200
+        r_fbo_post = client.post(
+            "/api/admin/fbos",
+            json={"icao": "KSQL", "name": "Admin Session FBO", "email": "fbo@ksql.org"},
+        )
+        assert r_fbo_post.status_code == 201
+        assert client.get("/api/admin/views").status_code == 200
+        users_view = client.get("/api/admin/views/users")
+        assert users_view.status_code == 200
+        assert any(
+            row["email"] == "geofahm@gmail.com" and row["role"] == "Admin"
+            for row in users_view.get_json()["rows"]
+        )
+
+        # Admin DELETE on pilot reports works via session
+        rep = pilot_rep.submit_report(
+            icao="KSQL", fuel_type="100LL", service_type="Self-Serve", price=6.25, ip="1.2.3.4", is_admin=True
+        )
+        assert client.delete(f"/api/admin/pilot-reports/{rep['id']}").status_code == 200
+
+        # Admin ?refresh=1 bypasses the 6h public cooldown
+        airnav_c.save_to_cache(
+            "KSQL",
+            {
+                "icao": "KSQL",
+                "faa": "SQL",
+                "name": "San Carlos Airport",
+                "fbos": [{"name": "Cached FBO", "fuels": {"100LL_SS": {"price": 6.50, "type": "100LL", "service": "Self-Serve"}}}],
+                "best_price": 6.50,
+                "primary_fuel": "100LL",
+                "fuels_available": ["100LL"],
+            },
+        )
+        local_html = b"""
+        <html><body>
+        <h2>Fuel prices within 45 miles of KSQL</h2>
+        <table>
+          <tr><th>Airport</th><th>Brand</th><th>100LL</th></tr>
+          <tr><td><a href="/airport/KSQL">KSQL</a> San Carlos, CA</td><td></td><td></td></tr>
+          <tr><td><a href="/airport/KSQL/fly">Fresh FBO</a></td><td>Shell</td><td>SS $6.10</td></tr>
+        </table>
+        </body></html>
+        """
+        calls = []
+
+        def fake_urlopen(req, *a, **kw):
+            calls.append(req.full_url)
+            return _FakeResponse(local_html)
+
+        monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+        r_ref = client.get("/api/airnav?icao=KSQL&refresh=1")
+        assert r_ref.status_code == 200
+        assert r_ref.get_json()["from_cache"] is False
+        assert r_ref.get_json()["target"]["best_price"] == 6.10
+        assert len(calls) == 1
+
+        # Logout and verify regular verified pilot is NOT an admin
+        assert client.post("/api/auth/logout").status_code == 200
+        assert client.post(
+            "/api/auth/register",
+            json={"email": "regularpilot@gmail.com", "password": "Password123"},
+        ).status_code == 200
+        log_text_2 = open(app.config["AEROFUEL_LOG_FILE"], "r", encoding="utf-8").read()
+        reg_otp = re.findall(r"DEV_VERIFY_CODE \| .*email=regularpilot@gmail\.com \| code=(\d{6})", log_text_2)
+        assert reg_otp
+        r_reg_ver = client.post(
+            "/api/auth/verify-code",
+            json={"email": "regularpilot@gmail.com", "code": reg_otp[-1]},
+        )
+        assert r_reg_ver.status_code == 200
+        assert r_reg_ver.get_json()["user"]["is_admin"] is False
+        assert r_reg_ver.get_json()["user"]["role"] == "user"
+
+        assert client.get("/admin/fbos").status_code == 403
+        assert client.get("/api/admin/fbos").status_code == 403
+        assert client.get("/api/admin/views").status_code == 403
+        rep2 = pilot_rep.submit_report(
+            icao="KSQL", fuel_type="100LL", service_type="Self-Serve", price=6.30, ip="1.2.3.5", is_admin=True
+        )
+        assert client.delete(f"/api/admin/pilot-reports/{rep2['id']}").status_code == 403
+
+        # Re-login as geofahm@gmail.com with password -> keeps admin session
+        assert client.post("/api/auth/logout").status_code == 200
+        r_login = client.post(
+            "/api/auth/login",
+            json={"email": "geofahm@gmail.com", "password": "Password123"},
+        )
+        assert r_login.status_code == 200
+        assert r_login.get_json()["user"]["is_admin"] is True
+        assert client.get("/admin/fbos").status_code == 200
+
+    def test_auth_store_migrates_legacy_users_and_set_user_role(self, tmp_path):
+        """AuthStore migrates missing role column, promotes verified geofahm@gmail.com, and supports set_user_role."""
+        from aerofuel.auth import AuthStore
+
+        db_path = str(tmp_path / "legacy_auth.db")
+        conn = sqlite3.connect(db_path)
+        conn.execute(
+            "CREATE TABLE users ("
+            "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+            "email TEXT UNIQUE NOT NULL, "
+            "email_verified INTEGER NOT NULL DEFAULT 0, "
+            "created_at REAL NOT NULL, "
+            "created_iso TEXT NOT NULL, "
+            "verified_at REAL, "
+            "verified_iso TEXT, "
+            "last_login_at REAL, "
+            "last_login_iso TEXT, "
+            "last_ip TEXT NOT NULL DEFAULT '', "
+            "report_count INTEGER NOT NULL DEFAULT 0, "
+            "status TEXT NOT NULL DEFAULT 'active', "
+            "password_hash TEXT NOT NULL DEFAULT '')"
+        )
+        conn.execute(
+            "INSERT INTO users (email, email_verified, created_at, created_iso, status) "
+            "VALUES ('geofahm@gmail.com', 1, 1000.0, '2026-01-01T00:00:00Z', 'active')"
+        )
+        conn.execute(
+            "INSERT INTO users (email, email_verified, created_at, created_iso, status) "
+            "VALUES ('pilot2@gmail.com', 1, 1000.0, '2026-01-01T00:00:00Z', 'active')"
+        )
+        conn.commit()
+        conn.close()
+
+        store = AuthStore(db_path)
+        geo = store.get_user_by_email("geofahm@gmail.com")
+        p2 = store.get_user_by_email("pilot2@gmail.com")
+        assert geo is not None and geo["role"] == "admin" and geo["is_admin"] is True
+        assert p2 is not None and p2["role"] == "user" and p2["is_admin"] is False
+
+        ok_prom, _ = store.set_user_role("pilot2@gmail.com", "admin", actor="geofahm@gmail.com")
+        assert ok_prom is True
+        assert store.get_user_by_email("pilot2@gmail.com")["is_admin"] is True
+
+        ok_dem, _ = store.set_user_role("pilot2@gmail.com", "user", actor="geofahm@gmail.com")
+        assert ok_dem is True
+        assert store.get_user_by_email("pilot2@gmail.com")["is_admin"] is False
+
+
+
 
 
 

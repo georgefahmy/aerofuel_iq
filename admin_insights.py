@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Optional
 from urllib.parse import parse_qs, urlsplit
 
-from flask import Blueprint, abort, current_app, jsonify, request
+from flask import Blueprint, abort, current_app, jsonify, request, session
 
 from aerofuel.core import DATA_DIR, DB_PATH, airnav, auth_store, cache_warmer, fbo_directory, load_catalog, pilot_reports, price_intel
 
@@ -101,8 +101,14 @@ def _require_portal_admin() -> None:
     secret = _get_proxy_secret()
     req_secret = request.headers.get("X-Auth-Proxy-Secret", "")
     req_role = request.headers.get("X-Auth-User-Role", "")
-    if not secret or not hmac.compare_digest(req_secret, secret) or req_role != "admin":
-        abort(403)
+    if secret and hmac.compare_digest(req_secret, secret) and req_role == "admin":
+        return
+    uid = session.get("user_id")
+    if uid:
+        user = auth_store.get_user_by_id(uid)
+        if user and user.get("is_admin"):
+            return
+    abort(403)
 
 
 def _parse_log_line(line: str) -> Optional[tuple[str, str, str, str, int]]:
@@ -160,6 +166,7 @@ def _build_users_table() -> dict:
     rows = [
         {
             "email": u["email"],
+            "role": "Admin" if u.get("is_admin") else "Pilot",
             "verified": "Yes" if u["email_verified"] else "Pending",
             "reports": int(u.get("report_count", 0) or 0),
             "last_login": u.get("last_login_iso") or "-",
@@ -173,6 +180,7 @@ def _build_users_table() -> dict:
         "type": "table",
         "columns": [
             {"key": "email", "label": "Email"},
+            {"key": "role", "label": "Role"},
             {"key": "verified", "label": "Verified"},
             {"key": "reports", "label": "Price Updates"},
             {"key": "last_login", "label": "Last Login"},

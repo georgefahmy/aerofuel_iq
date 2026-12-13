@@ -5376,6 +5376,12 @@ html, body {
   color: #6ee7b7;
 }
 
+#btn-auth-account.is-signed-in.is-admin-user {
+  border-color: rgba(245, 158, 11, 0.55);
+  background: rgba(245, 158, 11, 0.16);
+  color: #fde68a;
+}
+
 .auth-modal-card {
   max-width: 440px;
 }
@@ -5485,6 +5491,42 @@ html, body {
   color: #6ee7b7;
   background: rgba(16, 185, 129, 0.16);
   border: 1px solid rgba(16, 185, 129, 0.38);
+}
+
+.auth-admin-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.70rem;
+  font-weight: 700;
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.18);
+  border: 1px solid rgba(251, 191, 36, 0.48);
+}
+
+.profile-admin-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  border-radius: var(--radius-md);
+  background: rgba(245, 158, 11, 0.10);
+  border: 1px solid rgba(251, 191, 36, 0.32);
+}
+
+.profile-admin-label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #fde68a;
+}
+
+.profile-admin-link {
+  text-decoration: none;
+  padding: 5px 10px;
+  font-size: 0.74rem;
 }
 
 .auth-account-summary {

@@ -145,7 +145,9 @@
     <header>
       <div>
         <h1>⛽ FBO Directory &amp; Outreach Console</h1>
-        <div class="sub">Manage FBO contacts, send fuel price inquiry emails, and apply direct fuel price updates.</div>
+        <div class="sub">
+          Manage FBO contacts, send fuel price inquiry emails, and apply direct fuel price updates.{% if admin_email %} • Signed in as <strong>{{ admin_email }}</strong>{% endif %}
+        </div>
       </div>
       <div style="display:flex;gap:8px;align-items:center;">
         <button id="btn-backfill">🔄 Backfill from Cache</button>
@@ -234,7 +236,10 @@
       if (hasEmail) params.set('has_email', hasEmail);
       if (stale) params.set('stale_days', stale);
 
-      const res = await fetch('/api/admin/fbos?' + params.toString(), { headers: adminHeaders() });
+      const res = await fetch('/api/admin/fbos?' + params.toString(), {
+        credentials: 'same-origin',
+        headers: adminHeaders()
+      });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.status !== 'ok') {
         setBanner(data.message || 'Failed to load FBOs', false);
@@ -344,6 +349,7 @@
         }
         const res = await fetch(url, {
           method,
+          credentials: 'same-origin',
           headers: adminHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify(body)
         });
@@ -402,6 +408,7 @@
         if (!prices.length) { alert('Enter at least one fuel price.'); return; }
         const res = await fetch(`/api/admin/fbos/${fboId}/prices`, {
           method: 'POST',
+          credentials: 'same-origin',
           headers: adminHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ prices, notes: document.getElementById('pr-notes').value.trim() })
         });
@@ -440,6 +447,7 @@
       async function runOutreach(sendFlag) {
         const res = await fetch(`/api/admin/fbos/${fboId}/outreach`, {
           method: 'POST',
+          credentials: 'same-origin',
           headers: adminHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({
             send: sendFlag,
@@ -471,7 +479,11 @@
     document.getElementById('filter-q').addEventListener('keydown', (e) => { if (e.key === 'Enter') loadFbos(); });
     document.getElementById('btn-add-fbo').onclick = () => openEditModal(null);
     document.getElementById('btn-backfill').onclick = async () => {
-      const res = await fetch('/api/admin/fbos/backfill', { method: 'POST', headers: adminHeaders() });
+      const res = await fetch('/api/admin/fbos/backfill', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: adminHeaders()
+      });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.status === 'ok') {
         setBanner(`Backfill complete: scanned ${data.airports_scanned} airports, synced ${data.fbos_synced} FBOs (${data.total_fbos} active total).`);

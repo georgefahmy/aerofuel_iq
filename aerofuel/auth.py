@@ -37,6 +37,26 @@ AUTH_PASSWORD_MIN_LEN = 8
 AUTH_PASSWORD_MAX_LEN = 128
 AUTH_LOGIN_FAIL_WINDOW_SECONDS = 60
 AUTH_LOGIN_FAIL_LIMIT = 15
+DEFAULT_ADMIN_EMAILS = "geofahm@gmail.com"
+
+
+def get_configured_admin_emails() -> frozenset[str]:
+    """Return the normalized set of configured admin email addresses."""
+    raw = os.environ.get("AEROFUEL_ADMIN_EMAILS", DEFAULT_ADMIN_EMAILS)
+    emails = []
+    for part in re.split(r"[,;\s]+", str(raw or "")):
+        clean = part.strip().lower()
+        if clean:
+            emails.append(clean)
+    return frozenset(emails)
+
+
+def is_configured_admin_email(raw_email: Any) -> bool:
+    """Return True when the given email belongs to the configured admin allowlist."""
+    clean = str(raw_email or "").strip().lower()
+    if not clean:
+        return False
+    return clean in get_configured_admin_emails()
 
 _EMAIL_RE = re.compile(
     r"^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@"
@@ -211,7 +231,7 @@ def append_audit_log(log_file: Optional[str], tag: str, detail: str) -> None:
 
 _USER_COLUMNS = (
     "id, email, email_verified, created_at, created_iso, verified_at, verified_iso, "
-    "last_login_at, last_login_iso, last_ip, report_count, status, password_hash"
+    "last_login_at, last_login_iso, last_ip, report_count, status, password_hash, role"
 )
 
 
@@ -264,7 +284,8 @@ class AuthStore:
                     "last_ip TEXT NOT NULL DEFAULT '', "
                     "report_count INTEGER NOT NULL DEFAULT 0, "
                     "status TEXT NOT NULL DEFAULT 'active', "
-                    "password_hash TEXT NOT NULL DEFAULT '')"
+                    "password_hash TEXT NOT NULL DEFAULT '', "
+                    "role TEXT NOT NULL DEFAULT 'user')"
                 )
                 cols = {
                     row[1]
@@ -273,6 +294,19 @@ class AuthStore:
                 if "password_hash" not in cols:
                     conn.execute(
                         "ALTER TABLE users ADD COLUMN password_hash TEXT NOT NULL DEFAULT ''"
+                    )
+                if "role" not in cols:
+                    conn.execute(
+                        "ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'"
+                    )
+                admin_emails = sorted(get_configured_admin_emails())
+                if admin_emails:
+                    placeholders = ",".join("?" for _ in admin_emails)
+                    conn.execute(
+                        f"UPDATE users SET role = 'admin' "
+                        f"WHERE LOWER(email) IN ({placeholders}) "
+                        f"AND email_verified = 1 AND status = 'active' AND role != 'admin'",
+                        admin_emails,
                     )
                 conn.execute(
                     "CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)"
@@ -340,10 +374,19 @@ class AuthStore:
         if not row:
             return None
         pw_hash = row[12] or "" if len(row) > 12 else ""
+        email = row[1]
+        email_verified = bool(row[2])
+        status = row[11]
+        raw_role = (row[13] or "user").strip().lower() if len(row) > 13 else "user"
+        is_admin = bool(
+            email_verified
+            and status == "active"
+            and (raw_role == "admin" or is_configured_admin_email(email))
+        )
         return {
             "id": int(row[0]),
-            "email": row[1],
-            "email_verified": bool(row[2]),
+            "email": email,
+            "email_verified": email_verified,
             "created_at": float(row[3]),
             "created_iso": row[4],
             "verified_at": float(row[5]) if row[5] is not None else None,
@@ -352,9 +395,11 @@ class AuthStore:
             "last_login_iso": row[8],
             "last_ip": row[9] or "",
             "report_count": int(row[10] or 0),
-            "status": row[11],
+            "status": status,
             "has_password": bool(pw_hash),
             "password_hash": pw_hash,
+            "role": "admin" if is_admin else "user",
+            "is_admin": is_admin,
         }
 
     @staticmethod
@@ -368,6 +413,8 @@ class AuthStore:
             "verified_iso": user["verified_iso"],
             "last_login_iso": user["last_login_iso"],
             "report_count": user["report_count"],
+            "role": user.get("role", "user"),
+            "is_admin": bool(user.get("is_admin", False)),
         }
 
     @staticmethod
@@ -762,10 +809,16 @@ class AuthStore:
                     "verification_required",
                 )
 
-            conn.execute(
-                "UPDATE users SET last_login_at = ?, last_login_iso = ?, last_ip = ? WHERE id = ?",
-                (now, now_iso, clean_ip, user["id"]),
-            )
+            if is_configured_admin_email(email) and (row[13] if len(row) > 13 else "user") != "admin":
+                conn.execute(
+                    "UPDATE users SET last_login_at = ?, last_login_iso = ?, last_ip = ?, role = 'admin' WHERE id = ?",
+                    (now, now_iso, clean_ip, user["id"]),
+                )
+            else:
+                conn.execute(
+                    "UPDATE users SET last_login_at = ?, last_login_iso = ?, last_ip = ? WHERE id = ?",
+                    (now, now_iso, clean_ip, user["id"]),
+                )
             self._insert_event(
                 conn,
                 event_type="LOGIN_PASSWORD",
@@ -818,11 +871,18 @@ class AuthStore:
             verified_at = user_row[2] if user_row[2] is not None else now
             verified_iso = user_row[3] if user_row[3] else now_iso
 
-            conn.execute(
-                "UPDATE users SET email_verified = 1, verified_at = ?, verified_iso = ?, "
-                "last_login_at = ?, last_login_iso = ?, last_ip = ? WHERE id = ?",
-                (verified_at, verified_iso, now, now_iso, clean_ip, user_id),
-            )
+            if is_configured_admin_email(email):
+                conn.execute(
+                    "UPDATE users SET email_verified = 1, verified_at = ?, verified_iso = ?, "
+                    "last_login_at = ?, last_login_iso = ?, last_ip = ?, role = 'admin' WHERE id = ?",
+                    (verified_at, verified_iso, now, now_iso, clean_ip, user_id),
+                )
+            else:
+                conn.execute(
+                    "UPDATE users SET email_verified = 1, verified_at = ?, verified_iso = ?, "
+                    "last_login_at = ?, last_login_iso = ?, last_ip = ? WHERE id = ?",
+                    (verified_at, verified_iso, now, now_iso, clean_ip, user_id),
+                )
             self._insert_event(
                 conn,
                 event_type="LOGIN_VERIFIED",
@@ -883,12 +943,20 @@ class AuthStore:
             verified_at = user_row[2] if user_row[2] is not None else now
             verified_iso = user_row[3] if user_row[3] else now_iso
 
-            conn.execute(
-                "UPDATE users SET password_hash = ?, email_verified = 1, "
-                "verified_at = ?, verified_iso = ?, last_login_at = ?, last_login_iso = ?, last_ip = ? "
-                "WHERE id = ?",
-                (pw_hash, verified_at, verified_iso, now, now_iso, clean_ip, user_id),
-            )
+            if is_configured_admin_email(email):
+                conn.execute(
+                    "UPDATE users SET password_hash = ?, email_verified = 1, "
+                    "verified_at = ?, verified_iso = ?, last_login_at = ?, last_login_iso = ?, last_ip = ?, "
+                    "role = 'admin' WHERE id = ?",
+                    (pw_hash, verified_at, verified_iso, now, now_iso, clean_ip, user_id),
+                )
+            else:
+                conn.execute(
+                    "UPDATE users SET password_hash = ?, email_verified = 1, "
+                    "verified_at = ?, verified_iso = ?, last_login_at = ?, last_login_iso = ?, last_ip = ? "
+                    "WHERE id = ?",
+                    (pw_hash, verified_at, verified_iso, now, now_iso, clean_ip, user_id),
+                )
             self._insert_event(
                 conn,
                 event_type="PASSWORD_RESET",
@@ -1190,6 +1258,40 @@ class AuthStore:
                     "UPDATE users SET report_count = report_count + 1 WHERE id = ?",
                     (uid,),
                 )
+
+    def set_user_role(self, raw_email: Any, role: str, actor: str = "system") -> Tuple[bool, str]:
+        """Set a user's stored role ('admin' or 'user') and record an audit event."""
+        clean_role = str(role or "").strip().lower()
+        if clean_role not in ("admin", "user"):
+            return False, "Role must be 'admin' or 'user'."
+        ok_email, email_or_err = validate_email_address(raw_email)
+        if not ok_email:
+            return False, email_or_err
+        email = email_or_err
+        clean_actor = str(actor or "system").strip()[:64] or "system"
+        now = time.time()
+
+        with self._write_tx() as conn:
+            row = conn.execute(
+                "SELECT id, status FROM users WHERE email = ?",
+                (email,),
+            ).fetchone()
+            if not row:
+                return False, f"No user found with email {email}."
+            user_id = int(row[0])
+            conn.execute(
+                "UPDATE users SET role = ? WHERE id = ?",
+                (clean_role, user_id),
+            )
+            self._insert_event(
+                conn,
+                event_type="ROLE_UPDATED",
+                email=email,
+                user_id=user_id,
+                detail=f"role={clean_role} by={clean_actor}",
+                now=now,
+            )
+        return True, f"Updated {email} role to {clean_role}."
 
     def list_users(self, limit: int = 200) -> List[Dict[str, Any]]:
         lim = max(1, min(1000, int(limit)))

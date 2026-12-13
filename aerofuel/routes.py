@@ -83,7 +83,7 @@ def _get_proxy_secret() -> str:
 
 
 def _is_admin_request() -> bool:
-    """Return True only when explicit portal proxy secret or admin token credentials verify."""
+    """Return True when portal proxy secret, admin token, or verified admin user session verifies."""
     proxy_secret = _get_proxy_secret()
     admin_token = os.environ.get("AEROFUEL_ADMIN_TOKEN", "").strip()
 
@@ -100,6 +100,10 @@ def _is_admin_request() -> bool:
         or request.args.get("token", "").strip()
     )
     if admin_token and req_token and hmac.compare_digest(req_token, admin_token):
+        return True
+
+    current_user = _get_current_user()
+    if current_user and current_user.get("is_admin"):
         return True
 
     return False
@@ -855,7 +859,12 @@ def admin_fbos_page():
     auth_err = _require_strict_admin()
     if auth_err is not None:
         return auth_err
-    return render_template("admin_fbos.html", fbo_stats=fbo_directory.get_stats())
+    current_user = _get_current_user() or {}
+    return render_template(
+        "admin_fbos.html",
+        fbo_stats=fbo_directory.get_stats(),
+        admin_email=current_user.get("email", ""),
+    )
 
 
 @aerofuel_bp.route("/api/admin/fbos", methods=["GET"])
@@ -963,7 +972,8 @@ def api_admin_update_fbo_prices(fbo_id: int):
         return jsonify({"status": "error", "message": str(not_found)}), 404
     except ValueError as val_err:
         return jsonify({"status": "error", "message": str(val_err)}), 400
-    _audit_log("FBO_PRICE_UPDATE", f"ip={_get_client_ip()} | id={fbo_id} | icao={res['fbo']['icao']} | name={res['fbo']['name']}")
+    actor = (_get_current_user() or {}).get("email") or "admin"
+    _audit_log("FBO_PRICE_UPDATE", f"ip={_get_client_ip()} | actor={actor} | id={fbo_id} | icao={res['fbo']['icao']} | name={res['fbo']['name']}")
     return jsonify({"status": "ok", **res})
 
 
@@ -998,7 +1008,8 @@ def api_admin_outreach_fbo(fbo_id: int):
     if not res.get("ok"):
         return jsonify({"status": "error", "message": res.get("error", "Email send failed"), **res}), 502
     if res.get("sent"):
-        _audit_log("FBO_OUTREACH", f"ip={_get_client_ip()} | id={fbo_id} | icao={res['icao']} | to={res['recipient']}")
+        actor = (_get_current_user() or {}).get("email") or "admin"
+        _audit_log("FBO_OUTREACH", f"ip={_get_client_ip()} | actor={actor} | id={fbo_id} | icao={res['icao']} | to={res['recipient']}")
     return jsonify({"status": "ok", **res})
 
 
