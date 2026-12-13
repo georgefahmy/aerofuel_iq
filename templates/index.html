@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
 
   <!-- Application CSS -->
-  <link rel="stylesheet" href="/static/css/style.css?v=3.6.3">
+  <link rel="stylesheet" href="/static/css/style.css?v=3.6.6">
 
   <!-- Favicon -->
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>✈️</text></svg>">
@@ -40,6 +40,7 @@
         <div class="search-input-wrapper">
           <span class="search-icon">🔍</span>
           <input type="text" id="airport-search" placeholder="Search Airport (e.g. KOSH, SQL, Sedona)..." autocomplete="off" />
+          <kbd class="ui-kbd search-kbd" title="Focus Airport Search (Shortcut: /)">/</kbd>
         </div>
         <div id="search-dropdown" class="search-results-dropdown"></div>
       </div>
@@ -113,7 +114,7 @@
 
         <!-- Pilot Email Account / Sign In Button -->
         <button id="btn-auth-account" class="btn-hud" title="Sign in with your email to update fuel prices">
-          <span>👤 Sign In</span>
+          <span class="auth-btn-label">👤 Sign In</span>
         </button>
 
         <!-- Settings & Data Status Button -->
@@ -154,10 +155,11 @@
               <span class="power-label">Hover</span>
               <kbd class="power-kbd">H</kbd>
             </button>
-            <div class="unit-toggle-group">
-              <button class="unit-btn active" data-unit="mi" title="Statute Miles">mi</button>
-              <button class="unit-btn" data-unit="NM" title="Nautical Miles">NM</button>
-              <button class="unit-btn" data-unit="km" title="Kilometers">km</button>
+            <div class="unit-toggle-group" title="Distance Units (Cycle Shortcut: U)">
+              <button class="unit-btn active" data-unit="mi" title="Statute Miles (Shortcut: U)">mi</button>
+              <button class="unit-btn" data-unit="NM" title="Nautical Miles (Shortcut: U)">NM</button>
+              <button class="unit-btn" data-unit="km" title="Kilometers (Shortcut: U)">km</button>
+              <kbd class="ui-kbd unit-kbd" title="Cycle Distance Units (Shortcut: U)">U</kbd>
             </div>
           </div>
         </div>
@@ -236,8 +238,9 @@
               <input type="number" id="route-range-input" class="hud-number-input" value="400" min="50" max="3000" step="25" title="Aircraft Fuel Range in Nautical Miles" />
               <span class="range-unit-tag">NM</span>
             </div>
-            <button id="btn-plan-route" class="btn-hud btn-hud-primary btn-plan-route" title="Calculate multi-stop fuel route using local routing engine">
+            <button id="btn-plan-route" class="btn-hud btn-hud-primary btn-plan-route" title="Calculate multi-stop fuel route using local routing engine (Shortcut: P)">
               <span>✈️ Plan Route</span>
+              <kbd class="ui-kbd">P</kbd>
             </button>
           </div>
           <div class="route-options-row">
@@ -250,8 +253,9 @@
               <option value="5000">5,000+ ft</option>
             </select>
           </div>
-          <button id="btn-clear-route" class="btn-hud btn-clear-route" title="Clear Flight Route" style="display: none;">
+          <button id="btn-clear-route" class="btn-hud btn-clear-route" title="Clear Flight Route (Shortcut: X)" style="display: none;">
             <span>✕ Clear Route</span>
+            <kbd class="ui-kbd">X</kbd>
           </button>
         </div>
 
@@ -277,20 +281,22 @@
 
           <!-- Quick Preset Chips -->
           <div class="radius-preset-chips">
-            <button class="chip-btn" data-val="25">25</button>
-            <button class="chip-btn active" data-val="50">50</button>
-            <button class="chip-btn" data-val="100">100</button>
-            <button class="chip-btn" data-val="250">250</button>
-            <button class="chip-btn" data-val="500">500</button>
+            <button class="chip-btn" data-val="25" title="Set radius to 25 (Shortcut: 1)">25<kbd class="ui-kbd chip-kbd">1</kbd></button>
+            <button class="chip-btn active" data-val="50" title="Set radius to 50 (Shortcut: 2)">50<kbd class="ui-kbd chip-kbd">2</kbd></button>
+            <button class="chip-btn" data-val="100" title="Set radius to 100 (Shortcut: 3)">100<kbd class="ui-kbd chip-kbd">3</kbd></button>
+            <button class="chip-btn" data-val="250" title="Set radius to 250 (Shortcut: 4)">250<kbd class="ui-kbd chip-kbd">4</kbd></button>
+            <button class="chip-btn" data-val="500" title="Set radius to 500 (Shortcut: 5)">500<kbd class="ui-kbd chip-kbd">5</kbd></button>
           </div>
 
           <!-- Lock/Unlock & Snap-to-Origin Row -->
           <div class="lock-toggle-row">
-            <button id="btn-lock-toggle" class="btn-hud btn-lock active" title="Toggle Free Scan (Follow Mouse) — or hold Space to sweep">
+            <button id="btn-lock-toggle" class="btn-hud btn-lock active" title="Toggle Free Scan / Anchor Here (Shortcut: Space)">
               <span>📡 Free Scan</span>
+              <kbd class="ui-kbd">Space</kbd>
             </button>
-            <button id="btn-snap-origin" class="btn-hud btn-snap-origin" title="Snap radar center back to Starting Airport" style="display: none;">
+            <button id="btn-snap-origin" class="btn-hud btn-snap-origin" title="Snap radar center back to Starting Airport (Shortcut: B)" style="display: none;">
               <span>🎯 Origin</span>
+              <kbd class="ui-kbd">B</kbd>
             </button>
           </div>
         </div>
@@ -309,12 +315,15 @@
           </div>
         </div>
 
-        <div class="sidebar-header" id="sidebar-header-toggle" title="Click to Minimize / Expand Radar Sidebar">
+        <div class="sidebar-header" id="sidebar-header-toggle" title="Click to Minimize / Expand Radar Sidebar (Shortcut: L)">
           <div class="sidebar-header-left">
             <span class="hud-title">📊 Radar Airports</span>
             <span id="sidebar-header-badge" class="sidebar-header-badge">0</span>
           </div>
-          <button id="sidebar-toggle-btn" class="sidebar-toggle-btn" title="Minimize / Expand Sidebar" aria-label="Minimize / Expand Sidebar">▼</button>
+          <div class="header-toggle-actions">
+            <kbd class="ui-kbd" title="Shortcut: L">L</kbd>
+            <button id="sidebar-toggle-btn" class="sidebar-toggle-btn" title="Minimize / Expand Sidebar (Shortcut: L)" aria-label="Minimize / Expand Sidebar">▼</button>
+          </div>
         </div>
 
         <!-- Stats Summary -->
@@ -342,12 +351,15 @@
 
       <!-- Floating Fuel Price Color Legend HUD (Collapsible) -->
       <aside id="fuel-legend-hud" class="hud-card" aria-label="Fuel Price Color Legend">
-        <div class="legend-header" id="legend-header-toggle" title="Click to Collapse / Expand Fuel Price Legend">
+        <div class="legend-header" id="legend-header-toggle" title="Click to Collapse / Expand Fuel Price Legend (Shortcut: T)">
           <div class="legend-header-title">
             <span class="legend-icon">🏷️</span>
             <span class="hud-title">Fuel Price Tiers</span>
           </div>
-          <button id="legend-toggle-btn" class="legend-toggle-btn" title="Collapse / Expand Legend" aria-label="Toggle Legend">▼</button>
+          <div class="header-toggle-actions">
+            <kbd class="ui-kbd" title="Shortcut: T">T</kbd>
+            <button id="legend-toggle-btn" class="legend-toggle-btn" title="Collapse / Expand Legend (Shortcut: T)" aria-label="Toggle Legend">▼</button>
+          </div>
         </div>
         <div id="legend-body" class="legend-body">
           <div class="legend-tier-row tier-ultra-cheap" data-tier="ultra-cheap" title="Bottom 20% lowest prices in network">
@@ -470,8 +482,8 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 
   <!-- Application JS -->
-  <script src="/static/js/app.js?v=3.6.3"></script>
-  <script src="/static/js/duo_layout.js?v=3.6.3"></script>
+  <script src="/static/js/app.js?v=3.6.6"></script>
+  <script src="/static/js/duo_layout.js?v=3.6.6"></script>
 
 </body>
 </html>

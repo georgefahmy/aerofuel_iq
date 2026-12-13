@@ -7,13 +7,15 @@ and lightweight pre-serialized JSON streaming.
 """
 
 import csv
+import gzip
+import hashlib
 import json
 import math
 import os
 import sys
 import tempfile
 import time
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Optional, Any, Tuple
 
 try:
     from .airnav_client import AirNavClient
@@ -41,7 +43,7 @@ CACHE_DIR = os.path.join(DATA_DIR, ".airnav_cache")  # Legacy path kept for back
 DB_PATH = get_default_db_path(DATA_DIR)
 os.makedirs(DATA_DIR, exist_ok=True)
 
-CATALOG_SCHEMA_VERSION = "3.3.0"
+CATALOG_SCHEMA_VERSION = "3.4.0"
 
 # One-time automatic migration from legacy .airnav_cache/*.json / .pilot_reports.db / .airnav_guard.db
 try:
@@ -346,22 +348,76 @@ def get_cached_nearby_airports(
 
 
 _summary_bytes_cache = None
+_summary_gzip_cache = None
+_summary_etag_cache = None
 _summary_cached_dir = None
 
 
-def get_summary_catalog_bytes(directory: str = DATA_DIR, force_reload: bool = False) -> bytes:
+def _compact_summary_fbos(fbos: Any) -> List[Dict[str, Any]]:
+    """Return a lean copy of FBO dicts for /api/airports (full details live in /api/airport/<icao>)."""
+    if not isinstance(fbos, list):
+        return []
+    compact_list: List[Dict[str, Any]] = []
+    for fbo in fbos:
+        if not isinstance(fbo, dict):
+            continue
+        cf: Dict[str, Any] = {}
+        for fk in ("name", "phone", "quote_date", "notes", "pilot_reported"):
+            fv = fbo.get(fk)
+            if fv is not None and fv != "" and fv is not False and not (fk == "phone" and fv == "N/A"):
+                cf[fk] = fv
+        fuels = fbo.get("fuels") or {}
+        if isinstance(fuels, dict) and fuels:
+            cfuels: Dict[str, Any] = {}
+            for fuel_key, fobj in fuels.items():
+                if not isinstance(fobj, dict):
+                    continue
+                co: Dict[str, Any] = {
+                    "price": fobj.get("price"),
+                    "type": fobj.get("type"),
+                    "service": fobj.get("service"),
+                }
+                if fobj.get("pilot_reported"):
+                    co["pilot_reported"] = True
+                if fobj.get("reported_at"):
+                    co["reported_at"] = fobj.get("reported_at")
+                cfuels[fuel_key] = co
+            if cfuels:
+                cf["fuels"] = cfuels
+        compact_list.append(cf)
+    return compact_list
+
+
+def _store_summary_bundle(raw_bytes: bytes, directory: str) -> Tuple[bytes, bytes, str]:
+    """Compress and hash summary bytes once and cache the bundle in memory."""
+    global _summary_bytes_cache, _summary_gzip_cache, _summary_etag_cache, _summary_cached_dir
+    gzip_bytes = gzip.compress(raw_bytes, compresslevel=6)
+    etag = f'"{hashlib.sha256(raw_bytes).hexdigest()[:16]}"'
+    _summary_bytes_cache = raw_bytes
+    _summary_gzip_cache = gzip_bytes
+    _summary_etag_cache = etag
+    _summary_cached_dir = directory
+    return raw_bytes, gzip_bytes, etag
+
+
+def get_summary_catalog_bundle(
+    directory: str = DATA_DIR,
+    force_reload: bool = False,
+) -> Tuple[bytes, bytes, str]:
     """
-    Returns pre-encoded UTF-8 bytes for airports_summary.json.
+    Return (raw_json_bytes, gzip_json_bytes, etag) for airports_summary.json.
     Regenerates automatically when cache updates occurred on disk or in-memory.
     """
-    global _summary_bytes_cache, _summary_cached_dir, _summary_dirty
+    global _summary_bytes_cache, _summary_gzip_cache, _summary_etag_cache, _summary_cached_dir, _summary_dirty
     if (
         _summary_bytes_cache is not None
+        and _summary_gzip_cache is not None
+        and _summary_etag_cache is not None
         and _summary_cached_dir == directory
         and not force_reload
         and not _summary_dirty
     ):
-        return _summary_bytes_cache
+        return _summary_bytes_cache, _summary_gzip_cache, _summary_etag_cache
 
     summary_file = os.path.join(directory, "airports_summary.json")
     if not os.path.exists(summary_file):
@@ -389,24 +445,31 @@ def get_summary_catalog_bytes(directory: str = DATA_DIR, force_reload: bool = Fa
     if os.path.exists(summary_file) and not force_reload and not _summary_dirty and not cache_newer_than_summary:
         try:
             with open(summary_file, "rb") as f:
-                _summary_bytes_cache = f.read()
-                _summary_cached_dir = directory
-                return _summary_bytes_cache
+                disk_bytes = f.read()
+                return _store_summary_bundle(disk_bytes, directory)
         except Exception:
             pass
 
     catalog = load_catalog(directory=directory, force_reload=force_reload or cache_newer_than_summary)
     airports = catalog.get("airports", [])
+    _omit_detail_keys = (
+        "frequencies",
+        "approach_desc",
+        "departure_desc",
+        "ground_desc",
+        "clearance_desc",
+        "weather_desc",
+        "country",
+    )
     summary_airports = []
     for apt in airports:
-        summary_obj = {
+        raw_summary = {
             "icao": apt.get("icao"),
             "faa": apt.get("faa"),
             "iata": apt.get("iata", ""),
             "name": apt.get("name"),
             "city": apt.get("city"),
             "state": apt.get("state"),
-            "country": "US",
             "lat": apt.get("lat"),
             "lon": apt.get("lon"),
             "elevation_ft": apt.get("elevation_ft"),
@@ -418,18 +481,12 @@ def get_summary_catalog_bytes(directory: str = DATA_DIR, force_reload: bool = Fa
             "unicom_freq": apt.get("unicom_freq"),
             "weather_freq": apt.get("weather_freq"),
             "weather_type": apt.get("weather_type"),
-            "weather_desc": apt.get("weather_desc"),
             "approach_freq": apt.get("approach_freq"),
-            "approach_desc": apt.get("approach_desc"),
             "departure_freq": apt.get("departure_freq"),
-            "departure_desc": apt.get("departure_desc"),
             "ground_freq": apt.get("ground_freq"),
-            "ground_desc": apt.get("ground_desc"),
             "clearance_freq": apt.get("clearance_freq"),
-            "clearance_desc": apt.get("clearance_desc"),
-            "frequencies": apt.get("frequencies", []),
             "runways": apt.get("runways", []),
-            "fbos": apt.get("fbos", []),
+            "fbos": _compact_summary_fbos(apt.get("fbos")),
             "best_price": apt.get("best_price"),
             "primary_fuel": apt.get("primary_fuel"),
             "fuels_available": apt.get("fuels_available", []),
@@ -441,20 +498,31 @@ def get_summary_catalog_bytes(directory: str = DATA_DIR, force_reload: bool = Fa
             "last_updated": apt.get("last_updated"),
             "fetched_at": apt.get("fetched_at"),
         }
+        summary_obj: Dict[str, Any] = {}
+        for k, v in raw_summary.items():
+            if k in _omit_detail_keys:
+                continue
+            if v is None or v is False or v == "" or v == []:
+                continue
+            if k in ("pilot_report_count", "confirm_count") and v == 0:
+                continue
+            if k == "facility_type" and v == "public":
+                continue
+            summary_obj[k] = v
         summary_airports.append(summary_obj)
 
     now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     now_human = time.strftime("%b %d, %Y %I:%M %p UTC", time.gmtime())
     summary_payload = {
-        "version": catalog.get("version", "3.0.0"),
+        "version": catalog.get("version", CATALOG_SCHEMA_VERSION),
         "last_synced": now_iso,
         "last_synced_human": now_human,
         "total_airports": len(summary_airports),
         "airports": summary_airports,
     }
 
-    _summary_bytes_cache = json.dumps(summary_payload, separators=(",", ":")).encode("utf-8")
-    _summary_cached_dir = directory
+    raw_bytes = json.dumps(summary_payload, separators=(",", ":")).encode("utf-8")
+    raw_out, gzip_out, etag_out = _store_summary_bundle(raw_bytes, directory)
     _summary_dirty = False
 
     # Persist atomically to airports_summary.json if directory is DATA_DIR
@@ -464,7 +532,7 @@ def get_summary_catalog_bytes(directory: str = DATA_DIR, force_reload: bool = Fa
             fd, tmp_path = tempfile.mkstemp(prefix=".airports_summary_", suffix=".tmp", dir=DATA_DIR)
             try:
                 with os.fdopen(fd, "wb") as f:
-                    f.write(_summary_bytes_cache)
+                    f.write(raw_out)
                 os.replace(tmp_path, summary_file)
             except Exception:
                 try:
@@ -474,7 +542,19 @@ def get_summary_catalog_bytes(directory: str = DATA_DIR, force_reload: bool = Fa
         except Exception:
             pass
 
-    return _summary_bytes_cache
+    return raw_out, gzip_out, etag_out
+
+
+def get_summary_catalog_bytes(directory: str = DATA_DIR, force_reload: bool = False) -> bytes:
+    """
+    Returns pre-encoded UTF-8 bytes for airports_summary.json.
+    Regenerates automatically when cache updates occurred on disk or in-memory.
+    """
+    raw_bytes, _gzip_bytes, _etag = get_summary_catalog_bundle(
+        directory=directory,
+        force_reload=force_reload,
+    )
+    return raw_bytes
 
 
 _ourairports_lookup_cache = None
@@ -761,8 +841,10 @@ def update_stored_fuel_data(
                     updated_icaos.append(new_ident)
 
     if updated_icaos:
-        global _summary_bytes_cache, _summary_dirty
+        global _summary_bytes_cache, _summary_gzip_cache, _summary_etag_cache, _summary_dirty
         _summary_bytes_cache = None
+        _summary_gzip_cache = None
+        _summary_etag_cache = None
         _summary_dirty = True
         if isinstance(catalog, dict):
             catalog["airports"] = airports
@@ -780,7 +862,7 @@ def apply_pilot_reports_to_catalog(icao: str, directory: str = DATA_DIR) -> Opti
     Re-merge active pilot reports onto the matching catalog airport in memory
     and mark the summary catalog dirty so /api/airports reflects updates immediately.
     """
-    global _catalog_cache, _cached_directory, _catalog_ident_index, _summary_bytes_cache, _summary_dirty
+    global _catalog_cache, _cached_directory, _catalog_ident_index, _summary_bytes_cache, _summary_gzip_cache, _summary_etag_cache, _summary_dirty
     clean_icao = (icao or "").upper().strip()
     if not clean_icao:
         return None
@@ -812,6 +894,8 @@ def apply_pilot_reports_to_catalog(icao: str, directory: str = DATA_DIR) -> Opti
     airports[matched_idx] = updated_apt
     _catalog_ident_index = _rebuild_ident_index(airports)
     _summary_bytes_cache = None
+    _summary_gzip_cache = None
+    _summary_etag_cache = None
     _summary_dirty = True
     return updated_apt
 
@@ -935,7 +1019,7 @@ def apply_confirmations_to_catalog(icao: str, directory: str = DATA_DIR) -> Opti
     Attach latest pilot price confirmation summary onto matching catalog airport
     and mark summary catalog dirty so /api/airports updates immediately.
     """
-    global _catalog_ident_index, _summary_bytes_cache, _summary_dirty
+    global _catalog_ident_index, _summary_bytes_cache, _summary_gzip_cache, _summary_etag_cache, _summary_dirty
     clean_icao = (icao or "").upper().strip()
     if not clean_icao:
         return None
@@ -957,5 +1041,7 @@ def apply_confirmations_to_catalog(icao: str, directory: str = DATA_DIR) -> Opti
     apply_confirmation_fields_to_airport(airports[matched_idx], conf_summary)
     _catalog_ident_index = _rebuild_ident_index(airports)
     _summary_bytes_cache = None
+    _summary_gzip_cache = None
+    _summary_etag_cache = None
     _summary_dirty = True
     return airports[matched_idx]

@@ -475,7 +475,7 @@
     } finally {
       if (btnPlan) {
         btnPlan.disabled = false;
-        btnPlan.innerHTML = '<span>✈️ Plan Route</span>';
+        btnPlan.innerHTML = '<span>✈️ Plan Route</span><kbd class="ui-kbd">P</kbd>';
       }
     }
   }
@@ -2213,10 +2213,10 @@
         const container = L.DomUtil.create('div', 'leaflet-control-scale-toggle leaflet-bar leaflet-control');
         const btn = L.DomUtil.create('a', 'leaflet-control-scale-btn', container);
         btn.href = '#';
-        btn.title = 'Toggle Distance Scale (mi / NM / km)';
+        btn.title = 'Toggle Distance Scale (mi / NM / km) (Shortcut: M)';
         btn.role = 'button';
         btn.ariaLabel = 'Toggle Distance Scale';
-        btn.innerHTML = '<span class="scale-btn-icon" aria-hidden="true">📏</span>';
+        btn.innerHTML = '<span class="scale-btn-icon" aria-hidden="true">📏</span><kbd class="map-ctrl-kbd">M</kbd>';
         scaleToggleBtn = btn;
 
         L.DomEvent.disableClickPropagation(container);
@@ -2242,11 +2242,11 @@
         const btn = L.DomUtil.create('a', 'leaflet-control-nexrad-btn', container);
         btn.href = '#';
         btn.id = 'btn-nexrad-toggle';
-        btn.title = 'Toggle Live NEXRAD Weather Radar Overlay';
+        btn.title = 'Toggle Live NEXRAD Weather Radar Overlay (Shortcut: W)';
         btn.role = 'button';
         btn.ariaLabel = 'Toggle Live NEXRAD Weather Radar Overlay';
         btn.setAttribute('aria-pressed', 'false');
-        btn.innerHTML = '<span class="nexrad-btn-icon" aria-hidden="true">🌧️</span>';
+        btn.innerHTML = '<span class="nexrad-btn-icon" aria-hidden="true">🌧️</span><kbd class="map-ctrl-kbd">W</kbd>';
         nexradToggleBtn = btn;
 
         L.DomEvent.disableClickPropagation(container);
@@ -2995,15 +2995,28 @@
       }
 
       if (e.code === 'Escape') {
+        let handled = false;
         if (activeAirportPopup && map) {
           map.closePopup(activeAirportPopup);
           activeAirportPopup = null;
           STATE.activePopupIcao = null;
+          handled = true;
         }
+        const hadOpenModal = Boolean(document.querySelector('.modal-backdrop.open'));
         closeModal();
         closeAuthModal();
         const dsModal = document.getElementById('data-source-modal-backdrop');
         if (dsModal) dsModal.classList.remove('open');
+        if (hadOpenModal) handled = true;
+        if (!handled) {
+          const closeHudBtn = document.getElementById('btn-close-selected') || document.getElementById('btn-close-best-deal');
+          if (closeHudBtn) {
+            const hudEl = document.getElementById('best-deal-hud');
+            if (hudEl && hudEl.style.display !== 'none') {
+              closeHudBtn.click();
+            }
+          }
+        }
         return;
       }
 
@@ -3027,16 +3040,88 @@
           recalculateRadiusAirports();
           showToast('📍 Radar anchored');
         }
+        return;
       }
 
-      if (!modalOpen && !e.ctrlKey && !e.metaKey && !e.altKey && (e.code === 'KeyR' || e.key === 'r' || e.key === 'R')) {
+      if (modalOpen || e.ctrlKey || e.metaKey || e.altKey) return;
+
+      const keyLower = String(e.key || '').toLowerCase();
+      if (e.key === '/') {
+        const searchEl = document.getElementById('airport-search');
+        if (searchEl) {
+          e.preventDefault();
+          searchEl.focus();
+          searchEl.select();
+        }
+        return;
+      }
+
+      if (e.code === 'KeyR' || keyLower === 'r') {
         e.preventDefault();
         setRadarEnabled(!STATE.radarEnabled);
-      }
-
-      if (!modalOpen && !e.ctrlKey && !e.metaKey && !e.altKey && (e.code === 'KeyH' || e.key === 'h' || e.key === 'H')) {
+      } else if (e.code === 'KeyH' || keyLower === 'h') {
         e.preventDefault();
         setHoverInfoEnabled(!STATE.hoverInfoEnabled);
+      } else if (e.code === 'KeyU' || keyLower === 'u') {
+        e.preventDefault();
+        const units = ['mi', 'NM', 'km'];
+        const nextUnit = units[(units.indexOf(STATE.radiusUnit) + 1) % units.length];
+        document.querySelector(`.unit-btn[data-unit="${nextUnit}"]`)?.click();
+      } else if (e.code === 'KeyP' || keyLower === 'p') {
+        const btnPlan = document.getElementById('btn-plan-route');
+        if (btnPlan && !btnPlan.disabled) {
+          e.preventDefault();
+          btnPlan.click();
+        }
+      } else if (e.code === 'KeyX' || keyLower === 'x') {
+        const btnClear = document.getElementById('btn-clear-route');
+        if (btnClear && btnClear.style.display !== 'none') {
+          e.preventDefault();
+          btnClear.click();
+        }
+      } else if (e.code === 'KeyB' || keyLower === 'b') {
+        const btnSnap = document.getElementById('btn-snap-origin');
+        if (btnSnap && btnSnap.style.display !== 'none') {
+          e.preventDefault();
+          btnSnap.click();
+        }
+      } else if (e.code === 'KeyL' || keyLower === 'l') {
+        e.preventDefault();
+        document.getElementById('sidebar-toggle-btn')?.click();
+      } else if (e.code === 'KeyT' || keyLower === 't') {
+        e.preventDefault();
+        document.getElementById('legend-toggle-btn')?.click();
+      } else if (e.code === 'KeyM' || keyLower === 'm') {
+        e.preventDefault();
+        if (aeroScaleControl && typeof aeroScaleControl.toggle === 'function') {
+          aeroScaleControl.toggle();
+        }
+      } else if (e.code === 'KeyW' || keyLower === 'w') {
+        e.preventDefault();
+        document.getElementById('btn-nexrad-toggle')?.click();
+      } else if (['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'].includes(e.code) || ['1', '2', '3', '4', '5'].includes(e.key)) {
+        if (!STATE.radarEnabled) return;
+        const presetVals = ['25', '50', '100', '250', '500'];
+        const idx = e.code && e.code.startsWith('Digit') ? parseInt(e.code.slice(5), 10) - 1 : parseInt(e.key, 10) - 1;
+        const targetVal = presetVals[idx];
+        if (targetVal) {
+          e.preventDefault();
+          document.querySelector(`.chip-btn[data-val="${targetVal}"]`)?.click();
+        }
+      } else {
+        const hudEl = document.getElementById('best-deal-hud');
+        const hudVisible = Boolean(hudEl && hudEl.style.display !== 'none');
+        if (!hudVisible) return;
+        if (e.code === 'KeyC' || keyLower === 'c') {
+          e.preventDefault();
+          (document.getElementById('btn-fly-selected') || document.getElementById('btn-fly-lowest'))?.click();
+        } else if (e.code === 'KeyS' || keyLower === 's') {
+          e.preventDefault();
+          (document.getElementById('btn-details-selected') || document.getElementById('btn-details-lowest'))?.click();
+        } else if (e.code === 'KeyO' || keyLower === 'o') {
+          e.preventDefault();
+          (document.getElementById('btn-origin-selected') || document.getElementById('btn-origin-lowest'))?.click();
+        }
       }
     });
 
@@ -3331,6 +3416,10 @@
   }
 
   function handleRadarOffHover(latlng) {
+    if (!STATE.hoverInfoEnabled) {
+      clearRadarOffHoverMarker();
+      return;
+    }
     if (!latlng) {
       if (!isMouseOverHoverBubble) {
         clearRadarOffHoverMarker();
@@ -3457,12 +3546,15 @@
   function setHoverInfoEnabled(enabled, options = {}) {
     const silent = Boolean(options.silent);
     STATE.hoverInfoEnabled = Boolean(enabled);
+    document.body.classList.toggle('hover-info-disabled', !STATE.hoverInfoEnabled);
     try {
       localStorage.setItem('aerofuel_hover_info_enabled', String(STATE.hoverInfoEnabled));
     } catch (e) {}
 
     if (!STATE.hoverInfoEnabled) {
+      cancelRadarOffHoverFade();
       clearLockedRadarHoverMarker();
+      clearRadarOffHoverMarker();
       hoveredAirportIcao = null;
       isMouseOverHoverBubble = false;
       STATE.hoveredAirport = null;
@@ -3473,8 +3565,15 @@
         } else {
           updateBestDealHUD(null, []);
         }
-      } else {
-        clearRadarOffHoverMarker();
+      } else if (!isSelectedAirportPinned) {
+        const hud = document.getElementById('best-deal-hud');
+        if (hud) {
+          hud.style.display = 'none';
+          hud.classList.remove('fade-out');
+        }
+        document.body.classList.remove('has-active-airport-hud');
+        STATE.selectedAirport = null;
+        setSelectedMarkerHighlight(null);
       }
     }
 
@@ -3535,6 +3634,7 @@
         }
       }
     } else {
+      if (!STATE.hoverInfoEnabled) return;
       handleRadarOffHover(mousePendingPos);
     }
   }
@@ -4677,12 +4777,12 @@
     el.addEventListener('pointerdown', handlePointerDown);
     el.addEventListener('touchstart', handlePointerDown, { passive: true });
     el.addEventListener('mouseenter', function () {
+      if (!STATE.hoverInfoEnabled) return;
       const markerObj = STATE.markers.get(apt.icao);
       if (markerObj && markerObj.marker) {
         markerObj._prevZIndex = markerObj.marker.options.zIndexOffset || 0;
         markerObj.marker.setZIndexOffset(20000);
       }
-      if (STATE.radarEnabled && !STATE.hoverInfoEnabled) return;
       if (!STATE.radarEnabled) {
         isMouseOverHoverBubble = true;
         cancelRadarOffHoverFade();
@@ -4698,6 +4798,7 @@
     });
 
     el.addEventListener('mouseleave', function (e) {
+      if (!STATE.hoverInfoEnabled) return;
       const markerObj = STATE.markers.get(apt.icao);
       if (markerObj && markerObj.marker) {
         markerObj.marker.setZIndexOffset(markerObj._prevZIndex !== undefined ? markerObj._prevZIndex : 0);
@@ -5802,17 +5903,21 @@
         ${tripCostHtml}
       </div>
       <div class="best-deal-actions">
-        <button class="btn-hud btn-hud-primary" id="btn-fly-lowest" title="Focus map (and anchored radar) on this airport">
+        <button class="btn-hud btn-hud-primary" id="btn-fly-lowest" title="Focus map (and anchored radar) on this airport (Shortcut: C)">
           <span>🎯 Focus</span>
+          <kbd class="ui-kbd">C</kbd>
         </button>
-        <button class="btn-hud" id="btn-details-lowest" title="Open airport specs & fuel modal">
+        <button class="btn-hud" id="btn-details-lowest" title="Open airport specs & fuel modal (Shortcut: S)">
           <span>📋 Specs</span>
+          <kbd class="ui-kbd">S</kbd>
         </button>
-        <button class="btn-hud btn-hud-origin ${isAirportCurrentOrigin(lowest) ? 'is-origin-active' : ''}" id="btn-origin-lowest" title="${isAirportCurrentOrigin(lowest) ? 'Clear Starting Airport Origin' : 'Set as Starting Airport Origin'}">
+        <button class="btn-hud btn-hud-origin ${isAirportCurrentOrigin(lowest) ? 'is-origin-active' : ''}" id="btn-origin-lowest" title="${isAirportCurrentOrigin(lowest) ? 'Clear Starting Airport Origin (Shortcut: O)' : 'Set as Starting Airport Origin (Shortcut: O)'}">
           <span>${isAirportCurrentOrigin(lowest) ? '✓ Origin ✕' : '🛫 Origin'}</span>
+          <kbd class="ui-kbd">O</kbd>
         </button>
-        <button class="btn-hud btn-hud-close" id="btn-close-best-deal" title="Dismiss" aria-label="Dismiss">
+        <button class="btn-hud btn-hud-close" id="btn-close-best-deal" title="Dismiss (Shortcut: Esc)" aria-label="Dismiss">
           <span>✕</span>
+          <kbd class="ui-kbd">Esc</kbd>
         </button>
       </div>
     `;
@@ -5997,17 +6102,21 @@
         ${tripCostHtml}
       </div>
       <div class="best-deal-actions">
-        <button class="btn-hud btn-hud-primary" id="btn-fly-selected" title="Center map on airport">
+        <button class="btn-hud btn-hud-primary" id="btn-fly-selected" title="Center map on airport (Shortcut: C)">
           <span>🎯 Center</span>
+          <kbd class="ui-kbd">C</kbd>
         </button>
-        <button class="btn-hud" id="btn-details-selected" title="Open airport specs & fuel modal">
+        <button class="btn-hud" id="btn-details-selected" title="Open airport specs & fuel modal (Shortcut: S)">
           <span>📋 Specs</span>
+          <kbd class="ui-kbd">S</kbd>
         </button>
-        <button class="btn-hud btn-hud-origin ${isOrigin ? 'is-origin-active' : ''}" id="btn-origin-selected" title="${isOrigin ? 'Clear Starting Airport Origin' : 'Set as Starting Airport Origin'}">
+        <button class="btn-hud btn-hud-origin ${isOrigin ? 'is-origin-active' : ''}" id="btn-origin-selected" title="${isOrigin ? 'Clear Starting Airport Origin (Shortcut: O)' : 'Set as Starting Airport Origin (Shortcut: O)'}">
           <span>${isOrigin ? '✓ Origin ✕' : '🛫 Origin'}</span>
+          <kbd class="ui-kbd">O</kbd>
         </button>
-        <button class="btn-hud btn-hud-close" id="btn-close-selected" title="Dismiss" aria-label="Dismiss">
+        <button class="btn-hud btn-hud-close" id="btn-close-selected" title="Dismiss (Shortcut: Esc)" aria-label="Dismiss">
           <span>✕</span>
+          <kbd class="ui-kbd">Esc</kbd>
         </button>
       </div>
     `;
@@ -6413,6 +6522,7 @@
     }
 
     const hoverPowerBtn = document.getElementById('btn-hover-power');
+    document.body.classList.toggle('hover-info-disabled', !STATE.hoverInfoEnabled);
     if (hoverPowerBtn) {
       if (STATE.hoverInfoEnabled) {
         hoverPowerBtn.className = 'btn-radar-power active';
@@ -6448,9 +6558,11 @@
     if (displayUnit) displayUnit.innerText = STATE.radiusUnit;
 
     if (lockBtn) {
-      lockBtn.innerHTML = STATE.isLocked ? '<span>📡 Free Scan</span>' : '<span>📍 Anchor Here</span>';
+      lockBtn.innerHTML = STATE.isLocked
+        ? '<span>📡 Free Scan</span><kbd class="ui-kbd">Space</kbd>'
+        : '<span>📍 Anchor Here</span><kbd class="ui-kbd">Space</kbd>';
       lockBtn.title = STATE.isLocked
-        ? 'Switch to Free Scan (circle follows mouse) — or hold Space to sweep'
+        ? 'Switch to Free Scan (circle follows mouse) — or hold Space to sweep (Shortcut: Space)'
         : 'Anchor radar circle in place (Shortcut: Space)';
       if (STATE.isLocked) {
         lockBtn.classList.add('active');
@@ -6490,7 +6602,7 @@
       snapOriginBtn.style.display = showSnap ? 'inline-flex' : 'none';
       if (STATE.originAirport) {
         const ident = STATE.originAirport.faa || STATE.originAirport.icao;
-        snapOriginBtn.title = `Snap radar back to Starting Airport (${ident})`;
+        snapOriginBtn.title = `Snap radar back to Starting Airport (${ident}) (Shortcut: B)`;
       }
     }
 
@@ -7115,9 +7227,10 @@
       modalFbosWithFuels.forEach(fbo => {
         let fuelsRows = '';
         for (const [key, f] of Object.entries(fbo.fuels || {})) {
+          const fuelDisplayLabel = f.label || (f.type ? `${f.type}${f.service ? ` (${f.service})` : ''}` : key);
           fuelsRows += `
             <tr>
-              <td><strong>${f.label || key}</strong></td>
+              <td><strong>${fuelDisplayLabel}</strong></td>
               <td class="service-cell">${f.service || 'Standard'}</td>
               <td class="price-cell">$${f.price.toFixed(2)}/gal</td>
             </tr>
@@ -7132,7 +7245,7 @@
           <div class="fbo-card${isPilotCard ? ' is-pilot-reported' : ''}">
             <div class="fbo-header">
               <span class="fbo-name">🏢 ${cleanFboDisplayName(fbo.name)} ${pilotBadge}</span>
-              <span class="fbo-phone">📞 ${fbo.phone}</span>
+              <span class="fbo-phone">📞 ${fbo.phone || 'N/A'}</span>
             </div>
             ${displayNotes ? `<p style="font-size: 0.76rem; color: var(--text-muted); margin-bottom: 6px;">ℹ️ ${displayNotes}</p>` : ''}
             <table class="fuels-table">

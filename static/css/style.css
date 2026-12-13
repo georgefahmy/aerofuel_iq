@@ -585,7 +585,8 @@ html, body {
   transition: all 0.2s ease;
 }
 
-.btn-radar-power .power-kbd {
+.btn-radar-power .power-kbd,
+.ui-kbd {
   font-family: var(--font-mono);
   font-size: 0.58rem;
   font-weight: 800;
@@ -596,6 +597,48 @@ html, body {
   background: rgba(15, 23, 42, 0.55);
   opacity: 0.85;
   flex-shrink: 0;
+  letter-spacing: 0;
+}
+
+.search-kbd {
+  color: var(--text-dim);
+  border-color: rgba(148, 163, 184, 0.45);
+  margin-left: 6px;
+  pointer-events: none;
+}
+
+.unit-kbd {
+  color: var(--text-dim);
+  border-color: rgba(148, 163, 184, 0.45);
+  margin: 0 3px 0 4px;
+}
+
+.chip-kbd {
+  font-size: 0.52rem;
+  padding: 0.5px 3px;
+  opacity: 0.72;
+}
+
+.header-toggle-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.map-ctrl-kbd {
+  position: absolute;
+  bottom: 2px;
+  right: 2px;
+  font-family: var(--font-mono);
+  font-size: 0.50rem;
+  font-weight: 800;
+  line-height: 1;
+  padding: 1px 2.5px;
+  border-radius: 2px;
+  background: rgba(15, 23, 42, 0.88);
+  color: var(--text-bright);
+  border: 1px solid rgba(148, 163, 184, 0.55);
+  pointer-events: none;
 }
 
 .btn-radar-power.active {
@@ -947,6 +990,10 @@ html, body {
 
 .chip-btn {
   flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
   background: rgba(30, 41, 59, 0.7);
   border: 1px solid var(--card-border);
   color: var(--text-muted);
@@ -1465,6 +1512,23 @@ html, body {
 
 .airport-marker-container.in-radius .fuel-price-badge {
   animation: badge-appear 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* Disable CSS-only hover reveals when Dynamic Airport Hover is turned OFF */
+body.hover-info-disabled .airport-marker-container:not(.in-radius):not(.is-selected):hover .fuel-price-badge {
+  display: none;
+}
+
+body.hover-info-disabled .airport-marker-container:not(.is-selected):hover .badge-origin-extension,
+body.hover-info-disabled .airport-marker-container:not(.is-selected) .fuel-price-badge:hover .badge-origin-extension {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-50%) translateY(-6px) scale(0.92);
+}
+
+body.hover-info-disabled .airport-marker-container:not(.in-radius):not(.is-lowest):hover .marker-dot {
+  transform: none;
+  box-shadow: 0 0 4px rgba(0, 0, 0, 0.6);
 }
 
 .airport-marker-container.in-radius .marker-dot {
@@ -4384,6 +4448,7 @@ html, body {
 
 .leaflet-control-scale-btn,
 .leaflet-control-nexrad-btn {
+  position: relative !important;
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -5358,13 +5423,18 @@ html, body {
    Pilot Email Verification & Account UI
    -------------------------------------------------------------------------- */
 #btn-auth-account {
-  max-width: 175px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 205px;
   overflow: hidden;
   flex-shrink: 0;
 }
 
 #btn-auth-account .auth-btn-label {
   display: block;
+  min-width: 0;
+  flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -5783,6 +5853,14 @@ html, body {
 .btn-hud-danger:hover {
   background: rgba(225, 29, 72, 0.4) !important;
   border-color: #fb7185 !important;
+}
+
+@media (max-width: 860px), (pointer: coarse) {
+  .ui-kbd,
+  .power-kbd,
+  .map-ctrl-kbd {
+    display: none !important;
+  }
 }
 
 

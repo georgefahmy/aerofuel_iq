@@ -31,6 +31,7 @@ from .core import (
     find_catalog_airport,
     get_cached_nearby_airports,
     get_public_ourairports_lookup,
+    get_summary_catalog_bundle,
     get_summary_catalog_bytes,
     load_catalog,
     pilot_reports,
@@ -574,13 +575,37 @@ def api_health():
 @aerofuel_bp.route("/api/airports", methods=["GET"])
 @aerofuel_bp.route("/api/airports/", methods=["GET"])
 def api_airports():
-    """Streams pre-encoded compact UTF-8 JSON summary of all US public airports (~5MB)."""
+    """Streams pre-compressed compact JSON summary of all US public airports with ETag/304 support."""
     force_reload = request.args.get("reload", "").lower() in ("1", "true")
-    summary_bytes = get_summary_catalog_bytes(directory=DATA_DIR, force_reload=force_reload)
-    resp = Response(summary_bytes, mimetype="application/json; charset=utf-8")
-    resp.headers["Cache-Control"] = (
-        "no-store" if force_reload else "public, max-age=60, stale-while-revalidate=300"
+    raw_bytes, gzip_bytes, etag = get_summary_catalog_bundle(
+        directory=DATA_DIR,
+        force_reload=force_reload,
     )
+    cache_ctrl = "no-store" if force_reload else "public, max-age=60, stale-while-revalidate=300"
+
+    if not force_reload:
+        inm = request.headers.get("If-None-Match", "")
+        if inm:
+            candidates = [part.strip() for part in inm.split(",") if part.strip()]
+            weak_etag = f"W/{etag}"
+            if "*" in candidates or etag in candidates or weak_etag in candidates:
+                resp_304 = Response(status=304)
+                resp_304.headers["ETag"] = etag
+                resp_304.headers["Cache-Control"] = cache_ctrl
+                resp_304.headers["Vary"] = "Accept-Encoding"
+                return resp_304
+
+    accept_enc = request.headers.get("Accept-Encoding", "").lower()
+    if "gzip" in accept_enc:
+        resp = Response(gzip_bytes, mimetype="application/json; charset=utf-8")
+        resp.headers["Content-Encoding"] = "gzip"
+        resp.headers["Content-Length"] = str(len(gzip_bytes))
+    else:
+        resp = Response(raw_bytes, mimetype="application/json; charset=utf-8")
+
+    resp.headers["ETag"] = etag
+    resp.headers["Vary"] = "Accept-Encoding"
+    resp.headers["Cache-Control"] = cache_ctrl
     return resp
 
 

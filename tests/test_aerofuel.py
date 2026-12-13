@@ -3839,6 +3839,224 @@ class TestUserPriorityFuelPreference:
         assert '<option value="SAF">' in html
 
 
+class TestHoverGuardAndAirportsOptimization:
+    """Tests for strict Dynamic Airport Hover disabling and /api/airports gzip/ETag/lean payload."""
+
+    def test_hover_disabled_guards_and_css_present(self):
+        """app.js and style.css block all JS/CSS hover popups when hoverInfoEnabled is false."""
+        root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        js = open(os.path.join(root_dir, "static", "js", "app.js"), "r", encoding="utf-8").read()
+        css = open(os.path.join(root_dir, "static", "css", "style.css"), "r", encoding="utf-8").read()
+
+        # handleRadarOffHover exits early when hover is disabled
+        radar_off_block = js.split("function handleRadarOffHover(latlng) {", 1)[1].split("if (!latlng)", 1)[0]
+        assert "if (!STATE.hoverInfoEnabled)" in radar_off_block
+
+        # Marker mouseenter unconditionally checks !STATE.hoverInfoEnabled (not gated by STATE.radarEnabled &&)
+        mouseenter_block = js.split("el.addEventListener('mouseenter', function () {", 1)[1].split("const markerObj", 1)[0]
+        assert "if (!STATE.hoverInfoEnabled) return;" in mouseenter_block
+        assert "if (STATE.radarEnabled && !STATE.hoverInfoEnabled)" not in js
+
+        # Body class toggled on init/toggle and enforced in CSS
+        assert "document.body.classList.toggle('hover-info-disabled', !STATE.hoverInfoEnabled);" in js
+        assert "body.hover-info-disabled .airport-marker-container:not(.in-radius):not(.is-selected):hover .fuel-price-badge" in css
+        assert "body.hover-info-disabled .airport-marker-container:not(.is-selected):hover .badge-origin-extension" in css
+
+    def test_api_airports_lean_payload_gzip_and_etag_304(self, app, client, tmp_path, monkeypatch):
+        """GET /api/airports serves lean JSON without detail bloat, pre-gzipped bytes, and 304 on ETag match."""
+        import gzip
+        from aerofuel import core, routes
+        from aerofuel.airnav_client import AirNavClient
+        from aerofuel.airnav_guard import AirNavGuard
+        from aerofuel.pilot_reports import PilotReportStore
+        from aerofuel.price_intelligence import PriceIntelligenceStore
+
+        data_dir = tmp_path / "data"
+        data_dir.mkdir(parents=True, exist_ok=True)
+        (data_dir / "airports_catalog.json").write_text(
+            json.dumps({
+                "schema_version": "3.4.0",
+                "total_airports": 1,
+                "airports": [
+                    {
+                        "icao": "KSQL",
+                        "faa": "SQL",
+                        "iata": "",
+                        "name": "San Carlos Airport",
+                        "city": "San Carlos",
+                        "state": "CA",
+                        "country": "US",
+                        "lat": 37.5119,
+                        "lon": -122.2495,
+                        "elevation_ft": 5,
+                        "facility_type": "public",
+                        "faa_reports_fuel": True,
+                        "tower": True,
+                        "ctaf_freq": 119.0,
+                        "approach_freq": 133.95,
+                        "approach_desc": "Norcal APP",
+                        "frequencies": [{"type": "TWR", "mhz": 119.0, "description": "Tower"}],
+                        "runways": [{"id": "12/30", "length": 2621, "surface": "Asphalt"}],
+                        "fbos": [],
+                    }
+                ],
+            }),
+            encoding="utf-8",
+        )
+        db_path = str(data_dir / "aerofuel.db")
+        guard = AirNavGuard(db_path=db_path, jitter_max=0.0, min_request_delay=0.0)
+        an = AirNavClient(db_path=db_path, cache_ttl=259200, request_delay=0.0, guard=guard)
+        an.save_to_cache(
+            "KSQL",
+            {
+                "icao": "KSQL",
+                "faa": "SQL",
+                "name": "San Carlos Airport",
+                "fbos": [
+                    {
+                        "name": "Rabbit Aviation Services",
+                        "phone": "N/A",
+                        "quote_date": "13-Dec",
+                        "fuels": {
+                            "100LL_SS": {
+                                "price": 6.45,
+                                "type": "100LL",
+                                "service": "Self-Serve",
+                                "label": "100LL Avgas (Self-Serve)",
+                            }
+                        },
+                    }
+                ],
+                "best_price": 6.45,
+                "primary_fuel": "100LL",
+                "fuels_available": ["100LL"],
+            },
+        )
+        for mod in (core, routes):
+            monkeypatch.setattr(mod, "airnav", an)
+            monkeypatch.setattr(mod, "price_intel", PriceIntelligenceStore(db_path=db_path))
+            monkeypatch.setattr(mod, "pilot_reports", PilotReportStore(db_path=db_path))
+            monkeypatch.setattr(mod, "DATA_DIR", str(data_dir))
+        monkeypatch.setattr(core, "DB_PATH", db_path)
+        monkeypatch.setattr(core, "_catalog_cache", None, raising=False)
+        monkeypatch.setattr(core, "_cached_directory", None, raising=False)
+        monkeypatch.setattr(core, "_summary_bytes_cache", None, raising=False)
+        monkeypatch.setattr(core, "_summary_gzip_cache", None, raising=False)
+        monkeypatch.setattr(core, "_summary_etag_cache", None, raising=False)
+        monkeypatch.setattr(core, "_summary_dirty", True, raising=False)
+
+        with app.app_context():
+            # 1. Plain request: lean JSON, ETag, Vary, Cache-Control
+            r_raw = client.get("/api/airports", headers={"Accept-Encoding": "identity"})
+            assert r_raw.status_code == 200
+            assert "Content-Encoding" not in r_raw.headers
+            etag = r_raw.headers.get("ETag")
+            assert etag and etag.startswith('"')
+            assert "Accept-Encoding" in r_raw.headers.get("Vary", "")
+            assert "public, max-age=60" in r_raw.headers.get("Cache-Control", "")
+
+            raw_json = json.loads(r_raw.data.decode("utf-8"))
+            apt_sum = next(a for a in raw_json["airports"] if a["icao"] == "KSQL")
+            assert apt_sum["icao"] == "KSQL"
+            assert len(apt_sum.get("runways", [])) >= 1
+            assert "frequencies" not in apt_sum
+            assert "approach_desc" not in apt_sum
+            assert "country" not in apt_sum
+            assert "facility_type" not in apt_sum  # omitted default 'public'
+            assert "phone" not in apt_sum["fbos"][0]  # omitted 'N/A'
+            assert "label" not in apt_sum["fbos"][0]["fuels"]["100LL_SS"]
+
+            # 2. Gzipped request: pre-compressed bytes smaller & identical JSON payload
+            r_gz = client.get("/api/airports", headers={"Accept-Encoding": "gzip, deflate, br"})
+            assert r_gz.status_code == 200
+            assert r_gz.headers.get("Content-Encoding") == "gzip"
+            assert r_gz.headers.get("ETag") == etag
+            assert len(r_gz.data) < len(r_raw.data)
+            decompressed = json.loads(gzip.decompress(r_gz.data).decode("utf-8"))
+            assert decompressed == raw_json
+
+            # 3. Conditional request with matching ETag returns 304 Not Modified
+            r_304 = client.get("/api/airports", headers={"If-None-Match": etag})
+            assert r_304.status_code == 304
+            assert r_304.data == b""
+            assert r_304.headers.get("ETag") == etag
+
+            # 4. ?reload=1 bypasses 304 and forces no-store
+            r_reload = client.get("/api/airports?reload=1", headers={"If-None-Match": etag})
+            assert r_reload.status_code == 200
+            assert r_reload.headers.get("Cache-Control") == "no-store"
+
+            # 5. Full detail endpoint still serves frequencies & runways for modal hydration
+            r_detail = client.get("/api/airport/KSQL")
+            assert r_detail.status_code == 200
+            detail_apt = r_detail.get_json()["airport"]
+            assert len(detail_apt.get("frequencies", [])) >= 1
+            assert detail_apt.get("approach_desc") is not None
+
+
+class TestUnifiedUIHotkeys:
+    """Tests ensuring every desktop UI button renders matching <kbd> badges and keyboard shortcuts."""
+
+    def test_all_ui_buttons_have_hotkeys_and_kbd_badges(self):
+        """templates/index.html, app.js, and style.css define matching keycaps and keydown handlers."""
+        root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        html = open(os.path.join(root_dir, "templates", "index.html"), "r", encoding="utf-8").read()
+        js = open(os.path.join(root_dir, "static", "js", "app.js"), "r", encoding="utf-8").read()
+        css = open(os.path.join(root_dir, "static", "css", "style.css"), "r", encoding="utf-8").read()
+
+        # CSS styling for unified badges and mobile hiding
+        assert ".ui-kbd" in css
+        assert ".map-ctrl-kbd" in css
+        assert ".chip-kbd" in css
+
+        # Static UI keycap badges in templates/index.html (Account & Settings intentionally excluded)
+        assert '<kbd class="ui-kbd">A</kbd>' not in html
+        assert '<kbd class="ui-kbd">G</kbd>' not in html
+        for token in (
+            '<kbd class="ui-kbd search-kbd"',
+            '<kbd class="power-kbd">R</kbd>',
+            '<kbd class="power-kbd">H</kbd>',
+            '<kbd class="ui-kbd unit-kbd"',
+            '<kbd class="ui-kbd">P</kbd>',
+            '<kbd class="ui-kbd">X</kbd>',
+            '<kbd class="ui-kbd chip-kbd">1</kbd>',
+            '<kbd class="ui-kbd chip-kbd">5</kbd>',
+            '<kbd class="ui-kbd">Space</kbd>',
+            '<kbd class="ui-kbd">B</kbd>',
+            '<kbd class="ui-kbd" title="Shortcut: L">L</kbd>',
+            '<kbd class="ui-kbd" title="Shortcut: T">T</kbd>',
+        ):
+            assert token in html, f"Missing keycap in index.html: {token}"
+
+        # Dynamic keycap badges and global keydown handlers in static/js/app.js
+        assert '<kbd class="ui-kbd">A</kbd>' not in js
+        assert "e.code === 'KeyA'" not in js
+        assert "e.code === 'KeyG'" not in js
+        for js_token in (
+            '<kbd class="map-ctrl-kbd">M</kbd>',
+            '<kbd class="map-ctrl-kbd">W</kbd>',
+            '<kbd class="ui-kbd">C</kbd>',
+            '<kbd class="ui-kbd">S</kbd>',
+            '<kbd class="ui-kbd">O</kbd>',
+            '<kbd class="ui-kbd">Esc</kbd>',
+            "e.key === '/'",
+            "e.code === 'KeyU'",
+            "e.code === 'KeyP'",
+            "e.code === 'KeyX'",
+            "e.code === 'KeyB'",
+            "e.code === 'KeyL'",
+            "e.code === 'KeyT'",
+            "e.code === 'KeyM'",
+            "e.code === 'KeyW'",
+            "e.code === 'KeyC'",
+            "e.code === 'KeyS'",
+            "e.code === 'KeyO'",
+        ):
+            assert js_token in js, f"Missing JS hotkey/badge: {js_token}"
+
+
+
+
 
 
 
