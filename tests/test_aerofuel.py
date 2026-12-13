@@ -6,7 +6,9 @@ mobile/Duo responsive layout, JS syntax, and AirNav HTML parsing.
 
 import json
 import os
+import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 
@@ -205,7 +207,7 @@ class TestAeroFuelStandalone:
             assert res_views.status_code == 200
             views = res_views.get_json()["views"]
             view_ids = {v["id"] for v in views}
-            assert view_ids == {"access", "errors", "airports", "ips", "status"}
+            assert view_ids == {"access", "errors", "auth", "users", "airports", "ips", "status"}
 
             res_status = client.get("/api/admin/views/status", headers=headers)
             assert res_status.status_code == 200
@@ -335,7 +337,7 @@ class TestAeroFuelStandalone:
             res_css = client.get("/static/css/style.css")
             assert res_css.status_code == 200
             css = res_css.data.decode("utf-8")
-            assert "width: 250px;" in css
+            assert "width: 288px;" in css
             assert "flex-shrink: 0;" in css
 
     def test_radar_zoom_vector_renderer_and_prefer_canvas_in_app_js(self, app, client):
@@ -512,8 +514,9 @@ class TestAeroFuelStandalone:
             assert "card-trip-cost" in js
             assert "shouldSortByTripCost" in js
             assert "inRadiusList.find(a => a.hasFuel)" in js
-            assert "Best Flight Deal" in js
-            assert "Lowest In Radius" in js
+            assert "Best Deal" in js
+            assert "Lowest" in js
+            assert "activateHudTickers" in js
             assert "badge-origin-extension" in js
 
             res_css = client.get("/static/css/style.css")
@@ -523,6 +526,7 @@ class TestAeroFuelStandalone:
             assert ".flight-params-grid" in css
             assert ".card-trip-cost" in css
             assert ".card-burn-detail" in css
+            assert ".hud-ticker" in css
             assert ".badge-origin-extension" in css
 
     def test_map_drag_stability_and_hud_glitch_prevention(self, app, client):
@@ -853,6 +857,48 @@ class TestAirNavAntiSpamGuardrails:
             assert cached["fetched_at"] == "2026-12-12T12:00:00Z"
             assert cached["last_updated"] == "2026-12-12"
 
+    def test_fetch_local_includes_negative_target_when_only_nearby_have_fuel(self, tmp_path, monkeypatch):
+        """Regional local.html lookup returns target negative record at index 0 when nearby airports have fuel but target does not."""
+        import gzip
+        import urllib.request
+
+        test_airnav, _guard, _ = self._make_isolated_airnav(tmp_path, monkeypatch, min_request_delay=0.0)
+        local_html = """
+        <html><body>
+        <h2>Fuel prices within 45 miles of KAVX</h2>
+        <table>
+          <tr><th>Airport</th><th>Brand</th><th>100LL</th></tr>
+          <tr><td><a href="/airport/KTOA">KTOA</a> Torrance, CA</td><td></td><td></td></tr>
+          <tr><td><a href="/airport/KTOA/fbo">South Bay Aviation</a></td><td>Avfuel</td><td>SS $6.59</td></tr>
+        </table>
+        </body></html>
+        """.encode("utf-8")
+        gz_body = gzip.compress(local_html)
+
+        def fake_urlopen(req, *a, **kw):
+            return _FakeResponse(gz_body, headers={"Content-Encoding": "gzip"})
+
+        monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+        monkeypatch.setattr(
+            test_airnav,
+            "get_airport_fuel",
+            lambda ident, force_refresh=False: {
+                "icao": ident,
+                "fbos": [],
+                "best_price": None,
+                "no_fuel_reported": True,
+            },
+        )
+
+        parsed = test_airnav.fetch_local_fuel_prices("KAVX")
+        assert parsed is not None
+        assert parsed["target"]["icao"] == "KAVX"
+        assert parsed["target"]["no_fuel_reported"] is True
+        assert parsed["airports"][0]["icao"] == "KAVX"
+        assert parsed["airports"][0]["no_fuel_reported"] is True
+        assert len(parsed["airports"]) == 2
+        assert parsed["count"] == 2
+
     def test_circuit_breaker_on_429_stops_retries_and_serves_stale(self, app, client, tmp_path, monkeypatch):
         """HTTP 429 trips circuit breaker immediately without GET fallback and serves stale cache."""
         import io
@@ -1137,6 +1183,7 @@ class TestLocalRouterPilotReportsAndWarmer:
         import admin_insights
         from aerofuel.airnav_client import AirNavClient
         from aerofuel.airnav_guard import AirNavGuard
+        from aerofuel.auth import AuthStore
         from aerofuel.cache_warmer import AirNavCacheWarmer
         from aerofuel.pilot_reports import PilotReportStore
         from aerofuel.price_intelligence import PriceIntelligenceStore
@@ -1153,6 +1200,7 @@ class TestLocalRouterPilotReportsAndWarmer:
         )
         store = PilotReportStore(db_path)
         intel = PriceIntelligenceStore(db_path)
+        auth = AuthStore(db_path)
         warmer = AirNavCacheWarmer(
             airnav_client=test_client,
             data_dir=core.DATA_DIR,
@@ -1170,6 +1218,9 @@ class TestLocalRouterPilotReportsAndWarmer:
         monkeypatch.setattr(core, "price_intel", intel)
         monkeypatch.setattr(routes, "price_intel", intel)
         monkeypatch.setattr(admin_insights, "price_intel", intel)
+        monkeypatch.setattr(core, "auth_store", auth)
+        monkeypatch.setattr(routes, "auth_store", auth)
+        monkeypatch.setattr(admin_insights, "auth_store", auth)
         monkeypatch.setattr(core, "cache_warmer", warmer)
         monkeypatch.setattr(routes, "cache_warmer", warmer)
         monkeypatch.setattr(admin_insights, "cache_warmer", warmer)
@@ -1231,15 +1282,49 @@ class TestLocalRouterPilotReportsAndWarmer:
             assert len(calls) == 0
 
     def test_pilot_price_reports_lifecycle_limits_and_idempotency(self, app, client, tmp_path, monkeypatch):
-        """Pilot reports submit, validate, rate-limit, merge idempotently, and delete via admin."""
+        """Pilot reports require verified login, validate, rate-limit, merge idempotently, and keep email private."""
         monkeypatch.setenv("PORTAL_PROXY_SECRET", "pilot-admin-secret")
-        from aerofuel import core
+        from aerofuel import routes
         from aerofuel.pilot_reports import merge_pilot_reports_into_airport
 
         self._setup_isolated_env(tmp_path, monkeypatch, min_request_delay=0.0)
+        captured_codes = []
+        orig_create = routes.auth_store.create_verification_code
+
+        def spy_create(raw_email, ip="unknown"):
+            res = orig_create(raw_email, ip=ip)
+            captured_codes.append((res["email"], res["code"]))
+            return res
+
+        monkeypatch.setattr(routes.auth_store, "create_verification_code", spy_create)
 
         with app.app_context():
-            # Ensure clean catalog cache reset after test
+            # Unauthenticated POST /report-price is rejected with 401 auth_required
+            unauth_res = client.post(
+                "/api/airports/KSQL/report-price",
+                json={"fuel_type": "100LL", "service_type": "Self-Serve", "price": 5.42},
+                headers={"CF-Connecting-IP": "198.51.100.10"},
+            )
+            assert unauth_res.status_code == 401
+            assert unauth_res.get_json()["auth_required"] is True
+
+            # Verify pilot email via OTP and sign in
+            req_res = client.post(
+                "/api/auth/request-code",
+                json={"email": "Pilot@Rv7Flyer.org"},
+                headers={"CF-Connecting-IP": "198.51.100.10"},
+            )
+            assert req_res.status_code == 200
+            assert "code" not in req_res.get_json()
+            assert len(captured_codes) == 1
+            ver_res = client.post(
+                "/api/auth/verify-code",
+                json={"email": "pilot@rv7flyer.org", "code": captured_codes[0][1]},
+                headers={"CF-Connecting-IP": "198.51.100.10"},
+            )
+            assert ver_res.status_code == 200
+            assert ver_res.get_json()["authenticated"] is True
+
             res_post = client.post(
                 "/api/airports/KSQL/report-price",
                 json={
@@ -1254,16 +1339,18 @@ class TestLocalRouterPilotReportsAndWarmer:
             assert res_post.status_code == 201
             body = res_post.get_json()
             assert body["status"] == "ok"
+            assert "reporter_email" not in body["report"]
             rep_id = body["report"]["id"]
             assert body["airport"]["best_price"] == 5.42
             assert body["airport"]["has_pilot_reports"] is True
             assert any(f.get("pilot_reported") for f in body["airport"]["fbos"])
 
-            # GET /api/airport/KSQL & /api/airports/KSQL/reports reflect it immediately
+            # GET /api/airport/KSQL & /api/airports/KSQL/reports reflect it immediately and never leak email
             apt_res = client.get("/api/airport/KSQL").get_json()["airport"]
             assert apt_res["best_price"] == 5.42
             reps_res = client.get("/api/airports/KSQL/reports").get_json()
             assert len(reps_res["reports"]) == 1
+            assert "reporter_email" not in reps_res["reports"][0]
 
             # Idempotency: merging twice must not duplicate pilot_reported FBO cards
             once = merge_pilot_reports_into_airport(apt_res, reps_res["reports"])
@@ -2169,6 +2256,450 @@ class TestLocalRouterPilotReportsAndWarmer:
         assert "Automated Fuel Prices & Pilot Reports" in js_src
         assert "btn-export-csv" in js_src
         assert "btn-export-json" in js_src
+
+
+class TestPilotEmailAuthenticationAndAudit:
+    """Tests for passwordless email-OTP authentication, open confirm-price, audit logging, and Admin Insights."""
+
+    @staticmethod
+    def _setup_auth_env(tmp_path, app, monkeypatch, **auth_kwargs):
+        from aerofuel import core, routes
+        import admin_insights
+        from aerofuel.auth import AuthStore
+
+        db_path = str(tmp_path / "aerofuel.db")
+        log_path = str(tmp_path / "aerofuel.log")
+        auth = AuthStore(db_path, **auth_kwargs)
+
+        monkeypatch.setattr(core, "auth_store", auth)
+        monkeypatch.setattr(routes, "auth_store", auth)
+        monkeypatch.setattr(admin_insights, "auth_store", auth)
+        monkeypatch.setattr(core, "DB_PATH", db_path)
+        monkeypatch.setattr(admin_insights, "DB_PATH", db_path)
+        app.config["AEROFUEL_LOG_FILE"] = log_path
+        app.secret_key = "test-secret-key-aerofuel"
+        return auth, db_path, log_path
+
+    def test_email_validation_and_disposable_domain_blocking(self, app, client, tmp_path, monkeypatch):
+        """Invalid syntax and disposable/fake email domains are rejected with 400."""
+        self._setup_auth_env(tmp_path, app, monkeypatch)
+
+        with app.app_context():
+            for bad_email in ("", "not-an-email", "a..b@gmail.com", "foo@mailinator.com", "user@yopmail.com", "test@example.com"):
+                res = client.post("/api/auth/request-code", json={"email": bad_email})
+                assert res.status_code == 400, f"Expected 400 for {bad_email!r}"
+
+            # Honeypot field rejects bot request
+            assert client.post(
+                "/api/auth/request-code",
+                json={"email": "pilot@realdomain.org", "website": "https://bot.invalid"},
+            ).status_code == 400
+
+    def test_otp_verification_lifecycle_lockout_expiry_and_open_confirm(self, app, client, tmp_path, monkeypatch):
+        """Full OTP flow, brute-force lockout, expiry, single-use, logout, audit logs, and open confirm-price."""
+        import re
+        import smtplib
+        from aerofuel import core, routes
+        from aerofuel.pilot_reports import PilotReportStore
+        from aerofuel.price_intelligence import PriceIntelligenceStore
+
+        monkeypatch.setenv("PORTAL_PROXY_SECRET", "auth-admin-secret")
+        auth, db_path, log_path = self._setup_auth_env(
+            tmp_path,
+            app,
+            monkeypatch,
+            email_window_limit=10,
+            ip_hourly_limit=50,
+        )
+        store = PilotReportStore(db_path)
+        intel = PriceIntelligenceStore(db_path)
+        monkeypatch.setattr(core, "pilot_reports", store)
+        monkeypatch.setattr(routes, "pilot_reports", store)
+        monkeypatch.setattr(core, "price_intel", intel)
+        monkeypatch.setattr(routes, "price_intel", intel)
+
+        # 1. Confirm-price MUST still work for non-logged-in anonymous users
+        with app.app_context():
+            res_conf = client.post(
+                "/api/airports/KSQL/confirm-price",
+                json={"fuel_type": "100LL", "service_type": "Self-Serve", "price": 6.45},
+                headers={"CF-Connecting-IP": "198.51.100.40"},
+            )
+            assert res_conf.status_code == 201
+            assert res_conf.get_json()["status"] == "ok"
+
+            # 2. SMTP delivery path test (mocked SMTP) + never leak code in JSON
+            monkeypatch.setenv("SMTP_USER", "noreply@n890gf.com")
+            monkeypatch.setenv("SMTP_PASSWORD", "app-pass")
+            sent_messages = []
+
+            class _FakeSMTP:
+                def __init__(self, host, port, timeout=10):
+                    self.host = host
+                    self.port = port
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    return False
+
+                def starttls(self):
+                    pass
+
+                def login(self, user, pw):
+                    pass
+
+                def send_message(self, msg):
+                    sent_messages.append(msg)
+
+            monkeypatch.setattr(smtplib, "SMTP", _FakeSMTP)
+
+            r_req = client.post(
+                "/api/auth/request-code",
+                json={"email": "cfi@bayareaflight.org"},
+                headers={"CF-Connecting-IP": "198.51.100.41"},
+            )
+            assert r_req.status_code == 200
+            req_json = r_req.get_json()
+            assert req_json["delivered"] is True
+            assert req_json["dev_log_only"] is False
+            assert "code" not in req_json
+            assert len(sent_messages) == 1
+            # Extract 6-digit code from subject
+            subj = sent_messages[0]["Subject"]
+            code_match = re.search(r"(\d{6})", subj)
+            assert code_match is not None
+            issued_code = code_match.group(1)
+
+            # Wrong codes decrement remaining attempts and lock after 5 tries
+            wrong_code = "000000" if issued_code != "000000" else "999999"
+            for attempt in range(4):
+                r_bad = client.post(
+                    "/api/auth/verify-code",
+                    json={"email": "cfi@bayareaflight.org", "code": wrong_code},
+                    headers={"CF-Connecting-IP": "198.51.100.41"},
+                )
+                assert r_bad.status_code == 400
+                assert "Incorrect verification code" in r_bad.get_json()["message"]
+
+            r_lock = client.post(
+                "/api/auth/verify-code",
+                json={"email": "cfi@bayareaflight.org", "code": wrong_code},
+                headers={"CF-Connecting-IP": "198.51.100.41"},
+            )
+            assert r_lock.status_code == 400
+            assert "Too many incorrect attempts" in r_lock.get_json()["message"]
+
+            # Even the previously valid code is now locked/invalidated
+            assert client.post(
+                "/api/auth/verify-code",
+                json={"email": "cfi@bayareaflight.org", "code": issued_code},
+            ).status_code == 400
+
+            # Expired code is rejected
+            exp_issued = auth.create_verification_code("expired@bayareaflight.org", ip="198.51.100.41")
+            conn = auth._connect()
+            try:
+                conn.execute(
+                    "UPDATE email_verification_codes SET expires_at = expires_at - 3600 WHERE email = ?",
+                    ("expired@bayareaflight.org",),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+            r_exp = client.post(
+                "/api/auth/verify-code",
+                json={"email": "expired@bayareaflight.org", "code": exp_issued["code"]},
+            )
+            assert r_exp.status_code == 400
+            assert "expired" in r_exp.get_json()["message"].lower()
+
+            # Valid verification creates session and allows /report-price
+            r_req2 = client.post(
+                "/api/auth/request-code",
+                json={"email": "cfi@bayareaflight.org"},
+                headers={"CF-Connecting-IP": "198.51.100.41"},
+            )
+            assert r_req2.status_code == 200
+            issued_code2 = re.search(r"(\d{6})", sent_messages[-1]["Subject"]).group(1)
+            r_ok = client.post(
+                "/api/auth/verify-code",
+                json={"email": "cfi@bayareaflight.org", "code": issued_code2},
+                headers={"CF-Connecting-IP": "198.51.100.41"},
+            )
+            assert r_ok.status_code == 200
+            assert r_ok.get_json()["authenticated"] is True
+            assert client.get("/api/auth/me").get_json()["authenticated"] is True
+
+            # Single-use: reusing the same code fails
+            assert client.post(
+                "/api/auth/verify-code",
+                json={"email": "cfi@bayareaflight.org", "code": issued_code2},
+            ).status_code == 400
+
+            # Signed-in pilot submits price report -> logged & attributed
+            r_rep = client.post(
+                "/api/airports/KSQL/report-price",
+                json={"fuel_type": "100LL", "service_type": "Self-Serve", "price": 6.12, "fbo_name": "Club Pump"},
+                headers={"CF-Connecting-IP": "198.51.100.41"},
+            )
+            assert r_rep.status_code == 201
+            assert auth.get_user_by_email("cfi@bayareaflight.org")["report_count"] == 1
+
+            # Admin Insights views expose auth & price logs + verified users table
+            admin_hdrs = {"X-Auth-Proxy-Secret": "auth-admin-secret", "X-Auth-User-Role": "admin"}
+            views = [v["id"] for v in client.get("/api/admin/views", headers=admin_hdrs).get_json()["views"]]
+            assert "auth" in views
+            assert "users" in views
+
+            users_tbl = client.get("/api/admin/views/users", headers=admin_hdrs).get_json()
+            assert any(r["email"] == "cfi@bayareaflight.org" and r["verified"] == "Yes" and r["reports"] == 1 for r in users_tbl["rows"])
+
+            auth_logs = client.get("/api/admin/views/auth", headers=admin_hdrs).get_json()["lines"]
+            assert any("[AUTH]" in line and "LOGIN_VERIFIED" in line for line in auth_logs)
+            assert any("[PRICE_UPDATE]" in line and "cfi@bayareaflight.org" in line for line in auth_logs)
+            assert any("[PRICE_CONFIRM]" in line for line in auth_logs)
+
+            # Logout clears session & subsequent report-price is blocked (401)
+            assert client.post("/api/auth/logout").status_code == 200
+            assert client.get("/api/auth/me").get_json()["authenticated"] is False
+            r_blocked = client.post(
+                "/api/airports/KSQL/report-price",
+                json={"fuel_type": "100LL", "service_type": "Self-Serve", "price": 6.15},
+            )
+            assert r_blocked.status_code == 401
+
+    def test_auth_request_rate_limit_and_frontend_ui(self, app, client, tmp_path, monkeypatch):
+        """Rate limits per-email verification requests cleanly and exposes Sign In UI controls."""
+        self._setup_auth_env(tmp_path, app, monkeypatch, email_window_limit=2, ip_hourly_limit=20)
+        monkeypatch.delenv("SMTP_USER", raising=False)
+        monkeypatch.delenv("SMTP_PASSWORD", raising=False)
+
+        with app.app_context():
+            assert client.post("/api/auth/request-code", json={"email": "pilot@flyrv.org"}).status_code == 200
+            assert client.post("/api/auth/request-code", json={"email": "pilot@flyrv.org"}).status_code == 200
+            r_rl = client.post("/api/auth/request-code", json={"email": "pilot@flyrv.org"})
+            assert r_rl.status_code == 429
+            assert int(r_rl.headers.get("Retry-After", "0")) >= 1
+
+            html = client.get("/").data.decode("utf-8")
+            assert 'id="btn-auth-account"' in html
+            assert 'id="auth-modal-backdrop"' in html
+
+            js = client.get("/static/js/app.js").data.decode("utf-8")
+            assert "openAuthModal" in js
+            assert "/api/auth/request-code" in js
+            assert "/api/auth/verify-code" in js
+            assert "auth_required" in js
+
+    def test_send_verification_email_defaults_to_gmail_from_header(self, monkeypatch):
+        """send_verification_email uses smtp.gmail.com:587 and formats From header cleanly."""
+        import smtplib
+        from aerofuel.auth import send_verification_email
+
+        monkeypatch.setenv("SMTP_USER", "vans.rv7.pilot@gmail.com")
+        monkeypatch.setenv("SMTP_PASSWORD", "app-secret-not-real")
+        monkeypatch.delenv("SMTP_FROM", raising=False)
+        monkeypatch.delenv("SMTP_HOST", raising=False)
+        monkeypatch.delenv("SMTP_PORT", raising=False)
+
+        captured = {}
+
+        class _FakeSMTP:
+            def __init__(self, host, port, timeout=10):
+                captured["host"] = host
+                captured["port"] = port
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def starttls(self):
+                captured["tls"] = True
+
+            def login(self, user, pw):
+                captured["login_user"] = user
+
+            def send_message(self, msg):
+                captured["from"] = msg["From"]
+                captured["to"] = msg["To"]
+                captured["subject"] = msg["Subject"]
+
+        monkeypatch.setattr(smtplib, "SMTP", _FakeSMTP)
+        ok, _msg = send_verification_email("pilot@flyrv.org", "654321", ttl_minutes=15)
+        assert ok is True
+        assert captured["host"] == "smtp.gmail.com"
+        assert captured["port"] == 587
+        assert captured["tls"] is True
+        assert captured["login_user"] == "vans.rv7.pilot@gmail.com"
+        assert captured["from"] == "AeroFuel IQ <vans.rv7.pilot@gmail.com>"
+        assert captured["to"] == "pilot@flyrv.org"
+        assert "654321" in captured["subject"]
+
+    def test_password_registration_verification_reset_profile_and_delete(self, app, client, tmp_path, monkeypatch):
+        """Full email+password flow: register, verify email, sign in, reset password, view profile activity, edit password, and delete profile."""
+        from aerofuel import core, routes
+        from aerofuel.pilot_reports import PilotReportStore
+        from aerofuel.price_intelligence import PriceIntelligenceStore
+
+        store, db_path, log_path = self._setup_auth_env(tmp_path, app, monkeypatch, email_window_limit=10, ip_hourly_limit=30)
+        pr_store = PilotReportStore(db_path)
+        pi_store = PriceIntelligenceStore(db_path)
+        monkeypatch.setattr(core, "pilot_reports", pr_store)
+        monkeypatch.setattr(routes, "pilot_reports", pr_store)
+        monkeypatch.setattr(core, "price_intel", pi_store)
+        monkeypatch.setattr(routes, "price_intel", pi_store)
+        monkeypatch.delenv("SMTP_USER", raising=False)
+        monkeypatch.delenv("SMTP_PASSWORD", raising=False)
+
+        with app.app_context():
+            # Weak password rejected
+            r_weak = client.post(
+                "/api/auth/register",
+                json={"email": "rv7pilot@flyrv.org", "password": "short"},
+            )
+            assert r_weak.status_code == 400
+
+            # Valid registration creates unverified account and sends 6-digit verification code
+            r_reg = client.post(
+                "/api/auth/register",
+                json={"email": "rv7pilot@flyrv.org", "password": "Avgas100LL!"},
+            )
+            assert r_reg.status_code == 200
+            assert r_reg.get_json()["verification_required"] is True
+
+            # Unverified login returns 403 verification_required even with correct password
+            r_unver = client.post(
+                "/api/auth/login",
+                json={"email": "rv7pilot@flyrv.org", "password": "Avgas100LL!"},
+            )
+            assert r_unver.status_code == 403
+            assert r_unver.get_json()["verification_required"] is True
+
+            # Extract 6-digit code from audit log and verify email
+            log_text = open(log_path, "r", encoding="utf-8").read()
+            m = re.findall(r"DEV_VERIFY_CODE \| ip=[^|]+ \| email=rv7pilot@flyrv\.org \| code=(\d{6})", log_text)
+            assert m
+            r_verify = client.post(
+                "/api/auth/verify-code",
+                json={"email": "rv7pilot@flyrv.org", "code": m[-1]},
+            )
+            assert r_verify.status_code == 200
+            user_data = r_verify.get_json()["user"]
+            assert user_data["has_password"] is True
+            uid = user_data["id"]
+
+            # Duplicate registration for verified account is rejected with 409
+            r_dup = client.post(
+                "/api/auth/register",
+                json={"email": "rv7pilot@flyrv.org", "password": "AnotherPassword1"},
+            )
+            assert r_dup.status_code == 409
+
+            # Wrong password fails with 401; correct password signs in after logout
+            assert client.post("/api/auth/logout").status_code == 200
+            r_bad_pw = client.post(
+                "/api/auth/login",
+                json={"email": "rv7pilot@flyrv.org", "password": "WrongPassword9"},
+            )
+            assert r_bad_pw.status_code == 401
+            r_login = client.post(
+                "/api/auth/login",
+                json={"email": "rv7pilot@flyrv.org", "password": "Avgas100LL!"},
+            )
+            assert r_login.status_code == 200
+            assert r_login.get_json()["authenticated"] is True
+
+            # Submit a price report and confirm a price while signed in
+            r_rep = client.post(
+                "/api/airports/KSQL/report-price",
+                json={"fuel_type": "100LL", "service_type": "Self-Serve", "price": 6.45, "fbo_name": "San Carlos"},
+            )
+            assert r_rep.status_code == 201
+            r_conf = client.post(
+                "/api/airports/KPAO/confirm-price",
+                json={"fuel_type": "100LL", "service_type": "Self-Serve", "price": 6.95},
+            )
+            assert r_conf.status_code == 201
+
+            # Profile returns both reported and confirmed airport activity
+            r_prof = client.get("/api/account/profile")
+            assert r_prof.status_code == 200
+            prof_json = r_prof.get_json()
+            assert prof_json["activity"]["reports_total"] == 1
+            assert prof_json["activity"]["confirmations_total"] == 1
+            assert prof_json["activity"]["unique_airports_count"] == 2
+            assert prof_json["activity"]["reports"][0]["icao"] == "KSQL"
+            assert prof_json["activity"]["confirmations"][0]["icao"] == "KPAO"
+
+            # Change password inside profile
+            r_pw_bad = client.post(
+                "/api/account/password",
+                json={"currentPassword": "WrongPassword9", "newPassword": "NewPass2026!"},
+            )
+            assert r_pw_bad.status_code == 401
+            r_pw_ok = client.post(
+                "/api/account/password",
+                json={"currentPassword": "Avgas100LL!", "newPassword": "NewPass2026!"},
+            )
+            assert r_pw_ok.status_code == 200
+
+            # Logout -> Forgot password -> Reset password via email code
+            assert client.post("/api/auth/logout").status_code == 200
+            r_forgot = client.post("/api/auth/forgot-password", json={"email": "rv7pilot@flyrv.org"})
+            assert r_forgot.status_code == 200
+            log_text_2 = open(log_path, "r", encoding="utf-8").read()
+            m_reset = re.findall(r"DEV_RESET_CODE \| ip=[^|]+ \| email=rv7pilot@flyrv\.org \| code=(\d{6})", log_text_2)
+            assert m_reset
+            r_reset = client.post(
+                "/api/auth/reset-password",
+                json={"email": "rv7pilot@flyrv.org", "code": m_reset[-1], "password": "ResetFlyer99"},
+            )
+            assert r_reset.status_code == 200
+            assert client.get("/api/auth/me").get_json()["authenticated"] is True
+
+            # Delete profile validation & permanent deletion with anonymization
+            r_del_noconf = client.delete(
+                "/api/account",
+                json={"confirm": "nope", "currentPassword": "ResetFlyer99"},
+            )
+            assert r_del_noconf.status_code == 400
+            r_del_badpw = client.delete(
+                "/api/account",
+                json={"confirm": "DELETE", "currentPassword": "WrongPassword1"},
+            )
+            assert r_del_badpw.status_code == 401
+            r_del_ok = client.delete(
+                "/api/account",
+                json={"confirm": "DELETE", "currentPassword": "ResetFlyer99"},
+            )
+            assert r_del_ok.status_code == 200
+            assert r_del_ok.get_json()["authenticated"] is False
+            assert client.get("/api/auth/me").get_json()["authenticated"] is False
+            assert store.get_user_by_id(uid) is None
+
+            # Verify community price data stays present but email/user_id are anonymized
+            conn = sqlite3.connect(str(db_path))
+            try:
+                pr_row = conn.execute("SELECT icao, reporter_user_id, reporter_email FROM pilot_reports").fetchone()
+                pc_row = conn.execute("SELECT icao, confirmer_user_id, confirmer_email FROM price_confirmations").fetchone()
+                assert pr_row == ("KSQL", None, "")
+                assert pc_row == ("KPAO", None, "")
+            finally:
+                conn.close()
+
+            # Check frontend JS exposes full password & profile routes cleanly
+            js = client.get("/static/js/app.js").data.decode("utf-8")
+            assert "/api/auth/register" in js
+            assert "/api/auth/login" in js
+            assert "/api/auth/forgot-password" in js
+            assert "/api/auth/reset-password" in js
+            assert "/api/account/profile" in js
+            assert "/api/account/password" in js
+
 
 
 

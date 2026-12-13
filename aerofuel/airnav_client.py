@@ -2383,9 +2383,13 @@ class AirNavClient:
                             parsed["airports"].insert(0, single)
                             parsed["target"] = single
                             parsed["count"] = len(parsed["airports"])
-                        elif use_cache:
+                        else:
                             neg_rec = self._build_negative_record(clean_ident)
-                            self.save_to_cache(clean_ident, neg_rec, negative=True)
+                            if use_cache:
+                                self.save_to_cache(clean_ident, neg_rec, negative=True)
+                            parsed["airports"].insert(0, neg_rec)
+                            parsed["target"] = neg_rec
+                            parsed["count"] = len(parsed["airports"])
 
                     return parsed
             except (AirNavGuardBlocked, AirNavUpstreamStatusError) as blocked_err:

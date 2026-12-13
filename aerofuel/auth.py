@@ -1,0 +1,1230 @@
+#!/usr/bin/env python3
+"""
+auth.py
+Email + password authentication, 6-digit email verification, password reset,
+profile activity tracking, and audit store for AeroFuel IQ.
+Verification uses a single-use 6-digit code sent via SMTP (or logged locally when SMTP is unset)
+and grants a signed HTTP-only session cookie so verified pilots can manage fuel price updates.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import secrets
+import smtplib
+import sqlite3
+import time
+from contextlib import contextmanager
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+from html import escape
+from typing import Any, Dict, List, Optional, Tuple
+
+from werkzeug.security import check_password_hash, generate_password_hash
+
+try:
+    from .db import connect_db, get_db_lock
+except ImportError:
+    from db import connect_db, get_db_lock
+
+AUTH_CODE_TTL_SECONDS = int(os.environ.get("AUTH_CODE_TTL_SECONDS", "900"))
+AUTH_CODE_MAX_ATTEMPTS = int(os.environ.get("AUTH_CODE_MAX_ATTEMPTS", "5"))
+AUTH_EMAIL_WINDOW_LIMIT = int(os.environ.get("AUTH_EMAIL_WINDOW_LIMIT", "3"))
+AUTH_EMAIL_WINDOW_SECONDS = int(os.environ.get("AUTH_EMAIL_WINDOW_SECONDS", "900"))
+AUTH_IP_HOURLY_LIMIT = int(os.environ.get("AUTH_IP_HOURLY_LIMIT", "10"))
+AUTH_PASSWORD_MIN_LEN = 8
+AUTH_PASSWORD_MAX_LEN = 128
+AUTH_LOGIN_FAIL_WINDOW_SECONDS = 60
+AUTH_LOGIN_FAIL_LIMIT = 15
+
+_EMAIL_RE = re.compile(
+    r"^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@"
+    r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$"
+)
+
+DISPOSABLE_EMAIL_DOMAINS = frozenset({
+    "mailinator.com",
+    "guerrillamail.com",
+    "10minutemail.com",
+    "tempmail.com",
+    "temp-mail.org",
+    "yopmail.com",
+    "throwaway.email",
+    "sharklasers.com",
+    "trashmail.com",
+    "dispostable.com",
+    "maildrop.cc",
+    "fakeinbox.com",
+    "getnada.com",
+    "example.com",
+    "example.org",
+    "example.net",
+    "test.com",
+    "localhost",
+    "invalid",
+})
+
+
+class AuthRateLimitError(RuntimeError):
+    """Raised when verification code or login requests exceed email or IP rate limits."""
+
+    def __init__(self, message: str, retry_after: int = 60):
+        super().__init__(message)
+        self.retry_after = max(1, int(retry_after or 1))
+
+
+class AccountExistsError(ValueError):
+    """Raised when registering an email that already belongs to a verified account."""
+
+
+def validate_password_strength(raw_password: Any) -> Tuple[bool, str]:
+    """Validate pilot account password length and basic character mix."""
+    if not raw_password or not isinstance(raw_password, str):
+        return False, "Password is required."
+    if len(raw_password) < AUTH_PASSWORD_MIN_LEN:
+        return False, f"Password must be at least {AUTH_PASSWORD_MIN_LEN} characters."
+    if len(raw_password) > AUTH_PASSWORD_MAX_LEN:
+        return False, f"Password must be at most {AUTH_PASSWORD_MAX_LEN} characters."
+    if not re.search(r"[A-Za-z]", raw_password) or not re.search(r"[0-9]", raw_password):
+        return False, "Password must include at least one letter and one number."
+    return True, raw_password
+
+
+def validate_email_address(raw_email: Any) -> Tuple[bool, str]:
+    """Validate, normalize, and screen an email address against disposable/fake domains."""
+    if not raw_email or not isinstance(raw_email, str):
+        return False, "Email address is required."
+    clean = raw_email.strip().lower()
+    if not clean:
+        return False, "Email address is required."
+    if len(clean) > 254:
+        return False, "Email address is too long."
+    local, _, domain = clean.partition("@")
+    if not local or not domain or len(local) > 64 or ".." in clean or not _EMAIL_RE.match(clean):
+        return False, "Please enter a valid email address."
+    if domain in DISPOSABLE_EMAIL_DOMAINS or any(
+        domain.endswith("." + blocked) for blocked in DISPOSABLE_EMAIL_DOMAINS
+    ):
+        return False, "Please use a real, non-disposable email address."
+    return True, clean
+
+
+def is_smtp_configured() -> bool:
+    """Return True when SMTP credentials are configured for outbound verification emails."""
+    return bool(
+        os.environ.get("SMTP_USER", "").strip()
+        and os.environ.get("SMTP_PASSWORD", "").strip()
+    )
+
+
+def send_verification_email(
+    recipient_email: str,
+    code: str,
+    ttl_minutes: int = 15,
+    purpose: str = "verify",
+) -> Tuple[bool, str]:
+    """Send a 6-digit verification code via SMTP TLS (matching sky_art configuration)."""
+    smtp_user = os.environ.get("SMTP_USER", "").strip()
+    smtp_pass = os.environ.get("SMTP_PASSWORD", "").strip()
+    smtp_host = os.environ.get("SMTP_HOST", "smtp.gmail.com").strip() or "smtp.gmail.com"
+    try:
+        smtp_port = int(os.environ.get("SMTP_PORT", "587").strip() or "587")
+    except ValueError:
+        smtp_port = 587
+    smtp_from = os.environ.get("SMTP_FROM", "").strip() or f"AeroFuel IQ <{smtp_user}>"
+
+    if not (smtp_user and smtp_pass):
+        return False, "SMTP credentials not configured."
+
+    clean_purpose = (purpose or "verify").strip().lower()
+    if clean_purpose == "reset":
+        subject = f"AeroFuel IQ Password Reset Code: {code}"
+        headline = "AeroFuel IQ — Password Reset"
+        lead_text = (
+            f"Enter this 6-digit code to reset the password for <strong>{escape(recipient_email)}</strong>:"
+        )
+        plain_action = "reset your AeroFuel IQ password"
+    else:
+        subject = f"AeroFuel IQ Verification Code: {code}"
+        headline = "AeroFuel IQ — Pilot Verification"
+        lead_text = (
+            f"Enter this 6-digit code to verify <strong>{escape(recipient_email)}</strong> "
+            "and activate your AeroFuel IQ pilot account:"
+        )
+        plain_action = "verify your email for AeroFuel IQ"
+
+    text_body = (
+        f"Your AeroFuel IQ verification code is: {code}\n\n"
+        f"Use this code to {plain_action}. This code expires in {ttl_minutes} minutes and works once.\n"
+        "If you did not request this code, you can safely ignore this email.\n"
+    )
+    html_body = f"""
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; background: #0f172a; color: #e2e8f0; border-radius: 12px; border: 1px solid #334155;">
+      <div style="font-size: 16px; font-weight: 700; color: #38bdf8; margin-bottom: 12px;">✈️ {headline}</div>
+      <p style="margin: 0 0 16px; font-size: 14px; line-height: 1.5; color: #cbd5e1;">
+        {lead_text}
+      </p>
+      <div style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 28px; font-weight: 800; letter-spacing: 6px; text-align: center; padding: 14px 16px; margin: 0 0 16px; background: #1e293b; color: #34d399; border-radius: 8px; border: 1px solid rgba(16, 185, 129, 0.4);">
+        {escape(code)}
+      </div>
+      <p style="margin: 0; font-size: 12px; color: #94a3b8;">
+        Expires in {int(ttl_minutes)} minutes. Single use only. If you did not request this code, ignore this message.
+      </p>
+    </div>
+    """
+
+    try:
+        msg = MIMEMultipart("alternative")
+        msg["From"] = smtp_from
+        msg["To"] = recipient_email
+        msg["Subject"] = subject
+        msg.attach(MIMEText(text_body, "plain", "utf-8"))
+        msg.attach(MIMEText(html_body, "html", "utf-8"))
+
+        with smtplib.SMTP(smtp_host, smtp_port, timeout=10) as server:
+            server.starttls()
+            server.login(smtp_user, smtp_pass)
+            server.send_message(msg)
+        return True, "Verification email sent."
+    except Exception as exc:
+        return False, str(exc)
+
+
+def append_audit_log(log_file: Optional[str], tag: str, detail: str) -> None:
+    """Append a structured audit event line to AEROFUEL_LOG_FILE safely."""
+    if not log_file:
+        return
+    clean_tag = re.sub(r"[^A-Z0-9_-]", "", (tag or "AUDIT").upper()) or "AUDIT"
+    clean_detail = re.sub(r"[\r\n]+", " ", str(detail or "")).strip()
+    ts = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime())
+    line = f"{ts} | [{clean_tag}] | {clean_detail}\n"
+    try:
+        log_dir = os.path.dirname(os.path.abspath(log_file))
+        if log_dir:
+            os.makedirs(log_dir, exist_ok=True)
+        with open(log_file, "a", encoding="utf-8") as fh:
+            fh.write(line)
+    except OSError:
+        pass
+
+
+_USER_COLUMNS = (
+    "id, email, email_verified, created_at, created_iso, verified_at, verified_iso, "
+    "last_login_at, last_login_iso, last_ip, report_count, status, password_hash"
+)
+
+
+class AuthStore:
+    """Thread- and multi-worker-safe SQLite store for pilot accounts, passwords, OTP codes, and audit events."""
+
+    def __init__(
+        self,
+        db_path: str,
+        code_ttl_seconds: Optional[int] = None,
+        max_attempts: Optional[int] = None,
+        email_window_limit: Optional[int] = None,
+        email_window_seconds: Optional[int] = None,
+        ip_hourly_limit: Optional[int] = None,
+    ):
+        self.db_path = os.path.abspath(db_path)
+        db_dir = os.path.dirname(self.db_path)
+        if db_dir:
+            os.makedirs(db_dir, exist_ok=True)
+        self.code_ttl_seconds = AUTH_CODE_TTL_SECONDS if code_ttl_seconds is None else int(code_ttl_seconds)
+        self.max_attempts = AUTH_CODE_MAX_ATTEMPTS if max_attempts is None else int(max_attempts)
+        self.email_window_limit = (
+            AUTH_EMAIL_WINDOW_LIMIT if email_window_limit is None else int(email_window_limit)
+        )
+        self.email_window_seconds = (
+            AUTH_EMAIL_WINDOW_SECONDS if email_window_seconds is None else int(email_window_seconds)
+        )
+        self.ip_hourly_limit = AUTH_IP_HOURLY_LIMIT if ip_hourly_limit is None else int(ip_hourly_limit)
+        self._lock = get_db_lock(self.db_path)
+        self._init_db()
+
+    def _connect(self) -> sqlite3.Connection:
+        return connect_db(self.db_path)
+
+    def _init_db(self) -> None:
+        with self._lock:
+            conn = self._connect()
+            try:
+                conn.execute(
+                    "CREATE TABLE IF NOT EXISTS users ("
+                    "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                    "email TEXT UNIQUE NOT NULL, "
+                    "email_verified INTEGER NOT NULL DEFAULT 0, "
+                    "created_at REAL NOT NULL, "
+                    "created_iso TEXT NOT NULL, "
+                    "verified_at REAL, "
+                    "verified_iso TEXT, "
+                    "last_login_at REAL, "
+                    "last_login_iso TEXT, "
+                    "last_ip TEXT NOT NULL DEFAULT '', "
+                    "report_count INTEGER NOT NULL DEFAULT 0, "
+                    "status TEXT NOT NULL DEFAULT 'active', "
+                    "password_hash TEXT NOT NULL DEFAULT '')"
+                )
+                cols = {
+                    row[1]
+                    for row in conn.execute("PRAGMA table_info(users)").fetchall()
+                }
+                if "password_hash" not in cols:
+                    conn.execute(
+                        "ALTER TABLE users ADD COLUMN password_hash TEXT NOT NULL DEFAULT ''"
+                    )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)"
+                )
+                conn.execute(
+                    "CREATE TABLE IF NOT EXISTS email_verification_codes ("
+                    "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                    "email TEXT NOT NULL, "
+                    "code_hash TEXT NOT NULL, "
+                    "created_at REAL NOT NULL, "
+                    "expires_at REAL NOT NULL, "
+                    "attempts INTEGER NOT NULL DEFAULT 0, "
+                    "used INTEGER NOT NULL DEFAULT 0, "
+                    "ip_address TEXT NOT NULL DEFAULT '')"
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_verif_email_created "
+                    "ON email_verification_codes(email, created_at)"
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_verif_ip_created "
+                    "ON email_verification_codes(ip_address, created_at)"
+                )
+                conn.execute(
+                    "CREATE TABLE IF NOT EXISTS auth_events ("
+                    "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                    "event_type TEXT NOT NULL, "
+                    "email TEXT NOT NULL DEFAULT '', "
+                    "user_id INTEGER, "
+                    "ip_address TEXT NOT NULL DEFAULT '', "
+                    "detail TEXT NOT NULL DEFAULT '', "
+                    "created_at REAL NOT NULL, "
+                    "created_iso TEXT NOT NULL)"
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_auth_events_created "
+                    "ON auth_events(created_at, event_type)"
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_auth_events_ip_created "
+                    "ON auth_events(ip_address, event_type, created_at)"
+                )
+            finally:
+                conn.close()
+
+    @contextmanager
+    def _write_tx(self):
+        with self._lock:
+            conn = self._connect()
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                yield conn
+                conn.execute("COMMIT")
+            except Exception:
+                try:
+                    conn.execute("ROLLBACK")
+                except Exception:
+                    pass
+                raise
+            finally:
+                conn.close()
+
+    @staticmethod
+    def _user_row_to_dict(row) -> Optional[Dict[str, Any]]:
+        if not row:
+            return None
+        pw_hash = row[12] or "" if len(row) > 12 else ""
+        return {
+            "id": int(row[0]),
+            "email": row[1],
+            "email_verified": bool(row[2]),
+            "created_at": float(row[3]),
+            "created_iso": row[4],
+            "verified_at": float(row[5]) if row[5] is not None else None,
+            "verified_iso": row[6],
+            "last_login_at": float(row[7]) if row[7] is not None else None,
+            "last_login_iso": row[8],
+            "last_ip": row[9] or "",
+            "report_count": int(row[10] or 0),
+            "status": row[11],
+            "has_password": bool(pw_hash),
+            "password_hash": pw_hash,
+        }
+
+    @staticmethod
+    def _public_user_dict(user: Dict[str, Any]) -> Dict[str, Any]:
+        return {
+            "id": user["id"],
+            "email": user["email"],
+            "email_verified": user["email_verified"],
+            "has_password": bool(user.get("has_password")),
+            "created_iso": user.get("created_iso"),
+            "verified_iso": user["verified_iso"],
+            "last_login_iso": user["last_login_iso"],
+            "report_count": user["report_count"],
+        }
+
+    @staticmethod
+    def _insert_event(
+        conn: sqlite3.Connection,
+        event_type: str,
+        email: str = "",
+        user_id: Optional[int] = None,
+        ip: str = "",
+        detail: str = "",
+        now: Optional[float] = None,
+    ) -> None:
+        ts = time.time() if now is None else float(now)
+        ts_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
+        conn.execute(
+            "INSERT INTO auth_events "
+            "(event_type, email, user_id, ip_address, detail, created_at, created_iso) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (
+                str(event_type or "").strip().upper()[:40],
+                str(email or "").strip().lower()[:254],
+                int(user_id) if user_id is not None else None,
+                str(ip or "").strip()[:64],
+                str(detail or "")[:240],
+                ts,
+                ts_iso,
+            ),
+        )
+
+    def record_event(
+        self,
+        event_type: str,
+        email: str = "",
+        user_id: Optional[int] = None,
+        ip: str = "",
+        detail: str = "",
+    ) -> None:
+        with self._write_tx() as conn:
+            self._insert_event(
+                conn,
+                event_type=event_type,
+                email=email,
+                user_id=user_id,
+                ip=ip,
+                detail=detail,
+            )
+
+    def _enforce_code_rate_limits(self, conn: sqlite3.Connection, email: str, clean_ip: str, now: float) -> None:
+        if self.email_window_limit > 0:
+            cutoff_email = now - self.email_window_seconds
+            email_rows = conn.execute(
+                "SELECT created_at FROM email_verification_codes "
+                "WHERE email = ? AND created_at >= ? ORDER BY created_at ASC",
+                (email, cutoff_email),
+            ).fetchall()
+            if len(email_rows) >= self.email_window_limit:
+                oldest = float(email_rows[0][0])
+                retry_after = max(1, int((oldest + self.email_window_seconds) - now + 0.999))
+                raise AuthRateLimitError(
+                    f"Too many verification codes sent to this email. Please try again in {retry_after}s.",
+                    retry_after=retry_after,
+                )
+
+        if self.ip_hourly_limit > 0:
+            cutoff_ip = now - 3600.0
+            ip_rows = conn.execute(
+                "SELECT created_at FROM email_verification_codes "
+                "WHERE ip_address = ? AND created_at >= ? ORDER BY created_at ASC",
+                (clean_ip, cutoff_ip),
+            ).fetchall()
+            if len(ip_rows) >= self.ip_hourly_limit:
+                oldest = float(ip_rows[0][0])
+                retry_after = max(1, int((oldest + 3600.0) - now + 0.999))
+                raise AuthRateLimitError(
+                    f"Too many verification requests from your network. Please try again in {retry_after}s.",
+                    retry_after=retry_after,
+                )
+
+    def _issue_code_in_tx(
+        self,
+        conn: sqlite3.Connection,
+        email: str,
+        user_id: int,
+        clean_ip: str,
+        now: float,
+        event_type: str = "CODE_REQUESTED",
+        detail: Optional[str] = None,
+    ) -> str:
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        code_hash = generate_password_hash(code, method="scrypt")
+        expires_at = now + self.code_ttl_seconds
+        conn.execute(
+            "UPDATE email_verification_codes SET used = 1 WHERE email = ? AND used = 0",
+            (email,),
+        )
+        conn.execute(
+            "INSERT INTO email_verification_codes "
+            "(email, code_hash, created_at, expires_at, attempts, used, ip_address) "
+            "VALUES (?, ?, ?, ?, 0, 0, ?)",
+            (email, code_hash, now, expires_at, clean_ip),
+        )
+        self._insert_event(
+            conn,
+            event_type=event_type,
+            email=email,
+            user_id=user_id,
+            ip=clean_ip,
+            detail=detail or f"expires_in={self.code_ttl_seconds}s",
+            now=now,
+        )
+        return code
+
+    def _consume_code_in_tx(
+        self,
+        conn: sqlite3.Connection,
+        email: str,
+        code_clean: str,
+        clean_ip: str,
+        now: float,
+    ) -> Tuple[bool, str]:
+        code_row = conn.execute(
+            "SELECT id, code_hash, expires_at, attempts, used "
+            "FROM email_verification_codes "
+            "WHERE email = ? AND used = 0 "
+            "ORDER BY id DESC LIMIT 1",
+            (email,),
+        ).fetchone()
+
+        if not code_row:
+            self._insert_event(
+                conn,
+                event_type="CODE_FAILED",
+                email=email,
+                ip=clean_ip,
+                detail="no_active_code",
+                now=now,
+            )
+            return False, "No active verification code found. Request a new code."
+
+        code_id, code_hash, expires_at, attempts, _used = (
+            int(code_row[0]),
+            code_row[1],
+            float(code_row[2]),
+            int(code_row[3] or 0),
+            int(code_row[4] or 0),
+        )
+
+        if now >= expires_at:
+            conn.execute(
+                "UPDATE email_verification_codes SET used = 1 WHERE id = ?",
+                (code_id,),
+            )
+            self._insert_event(
+                conn,
+                event_type="CODE_FAILED",
+                email=email,
+                ip=clean_ip,
+                detail="expired",
+                now=now,
+            )
+            return False, "Verification code expired. Request a new code."
+
+        if attempts >= self.max_attempts:
+            conn.execute(
+                "UPDATE email_verification_codes SET used = 1 WHERE id = ?",
+                (code_id,),
+            )
+            self._insert_event(
+                conn,
+                event_type="CODE_FAILED",
+                email=email,
+                ip=clean_ip,
+                detail="max_attempts_exceeded",
+                now=now,
+            )
+            return False, "Too many incorrect attempts. Request a new verification code."
+
+        if not check_password_hash(code_hash, code_clean):
+            new_attempts = attempts + 1
+            lock_used = 1 if new_attempts >= self.max_attempts else 0
+            conn.execute(
+                "UPDATE email_verification_codes SET attempts = ?, used = ? WHERE id = ?",
+                (new_attempts, lock_used, code_id),
+            )
+            self._insert_event(
+                conn,
+                event_type="CODE_FAILED",
+                email=email,
+                ip=clean_ip,
+                detail=f"mismatch attempt={new_attempts}/{self.max_attempts}",
+                now=now,
+            )
+            if lock_used:
+                return False, "Too many incorrect attempts. Request a new verification code."
+            remaining = self.max_attempts - new_attempts
+            return False, f"Incorrect verification code ({remaining} attempt{'s' if remaining != 1 else ''} left)."
+
+        conn.execute(
+            "UPDATE email_verification_codes SET used = 1 WHERE id = ?",
+            (code_id,),
+        )
+        return True, ""
+
+    def create_verification_code(
+        self,
+        raw_email: Any,
+        ip: str = "unknown",
+        require_existing: bool = False,
+        event_type: str = "CODE_REQUESTED",
+    ) -> Dict[str, Any]:
+        ok, email_or_err = validate_email_address(raw_email)
+        if not ok:
+            raise ValueError(email_or_err)
+
+        email = email_or_err
+        clean_ip = str(ip or "unknown").strip()[:64] or "unknown"
+        now = time.time()
+        now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+
+        with self._write_tx() as conn:
+            self._enforce_code_rate_limits(conn, email, clean_ip, now)
+
+            user_row = conn.execute(
+                "SELECT id, status FROM users WHERE email = ?",
+                (email,),
+            ).fetchone()
+            if user_row:
+                user_id = int(user_row[0])
+                if (user_row[1] or "active") != "active":
+                    raise ValueError("This account is disabled.")
+            elif require_existing:
+                raise LookupError("No account found with that email address.")
+            else:
+                cur_u = conn.execute(
+                    "INSERT INTO users (email, email_verified, created_at, created_iso, last_ip, status, password_hash) "
+                    "VALUES (?, 0, ?, ?, ?, 'active', '')",
+                    (email, now, now_iso, clean_ip),
+                )
+                user_id = int(cur_u.lastrowid)
+
+            code = self._issue_code_in_tx(
+                conn,
+                email=email,
+                user_id=user_id,
+                clean_ip=clean_ip,
+                now=now,
+                event_type=event_type,
+            )
+
+        return {
+            "user_id": user_id,
+            "email": email,
+            "code": code,
+            "expires_in": self.code_ttl_seconds,
+        }
+
+    def register_with_password(
+        self,
+        raw_email: Any,
+        raw_password: Any,
+        ip: str = "unknown",
+    ) -> Dict[str, Any]:
+        """Create or update an unverified pilot account with password + email OTP verification."""
+        ok_email, email_or_err = validate_email_address(raw_email)
+        if not ok_email:
+            raise ValueError(email_or_err)
+        ok_pw, pw_or_err = validate_password_strength(raw_password)
+        if not ok_pw:
+            raise ValueError(pw_or_err)
+
+        email = email_or_err
+        pw_hash = generate_password_hash(pw_or_err, method="scrypt")
+        clean_ip = str(ip or "unknown").strip()[:64] or "unknown"
+        now = time.time()
+        now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+
+        with self._write_tx() as conn:
+            self._enforce_code_rate_limits(conn, email, clean_ip, now)
+
+            user_row = conn.execute(
+                "SELECT id, status, email_verified, password_hash FROM users WHERE email = ?",
+                (email,),
+            ).fetchone()
+            if user_row:
+                user_id = int(user_row[0])
+                status = (user_row[1] or "active")
+                already_verified = bool(user_row[2])
+                if status != "active":
+                    raise ValueError("This account is disabled.")
+                if already_verified:
+                    raise AccountExistsError(
+                        "An account with this email is already verified. Please sign in or reset your password."
+                    )
+                conn.execute(
+                    "UPDATE users SET password_hash = ?, last_ip = ? WHERE id = ?",
+                    (pw_hash, clean_ip, user_id),
+                )
+            else:
+                cur_u = conn.execute(
+                    "INSERT INTO users (email, email_verified, created_at, created_iso, last_ip, status, password_hash) "
+                    "VALUES (?, 0, ?, ?, ?, 'active', ?)",
+                    (email, now, now_iso, clean_ip, pw_hash),
+                )
+                user_id = int(cur_u.lastrowid)
+
+            code = self._issue_code_in_tx(
+                conn,
+                email=email,
+                user_id=user_id,
+                clean_ip=clean_ip,
+                now=now,
+                event_type="ACCOUNT_REGISTERED",
+                detail=f"pending_email_verification expires_in={self.code_ttl_seconds}s",
+            )
+
+        return {
+            "user_id": user_id,
+            "email": email,
+            "code": code,
+            "expires_in": self.code_ttl_seconds,
+        }
+
+    def login_with_password(
+        self,
+        raw_email: Any,
+        raw_password: Any,
+        ip: str = "unknown",
+    ) -> Tuple[bool, str, Optional[Dict[str, Any]], str]:
+        """Verify email + password for an already verified pilot account."""
+        ok_email, email_or_err = validate_email_address(raw_email)
+        if not ok_email:
+            return False, email_or_err, None, "invalid_input"
+        if not raw_password or not isinstance(raw_password, str):
+            return False, "Password is required.", None, "invalid_input"
+
+        email = email_or_err
+        clean_ip = str(ip or "unknown").strip()[:64] or "unknown"
+        now = time.time()
+        now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+
+        with self._write_tx() as conn:
+            cutoff_fail = now - AUTH_LOGIN_FAIL_WINDOW_SECONDS
+            fail_rows = conn.execute(
+                "SELECT created_at FROM auth_events "
+                "WHERE ip_address = ? AND event_type = 'LOGIN_FAILED' AND created_at >= ? "
+                "ORDER BY created_at ASC",
+                (clean_ip, cutoff_fail),
+            ).fetchall()
+            if len(fail_rows) >= AUTH_LOGIN_FAIL_LIMIT:
+                oldest = float(fail_rows[0][0])
+                retry_after = max(1, int((oldest + AUTH_LOGIN_FAIL_WINDOW_SECONDS) - now + 0.999))
+                raise AuthRateLimitError(
+                    f"Too many failed sign-in attempts. Please wait {retry_after}s and try again.",
+                    retry_after=retry_after,
+                )
+
+            row = conn.execute(
+                f"SELECT {_USER_COLUMNS} FROM users WHERE email = ?",
+                (email,),
+            ).fetchone()
+            user = self._user_row_to_dict(row)
+
+            if not user or not user["password_hash"] or not check_password_hash(user["password_hash"], raw_password):
+                self._insert_event(
+                    conn,
+                    event_type="LOGIN_FAILED",
+                    email=email,
+                    user_id=user["id"] if user else None,
+                    ip=clean_ip,
+                    detail="invalid_password_or_missing",
+                    now=now,
+                )
+                return False, "Invalid email or password.", None, "invalid_credentials"
+
+            if (user["status"] or "active") != "active":
+                return False, "This account is disabled.", None, "account_disabled"
+
+            if not user["email_verified"]:
+                self._insert_event(
+                    conn,
+                    event_type="LOGIN_UNVERIFIED",
+                    email=email,
+                    user_id=user["id"],
+                    ip=clean_ip,
+                    detail="email_not_verified",
+                    now=now,
+                )
+                return (
+                    False,
+                    "Please verify your email address with your 6-digit verification code before signing in.",
+                    None,
+                    "verification_required",
+                )
+
+            conn.execute(
+                "UPDATE users SET last_login_at = ?, last_login_iso = ?, last_ip = ? WHERE id = ?",
+                (now, now_iso, clean_ip, user["id"]),
+            )
+            self._insert_event(
+                conn,
+                event_type="LOGIN_PASSWORD",
+                email=email,
+                user_id=user["id"],
+                ip=clean_ip,
+                detail="session_started",
+                now=now,
+            )
+            fresh_row = conn.execute(
+                f"SELECT {_USER_COLUMNS} FROM users WHERE id = ?",
+                (user["id"],),
+            ).fetchone()
+            fresh_user = self._user_row_to_dict(fresh_row)
+
+        return True, "Signed in", self._public_user_dict(fresh_user), ""
+
+    def verify_code(
+        self,
+        raw_email: Any,
+        raw_code: Any,
+        ip: str = "unknown",
+    ) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
+        ok_email, email_or_err = validate_email_address(raw_email)
+        if not ok_email:
+            return False, email_or_err, None
+
+        email = email_or_err
+        code_clean = re.sub(r"\s+", "", str(raw_code or ""))
+        if not re.fullmatch(r"\d{6}", code_clean):
+            return False, "Please enter the 6-digit verification code.", None
+
+        clean_ip = str(ip or "unknown").strip()[:64] or "unknown"
+        now = time.time()
+        now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+
+        with self._write_tx() as conn:
+            ok_code, err_msg = self._consume_code_in_tx(conn, email, code_clean, clean_ip, now)
+            if not ok_code:
+                return False, err_msg, None
+
+            user_row = conn.execute(
+                "SELECT id, status, verified_at, verified_iso FROM users WHERE email = ?",
+                (email,),
+            ).fetchone()
+            if not user_row or (user_row[1] or "active") != "active":
+                return False, "Account unavailable.", None
+
+            user_id = int(user_row[0])
+            verified_at = user_row[2] if user_row[2] is not None else now
+            verified_iso = user_row[3] if user_row[3] else now_iso
+
+            conn.execute(
+                "UPDATE users SET email_verified = 1, verified_at = ?, verified_iso = ?, "
+                "last_login_at = ?, last_login_iso = ?, last_ip = ? WHERE id = ?",
+                (verified_at, verified_iso, now, now_iso, clean_ip, user_id),
+            )
+            self._insert_event(
+                conn,
+                event_type="LOGIN_VERIFIED",
+                email=email,
+                user_id=user_id,
+                ip=clean_ip,
+                detail="session_started",
+                now=now,
+            )
+
+            fresh_row = conn.execute(
+                f"SELECT {_USER_COLUMNS} FROM users WHERE id = ?",
+                (user_id,),
+            ).fetchone()
+            user_dict = self._user_row_to_dict(fresh_row)
+
+        return True, "Verified", self._public_user_dict(user_dict)
+
+    def reset_password_with_code(
+        self,
+        raw_email: Any,
+        raw_code: Any,
+        new_password: Any,
+        ip: str = "unknown",
+    ) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
+        """Verify a 6-digit reset code, set a new password, and mark email verified."""
+        ok_email, email_or_err = validate_email_address(raw_email)
+        if not ok_email:
+            return False, email_or_err, None
+
+        code_clean = re.sub(r"\s+", "", str(raw_code or ""))
+        if not re.fullmatch(r"\d{6}", code_clean):
+            return False, "Please enter the 6-digit verification code.", None
+
+        ok_pw, pw_or_err = validate_password_strength(new_password)
+        if not ok_pw:
+            return False, pw_or_err, None
+
+        email = email_or_err
+        pw_hash = generate_password_hash(pw_or_err, method="scrypt")
+        clean_ip = str(ip or "unknown").strip()[:64] or "unknown"
+        now = time.time()
+        now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+
+        with self._write_tx() as conn:
+            ok_code, err_msg = self._consume_code_in_tx(conn, email, code_clean, clean_ip, now)
+            if not ok_code:
+                return False, err_msg, None
+
+            user_row = conn.execute(
+                "SELECT id, status, verified_at, verified_iso FROM users WHERE email = ?",
+                (email,),
+            ).fetchone()
+            if not user_row or (user_row[1] or "active") != "active":
+                return False, "Account unavailable.", None
+
+            user_id = int(user_row[0])
+            verified_at = user_row[2] if user_row[2] is not None else now
+            verified_iso = user_row[3] if user_row[3] else now_iso
+
+            conn.execute(
+                "UPDATE users SET password_hash = ?, email_verified = 1, "
+                "verified_at = ?, verified_iso = ?, last_login_at = ?, last_login_iso = ?, last_ip = ? "
+                "WHERE id = ?",
+                (pw_hash, verified_at, verified_iso, now, now_iso, clean_ip, user_id),
+            )
+            self._insert_event(
+                conn,
+                event_type="PASSWORD_RESET",
+                email=email,
+                user_id=user_id,
+                ip=clean_ip,
+                detail="reset_via_email_code",
+                now=now,
+            )
+            fresh_row = conn.execute(
+                f"SELECT {_USER_COLUMNS} FROM users WHERE id = ?",
+                (user_id,),
+            ).fetchone()
+            user_dict = self._user_row_to_dict(fresh_row)
+
+        return True, "Password updated. You are now signed in.", self._public_user_dict(user_dict)
+
+    def change_password(
+        self,
+        user_id: Any,
+        current_password: Any,
+        new_password: Any,
+        ip: str = "unknown",
+    ) -> Tuple[bool, str]:
+        """Update password for a signed-in verified pilot."""
+        try:
+            uid = int(user_id)
+        except (TypeError, ValueError):
+            return False, "Invalid account session."
+
+        ok_pw, pw_or_err = validate_password_strength(new_password)
+        if not ok_pw:
+            return False, pw_or_err
+
+        clean_ip = str(ip or "unknown").strip()[:64] or "unknown"
+        now = time.time()
+
+        with self._write_tx() as conn:
+            row = conn.execute(
+                f"SELECT {_USER_COLUMNS} FROM users WHERE id = ? AND status = 'active' AND email_verified = 1",
+                (uid,),
+            ).fetchone()
+            user = self._user_row_to_dict(row)
+            if not user:
+                return False, "Account unavailable."
+
+            if user["password_hash"]:
+                if not current_password or not isinstance(current_password, str):
+                    return False, "Current password is required."
+                if not check_password_hash(user["password_hash"], current_password):
+                    self._insert_event(
+                        conn,
+                        event_type="PASSWORD_CHANGE_FAILED",
+                        email=user["email"],
+                        user_id=uid,
+                        ip=clean_ip,
+                        detail="incorrect_current_password",
+                        now=now,
+                    )
+                    return False, "Current password is incorrect."
+
+            new_hash = generate_password_hash(pw_or_err, method="scrypt")
+            conn.execute(
+                "UPDATE users SET password_hash = ?, last_ip = ? WHERE id = ?",
+                (new_hash, clean_ip, uid),
+            )
+            self._insert_event(
+                conn,
+                event_type="PASSWORD_CHANGED",
+                email=user["email"],
+                user_id=uid,
+                ip=clean_ip,
+                detail="self_service_update",
+                now=now,
+            )
+
+        return True, "Password updated successfully."
+
+    def delete_account(
+        self,
+        user_id: Any,
+        confirm_text: Any,
+        current_password: Any = "",
+        ip: str = "unknown",
+    ) -> Tuple[bool, str, str]:
+        """Permanently delete a pilot account and anonymize linked community reports/confirmations."""
+        try:
+            uid = int(user_id)
+        except (TypeError, ValueError):
+            return False, "Invalid account session.", ""
+
+        if str(confirm_text or "").strip().upper() != "DELETE":
+            return False, "Please type DELETE to confirm permanent account deletion.", ""
+
+        clean_ip = str(ip or "unknown").strip()[:64] or "unknown"
+        now = time.time()
+
+        with self._write_tx() as conn:
+            row = conn.execute(
+                f"SELECT {_USER_COLUMNS} FROM users WHERE id = ? AND status = 'active'",
+                (uid,),
+            ).fetchone()
+            user = self._user_row_to_dict(row)
+            if not user:
+                return False, "Account not found.", ""
+
+            if user["password_hash"]:
+                if not current_password or not isinstance(current_password, str):
+                    return False, "Current password is required to delete your account.", ""
+                if not check_password_hash(user["password_hash"], current_password):
+                    self._insert_event(
+                        conn,
+                        event_type="ACCOUNT_DELETE_FAILED",
+                        email=user["email"],
+                        user_id=uid,
+                        ip=clean_ip,
+                        detail="incorrect_password",
+                        now=now,
+                    )
+                    return False, "Current password is incorrect.", ""
+
+            email = user["email"]
+            tables = {
+                r[0]
+                for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+            }
+            if "pilot_reports" in tables:
+                pr_cols = {r[1] for r in conn.execute("PRAGMA table_info(pilot_reports)").fetchall()}
+                if "reporter_user_id" in pr_cols and "reporter_email" in pr_cols:
+                    conn.execute(
+                        "UPDATE pilot_reports SET reporter_user_id = NULL, reporter_email = '' "
+                        "WHERE reporter_user_id = ? OR LOWER(reporter_email) = ?",
+                        (uid, email),
+                    )
+            if "price_confirmations" in tables:
+                pc_cols = {r[1] for r in conn.execute("PRAGMA table_info(price_confirmations)").fetchall()}
+                if "confirmer_user_id" in pc_cols and "confirmer_email" in pc_cols:
+                    conn.execute(
+                        "UPDATE price_confirmations SET confirmer_user_id = NULL, confirmer_email = '' "
+                        "WHERE confirmer_user_id = ? OR LOWER(confirmer_email) = ?",
+                        (uid, email),
+                    )
+
+            conn.execute("DELETE FROM email_verification_codes WHERE email = ?", (email,))
+            conn.execute("DELETE FROM users WHERE id = ?", (uid,))
+            self._insert_event(
+                conn,
+                event_type="ACCOUNT_DELETED",
+                email=email,
+                user_id=uid,
+                ip=clean_ip,
+                detail="self_service_delete",
+                now=now,
+            )
+
+        return True, "Your account has been permanently deleted.", email
+
+    def get_user_activity(self, user_id: Any, limit: int = 50) -> Dict[str, Any]:
+        """Return airports and fuel actions reported or confirmed by the given user."""
+        try:
+            uid = int(user_id)
+        except (TypeError, ValueError):
+            return {
+                "reports": [],
+                "confirmations": [],
+                "reports_total": 0,
+                "confirmations_total": 0,
+                "unique_airports_count": 0,
+            }
+
+        lim = max(1, min(200, int(limit)))
+        reports: List[Dict[str, Any]] = []
+        confirmations: List[Dict[str, Any]] = []
+        reports_total = 0
+        confirmations_total = 0
+        unique_icaos = set()
+
+        conn = self._connect()
+        try:
+            tables = {
+                r[0]
+                for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+            }
+            if "pilot_reports" in tables:
+                pr_cols = {r[1] for r in conn.execute("PRAGMA table_info(pilot_reports)").fetchall()}
+                if "reporter_user_id" in pr_cols:
+                    reports_total = int(
+                        conn.execute(
+                            "SELECT COUNT(*) FROM pilot_reports WHERE reporter_user_id = ?",
+                            (uid,),
+                        ).fetchone()[0]
+                        or 0
+                    )
+                    pr_rows = conn.execute(
+                        "SELECT id, icao, fuel_type, service_type, price, fbo_name, notes, reported_iso "
+                        "FROM pilot_reports WHERE reporter_user_id = ? "
+                        "ORDER BY reported_at DESC, id DESC LIMIT ?",
+                        (uid, lim),
+                    ).fetchall()
+                    for r in pr_rows:
+                        icao = str(r[1] or "").upper()
+                        if icao:
+                            unique_icaos.add(icao)
+                        reports.append({
+                            "id": int(r[0]),
+                            "icao": icao,
+                            "fuel_type": r[2],
+                            "service_type": r[3],
+                            "price": float(r[4]),
+                            "fbo_name": r[5] or "",
+                            "notes": r[6] or "",
+                            "created_iso": r[7],
+                        })
+
+            if "price_confirmations" in tables:
+                pc_cols = {r[1] for r in conn.execute("PRAGMA table_info(price_confirmations)").fetchall()}
+                if "confirmer_user_id" in pc_cols:
+                    confirmations_total = int(
+                        conn.execute(
+                            "SELECT COUNT(*) FROM price_confirmations WHERE confirmer_user_id = ?",
+                            (uid,),
+                        ).fetchone()[0]
+                        or 0
+                    )
+                    pc_rows = conn.execute(
+                        "SELECT id, icao, fuel_type, service_type, price, confirmed_iso "
+                        "FROM price_confirmations WHERE confirmer_user_id = ? "
+                        "ORDER BY confirmed_at DESC, id DESC LIMIT ?",
+                        (uid, lim),
+                    ).fetchall()
+                    for r in pc_rows:
+                        icao = str(r[1] or "").upper()
+                        if icao:
+                            unique_icaos.add(icao)
+                        confirmations.append({
+                            "id": int(r[0]),
+                            "icao": icao,
+                            "fuel_type": r[2],
+                            "service_type": r[3],
+                            "price": float(r[4]),
+                            "confirmed_iso": r[5],
+                        })
+        finally:
+            conn.close()
+
+        return {
+            "reports": reports,
+            "confirmations": confirmations,
+            "reports_total": reports_total,
+            "confirmations_total": confirmations_total,
+            "unique_airports_count": len(unique_icaos),
+        }
+
+    def get_user_by_id(self, user_id: Any, public_only: bool = True) -> Optional[Dict[str, Any]]:
+        try:
+            uid = int(user_id)
+        except (TypeError, ValueError):
+            return None
+        conn = self._connect()
+        try:
+            row = conn.execute(
+                f"SELECT {_USER_COLUMNS} FROM users WHERE id = ? AND status = 'active' AND email_verified = 1",
+                (uid,),
+            ).fetchone()
+        finally:
+            conn.close()
+        user_dict = self._user_row_to_dict(row)
+        if not user_dict:
+            return None
+        return self._public_user_dict(user_dict) if public_only else user_dict
+
+    def get_user_by_email(self, raw_email: str) -> Optional[Dict[str, Any]]:
+        clean = str(raw_email or "").strip().lower()
+        if not clean:
+            return None
+        conn = self._connect()
+        try:
+            row = conn.execute(
+                f"SELECT {_USER_COLUMNS} FROM users WHERE email = ?",
+                (clean,),
+            ).fetchone()
+        finally:
+            conn.close()
+        return self._user_row_to_dict(row)
+
+    def increment_report_count(self, user_id: Any, ip: str = "") -> None:
+        try:
+            uid = int(user_id)
+        except (TypeError, ValueError):
+            return
+        with self._write_tx() as conn:
+            if ip:
+                conn.execute(
+                    "UPDATE users SET report_count = report_count + 1, last_ip = ? WHERE id = ?",
+                    (str(ip).strip()[:64], uid),
+                )
+            else:
+                conn.execute(
+                    "UPDATE users SET report_count = report_count + 1 WHERE id = ?",
+                    (uid,),
+                )
+
+    def list_users(self, limit: int = 200) -> List[Dict[str, Any]]:
+        lim = max(1, min(1000, int(limit)))
+        conn = self._connect()
+        try:
+            rows = conn.execute(
+                f"SELECT {_USER_COLUMNS} FROM users ORDER BY COALESCE(last_login_at, created_at) DESC, id DESC LIMIT ?",
+                (lim,),
+            ).fetchall()
+        finally:
+            conn.close()
+        return [u for u in (self._user_row_to_dict(r) for r in rows) if u]
+
+    def get_stats(self) -> Dict[str, Any]:
+        cutoff_24h = time.time() - 86400.0
+        conn = self._connect()
+        try:
+            total_users = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+            verified_users = conn.execute(
+                "SELECT COUNT(*) FROM users WHERE email_verified = 1 AND status = 'active'"
+            ).fetchone()[0]
+            logins_24h = conn.execute(
+                "SELECT COUNT(*) FROM auth_events WHERE event_type IN ('LOGIN_VERIFIED', 'LOGIN_PASSWORD') AND created_at >= ?",
+                (cutoff_24h,),
+            ).fetchone()[0]
+            price_updates_24h = conn.execute(
+                "SELECT COUNT(*) FROM auth_events WHERE event_type = 'PRICE_REPORTED' AND created_at >= ?",
+                (cutoff_24h,),
+            ).fetchone()[0]
+        finally:
+            conn.close()
+        return {
+            "total_users": int(total_users or 0),
+            "verified_users": int(verified_users or 0),
+            "logins_24h": int(logins_24h or 0),
+            "price_updates_24h": int(price_updates_24h or 0),
+            "smtp_configured": is_smtp_configured(),
+        }

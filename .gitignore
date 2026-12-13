@@ -10,6 +10,7 @@ data/.airnav_guard.db*
 data/.airnav_route_cache/
 data/.pilot_reports.db*
 data/aerofuel.db*
+data/.secret_key
 data/airports_summary.json
 data/.ourairports_meta.json
 data/*.log

@@ -5,6 +5,9 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:${AEROFUEL_PORT:-5009}:5009"
+    env_file:
+      - path: .env
+        required: false
     environment:
       - TZ=America/Los_Angeles
       - PORT=5009

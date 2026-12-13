@@ -14,7 +14,7 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-from flask import Blueprint, Response, current_app, jsonify, redirect, render_template, request
+from flask import Blueprint, Response, current_app, jsonify, redirect, render_template, request, session
 
 from .core import (
     CACHE_DIR,
@@ -22,6 +22,7 @@ from .core import (
     airnav,
     apply_confirmations_to_catalog,
     apply_pilot_reports_to_catalog,
+    auth_store,
     cache_warmer,
     compute_best_piston_price,
     find_catalog_airport,
@@ -43,6 +44,15 @@ from .airnav_guard import (
     DEFAULT_SYNC_MIN_DELAY,
 )
 from .airnav_route import fetch_route, is_route_cached
+from .auth import (
+    AUTH_CODE_TTL_SECONDS,
+    AccountExistsError,
+    AuthRateLimitError,
+    append_audit_log,
+    is_smtp_configured,
+    send_verification_email,
+    validate_email_address,
+)
 from .local_router import compute_local_route
 from .pilot_reports import PilotReportRateLimitError, merge_pilot_reports_into_airport
 from .price_intelligence import PISTON_FUEL_GRADES, PriceConfirmationRateLimitError
@@ -114,6 +124,372 @@ def _get_client_ip() -> str:
         or request.remote_addr
         or "unknown"
     )
+
+
+def _get_current_user():
+    uid = session.get("user_id")
+    if not uid:
+        return None
+    user = auth_store.get_user_by_id(uid)
+    if not user:
+        session.clear()
+        return None
+    return user
+
+
+def _audit_log(tag: str, detail: str) -> None:
+    try:
+        log_file = current_app.config.get("AEROFUEL_LOG_FILE")
+    except RuntimeError:
+        log_file = None
+    append_audit_log(log_file, tag, detail)
+
+
+def _establish_user_session(user: dict) -> None:
+    session.clear()
+    session.permanent = True
+    session["user_id"] = user["id"]
+    session["user_email"] = user["email"]
+
+
+def _send_or_log_code(
+    issued: dict,
+    ip: str,
+    purpose: str = "verify",
+    log_prefix: str = "CODE",
+):
+    email = issued["email"]
+    code = issued["code"]
+    expires_in = int(issued.get("expires_in", AUTH_CODE_TTL_SECONDS))
+    ttl_minutes = max(1, round(expires_in / 60))
+
+    if is_smtp_configured():
+        sent, send_msg = send_verification_email(email, code, ttl_minutes=ttl_minutes, purpose=purpose)
+        if not sent:
+            _audit_log("AUTH", f"{log_prefix}_SEND_FAILED | ip={ip} | email={email} | err={send_msg}")
+            auth_store.record_event(
+                f"{log_prefix}_SEND_FAILED",
+                email=email,
+                user_id=issued["user_id"],
+                ip=ip,
+                detail=send_msg,
+            )
+            return jsonify({
+                "status": "error",
+                "message": "Unable to deliver verification email right now. Please try again later.",
+            }), 503
+        _audit_log("AUTH", f"{log_prefix}_SENT | ip={ip} | email={email} | delivered=true")
+        msg_text = (
+            "Password reset code sent! Check your email inbox."
+            if purpose == "reset"
+            else "Verification code sent! Check your email inbox."
+        )
+        return jsonify({
+            "status": "ok",
+            "email": email,
+            "expires_in": expires_in,
+            "delivered": True,
+            "dev_log_only": False,
+            "verification_required": purpose != "reset",
+            "message": msg_text,
+        })
+
+    _audit_log("AUTH", f"DEV_{log_prefix}_CODE | ip={ip} | email={email} | code={code}")
+    print(f"[AUTH] DEV_{log_prefix}_CODE for {email}: {code}", file=sys.stderr)
+    return jsonify({
+        "status": "ok",
+        "email": email,
+        "expires_in": expires_in,
+        "delivered": False,
+        "dev_log_only": True,
+        "verification_required": purpose != "reset",
+        "message": "SMTP is not configured on this local server. Check the server log for your 6-digit verification code.",
+    })
+
+
+def _rate_limit_response(ip: str, action_tag: str, rl_err: AuthRateLimitError):
+    _audit_log("AUTH", f"{action_tag} | ip={ip} | reason={rl_err}")
+    resp = jsonify({
+        "status": "error",
+        "rate_limited": True,
+        "retry_after": rl_err.retry_after,
+        "message": str(rl_err),
+    })
+    resp.status_code = 429
+    resp.headers["Retry-After"] = str(rl_err.retry_after)
+    return resp
+
+
+@aerofuel_bp.route("/api/auth/me", methods=["GET"])
+@aerofuel_bp.route("/api/auth/status", methods=["GET"])
+def api_auth_status():
+    """Return current pilot authentication state."""
+    user = _get_current_user()
+    return jsonify({
+        "status": "ok",
+        "authenticated": bool(user),
+        "user": user,
+        "smtp_configured": is_smtp_configured(),
+    })
+
+
+@aerofuel_bp.route("/api/auth/register", methods=["POST"])
+def api_auth_register():
+    """Register a pilot account with email + password and send a 6-digit email verification code."""
+    payload = request.get_json(silent=True) or {}
+    if payload.get("website"):
+        return jsonify({"status": "error", "message": "Invalid request"}), 400
+
+    ip = _get_client_ip()
+    try:
+        issued = auth_store.register_with_password(
+            payload.get("email", ""),
+            payload.get("password", ""),
+            ip=ip,
+        )
+    except AuthRateLimitError as rl_err:
+        return _rate_limit_response(ip, "REGISTER_RATE_LIMITED", rl_err)
+    except AccountExistsError as exists_err:
+        return jsonify({"status": "error", "account_exists": True, "message": str(exists_err)}), 409
+    except ValueError as val_err:
+        return jsonify({"status": "error", "message": str(val_err)}), 400
+
+    _audit_log("AUTH", f"ACCOUNT_REGISTERED | ip={ip} | email={issued['email']} | id={issued['user_id']}")
+    return _send_or_log_code(issued, ip=ip, purpose="verify", log_prefix="VERIFY")
+
+
+@aerofuel_bp.route("/api/auth/login", methods=["POST"])
+def api_auth_login():
+    """Sign in with email + password after email verification."""
+    payload = request.get_json(silent=True) or {}
+    if payload.get("website"):
+        return jsonify({"status": "error", "message": "Invalid request"}), 400
+
+    ip = _get_client_ip()
+    try:
+        ok, msg, user, err_code = auth_store.login_with_password(
+            payload.get("email", ""),
+            payload.get("password", ""),
+            ip=ip,
+        )
+    except AuthRateLimitError as rl_err:
+        return _rate_limit_response(ip, "LOGIN_RATE_LIMITED", rl_err)
+
+    ok_email, clean_email_or_err = validate_email_address(payload.get("email"))
+    clean_email = clean_email_or_err if ok_email else str(payload.get("email") or "").strip().lower()
+
+    if not ok or not user:
+        _audit_log("AUTH", f"LOGIN_FAILED | ip={ip} | email={clean_email} | code={err_code}")
+        if err_code == "verification_required":
+            return jsonify({
+                "status": "error",
+                "verification_required": True,
+                "email": clean_email,
+                "message": msg,
+            }), 403
+        status_code = 403 if err_code == "account_disabled" else (400 if err_code == "invalid_input" else 401)
+        return jsonify({"status": "error", "message": msg}), status_code
+
+    _establish_user_session(user)
+    _audit_log("AUTH", f"LOGIN_PASSWORD | ip={ip} | user={user['email']} | id={user['id']}")
+    return jsonify({
+        "status": "ok",
+        "authenticated": True,
+        "user": user,
+    })
+
+
+@aerofuel_bp.route("/api/auth/request-code", methods=["POST"])
+def api_auth_request_code():
+    """Send a single-use 6-digit email verification code (or resend verification for an unverified account)."""
+    payload = request.get_json(silent=True) or {}
+    if payload.get("website"):
+        return jsonify({"status": "error", "message": "Invalid request"}), 400
+
+    ip = _get_client_ip()
+    raw_email = payload.get("email", "")
+    try:
+        issued = auth_store.create_verification_code(raw_email, ip=ip)
+    except AuthRateLimitError as rl_err:
+        return _rate_limit_response(ip, "CODE_RATE_LIMITED", rl_err)
+    except ValueError as val_err:
+        return jsonify({"status": "error", "message": str(val_err)}), 400
+
+    return _send_or_log_code(issued, ip=ip, purpose="verify", log_prefix="CODE")
+
+
+@aerofuel_bp.route("/api/auth/verify-code", methods=["POST"])
+def api_auth_verify_code():
+    """Verify 6-digit email code and establish a signed pilot session cookie."""
+    payload = request.get_json(silent=True) or {}
+    if payload.get("website"):
+        return jsonify({"status": "error", "message": "Invalid request"}), 400
+
+    ip = _get_client_ip()
+    ok_email, clean_email_or_err = validate_email_address(payload.get("email"))
+    clean_email = clean_email_or_err if ok_email else str(payload.get("email") or "").strip().lower()
+
+    ok, msg, user = auth_store.verify_code(payload.get("email"), payload.get("code"), ip=ip)
+    if not ok or not user:
+        _audit_log("AUTH", f"CODE_FAILED | ip={ip} | email={clean_email} | reason={msg}")
+        return jsonify({"status": "error", "message": msg}), 400
+
+    _establish_user_session(user)
+    _audit_log("AUTH", f"LOGIN_VERIFIED | ip={ip} | user={user['email']} | id={user['id']}")
+    return jsonify({
+        "status": "ok",
+        "authenticated": True,
+        "user": user,
+    })
+
+
+@aerofuel_bp.route("/api/auth/forgot-password", methods=["POST"])
+def api_auth_forgot_password():
+    """Send a 6-digit password-reset verification code to an existing account email."""
+    payload = request.get_json(silent=True) or {}
+    if payload.get("website"):
+        return jsonify({"status": "error", "message": "Invalid request"}), 400
+
+    ip = _get_client_ip()
+    try:
+        issued = auth_store.create_verification_code(
+            payload.get("email", ""),
+            ip=ip,
+            require_existing=True,
+            event_type="PASSWORD_RESET_REQUESTED",
+        )
+    except AuthRateLimitError as rl_err:
+        return _rate_limit_response(ip, "RESET_RATE_LIMITED", rl_err)
+    except LookupError as missing_err:
+        return jsonify({"status": "error", "message": str(missing_err)}), 404
+    except ValueError as val_err:
+        return jsonify({"status": "error", "message": str(val_err)}), 400
+
+    return _send_or_log_code(issued, ip=ip, purpose="reset", log_prefix="RESET")
+
+
+@aerofuel_bp.route("/api/auth/reset-password", methods=["POST"])
+def api_auth_reset_password():
+    """Verify a 6-digit reset code, set a new password, and sign in."""
+    payload = request.get_json(silent=True) or {}
+    if payload.get("website"):
+        return jsonify({"status": "error", "message": "Invalid request"}), 400
+
+    ip = _get_client_ip()
+    ok_email, clean_email_or_err = validate_email_address(payload.get("email"))
+    clean_email = clean_email_or_err if ok_email else str(payload.get("email") or "").strip().lower()
+
+    new_pw = payload.get("password") or payload.get("newPassword") or ""
+    ok, msg, user = auth_store.reset_password_with_code(
+        payload.get("email"),
+        payload.get("code"),
+        new_pw,
+        ip=ip,
+    )
+    if not ok or not user:
+        _audit_log("AUTH", f"PASSWORD_RESET_FAILED | ip={ip} | email={clean_email} | reason={msg}")
+        return jsonify({"status": "error", "message": msg}), 400
+
+    _establish_user_session(user)
+    _audit_log("AUTH", f"PASSWORD_RESET | ip={ip} | user={user['email']} | id={user['id']}")
+    return jsonify({
+        "status": "ok",
+        "authenticated": True,
+        "user": user,
+        "message": msg,
+    })
+
+
+@aerofuel_bp.route("/api/account/profile", methods=["GET"])
+def api_account_profile():
+    """Return signed-in pilot profile details plus reported & confirmed airport history."""
+    user = _get_current_user()
+    if not user:
+        return jsonify({"status": "error", "auth_required": True, "message": "Please sign in first."}), 401
+    activity = auth_store.get_user_activity(user["id"], limit=60)
+    return jsonify({
+        "status": "ok",
+        "user": user,
+        "activity": activity,
+    })
+
+
+@aerofuel_bp.route("/api/account/password", methods=["POST"])
+def api_account_password():
+    """Change password for the currently signed-in pilot."""
+    user = _get_current_user()
+    if not user:
+        return jsonify({"status": "error", "auth_required": True, "message": "Please sign in first."}), 401
+
+    payload = request.get_json(silent=True) or {}
+    current_pw = payload.get("currentPassword")
+    if current_pw is None:
+        current_pw = payload.get("current_password", "")
+    new_pw = payload.get("newPassword")
+    if new_pw is None:
+        new_pw = payload.get("new_password", "")
+
+    ip = _get_client_ip()
+    ok, msg = auth_store.change_password(user["id"], current_pw, new_pw, ip=ip)
+    if not ok:
+        status_code = 401 if "incorrect" in msg.lower() else 400
+        return jsonify({"status": "error", "message": msg}), status_code
+
+    _audit_log("AUTH", f"PASSWORD_CHANGED | ip={ip} | user={user['email']} | id={user['id']}")
+    fresh_user = auth_store.get_user_by_id(user["id"]) or user
+    return jsonify({
+        "status": "ok",
+        "message": msg,
+        "user": fresh_user,
+    })
+
+
+@aerofuel_bp.route("/api/account", methods=["DELETE"])
+def api_account_delete():
+    """Permanently delete the signed-in pilot's profile and anonymize historical community contributions."""
+    user = _get_current_user()
+    if not user:
+        return jsonify({"status": "error", "auth_required": True, "message": "Please sign in first."}), 401
+
+    payload = request.get_json(silent=True) or {}
+    confirm = payload.get("confirm", "")
+    current_pw = payload.get("currentPassword")
+    if current_pw is None:
+        current_pw = payload.get("current_password", "")
+
+    ip = _get_client_ip()
+    ok, msg, deleted_email = auth_store.delete_account(
+        user["id"],
+        confirm_text=confirm,
+        current_password=current_pw,
+        ip=ip,
+    )
+    if not ok:
+        status_code = 401 if "incorrect" in msg.lower() else 400
+        return jsonify({"status": "error", "message": msg}), status_code
+
+    _audit_log("AUTH", f"ACCOUNT_DELETED | ip={ip} | user={deleted_email} | id={user['id']}")
+    session.clear()
+    return jsonify({
+        "status": "ok",
+        "authenticated": False,
+        "message": msg,
+    })
+
+
+@aerofuel_bp.route("/api/auth/logout", methods=["POST"])
+def api_auth_logout():
+    """Clear current pilot session cookie."""
+    user = _get_current_user()
+    ip = _get_client_ip()
+    if user:
+        auth_store.record_event("LOGOUT", email=user["email"], user_id=user["id"], ip=ip, detail="manual_logout")
+        _audit_log("AUTH", f"LOGOUT | ip={ip} | user={user['email']}")
+    session.clear()
+    return jsonify({
+        "status": "ok",
+        "authenticated": False,
+    })
 
 
 def _count_cached_airports() -> int:
@@ -226,17 +602,36 @@ def api_get_pilot_reports(target_code):
 
 @aerofuel_bp.route("/api/airports/<target_code>/report-price", methods=["POST"])
 def api_submit_pilot_report(target_code):
-    """Accept a crowdsourced pilot fuel price report for a public airport."""
+    """Accept a crowdsourced pilot fuel price report from a verified signed-in pilot."""
     clean_code = target_code.strip().upper()
     matched = find_catalog_airport(clean_code, directory=DATA_DIR)
     if not matched:
         return jsonify({"status": "error", "message": f"Airport '{clean_code}' not found in catalog"}), 404
+
+    ip = _get_client_ip()
+    current_user = _get_current_user()
+    is_admin = _is_admin_request()
+    if not current_user and not is_admin:
+        auth_store.record_event(
+            "PRICE_UPDATE_DENIED",
+            email="",
+            ip=ip,
+            detail=f"icao={clean_code}",
+        )
+        _audit_log("AUTH", f"PRICE_UPDATE_DENIED | ip={ip} | icao={clean_code}")
+        return jsonify({
+            "status": "error",
+            "auth_required": True,
+            "message": "Please sign in with a verified email to update fuel prices.",
+        }), 401
 
     payload = request.get_json(silent=True) or {}
     if payload.get("website"):
         return jsonify({"status": "error", "message": "Invalid submission"}), 400
 
     canon = matched["icao"]
+    actor_email = current_user["email"] if current_user else "admin"
+    actor_user_id = current_user["id"] if current_user else None
     try:
         report = pilot_reports.submit_report(
             icao=canon,
@@ -245,8 +640,10 @@ def api_submit_pilot_report(target_code):
             price=payload.get("price"),
             fbo_name=payload.get("fbo_name", ""),
             notes=payload.get("notes", ""),
-            ip=_get_client_ip(),
-            is_admin=_is_admin_request(),
+            ip=ip,
+            is_admin=is_admin,
+            user_id=actor_user_id,
+            reporter_email=actor_email,
         )
     except PilotReportRateLimitError as rl_err:
         resp = jsonify({
@@ -260,6 +657,20 @@ def api_submit_pilot_report(target_code):
         return resp
     except ValueError as val_err:
         return jsonify({"status": "error", "message": str(val_err)}), 400
+
+    if current_user:
+        auth_store.increment_report_count(current_user["id"], ip=ip)
+    auth_store.record_event(
+        "PRICE_REPORTED",
+        email=actor_email,
+        user_id=actor_user_id,
+        ip=ip,
+        detail=f"{canon} {report['fuel_type']} {report['service_type']} ${report['price']:.2f} ({report['fbo_name']})",
+    )
+    _audit_log(
+        "PRICE_UPDATE",
+        f"ip={ip} | user={actor_email} | icao={canon} | {report['fuel_type']} {report['service_type']} ${report['price']:.2f} | fbo={report['fbo_name']}",
+    )
 
     try:
         price_intel.record_point(
@@ -370,6 +781,7 @@ def api_confirm_airport_price(target_code):
     if price is None or not fuel_type:
         return jsonify({"status": "error", "message": f"No active fuel quote found to confirm for {canon}."}), 400
 
+    confirm_user = _get_current_user()
     try:
         confirmation = price_intel.confirm_price(
             icao=canon,
@@ -378,6 +790,8 @@ def api_confirm_airport_price(target_code):
             price=price,
             ip=_get_client_ip(),
             is_admin=_is_admin_request(),
+            user_id=confirm_user["id"] if confirm_user else None,
+            confirmer_email=confirm_user["email"] if confirm_user else "",
         )
     except PriceConfirmationRateLimitError as rl_err:
         resp = jsonify({
@@ -397,6 +811,11 @@ def api_confirm_airport_price(target_code):
         "confirm_count": int(confirmation.get("confirm_count", 0) or 0),
         "last_confirmed_at": confirmation.get("last_confirmed_at"),
     }
+    confirm_actor = confirm_user["email"] if confirm_user else "anonymous"
+    _audit_log(
+        "PRICE_CONFIRM",
+        f"ip={_get_client_ip()} | user={confirm_actor} | icao={canon} | {fuel_type} {service_type} ${float(price):.2f}",
+    )
     return jsonify({
         "status": "ok",
         "confirmation": confirmation,
@@ -438,6 +857,7 @@ def api_airnav_health():
         "warmer": cache_warmer.get_status(),
         "pilot_reports": pilot_reports.get_stats(),
         "price_intelligence": price_intel.get_stats(),
+        "auth": auth_store.get_stats(),
     })
 
 

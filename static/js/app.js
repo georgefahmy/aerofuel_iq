@@ -68,7 +68,10 @@
     prevLowestIcao: null,
     prevInRadiusIcaos: new Set(),
     prevSidebarSignature: '',
-    prevBestDealSignature: ''
+    prevBestDealSignature: '',
+    prevSelectedHudSignature: '',
+    authUser: null,
+    smtpConfigured: false
   };
 
   const PERSISTED_AIRPORTS_STORAGE_KEY = 'AEROFUEL_PERSISTED_AIRPORTS_V2';
@@ -2399,16 +2402,14 @@
     const zoom = map.getZoom();
     const dotRadius = Math.max(1.2, Math.min(4.5, 0.35 * zoom));
 
-    const highlightedIcaos = STATE.activeHighlightedIcaos || new Set();
-
     for (let i = 0; i < STATE.airports.length; i++) {
       const apt = STATE.airports[i];
       if (apt.lat < minLat || apt.lat > maxLat || apt.lon < minLon || apt.lon > maxLon) {
         continue;
       }
 
-      // Skip drawing dot if active interactive DOM marker is rendered on top
-      if (highlightedIcaos.has(apt.icao)) {
+      // Skip drawing dot ONLY if a live interactive DOM marker is currently mounted on top
+      if (STATE.markers && STATE.markers.has(apt.icao)) {
         continue;
       }
 
@@ -2494,6 +2495,25 @@
   }
 
   /**
+   * Returns true if an airport is currently visible on the map (either explicitly
+   * highlighted/pinned as a DOM marker or passing the active price tier / freshness filters).
+   */
+  function isAirportVisibleOnMap(apt) {
+    if (!apt) return false;
+    const cleanIcao = (apt.icao || '').toUpperCase().trim();
+    const cleanFaa = (apt.faa || '').toUpperCase().trim();
+    if (STATE.activeHighlightedIcaos && (
+      (cleanIcao && STATE.activeHighlightedIcaos.has(cleanIcao)) ||
+      (cleanFaa && STATE.activeHighlightedIcaos.has(cleanFaa))
+    )) {
+      return true;
+    }
+    const isSearched = hasFetchedPrice(apt);
+    const fuelInfo = isSearched ? getEffectiveFuelInfo(apt) : null;
+    return matchesPriceTier(fuelInfo, isSearched, apt);
+  }
+
+  /**
    * Spatial hit testing: finds closest airport to map click coordinates.
    * Performs oriented capsule/bounding box hit-testing in screen space:
    * 1. Dot distance: within 20px (36px on mobile/touch) of coordinate center dot
@@ -2523,6 +2543,9 @@
     const candidates = querySpatialCandidates(latlng.lat, latlng.lng, searchRadiusMiles);
     for (let i = 0; i < candidates.length; i++) {
       const apt = candidates[i];
+      if (!isAirportVisibleOnMap(apt)) {
+        continue;
+      }
       const pt = map.latLngToContainerPoint([apt.lat, apt.lon]);
       const dx = clickPt.x - pt.x;
       const dy = clickPt.y - pt.y;
@@ -2531,10 +2554,11 @@
       // Hit test 1: Within dot radius (adaptive tolerance for touch / mouse)
       const isDotHit = dotDist <= hitTolerance;
 
-      // Hit test 2: Within bubble badge bounding area (wider touch area for mobile)
-      const isBadgeHit = isMobile
+      // Hit test 2: Within bubble badge bounding area only when a DOM badge is rendered
+      const hasDomBadge = Boolean(STATE.markers && STATE.markers.has(apt.icao));
+      const isBadgeHit = hasDomBadge && (isMobile
         ? (Math.abs(dx) <= 80 && dy >= -55 && dy <= 22)
-        : (Math.abs(dx) <= 65 && dy >= -45 && dy <= 15);
+        : (Math.abs(dx) <= 65 && dy >= -45 && dy <= 15));
 
       if (isDotHit || isBadgeHit) {
         // Distance to badge center (approx 18px above coordinate point) or dot
@@ -2729,6 +2753,7 @@
       if (!STATE.radarEnabled) {
         clearRadarOffHoverMarker();
       } else {
+        clearLockedRadarHoverMarker();
         if (hoveredAirportIcao || STATE.hoveredAirport || STATE.hoveredCanvasApt) {
           hoveredAirportIcao = null;
           STATE.hoveredAirport = null;
@@ -2764,6 +2789,8 @@
     map.on('movestart zoomstart', function () {
       if (!STATE.radarEnabled) {
         clearRadarOffHoverMarker();
+      } else {
+        clearLockedRadarHoverMarker();
       }
     });
 
@@ -2811,6 +2838,7 @@
           STATE.activePopupIcao = null;
         }
         closeModal();
+        closeAuthModal();
         const dsModal = document.getElementById('data-source-modal-backdrop');
         if (dsModal) dsModal.classList.remove('open');
         return;
@@ -2866,6 +2894,7 @@
   }
 
   let hoveredAirportIcao = null;
+  let lockedRadarHoverIcao = null;
   let isMouseOverHoverBubble = false;
   let radarOffHoverTimeout = null;
   let radarOffFadeAnimTimeout = null;
@@ -3028,7 +3057,14 @@
     const destIcao = STATE.destinationAirport ? (STATE.destinationAirport.icao || '').toUpperCase().trim() : null;
     const destFaa = STATE.destinationAirport ? (STATE.destinationAirport.faa || '').toUpperCase().trim() : null;
     const activePopupIcao = STATE.activePopupIcao ? STATE.activePopupIcao.toUpperCase().trim() : null;
+    const selIcao = (isSelectedAirportPinned && STATE.selectedAirport && STATE.selectedAirport.icao)
+      ? String(STATE.selectedAirport.icao).toUpperCase().trim()
+      : null;
+    const selFaa = (isSelectedAirportPinned && STATE.selectedAirport && STATE.selectedAirport.faa)
+      ? String(STATE.selectedAirport.faa).toUpperCase().trim()
+      : null;
 
+    let removedAny = false;
     for (const [mIcao, markerObj] of Array.from(STATE.markers.entries())) {
       const cleanM = (mIcao || '').toUpperCase().trim();
       if (cleanKeep && cleanM === cleanKeep) continue;
@@ -3039,12 +3075,23 @@
       const isDest = Boolean(destIcao && (cleanM === destIcao || (destFaa && (cleanM === destFaa || mFaa === destFaa))));
       const isPopupOpen = Boolean(activePopupIcao && (cleanM === activePopupIcao || (mFaa && mFaa === activePopupIcao)));
       const isRouteWaypoint = Boolean(getRouteStopInfo(aptObj));
+      const isPinnedSelected = Boolean(selIcao && (cleanM === selIcao || (selFaa && (cleanM === selFaa || mFaa === selFaa))));
 
-      if (!isOrigin && !isDest && !isPopupOpen && !isRouteWaypoint) {
+      if (!isOrigin && !isDest && !isPopupOpen && !isRouteWaypoint && !isPinnedSelected) {
         if (markerObj && markerObj.marker && markersLayerGroup) {
           markersLayerGroup.removeLayer(markerObj.marker);
         }
         STATE.markers.delete(mIcao);
+        if (STATE.activeHighlightedIcaos) {
+          STATE.activeHighlightedIcaos.delete(cleanM);
+          if (mFaa) STATE.activeHighlightedIcaos.delete(mFaa);
+          if (cleanM.startsWith('K') && cleanM.length === 4) {
+            STATE.activeHighlightedIcaos.delete(cleanM.slice(1));
+          } else if (cleanM.length === 3) {
+            STATE.activeHighlightedIcaos.delete('K' + cleanM);
+          }
+        }
+        removedAny = true;
       } else {
         const el = document.getElementById(`marker-${mIcao}`);
         if (el) {
@@ -3053,8 +3100,70 @@
       }
     }
 
+    if (removedAny) {
+      redrawAirportCanvas();
+    }
+
     if (!STATE.radarEnabled && !isSelectedAirportPinned && STATE.selectedAirport) {
       scheduleRadarOffHoverFade();
+    }
+  }
+
+  function clearLockedRadarHoverMarker(keepIcao = null) {
+    if (!lockedRadarHoverIcao) return;
+    const cleanKeep = keepIcao ? String(keepIcao).toUpperCase().trim() : null;
+    const prevIcao = lockedRadarHoverIcao;
+    const cleanLocked = prevIcao.toUpperCase().trim();
+    if (cleanKeep && cleanKeep === cleanLocked) return;
+
+    lockedRadarHoverIcao = null;
+    isMouseOverHoverBubble = false;
+
+    const markerObj = STATE.markers.get(prevIcao) ||
+      Array.from(STATE.markers.entries()).find(([k]) => k.toUpperCase().trim() === cleanLocked)?.[1];
+    const mapKey = STATE.markers.has(prevIcao)
+      ? prevIcao
+      : (Array.from(STATE.markers.keys()).find(k => k.toUpperCase().trim() === cleanLocked) || prevIcao);
+
+    const aptObj = (markerObj && markerObj.apt) ||
+      STATE.airportsMap.get(cleanLocked) ||
+      (cleanLocked.startsWith('K') ? STATE.airportsMap.get(cleanLocked.slice(1)) : STATE.airportsMap.get('K' + cleanLocked)) ||
+      { icao: cleanLocked, faa: cleanLocked };
+    const mFaa = (aptObj.faa || '').toUpperCase().trim();
+
+    const originIcao = STATE.originAirport ? (STATE.originAirport.icao || '').toUpperCase().trim() : null;
+    const originFaa = STATE.originAirport ? (STATE.originAirport.faa || '').toUpperCase().trim() : null;
+    const destIcao = STATE.destinationAirport ? (STATE.destinationAirport.icao || '').toUpperCase().trim() : null;
+    const destFaa = STATE.destinationAirport ? (STATE.destinationAirport.faa || '').toUpperCase().trim() : null;
+    const activePopupIcao = STATE.activePopupIcao ? STATE.activePopupIcao.toUpperCase().trim() : null;
+    const selIcao = (isSelectedAirportPinned && STATE.selectedAirport && STATE.selectedAirport.icao)
+      ? String(STATE.selectedAirport.icao).toUpperCase().trim()
+      : null;
+    const selFaa = (isSelectedAirportPinned && STATE.selectedAirport && STATE.selectedAirport.faa)
+      ? String(STATE.selectedAirport.faa).toUpperCase().trim()
+      : null;
+
+    const isOrigin = Boolean(originIcao && (cleanLocked === originIcao || (originFaa && (cleanLocked === originFaa || mFaa === originFaa))));
+    const isDest = Boolean(destIcao && (cleanLocked === destIcao || (destFaa && (cleanLocked === destFaa || mFaa === destFaa))));
+    const isPopupOpen = Boolean(activePopupIcao && (cleanLocked === activePopupIcao || (mFaa && mFaa === activePopupIcao)));
+    const isRouteWaypoint = Boolean(getRouteStopInfo(aptObj));
+    const isPinnedSelected = Boolean(selIcao && (cleanLocked === selIcao || (selFaa && (cleanLocked === selFaa || mFaa === selFaa))));
+    const isInRadiusOrHighlighted = Boolean(
+      (STATE.prevInRadiusIcaos && STATE.prevInRadiusIcaos.has(mapKey)) ||
+      (STATE.activeHighlightedIcaos && (STATE.activeHighlightedIcaos.has(cleanLocked) || (mFaa && STATE.activeHighlightedIcaos.has(mFaa))))
+    );
+
+    if (!isOrigin && !isDest && !isPopupOpen && !isRouteWaypoint && !isPinnedSelected && !isInRadiusOrHighlighted) {
+      if (markerObj && markerObj.marker && markersLayerGroup) {
+        markersLayerGroup.removeLayer(markerObj.marker);
+      }
+      STATE.markers.delete(mapKey);
+      redrawAirportCanvas();
+    } else {
+      const el = document.getElementById(`marker-${mapKey}`);
+      if (el) {
+        el.classList.remove('is-hover-bubble');
+      }
     }
   }
 
@@ -3190,6 +3299,7 @@
     } catch (e) {}
 
     if (!STATE.hoverInfoEnabled) {
+      clearLockedRadarHoverMarker();
       hoveredAirportIcao = null;
       isMouseOverHoverBubble = false;
       STATE.hoveredAirport = null;
@@ -3221,23 +3331,43 @@
 
     if (STATE.radarEnabled) {
       if (!STATE.isLocked) {
+        clearLockedRadarHoverMarker();
         STATE.circleCenter = { lat: mousePendingPos.lat, lng: mousePendingPos.lng };
         updateCirclePosition(STATE.circleCenter.lat, STATE.circleCenter.lng);
         recalculateRadiusAirports();
       } else {
-        // Radius is locked: hit test for canvas airport dots if hoverInfoEnabled
-        if (STATE.hoverInfoEnabled && !hoveredAirportIcao) {
-          const hoveredApt = findAirportNearPoint(mousePendingPos, 18);
-          if (hoveredApt) {
-            STATE.hoveredCanvasApt = hoveredApt;
-            STATE.hoveredAirport = hoveredApt;
-            showSelectedAirportHUD(hoveredApt);
-          } else if (STATE.hoveredCanvasApt) {
-            STATE.hoveredCanvasApt = null;
-            STATE.hoveredAirport = null;
-            if (STATE.lowestAirport) {
-              updateBestDealHUD(STATE.lowestAirport, STATE.airportsInRadius);
-            }
+        // Radius is locked: keep outside-radar hover tooltip + bottom HUD completely in sync
+        if (!STATE.hoverInfoEnabled) return;
+        if (isMouseOverHoverBubble && lockedRadarHoverIcao) return;
+
+        if (hoveredAirportIcao && (!lockedRadarHoverIcao || hoveredAirportIcao.toUpperCase().trim() !== lockedRadarHoverIcao.toUpperCase().trim())) {
+          clearLockedRadarHoverMarker();
+          return;
+        }
+
+        const hoveredApt = findAirportNearPoint(mousePendingPos, 18);
+        if (hoveredApt) {
+          const cleanHover = (hoveredApt.icao || '').toUpperCase().trim();
+          if (!STATE.markers.has(hoveredApt.icao)) {
+            clearLockedRadarHoverMarker(hoveredApt.icao);
+            lockedRadarHoverIcao = hoveredApt.icao;
+            renderSingleHoverMarker(hoveredApt);
+            redrawAirportCanvas();
+          } else if (lockedRadarHoverIcao && lockedRadarHoverIcao.toUpperCase().trim() !== cleanHover) {
+            clearLockedRadarHoverMarker(hoveredApt.icao);
+          }
+          STATE.hoveredCanvasApt = hoveredApt;
+          STATE.hoveredAirport = hoveredApt;
+          showSelectedAirportHUD(hoveredApt);
+        } else if (lockedRadarHoverIcao || STATE.hoveredCanvasApt) {
+          clearLockedRadarHoverMarker();
+          STATE.hoveredCanvasApt = null;
+          STATE.hoveredAirport = null;
+          hoveredAirportIcao = null;
+          if (STATE.lowestAirport) {
+            updateBestDealHUD(STATE.lowestAirport, STATE.airportsInRadius);
+          } else {
+            updateBestDealHUD(null, []);
           }
         }
       }
@@ -3433,6 +3563,12 @@
   // --- Airport Markers Rendering ---
   function renderAllAirportMarkers() {
     const savedPopupIcao = STATE.activePopupIcao;
+    cancelRadarOffHoverFade();
+    hoveredAirportIcao = null;
+    lockedRadarHoverIcao = null;
+    isMouseOverHoverBubble = false;
+    STATE.hoveredAirport = null;
+    STATE.hoveredCanvasApt = null;
     markersLayerGroup.clearLayers();
     STATE.markers.clear();
     STATE.activeHighlightedIcaos = new Set();
@@ -3440,8 +3576,22 @@
     STATE.prevInRadiusIcaos = new Set();
     STATE.prevSidebarSignature = '';
     STATE.prevBestDealSignature = '';
+    STATE.prevSelectedHudSignature = '';
 
     updatePricePercentiles();
+
+    if (!isSelectedAirportPinned && STATE.selectedAirport) {
+      const selIcao = (STATE.selectedAirport.icao || '').toUpperCase().trim();
+      const selFaa = (STATE.selectedAirport.faa || '').toUpperCase().trim();
+      const canonicalSel = (selIcao && STATE.airportsMap.get(selIcao)) ||
+        (selFaa && STATE.airportsMap.get(selFaa)) ||
+        STATE.selectedAirport;
+      const selSearched = hasFetchedPrice(canonicalSel);
+      const selFuel = selSearched ? getEffectiveFuelInfo(canonicalSel) : null;
+      if (!matchesPriceTier(selFuel, selSearched, canonicalSel)) {
+        STATE.selectedAirport = null;
+      }
+    }
 
     initAirportCanvas();
     redrawAirportCanvas();
@@ -3522,6 +3672,7 @@
 
   // --- Fast Radius Calculation, Decluttering & Lowest Price Detection ---
   function recalculateRadiusAirports() {
+    lockedRadarHoverIcao = null;
     const inRadiusList = [];
     let lowest = null;
     let minPrice = Infinity;
@@ -3714,8 +3865,8 @@
       }
     }
 
-    // #0.6 Priority: Explicitly Selected Airport is ALWAYS accepted and rendered (Pin Selected Airport Marker)
-    if (STATE.selectedAirport && map) {
+    // #0.6 Priority: Explicitly Selected Airport is ALWAYS accepted and rendered (Pin Selected Airport Marker when pinned)
+    if (isSelectedAirportPinned && STATE.selectedAirport && map) {
       const selIcao = (STATE.selectedAirport.icao || STATE.selectedAirport.faa || '').toUpperCase().trim();
       const selApt = STATE.airportsMap.get(selIcao) || STATE.selectedAirport;
       if (selApt && !acceptedHighlightList.some(a => (a.icao && a.icao.toUpperCase().trim() === selIcao) || (a.faa && a.faa.toUpperCase().trim() === selIcao))) {
@@ -3837,6 +3988,12 @@
     // Instantiate or update DOM markers for accepted highlighted airports
     const p25 = STATE.p25 || 5.20;
     const p75 = STATE.p75 || 6.50;
+    const pinnedSelIcao = (isSelectedAirportPinned && STATE.selectedAirport && STATE.selectedAirport.icao)
+      ? String(STATE.selectedAirport.icao).toUpperCase().trim()
+      : null;
+    const pinnedSelFaa = (isSelectedAirportPinned && STATE.selectedAirport && STATE.selectedAirport.faa)
+      ? String(STATE.selectedAirport.faa).toUpperCase().trim()
+      : null;
 
     for (let i = 0; i < acceptedHighlightList.length; i++) {
       const candidateApt = acceptedHighlightList[i];
@@ -3855,10 +4012,11 @@
       const isDest = Boolean(destIcao && (cleanIcao === destIcao || (cleanFaa && cleanFaa === destFaa)));
       const isLowest = lowest && (apt.icao === lowest.icao || cleanIcao === lowest.icao);
       const isPopupOpen = Boolean(activePopupIcao && (cleanIcao === activePopupIcao || (cleanFaa && cleanFaa === activePopupIcao) || (popupAptCanonical && (popupAptCanonical.icao === apt.icao || popupAptCanonical.faa === apt.faa))));
-      const inRadiusClass = (isInRadius || isOrigin || isDest || isPopupOpen || isRouteWaypoint) ? 'in-radius' : '';
+      const isPinnedSelected = Boolean(pinnedSelIcao && (cleanIcao === pinnedSelIcao || (pinnedSelFaa && (cleanIcao === pinnedSelFaa || cleanFaa === pinnedSelFaa))));
+      const inRadiusClass = (isInRadius || isOrigin || isDest || isPopupOpen || isRouteWaypoint || isPinnedSelected) ? 'in-radius' : '';
       const originClass = (isOrigin && !isRouteWaypoint) ? 'is-origin' : '';
       const routeClass = isRouteWaypoint ? 'is-route-waypoint' : '';
-      const zOffset = isLowest ? 12000 : (isPopupOpen ? 9500 : (isRouteWaypoint ? 11000 : (isOrigin ? 9000 : (isDest ? 8900 : (isInRadius ? 500 : 0)))));
+      const zOffset = isLowest ? 12000 : (isPopupOpen ? 9500 : (isRouteWaypoint ? 11000 : (isOrigin ? 9000 : (isDest ? 8900 : (isPinnedSelected ? 8500 : (isInRadius ? 500 : 0))))));
 
       let markerObj = STATE.markers.get(apt.icao);
 
@@ -3927,6 +4085,8 @@
           markerObj.marker.setZIndexOffset(9000);
         } else if (isDest) {
           markerObj.marker.setZIndexOffset(8900);
+        } else if (isPinnedSelected) {
+          markerObj.marker.setZIndexOffset(8500);
         } else if (isInRadius) {
           markerObj.marker.setZIndexOffset(500);
         } else {
@@ -3944,6 +4104,8 @@
           markerObj.marker.setZIndexOffset(9000);
         } else if (isDest) {
           markerObj.marker.setZIndexOffset(8900);
+        } else if (isPinnedSelected) {
+          markerObj.marker.setZIndexOffset(8500);
         } else if (isInRadius) {
           markerObj.marker.setZIndexOffset(500);
         } else {
@@ -3954,7 +4116,7 @@
         markerObj.fuelInfo = fuelInfo;
         const el = document.getElementById(`marker-${apt.icao}`);
         if (el) {
-          if (isInRadius || isOrigin || isDest || isPopupOpen || isRouteWaypoint) {
+          if (isInRadius || isOrigin || isDest || isPopupOpen || isRouteWaypoint || isPinnedSelected) {
             el.classList.add('in-radius');
           } else {
             el.classList.remove('in-radius');
@@ -4361,6 +4523,10 @@
         isMouseOverHoverBubble = true;
         cancelRadarOffHoverFade();
         clearRadarOffHoverMarker(apt.icao);
+      } else if (lockedRadarHoverIcao && (apt.icao || '').toUpperCase().trim() === lockedRadarHoverIcao.toUpperCase().trim()) {
+        isMouseOverHoverBubble = true;
+      } else {
+        clearLockedRadarHoverMarker();
       }
       hoveredAirportIcao = apt.icao;
       STATE.hoveredAirport = apt;
@@ -4379,6 +4545,22 @@
         const stillSame = Boolean(stillNear && (stillNear.icao || '').toUpperCase().trim() === (apt.icao || '').toUpperCase().trim());
         if (!stillSame) {
           clearRadarOffHoverMarker();
+        }
+      } else if (lockedRadarHoverIcao && (apt.icao || '').toUpperCase().trim() === lockedRadarHoverIcao.toUpperCase().trim()) {
+        isMouseOverHoverBubble = false;
+        const latlng = map ? map.mouseEventToLatLng(e) : null;
+        const stillNear = latlng ? findAirportNearPoint(latlng, 18) : null;
+        const stillSame = Boolean(stillNear && (stillNear.icao || '').toUpperCase().trim() === (apt.icao || '').toUpperCase().trim());
+        if (!stillSame) {
+          clearLockedRadarHoverMarker();
+          hoveredAirportIcao = null;
+          STATE.hoveredAirport = null;
+          STATE.hoveredCanvasApt = null;
+          if (STATE.lowestAirport) {
+            updateBestDealHUD(STATE.lowestAirport, STATE.airportsInRadius);
+          } else {
+            updateBestDealHUD(null, []);
+          }
         }
       } else if (hoveredAirportIcao === apt.icao) {
         hoveredAirportIcao = null;
@@ -4901,7 +5083,11 @@
 
       if (res.ok && jsonRes) {
         if (jsonRes.status === 'ok') {
-          const returnedAirports = (Array.isArray(jsonRes.airports) && jsonRes.airports.length > 0) ? jsonRes.airports : (jsonRes.data ? [jsonRes.data] : []);
+          const returnedAirports = (Array.isArray(jsonRes.airports) && jsonRes.airports.length > 0) ? jsonRes.airports.slice() : (jsonRes.data ? [jsonRes.data] : []);
+          const targetObj = jsonRes.target || jsonRes.data;
+          if (targetObj && targetObj.icao && !returnedAirports.some(a => a && ((a.icao || '').toUpperCase().trim() === targetObj.icao.toUpperCase().trim()))) {
+            returnedAirports.unshift(targetObj);
+          }
           const fetchedTimestamp = jsonRes.fetched_at || (jsonRes.data && jsonRes.data.fetched_at) || new Date().toISOString();
 
           if (returnedAirports.length > 0) {
@@ -4954,9 +5140,18 @@
                   itemApt.best_price = d.best_price;
                   itemApt.primary_fuel = d.primary_fuel || "100LL";
                   itemApt.fuels_available = d.fuels_available || [];
-                } else if (d.best_price !== undefined) {
-                  itemApt.best_price = d.best_price;
-                  itemApt.primary_fuel = d.primary_fuel || itemApt.primary_fuel || "None";
+                  itemApt.no_fuel_reported = false;
+                } else {
+                  if (d.no_fuel_reported) {
+                    itemApt.fbos = [];
+                    itemApt.best_price = null;
+                    itemApt.fuels_available = [];
+                    itemApt.primary_fuel = d.primary_fuel || "None";
+                  } else if (d.best_price !== undefined) {
+                    itemApt.best_price = d.best_price;
+                    itemApt.primary_fuel = d.primary_fuel || itemApt.primary_fuel || "None";
+                  }
+                  itemApt.no_fuel_reported = Boolean(d.no_fuel_reported);
                 }
                 itemApt.last_updated = d.last_updated || new Date().toISOString().split('T')[0];
                 itemApt.fetched_at = d.fetched_at || fetchedTimestamp;
@@ -5138,6 +5333,41 @@
   }
 
   // --- UI Update Functions ---
+  function escapeHtmlAttr(val) {
+    return String(val ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/"/g, '&quot;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  }
+
+  function renderHudTicker(html, extraClass = '', titleAttr = '') {
+    const cls = extraClass ? `hud-ticker ${extraClass}` : 'hud-ticker';
+    const titleStr = titleAttr ? ` title="${escapeHtmlAttr(titleAttr)}"` : '';
+    return `<span class="${cls}"${titleStr}><span class="hud-ticker-track">${html}</span></span>`;
+  }
+
+  function activateHudTickers(container) {
+    if (!container) return;
+    container.querySelectorAll('.hud-ticker').forEach((el) => {
+      const track = el.querySelector('.hud-ticker-track');
+      if (!track) return;
+      el.classList.remove('is-overflowing');
+      el.style.removeProperty('--ticker-overflow');
+      el.style.removeProperty('--ticker-duration');
+      const availWidth = el.clientWidth;
+      const contentWidth = track.scrollWidth;
+      const overflow = contentWidth - availWidth;
+      if (availWidth > 0 && overflow > 2) {
+        const px = Math.ceil(overflow) + 6;
+        const durationSec = Math.max(5.5, Math.min(18, 2.8 + overflow / 28)).toFixed(2);
+        el.style.setProperty('--ticker-overflow', `${px}px`);
+        el.style.setProperty('--ticker-duration', `${durationSec}s`);
+        el.classList.add('is-overflowing');
+      }
+    });
+  }
+
   function updateBestDealHUD(lowest, inRadiusList) {
     const hud = document.getElementById('best-deal-hud');
     if (!hud) return;
@@ -5147,6 +5377,7 @@
       hud.classList.remove('fade-out');
       document.body.classList.remove('has-active-airport-hud');
       STATE.prevBestDealSignature = '';
+      STATE.prevSelectedHudSignature = '';
       return;
     }
 
@@ -5164,11 +5395,14 @@
 
     const isTripCostBest = Boolean(STATE.originAirport && STATE.sortByTripCost && lowest.tripCost);
     const isLowestStale = isAirportQuoteStale(lowest, lowest.effectiveFuel);
-    const badgeTitle = (isTripCostBest ? '🏆 Best Flight Deal' : '🏆 Lowest In Radius') + (isLowestStale ? ' (Outdated >30d)' : '');
+    const badgeTitle = isLowestStale
+      ? '🕒 Lowest (>30d)'
+      : (isTripCostBest ? '🏆 Best Deal' : '🏆 Lowest');
 
-    const signature = `${STATE.radiusUnit}:${lowest.icao}:${lowest.effectiveFuel.price}:${isTripCostBest ? 'cost' : 'price'}:${lowest.tripCost ? lowest.tripCost.totalCost.toFixed(2) : 'nocost'}:${lowest.distanceMiles.toFixed(1)}:${inRadiusList.length}:${avgPrice.toFixed(2)}`;
+    const signature = `${STATE.radiusUnit}:${lowest.icao}:${lowest.effectiveFuel.price}:${isTripCostBest ? 'cost' : 'price'}:${lowest.tripCost ? lowest.tripCost.totalCost.toFixed(2) : 'nocost'}:${lowest.distanceMiles.toFixed(1)}:${inRadiusList.length}:${avgPrice.toFixed(2)}:${isLowestStale ? '1' : '0'}`;
     if (STATE.prevBestDealSignature === signature) return;
     STATE.prevBestDealSignature = signature;
+    STATE.prevSelectedHudSignature = '';
 
     const dateInfo = getAirportDateInfo(lowest, lowest.effectiveFuel);
 
@@ -5176,14 +5410,13 @@
       ? calculateTripFuelCost(lowest, lowest.effectiveFuel.price)
       : null;
 
-    let tripCostHtml = '';
+    let tripCostHtml = '<div class="best-deal-trip-calc is-empty">&nbsp;</div>';
     if (tripCost) {
       const originIdent = (STATE.originAirport.faa || STATE.originAirport.icao);
-      if (tripCost.isOriginItself) {
-        tripCostHtml = `<div class="best-deal-trip-calc" style="color: #38bdf8; font-weight: 700; font-size: 0.78rem; margin-top: 2px;">🛫 Home Base (${originIdent}) • $${tripCost.fuelCost.toFixed(2)} for ${tripCost.gallons} gal (0 gal burn)</div>`;
-      } else {
-        tripCostHtml = `<div class="best-deal-trip-calc" style="color: #38bdf8; font-weight: 700; font-size: 0.78rem; margin-top: 2px;">💰 Trip Total: $${tripCost.totalCost.toFixed(2)} (${tripCost.gallons} gal + ${tripCost.usedToReturnGal.toFixed(1)} gal burn back to ${originIdent})</div>`;
-      }
+      const tripText = tripCost.isOriginItself
+        ? `🛫 Home Base (${originIdent}) • $${tripCost.fuelCost.toFixed(2)} for ${tripCost.gallons} gal (0 gal burn)`
+        : `💰 Trip Total: $${tripCost.totalCost.toFixed(2)} (${tripCost.gallons} gal + ${tripCost.usedToReturnGal.toFixed(1)} gal burn back to ${originIdent})`;
+      tripCostHtml = `<div class="best-deal-trip-calc">${renderHudTicker(tripText, '', tripText)}</div>`;
     }
 
     let savingsLine = '';
@@ -5200,27 +5433,33 @@
         : `⭐ Lowest rate among ${pricedInRadius.length} reporting fuel in area`;
     }
 
+    const fuelLabel = lowest.effectiveFuel.label || lowest.effectiveFuel.type;
+    const cityStateStr = [lowest.city, lowest.state].filter(Boolean).join(', ') || 'Airport Location';
+    const distStr = `📍 ${formatDistance(lowest.distanceMiles)} (${lowest.bearing}° ${lowest.direction})`;
+    const fboStr = lowest.effectiveFuel.fboName || 'FBO';
+    const dateSlotHtml = dateInfo
+      ? `<span class="best-deal-date ${dateInfo.isStale ? 'is-stale' : 'is-fresh'}" title="${escapeHtmlAttr(dateInfo.title)}">${dateInfo.dateStr}</span>`
+      : `<span class="best-deal-date is-empty" aria-hidden="true">--</span>`;
+
     hud.innerHTML = `
       <div class="best-deal-badge">
-        <span class="best-deal-badge-title">${badgeTitle}</span>
+        <span class="best-deal-badge-title" title="${escapeHtmlAttr(badgeTitle)}">${badgeTitle}</span>
         <span class="best-deal-price">$${lowest.effectiveFuel.price.toFixed(2)}</span>
-        <span class="best-deal-fuel-type">${lowest.effectiveFuel.label || lowest.effectiveFuel.type}</span>
+        ${renderHudTicker(fuelLabel, 'best-deal-fuel-type', fuelLabel)}
       </div>
       <div class="best-deal-info">
         <div class="best-deal-header">
           <span class="best-deal-icao">${lowest.icao}</span>
-          <span class="best-deal-name" title="${lowest.name}">${lowest.name}</span>
-          ${dateInfo ? `<span class="best-deal-date ${dateInfo.isStale ? 'is-stale' : 'is-fresh'}" title="${dateInfo.title}">${dateInfo.dateStr}</span>` : ''}
+          ${renderHudTicker(lowest.name || lowest.icao, 'best-deal-name', lowest.name || lowest.icao)}
+          ${dateSlotHtml}
         </div>
         <div class="best-deal-sub">
-          <span>${lowest.city}, ${lowest.state}</span>
-          <span>•</span>
-          <span class="best-deal-dist">📍 ${formatDistance(lowest.distanceMiles)} (${lowest.bearing}° ${lowest.direction})</span>
-          <span>•</span>
-          <span>${lowest.effectiveFuel.fboName || 'FBO'}</span>
+          ${renderHudTicker(cityStateStr, 'best-deal-city', cityStateStr)}
+          ${renderHudTicker(distStr, 'best-deal-dist', distStr)}
+          ${renderHudTicker(fboStr, 'best-deal-fbo', fboStr)}
         </div>
         <div class="best-deal-savings">
-          ${savingsLine}
+          ${renderHudTicker(savingsLine)}
         </div>
         ${tripCostHtml}
       </div>
@@ -5239,6 +5478,9 @@
         </button>
       </div>
     `;
+
+    activateHudTickers(hud);
+    requestAnimationFrame(() => activateHudTickers(hud));
 
     document.getElementById('btn-fly-lowest').addEventListener('click', () => {
       recenterAnchoredRadarOnAirport(lowest);
@@ -5268,6 +5510,7 @@
         hud.style.display = 'none';
         document.body.classList.remove('has-active-airport-hud');
         STATE.prevBestDealSignature = '';
+        STATE.prevSelectedHudSignature = '';
       });
     }
   }
@@ -5294,13 +5537,13 @@
     const dateInfo = getAirportDateInfo(canonical, fuelInfo);
 
     // Distance calculation from Origin or Circle Center
-    let distDisplay = '';
+    let distStr = '-- mi';
     const refPoint = STATE.originAirport || STATE.circleCenter;
     if (refPoint && canonical.lat && canonical.lon) {
       const distMiles = haversineMiles(refPoint.lat, refPoint.lon || refPoint.lng, canonical.lat, canonical.lon);
       const bearing = calculateBearing(refPoint.lat, refPoint.lon || refPoint.lng, canonical.lat, canonical.lon);
       const dir = getCompassDirection(bearing);
-      distDisplay = `<span>•</span><span class="best-deal-dist">📍 ${formatDistance(distMiles)} (${bearing}° ${dir})</span>`;
+      distStr = `📍 ${formatDistance(distMiles)} (${bearing}° ${dir})`;
     }
 
     // Price badge display
@@ -5349,7 +5592,7 @@
       if (lowestPrice !== null && fuelInfo && typeof fuelInfo.price === 'number') {
         const isLowestApt = (cleanIcao === (lowestCanonical.icao || '').toUpperCase().trim()) || (cleanFaa && cleanFaa === (lowestCanonical.faa || '').toUpperCase().trim());
         if (isLowestApt) {
-          badgeTitle = '🏆 Lowest In Radius';
+          badgeTitle = '🏆 Lowest';
           const pricedInRadius = (STATE.airportsInRadius || []).filter(a => a.hasFuel && a.effectiveFuel);
           const avgPrice = pricedInRadius.reduce((acc, a) => acc + a.effectiveFuel.price, 0) / (pricedInRadius.length || 1);
           const savingsPerGal = Math.max(0, avgPrice - lowestPrice);
@@ -5370,36 +5613,48 @@
       ? calculateTripFuelCost(canonical, fuelInfo.price)
       : null;
 
-    let tripCostHtml = '';
+    let tripCostHtml = '<div class="best-deal-trip-calc is-empty">&nbsp;</div>';
+    let tripSig = 'notrip';
     if (tripCost) {
       const originIdent = (STATE.originAirport.faa || STATE.originAirport.icao);
-      if (tripCost.isOriginItself) {
-        tripCostHtml = `<div class="best-deal-trip-calc" style="color: #38bdf8; font-weight: 700; font-size: 0.78rem; margin-top: 2px;">🛫 Home Base (${originIdent}) • $${tripCost.fuelCost.toFixed(2)} for ${tripCost.gallons} gal (0 gal burn)</div>`;
-      } else {
-        tripCostHtml = `<div class="best-deal-trip-calc" style="color: #38bdf8; font-weight: 700; font-size: 0.78rem; margin-top: 2px;">💰 Trip Total: $${tripCost.totalCost.toFixed(2)} (${tripCost.gallons} gal + ${tripCost.usedToReturnGal.toFixed(1)} gal burn back to ${originIdent})</div>`;
-      }
+      const tripText = tripCost.isOriginItself
+        ? `🛫 Home Base (${originIdent}) • $${tripCost.fuelCost.toFixed(2)} for ${tripCost.gallons} gal (0 gal burn)`
+        : `💰 Trip Total: $${tripCost.totalCost.toFixed(2)} (${tripCost.gallons} gal + ${tripCost.usedToReturnGal.toFixed(1)} gal burn back to ${originIdent})`;
+      tripCostHtml = `<div class="best-deal-trip-calc">${renderHudTicker(tripText, '', tripText)}</div>`;
+      tripSig = `${originIdent}:${tripCost.totalCost.toFixed(2)}:${tripCost.gallons}`;
     }
+
+    const isOrigin = isAirportCurrentOrigin(canonical);
+    const cityStateStr = [canonical.city, canonical.state].filter(Boolean).join(', ') || 'Airport Location';
+    const selectedSig = `${STATE.radiusUnit}:${canonical.icao || canonical.faa}:${priceDisplay}:${fuelTypeDisplay}:${badgeTitle}:${distStr}:${dateInfo ? dateInfo.dateStr : 'nodate'}:${fboName}:${savingsLine}:${tripSig}:${isOrigin ? '1' : '0'}:${STATE.radarEnabled ? '1' : '0'}`;
+    if (STATE.prevSelectedHudSignature === selectedSig) return;
+    STATE.prevSelectedHudSignature = selectedSig;
+
+    const dateSlotHtml = dateInfo
+      ? `<span class="best-deal-date ${dateInfo.isStale ? 'is-stale' : 'is-fresh'}" title="${escapeHtmlAttr(dateInfo.title)}">${dateInfo.dateStr}</span>`
+      : `<span class="best-deal-date is-empty" aria-hidden="true">--</span>`;
+    const identLabel = canonical.icao || canonical.faa;
+    const airportNameLabel = canonical.name || identLabel;
 
     hud.innerHTML = `
       <div class="${badgeClass}">
-        <span class="best-deal-badge-title">${badgeTitle}</span>
+        <span class="best-deal-badge-title" title="${escapeHtmlAttr(badgeTitle)}">${badgeTitle}</span>
         <span class="best-deal-price">${priceDisplay}</span>
-        <span class="best-deal-fuel-type">${fuelTypeDisplay}</span>
+        ${renderHudTicker(fuelTypeDisplay, 'best-deal-fuel-type', fuelTypeDisplay)}
       </div>
       <div class="best-deal-info">
         <div class="best-deal-header">
-          <span class="best-deal-icao">${canonical.icao || canonical.faa}</span>
-          <span class="best-deal-name" title="${canonical.name}">${canonical.name}</span>
-          ${dateInfo ? `<span class="best-deal-date ${dateInfo.isStale ? 'is-stale' : 'is-fresh'}" title="${dateInfo.title}">${dateInfo.dateStr}</span>` : ''}
+          <span class="best-deal-icao">${identLabel}</span>
+          ${renderHudTicker(airportNameLabel, 'best-deal-name', airportNameLabel)}
+          ${dateSlotHtml}
         </div>
         <div class="best-deal-sub">
-          <span>${canonical.city || ''}${canonical.state ? ', ' + canonical.state : ''}</span>
-          ${distDisplay}
-          <span>•</span>
-          <span>${fboName}</span>
+          ${renderHudTicker(cityStateStr, 'best-deal-city', cityStateStr)}
+          ${renderHudTicker(distStr, 'best-deal-dist', distStr)}
+          ${renderHudTicker(fboName, 'best-deal-fbo', fboName)}
         </div>
         <div class="best-deal-savings">
-          ${savingsLine}
+          ${renderHudTicker(savingsLine)}
         </div>
         ${tripCostHtml}
       </div>
@@ -5410,14 +5665,17 @@
         <button class="btn-hud" id="btn-details-selected" title="Open airport specs & fuel modal">
           <span>📋 Specs</span>
         </button>
-        <button class="btn-hud btn-hud-origin ${isAirportCurrentOrigin(canonical) ? 'is-origin-active' : ''}" id="btn-origin-selected" title="${isAirportCurrentOrigin(canonical) ? 'Clear Starting Airport Origin' : 'Set as Starting Airport Origin'}">
-          <span>${isAirportCurrentOrigin(canonical) ? '✓ Origin ✕' : '🛫 Origin'}</span>
+        <button class="btn-hud btn-hud-origin ${isOrigin ? 'is-origin-active' : ''}" id="btn-origin-selected" title="${isOrigin ? 'Clear Starting Airport Origin' : 'Set as Starting Airport Origin'}">
+          <span>${isOrigin ? '✓ Origin ✕' : '🛫 Origin'}</span>
         </button>
         <button class="btn-hud btn-hud-close" id="btn-close-selected" title="Dismiss" aria-label="Dismiss">
           <span>✕</span>
         </button>
       </div>
     `;
+
+    activateHudTickers(hud);
+    requestAnimationFrame(() => activateHudTickers(hud));
 
     document.getElementById('btn-fly-selected').addEventListener('click', () => {
       map.flyTo([canonical.lat, canonical.lon], Math.max(map.getZoom(), 11), { duration: 1.0 });
@@ -5450,6 +5708,7 @@
         cancelRadarOffHoverFade();
         isSelectedAirportPinned = false;
         STATE.selectedAirport = null;
+        STATE.prevSelectedHudSignature = '';
         setSelectedMarkerHighlight(null);
         hud.style.display = 'none';
         hud.classList.remove('fade-out');
@@ -5803,11 +6062,13 @@
     if (radarPowerBtn) {
       if (STATE.radarEnabled) {
         radarPowerBtn.className = 'btn-radar-power active';
-        radarPowerBtn.innerHTML = '<span class="power-dot"></span><span class="power-label">Radar ON</span>';
+        radarPowerBtn.innerHTML = '<span class="power-dot"></span><span class="power-label">Radar</span><kbd class="power-kbd">R</kbd>';
+        radarPowerBtn.setAttribute('aria-pressed', 'true');
         radarPowerBtn.setAttribute('title', 'Turn Radar OFF (Shortcut: R)');
       } else {
         radarPowerBtn.className = 'btn-radar-power off';
-        radarPowerBtn.innerHTML = '<span class="power-dot"></span><span class="power-label">Radar OFF</span>';
+        radarPowerBtn.innerHTML = '<span class="power-dot"></span><span class="power-label">Radar</span><kbd class="power-kbd">R</kbd>';
+        radarPowerBtn.setAttribute('aria-pressed', 'false');
         radarPowerBtn.setAttribute('title', 'Turn Radar ON (Shortcut: R)');
       }
     }
@@ -5816,11 +6077,13 @@
     if (hoverPowerBtn) {
       if (STATE.hoverInfoEnabled) {
         hoverPowerBtn.className = 'btn-radar-power active';
-        hoverPowerBtn.innerHTML = '<span class="power-dot"></span><span class="power-label">Hover ON</span>';
+        hoverPowerBtn.innerHTML = '<span class="power-dot"></span><span class="power-label">Hover</span><kbd class="power-kbd">H</kbd>';
+        hoverPowerBtn.setAttribute('aria-pressed', 'true');
         hoverPowerBtn.setAttribute('title', 'Turn Dynamic Airport Hover OFF (Shortcut: H)');
       } else {
         hoverPowerBtn.className = 'btn-radar-power off';
-        hoverPowerBtn.innerHTML = '<span class="power-dot"></span><span class="power-label">Hover OFF</span>';
+        hoverPowerBtn.innerHTML = '<span class="power-dot"></span><span class="power-label">Hover</span><kbd class="power-kbd">H</kbd>';
+        hoverPowerBtn.setAttribute('aria-pressed', 'false');
         hoverPowerBtn.setAttribute('title', 'Turn Dynamic Airport Hover ON (Shortcut: H)');
       }
     }
@@ -6656,6 +6919,9 @@
               </div>
             </div>
             <form id="pilot-report-form" class="pilot-report-panel" style="display: none;">
+              <div id="pilot-report-auth-hint" class="pilot-report-auth-hint">
+                ${STATE.authUser ? `🧑‍✈️ Submitting as <strong>${escapeHtmlAttr(STATE.authUser.email)}</strong>` : '🔒 Sign in with a verified email to submit price updates.'}
+              </div>
               <div class="pilot-report-grid">
                 <div>
                   <label class="pilot-report-label" for="pilot-report-fuel">Fuel Grade</label>
@@ -6770,9 +7036,31 @@
     const pilotReportForm = document.getElementById('pilot-report-form');
     if (btnToggleReport && pilotReportForm) {
       btnToggleReport.addEventListener('click', () => {
+        if (!STATE.authUser) {
+          openAuthModal({
+            reason: 'Sign in with a verified email to report or update fuel prices.',
+            onSuccess: () => {
+              const formNow = document.getElementById('pilot-report-form');
+              const hintNow = document.getElementById('pilot-report-auth-hint');
+              if (hintNow && STATE.authUser) {
+                hintNow.innerHTML = `🧑‍✈️ Submitting as <strong>${escapeHtmlAttr(STATE.authUser.email)}</strong>`;
+              }
+              if (formNow) {
+                formNow.style.display = 'block';
+                const priceInput = document.getElementById('pilot-report-price');
+                if (priceInput) priceInput.focus();
+              }
+            }
+          });
+          return;
+        }
         const isHidden = pilotReportForm.style.display === 'none';
         pilotReportForm.style.display = isHidden ? 'block' : 'none';
         if (isHidden) {
+          const hintNow = document.getElementById('pilot-report-auth-hint');
+          if (hintNow && STATE.authUser) {
+            hintNow.innerHTML = `🧑‍✈️ Submitting as <strong>${escapeHtmlAttr(STATE.authUser.email)}</strong>`;
+          }
           const priceInput = document.getElementById('pilot-report-price');
           if (priceInput) priceInput.focus();
         }
@@ -6812,6 +7100,21 @@
             })
           });
           const data = await res.json().catch(() => ({}));
+          if (res.status === 401 && data.auth_required) {
+            STATE.authUser = null;
+            updateAuthNavButton();
+            showToast('🔒 Please sign in with a verified email to update fuel prices.');
+            openAuthModal({
+              reason: data.message || 'Sign in with a verified email to update fuel prices.',
+              onSuccess: () => {
+                const hintNow = document.getElementById('pilot-report-auth-hint');
+                if (hintNow && STATE.authUser) {
+                  hintNow.innerHTML = `🧑‍✈️ Submitting as <strong>${escapeHtmlAttr(STATE.authUser.email)}</strong>`;
+                }
+              }
+            });
+            return;
+          }
           if (!res.ok || data.status !== 'ok') {
             showToast(`${res.status === 429 ? '⏱️' : '⚠️'} ${data.message || 'Failed to save pilot price report'}`);
             return;
@@ -7238,6 +7541,848 @@
         clearFuelRoute();
       });
     }
+  }
+
+  // --- Pilot Email Verification & Account Modal ---
+  let pendingAuthSuccessCallback = null;
+
+  function updateAuthNavButton() {
+    const btn = document.getElementById('btn-auth-account');
+    if (!btn) return;
+    if (STATE.authUser && STATE.authUser.email) {
+      btn.classList.add('is-signed-in');
+      btn.setAttribute('title', `Signed in as ${STATE.authUser.email} (click to manage account)`);
+      btn.innerHTML = `<span class="auth-btn-label">🧑‍✈️ ${escapeHtmlAttr(STATE.authUser.email)}</span>`;
+    } else {
+      btn.classList.remove('is-signed-in');
+      btn.setAttribute('title', 'Sign in with your email to update fuel prices');
+      btn.innerHTML = '<span class="auth-btn-label">👤 Sign In</span>';
+    }
+  }
+
+  async function loadAuthStatus() {
+    try {
+      const res = await fetch('/api/auth/me', { credentials: 'same-origin' });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.status === 'ok') {
+        STATE.authUser = data.authenticated ? (data.user || null) : null;
+        STATE.smtpConfigured = Boolean(data.smtp_configured);
+      } else {
+        STATE.authUser = null;
+      }
+    } catch (_err) {
+      STATE.authUser = null;
+    }
+    updateAuthNavButton();
+    return STATE.authUser;
+  }
+
+  function closeAuthModal() {
+    const backdrop = document.getElementById('auth-modal-backdrop');
+    if (backdrop) backdrop.classList.remove('open');
+    pendingAuthSuccessCallback = null;
+  }
+
+  function openAuthModal(options = {}) {
+    const modalBackdrop = document.getElementById('auth-modal-backdrop');
+    if (!modalBackdrop) return;
+    pendingAuthSuccessCallback = typeof options.onSuccess === 'function' ? options.onSuccess : null;
+    const reason = options.reason || 'Sign in or create a verified pilot account to report fuel price updates. Confirming existing prices remains open to everyone.';
+
+    if (STATE.authUser && STATE.authUser.email) {
+      renderProfileModal(modalBackdrop);
+      return;
+    }
+
+    modalBackdrop.innerHTML = `
+      <div class="modal-card auth-modal-card" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+        <div class="modal-header">
+          <div class="modal-title-group">
+            <div class="modal-title-row">
+              <h2 id="auth-modal-title">✈️ Pilot Account</h2>
+            </div>
+            <div class="modal-subtitle">Email + password with 6-digit email verification</div>
+          </div>
+          <button class="modal-close-btn" id="auth-modal-close-x" aria-label="Close">&times;</button>
+        </div>
+        <div class="modal-body">
+          <p class="auth-step-note">${escapeHtmlAttr(reason)}</p>
+          <div class="auth-tabs" id="auth-mode-tabs" role="tablist">
+            <button type="button" class="auth-tab-btn active" id="auth-tab-signin" data-auth-tab="signin" role="tab" aria-selected="true">Sign In</button>
+            <button type="button" class="auth-tab-btn" id="auth-tab-register" data-auth-tab="register" role="tab" aria-selected="false">Create Account</button>
+          </div>
+          <div id="auth-status-banner" class="auth-status-banner" style="display: none;"></div>
+
+          <form id="auth-login-form" class="auth-step-form">
+            <label class="pilot-report-label" for="auth-login-email">Email Address</label>
+            <input type="email" id="auth-login-email" class="hud-number-input auth-text-input" placeholder="pilot@example.com" autocomplete="email" required maxlength="254" />
+            <label class="pilot-report-label" for="auth-login-password">Password</label>
+            <input type="password" id="auth-login-password" class="hud-number-input auth-text-input" placeholder="Enter your password" autocomplete="current-password" required maxlength="128" />
+            <input type="text" id="auth-login-website" name="website" autocomplete="off" tabindex="-1" style="position: absolute; left: -9999px; width: 1px; height: 1px;" aria-hidden="true" />
+            <div class="auth-form-actions">
+              <button type="submit" class="btn-hud btn-hud-primary" id="btn-auth-login-submit" style="width: 100%; justify-content: center; padding: 8px 14px;">
+                <span>✈️ Sign In</span>
+              </button>
+            </div>
+            <div class="auth-secondary-links">
+              <button type="button" class="auth-link-btn" id="btn-auth-forgot">Forgot password?</button>
+              <button type="button" class="auth-link-btn" id="btn-auth-goto-verify">Have a verification code?</button>
+            </div>
+          </form>
+
+          <form id="auth-register-form" class="auth-step-form" style="display: none;">
+            <label class="pilot-report-label" for="auth-reg-email">Email Address</label>
+            <input type="email" id="auth-reg-email" class="hud-number-input auth-text-input" placeholder="pilot@example.com" autocomplete="email" required maxlength="254" />
+            <label class="pilot-report-label" for="auth-reg-password">Password</label>
+            <input type="password" id="auth-reg-password" class="hud-number-input auth-text-input" placeholder="8+ chars with a letter &amp; number" autocomplete="new-password" required minlength="8" maxlength="128" />
+            <label class="pilot-report-label" for="auth-reg-password-confirm">Confirm Password</label>
+            <input type="password" id="auth-reg-password-confirm" class="hud-number-input auth-text-input" placeholder="Re-enter password" autocomplete="new-password" required minlength="8" maxlength="128" />
+            <input type="text" id="auth-reg-website" name="website" autocomplete="off" tabindex="-1" style="position: absolute; left: -9999px; width: 1px; height: 1px;" aria-hidden="true" />
+            <div class="auth-password-hint">Requires 8+ characters, at least 1 letter and 1 number. We’ll email a 6-digit code to verify your address.</div>
+            <div class="auth-form-actions">
+              <button type="submit" class="btn-hud btn-hud-primary" id="btn-auth-reg-submit" style="width: 100%; justify-content: center; padding: 8px 14px;">
+                <span>✉️ Create Account &amp; Send Code</span>
+              </button>
+            </div>
+          </form>
+
+          <form id="auth-code-form" class="auth-step-form" style="display: none;">
+            <div class="auth-code-sent-to">
+              Enter the 6-digit verification code sent to <strong id="auth-code-email-display"></strong>
+            </div>
+            <label class="pilot-report-label" for="auth-code-email-edit" id="auth-code-email-wrap" style="display: none;">Email Address</label>
+            <input type="email" id="auth-code-email-edit" class="hud-number-input auth-text-input" placeholder="pilot@example.com" autocomplete="email" maxlength="254" style="display: none;" />
+            <label class="pilot-report-label" for="auth-code-input">6-Digit Verification Code</label>
+            <input type="text" id="auth-code-input" class="hud-number-input auth-code-input" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="000000" autocomplete="one-time-code" required />
+            <div class="auth-form-actions">
+              <button type="submit" class="btn-hud btn-hud-primary" id="btn-auth-verify-code" style="width: 100%; justify-content: center; padding: 8px 14px;">
+                <span>✅ Verify Email &amp; Sign In</span>
+              </button>
+            </div>
+            <div class="auth-secondary-links">
+              <button type="button" class="auth-link-btn" id="btn-auth-resend-code">Resend code</button>
+              <button type="button" class="auth-link-btn" id="btn-auth-change-email">Back to Sign In</button>
+            </div>
+          </form>
+
+          <form id="auth-forgot-form" class="auth-step-form" style="display: none;">
+            <div class="auth-code-sent-to">Enter your account email and we’ll send a 6-digit password reset code.</div>
+            <label class="pilot-report-label" for="auth-forgot-email">Account Email</label>
+            <input type="email" id="auth-forgot-email" class="hud-number-input auth-text-input" placeholder="pilot@example.com" autocomplete="email" required maxlength="254" />
+            <div class="auth-form-actions">
+              <button type="submit" class="btn-hud btn-hud-primary" id="btn-auth-forgot-submit" style="width: 100%; justify-content: center; padding: 8px 14px;">
+                <span>✉️ Send Reset Code</span>
+              </button>
+            </div>
+            <div class="auth-secondary-links">
+              <button type="button" class="auth-link-btn" id="btn-auth-forgot-back">Back to Sign In</button>
+            </div>
+          </form>
+
+          <form id="auth-reset-form" class="auth-step-form" style="display: none;">
+            <div class="auth-code-sent-to">
+              Resetting password for <strong id="auth-reset-email-display"></strong>
+            </div>
+            <label class="pilot-report-label" for="auth-reset-code">6-Digit Reset Code</label>
+            <input type="text" id="auth-reset-code" class="hud-number-input auth-code-input" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="000000" autocomplete="one-time-code" required />
+            <label class="pilot-report-label" for="auth-reset-password">New Password</label>
+            <input type="password" id="auth-reset-password" class="hud-number-input auth-text-input" placeholder="8+ chars with a letter &amp; number" autocomplete="new-password" required minlength="8" maxlength="128" />
+            <label class="pilot-report-label" for="auth-reset-password-confirm">Confirm New Password</label>
+            <input type="password" id="auth-reset-password-confirm" class="hud-number-input auth-text-input" placeholder="Re-enter new password" autocomplete="new-password" required minlength="8" maxlength="128" />
+            <div class="auth-form-actions">
+              <button type="submit" class="btn-hud btn-hud-primary" id="btn-auth-reset-submit" style="width: 100%; justify-content: center; padding: 8px 14px;">
+                <span>🔐 Reset Password &amp; Sign In</span>
+              </button>
+            </div>
+            <div class="auth-secondary-links">
+              <button type="button" class="auth-link-btn" id="btn-auth-reset-resend">Resend reset code</button>
+              <button type="button" class="auth-link-btn" id="btn-auth-reset-back">Back to Sign In</button>
+            </div>
+          </form>
+        </div>
+        <div class="modal-footer">
+          <span class="auth-footer-hint">Confirming existing prices stays open to everyone</span>
+          <button type="button" class="btn-hud" id="auth-modal-cancel">Cancel</button>
+        </div>
+      </div>
+    `;
+    modalBackdrop.classList.add('open');
+
+    const closeBtn = document.getElementById('auth-modal-close-x');
+    const cancelBtn = document.getElementById('auth-modal-cancel');
+    if (closeBtn) closeBtn.addEventListener('click', closeAuthModal);
+    if (cancelBtn) cancelBtn.addEventListener('click', closeAuthModal);
+    modalBackdrop.onclick = (e) => { if (e.target === modalBackdrop) closeAuthModal(); };
+
+    const tabsEl = document.getElementById('auth-mode-tabs');
+    const tabSignin = document.getElementById('auth-tab-signin');
+    const tabRegister = document.getElementById('auth-tab-register');
+    const loginForm = document.getElementById('auth-login-form');
+    const regForm = document.getElementById('auth-register-form');
+    const codeForm = document.getElementById('auth-code-form');
+    const forgotForm = document.getElementById('auth-forgot-form');
+    const resetForm = document.getElementById('auth-reset-form');
+    const statusBanner = document.getElementById('auth-status-banner');
+    let pendingEmail = '';
+    let resetEmail = '';
+
+    const setBanner = (msg, kind = 'info') => {
+      if (!statusBanner) return;
+      if (!msg) {
+        statusBanner.style.display = 'none';
+        statusBanner.textContent = '';
+        statusBanner.className = 'auth-status-banner';
+        return;
+      }
+      statusBanner.style.display = 'block';
+      statusBanner.className = `auth-status-banner is-${kind}`;
+      statusBanner.textContent = msg;
+    };
+
+    const showAuthView = (view, clearBanner = true) => {
+      if (clearBanner) setBanner('');
+      const forms = {
+        signin: loginForm,
+        register: regForm,
+        verify: codeForm,
+        forgot: forgotForm,
+        reset: resetForm
+      };
+      Object.entries(forms).forEach(([k, el]) => {
+        if (el) el.style.display = k === view ? 'flex' : 'none';
+      });
+      if (tabsEl) {
+        tabsEl.style.display = (view === 'signin' || view === 'register') ? 'grid' : 'none';
+      }
+      if (tabSignin) {
+        tabSignin.classList.toggle('active', view === 'signin');
+        tabSignin.setAttribute('aria-selected', view === 'signin' ? 'true' : 'false');
+      }
+      if (tabRegister) {
+        tabRegister.classList.toggle('active', view === 'register');
+        tabRegister.setAttribute('aria-selected', view === 'register' ? 'true' : 'false');
+      }
+    };
+
+    const enterVerifyView = (emailVal, message, kind = 'success', allowEmailEdit = false) => {
+      pendingEmail = (emailVal || '').trim().toLowerCase();
+      const emailLabel = document.getElementById('auth-code-email-display');
+      const emailEditLabel = document.getElementById('auth-code-email-wrap');
+      const emailEditInput = document.getElementById('auth-code-email-edit');
+      if (emailLabel) emailLabel.textContent = pendingEmail || 'your email';
+      if (emailEditLabel) emailEditLabel.style.display = allowEmailEdit ? 'block' : 'none';
+      if (emailEditInput) {
+        emailEditInput.style.display = allowEmailEdit ? 'block' : 'none';
+        emailEditInput.value = pendingEmail;
+      }
+      showAuthView('verify', false);
+      if (message) setBanner(message, kind);
+      const codeInput = document.getElementById('auth-code-input');
+      if (codeInput) {
+        codeInput.value = '';
+        setTimeout(() => (allowEmailEdit && !pendingEmail ? emailEditInput : codeInput)?.focus(), 30);
+      }
+    };
+
+    const completeAuthSuccess = (user, toastMsg) => {
+      STATE.authUser = user;
+      updateAuthNavButton();
+      const cb = pendingAuthSuccessCallback;
+      closeAuthModal();
+      showToast(toastMsg || `✅ Signed in as ${user.email}`);
+      if (typeof cb === 'function') cb(user);
+    };
+
+    if (tabSignin) {
+      tabSignin.addEventListener('click', () => {
+        showAuthView('signin');
+        document.getElementById('auth-login-email')?.focus();
+      });
+    }
+    if (tabRegister) {
+      tabRegister.addEventListener('click', () => {
+        showAuthView('register');
+        document.getElementById('auth-reg-email')?.focus();
+      });
+    }
+
+    if (loginForm) {
+      loginForm.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const emailVal = (document.getElementById('auth-login-email')?.value || '').trim();
+        const pwVal = document.getElementById('auth-login-password')?.value || '';
+        const honeypot = document.getElementById('auth-login-website')?.value || '';
+        const btn = document.getElementById('btn-auth-login-submit');
+        if (!emailVal || !pwVal) {
+          setBanner('Please enter both your email and password.', 'error');
+          return;
+        }
+        if (btn) { btn.disabled = true; btn.innerHTML = '<span>⏳ Signing in...</span>'; }
+        setBanner('');
+        try {
+          const res = await fetch('/api/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({ email: emailVal, password: pwVal, website: honeypot })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (res.status === 403 && data.verification_required) {
+            enterVerifyView(data.email || emailVal, data.message || 'Please verify your email with the 6-digit code.', 'warn', false);
+            return;
+          }
+          if (!res.ok || data.status !== 'ok' || !data.user) {
+            setBanner(data.message || 'Sign in failed.', 'error');
+            return;
+          }
+          completeAuthSuccess(data.user, `✅ Signed in as ${data.user.email}`);
+        } catch (err) {
+          setBanner(`Network error: ${err.message}`, 'error');
+        } finally {
+          const b = document.getElementById('btn-auth-login-submit');
+          if (b) { b.disabled = false; b.innerHTML = '<span>✈️ Sign In</span>'; }
+        }
+      });
+    }
+
+    if (regForm) {
+      regForm.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const emailVal = (document.getElementById('auth-reg-email')?.value || '').trim();
+        const pwVal = document.getElementById('auth-reg-password')?.value || '';
+        const pwConfirm = document.getElementById('auth-reg-password-confirm')?.value || '';
+        const honeypot = document.getElementById('auth-reg-website')?.value || '';
+        if (pwVal !== pwConfirm) {
+          setBanner('Passwords do not match.', 'error');
+          return;
+        }
+        const btn = document.getElementById('btn-auth-reg-submit');
+        if (btn) { btn.disabled = true; btn.innerHTML = '<span>⏳ Creating account...</span>'; }
+        setBanner('');
+        try {
+          const res = await fetch('/api/auth/register', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({ email: emailVal, password: pwVal, website: honeypot })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || data.status !== 'ok') {
+            setBanner(data.message || 'Unable to create account.', 'error');
+            return;
+          }
+          enterVerifyView(
+            data.email || emailVal,
+            data.message || 'Verification code sent! Check your email inbox.',
+            data.dev_log_only ? 'warn' : 'success',
+            false
+          );
+        } catch (err) {
+          setBanner(`Network error: ${err.message}`, 'error');
+        } finally {
+          const b = document.getElementById('btn-auth-reg-submit');
+          if (b) { b.disabled = false; b.innerHTML = '<span>✉️ Create Account &amp; Send Code</span>'; }
+        }
+      });
+    }
+
+    if (codeForm) {
+      codeForm.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const editedEmail = (document.getElementById('auth-code-email-edit')?.value || '').trim();
+        const emailToVerify = editedEmail || pendingEmail;
+        const codeVal = (document.getElementById('auth-code-input')?.value || '').replace(/\s+/g, '');
+        if (!emailToVerify) {
+          setBanner('Please enter your email address.', 'error');
+          return;
+        }
+        if (!/^\d{6}$/.test(codeVal)) {
+          setBanner('Please enter the 6-digit verification code.', 'error');
+          return;
+        }
+        const verifyBtn = document.getElementById('btn-auth-verify-code');
+        if (verifyBtn) { verifyBtn.disabled = true; verifyBtn.innerHTML = '<span>⏳ Verifying...</span>'; }
+        setBanner('');
+        try {
+          const res = await fetch('/api/auth/verify-code', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({ email: emailToVerify, code: codeVal })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || data.status !== 'ok' || !data.user) {
+            setBanner(data.message || 'Invalid verification code.', 'error');
+            return;
+          }
+          completeAuthSuccess(data.user, `✅ Email verified! Signed in as ${data.user.email}`);
+        } catch (err) {
+          setBanner(`Verification failed: ${err.message}`, 'error');
+        } finally {
+          const vBtn = document.getElementById('btn-auth-verify-code');
+          if (vBtn) { vBtn.disabled = false; vBtn.innerHTML = '<span>✅ Verify Email &amp; Sign In</span>'; }
+        }
+      });
+    }
+
+    const resendVerificationCode = async () => {
+      const editedEmail = (document.getElementById('auth-code-email-edit')?.value || '').trim();
+      const targetEmail = editedEmail || pendingEmail;
+      if (!targetEmail) {
+        setBanner('Enter your email address to resend a code.', 'error');
+        return;
+      }
+      const btn = document.getElementById('btn-auth-resend-code');
+      if (btn) btn.disabled = true;
+      setBanner('');
+      try {
+        const res = await fetch('/api/auth/request-code', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ email: targetEmail })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.status !== 'ok') {
+          setBanner(data.message || 'Unable to resend code.', 'error');
+          return;
+        }
+        pendingEmail = data.email || targetEmail;
+        const emailLabel = document.getElementById('auth-code-email-display');
+        if (emailLabel) emailLabel.textContent = pendingEmail;
+        setBanner(data.message || 'Fresh verification code sent!', data.dev_log_only ? 'warn' : 'success');
+      } catch (err) {
+        setBanner(`Network error: ${err.message}`, 'error');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    };
+
+    const sendResetCode = async (emailVal) => {
+      const btn = document.getElementById('btn-auth-forgot-submit');
+      if (btn) { btn.disabled = true; btn.innerHTML = '<span>⏳ Sending...</span>'; }
+      setBanner('');
+      try {
+        const res = await fetch('/api/auth/forgot-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ email: emailVal })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.status !== 'ok') {
+          setBanner(data.message || 'Unable to send reset code.', 'error');
+          return;
+        }
+        resetEmail = data.email || emailVal.trim().toLowerCase();
+        const resetLabel = document.getElementById('auth-reset-email-display');
+        if (resetLabel) resetLabel.textContent = resetEmail;
+        showAuthView('reset', false);
+        setBanner(data.message || 'Reset code sent! Check your email inbox.', data.dev_log_only ? 'warn' : 'success');
+        document.getElementById('auth-reset-code')?.focus();
+      } catch (err) {
+        setBanner(`Network error: ${err.message}`, 'error');
+      } finally {
+        const b = document.getElementById('btn-auth-forgot-submit');
+        if (b) { b.disabled = false; b.innerHTML = '<span>✉️ Send Reset Code</span>'; }
+      }
+    };
+
+    if (forgotForm) {
+      forgotForm.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const emailVal = (document.getElementById('auth-forgot-email')?.value || '').trim();
+        if (!emailVal) {
+          setBanner('Please enter your account email address.', 'error');
+          return;
+        }
+        await sendResetCode(emailVal);
+      });
+    }
+
+    if (resetForm) {
+      resetForm.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const codeVal = (document.getElementById('auth-reset-code')?.value || '').replace(/\s+/g, '');
+        const pwVal = document.getElementById('auth-reset-password')?.value || '';
+        const pwConfirm = document.getElementById('auth-reset-password-confirm')?.value || '';
+        if (!/^\d{6}$/.test(codeVal)) {
+          setBanner('Please enter the 6-digit reset code.', 'error');
+          return;
+        }
+        if (pwVal !== pwConfirm) {
+          setBanner('Passwords do not match.', 'error');
+          return;
+        }
+        const btn = document.getElementById('btn-auth-reset-submit');
+        if (btn) { btn.disabled = true; btn.innerHTML = '<span>⏳ Updating...</span>'; }
+        setBanner('');
+        try {
+          const res = await fetch('/api/auth/reset-password', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({ email: resetEmail, code: codeVal, password: pwVal })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || data.status !== 'ok' || !data.user) {
+            setBanner(data.message || 'Unable to reset password.', 'error');
+            return;
+          }
+          completeAuthSuccess(data.user, '✅ Password updated! You are signed in.');
+        } catch (err) {
+          setBanner(`Network error: ${err.message}`, 'error');
+        } finally {
+          const b = document.getElementById('btn-auth-reset-submit');
+          if (b) { b.disabled = false; b.innerHTML = '<span>🔐 Reset Password &amp; Sign In</span>'; }
+        }
+      });
+    }
+
+    document.getElementById('btn-auth-resend-code')?.addEventListener('click', resendVerificationCode);
+    document.getElementById('btn-auth-change-email')?.addEventListener('click', () => showAuthView('signin'));
+    document.getElementById('btn-auth-forgot')?.addEventListener('click', () => {
+      const loginEmail = (document.getElementById('auth-login-email')?.value || '').trim();
+      const forgotEmailInput = document.getElementById('auth-forgot-email');
+      if (forgotEmailInput && loginEmail) forgotEmailInput.value = loginEmail;
+      showAuthView('forgot');
+      forgotEmailInput?.focus();
+    });
+    document.getElementById('btn-auth-goto-verify')?.addEventListener('click', () => {
+      const loginEmail = (document.getElementById('auth-login-email')?.value || '').trim();
+      enterVerifyView(loginEmail, '', 'info', true);
+    });
+    document.getElementById('btn-auth-forgot-back')?.addEventListener('click', () => showAuthView('signin'));
+    document.getElementById('btn-auth-reset-back')?.addEventListener('click', () => showAuthView('signin'));
+    document.getElementById('btn-auth-reset-resend')?.addEventListener('click', () => {
+      if (resetEmail) sendResetCode(resetEmail);
+    });
+
+    if (options.initialTab === 'register') {
+      showAuthView('register');
+      setTimeout(() => document.getElementById('auth-reg-email')?.focus(), 40);
+    } else {
+      showAuthView('signin');
+      setTimeout(() => document.getElementById('auth-login-email')?.focus(), 40);
+    }
+  }
+
+  function renderProfileModal(modalBackdrop) {
+    const user = STATE.authUser;
+    if (!modalBackdrop || !user) return;
+    const hasPassword = Boolean(user.has_password);
+
+    modalBackdrop.innerHTML = `
+      <div class="modal-card auth-modal-card auth-profile-card" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+        <div class="modal-header">
+          <div class="modal-title-group">
+            <div class="modal-title-row">
+              <h2 id="auth-modal-title">🧑‍✈️ Pilot Profile</h2>
+              <span class="auth-verified-pill">✓ Verified Email</span>
+            </div>
+            <div class="modal-subtitle">${escapeHtmlAttr(user.email)}</div>
+          </div>
+          <button class="modal-close-btn" id="auth-modal-close-x" aria-label="Close">&times;</button>
+        </div>
+        <div class="modal-body">
+          <div class="auth-tabs profile-tabs" role="tablist">
+            <button type="button" class="auth-tab-btn active" id="profile-tab-btn-activity" data-profile-tab="activity" role="tab" aria-selected="true">My Activity</button>
+            <button type="button" class="auth-tab-btn" id="profile-tab-btn-password" data-profile-tab="password" role="tab" aria-selected="false">Password</button>
+            <button type="button" class="auth-tab-btn is-danger-tab" id="profile-tab-btn-delete" data-profile-tab="delete" role="tab" aria-selected="false">Delete Profile</button>
+          </div>
+          <div id="profile-status-banner" class="auth-status-banner" style="display: none;"></div>
+
+          <div id="profile-pane-activity" class="profile-tab-pane">
+            <div class="profile-stats-grid" id="profile-stats-grid">
+              <div class="profile-stat-card">
+                <div class="profile-stat-val" id="profile-stat-reports">${Number(user.report_count || 0)}</div>
+                <div class="profile-stat-lbl">Price Reports</div>
+              </div>
+              <div class="profile-stat-card">
+                <div class="profile-stat-val" id="profile-stat-confirms">—</div>
+                <div class="profile-stat-lbl">Confirmations</div>
+              </div>
+              <div class="profile-stat-card">
+                <div class="profile-stat-val" id="profile-stat-airports">—</div>
+                <div class="profile-stat-lbl">Airports</div>
+              </div>
+            </div>
+            <div id="profile-activity-content" class="profile-activity-content">
+              <div class="profile-empty-note">Loading airport history...</div>
+            </div>
+          </div>
+
+          <form id="profile-pane-password" class="auth-step-form profile-tab-pane" style="display: none;">
+            ${hasPassword ? `
+              <label class="pilot-report-label" for="profile-pw-current">Current Password</label>
+              <input type="password" id="profile-pw-current" class="hud-number-input auth-text-input" autocomplete="current-password" required maxlength="128" />
+            ` : '<div class="auth-step-note" style="margin-bottom:4px;">Your account was created without a password. Set one now so you can sign in anytime with email &amp; password.</div>'}
+            <label class="pilot-report-label" for="profile-pw-new">New Password</label>
+            <input type="password" id="profile-pw-new" class="hud-number-input auth-text-input" placeholder="8+ chars with a letter &amp; number" autocomplete="new-password" required minlength="8" maxlength="128" />
+            <label class="pilot-report-label" for="profile-pw-confirm">Confirm New Password</label>
+            <input type="password" id="profile-pw-confirm" class="hud-number-input auth-text-input" placeholder="Re-enter new password" autocomplete="new-password" required minlength="8" maxlength="128" />
+            <div class="auth-password-hint">Requires 8+ characters, at least 1 letter and 1 number.</div>
+            <div class="auth-form-actions">
+              <button type="submit" class="btn-hud btn-hud-primary" id="btn-profile-save-pw" style="width: 100%; justify-content: center; padding: 8px 14px;">
+                <span>🔐 Update Password</span>
+              </button>
+            </div>
+          </form>
+
+          <form id="profile-pane-delete" class="auth-step-form profile-tab-pane" style="display: none;">
+            <div class="profile-danger-box">
+              <div class="profile-danger-title">⚠️ Permanently Delete Profile</div>
+              <p class="profile-danger-copy">
+                This permanently removes your account, login credentials, and email history from AeroFuel IQ. Existing community fuel price entries will remain anonymized with your email detached.
+              </p>
+            </div>
+            ${hasPassword ? `
+              <label class="pilot-report-label" for="profile-delete-password">Current Password</label>
+              <input type="password" id="profile-delete-password" class="hud-number-input auth-text-input" autocomplete="current-password" required maxlength="128" />
+            ` : ''}
+            <label class="pilot-report-label" for="profile-delete-confirm">Type <code>DELETE</code> to confirm</label>
+            <input type="text" id="profile-delete-confirm" class="hud-number-input auth-text-input" placeholder="DELETE" autocomplete="off" required maxlength="16" />
+            <div class="auth-form-actions">
+              <button type="submit" class="btn-hud btn-hud-danger" id="btn-profile-delete-account" style="width: 100%; justify-content: center; padding: 8px 14px;">
+                <span>🗑️ Permanently Delete My Account</span>
+              </button>
+            </div>
+          </form>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn-hud" id="btn-auth-logout" style="color: #fda4af; border-color: rgba(244, 63, 94, 0.45);">
+            <span>Sign Out</span>
+          </button>
+          <button type="button" class="btn-hud btn-hud-primary" id="auth-modal-done">
+            <span>Done</span>
+          </button>
+        </div>
+      </div>
+    `;
+    modalBackdrop.classList.add('open');
+
+    document.getElementById('auth-modal-close-x')?.addEventListener('click', closeAuthModal);
+    document.getElementById('auth-modal-done')?.addEventListener('click', closeAuthModal);
+    modalBackdrop.onclick = (e) => { if (e.target === modalBackdrop) closeAuthModal(); };
+
+    const statusBanner = document.getElementById('profile-status-banner');
+    const setBanner = (msg, kind = 'info') => {
+      if (!statusBanner) return;
+      if (!msg) {
+        statusBanner.style.display = 'none';
+        statusBanner.textContent = '';
+        statusBanner.className = 'auth-status-banner';
+        return;
+      }
+      statusBanner.style.display = 'block';
+      statusBanner.className = `auth-status-banner is-${kind}`;
+      statusBanner.textContent = msg;
+    };
+
+    const panes = {
+      activity: document.getElementById('profile-pane-activity'),
+      password: document.getElementById('profile-pane-password'),
+      delete: document.getElementById('profile-pane-delete')
+    };
+    const tabButtons = modalBackdrop.querySelectorAll('[data-profile-tab]');
+    tabButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.getAttribute('data-profile-tab');
+        setBanner('');
+        tabButtons.forEach((b) => {
+          const active = b.getAttribute('data-profile-tab') === target;
+          b.classList.toggle('active', active);
+          b.setAttribute('aria-selected', active ? 'true' : 'false');
+        });
+        Object.entries(panes).forEach(([k, pane]) => {
+          if (pane) pane.style.display = k === target ? (k === 'activity' ? 'block' : 'flex') : 'none';
+        });
+      });
+    });
+
+    const navigateToIcao = (icao) => {
+      const clean = (icao || '').toUpperCase().trim();
+      const apt = STATE.airportsMap.get(clean) || STATE.airportsMap.get('K' + clean);
+      closeAuthModal();
+      if (apt) {
+        if (STATE.map && apt.lat && apt.lon) {
+          STATE.map.setView([apt.lat, apt.lon], Math.max(STATE.map.getZoom(), 9));
+        }
+        openAirportModal(apt, false);
+      } else {
+        showToast(`Airport ${clean} not in loaded catalog.`);
+      }
+    };
+
+    const renderActivityList = (activity) => {
+      const repTotal = Number(activity?.reports_total ?? 0);
+      const confTotal = Number(activity?.confirmations_total ?? 0);
+      const uniqTotal = Number(activity?.unique_airports_count ?? 0);
+      const repEl = document.getElementById('profile-stat-reports');
+      const confEl = document.getElementById('profile-stat-confirms');
+      const uniqEl = document.getElementById('profile-stat-airports');
+      if (repEl) repEl.textContent = String(repTotal);
+      if (confEl) confEl.textContent = String(confTotal);
+      if (uniqEl) uniqEl.textContent = String(uniqTotal);
+
+      const contentEl = document.getElementById('profile-activity-content');
+      if (!contentEl) return;
+      const reports = Array.isArray(activity?.reports) ? activity.reports : [];
+      const confirms = Array.isArray(activity?.confirmations) ? activity.confirmations : [];
+
+      if (reports.length === 0 && confirms.length === 0) {
+        contentEl.innerHTML = '<div class="profile-empty-note">No price reports or confirmations recorded yet. Click any airport on the map to confirm or report a fuel rate.</div>';
+        return;
+      }
+
+      const renderRows = (items, kind) => items.map((item) => {
+        const icao = escapeHtmlAttr(item.icao || '????');
+        const tsIso = kind === 'report' ? item.created_iso : item.confirmed_iso;
+        const tsLabel = escapeHtmlAttr(formatRelativeTime(tsIso) || tsIso || '');
+        const priceStr = Number.isFinite(Number(item.price)) ? `$${Number(item.price).toFixed(2)}` : '—';
+        const fuelMeta = escapeHtmlAttr(`${item.fuel_type || '100LL'} • ${item.service_type || 'Self-Serve'}${item.fbo_name ? ` • ${item.fbo_name}` : ''}`);
+        return `
+          <button type="button" class="profile-activity-row" data-jump-icao="${icao}">
+            <span class="profile-activity-icao">${icao}</span>
+            <span class="profile-activity-meta">
+              <span class="profile-activity-price">${priceStr}</span>
+              <span class="profile-activity-desc">${fuelMeta}</span>
+            </span>
+            <span class="profile-activity-time">${tsLabel}</span>
+          </button>
+        `;
+      }).join('');
+
+      let html = '';
+      if (reports.length > 0) {
+        html += `<div class="profile-section-heading">📝 Prices Reported (${repTotal})</div><div class="profile-activity-list">${renderRows(reports, 'report')}</div>`;
+      }
+      if (confirms.length > 0) {
+        html += `<div class="profile-section-heading">👍 Prices Confirmed (${confTotal})</div><div class="profile-activity-list">${renderRows(confirms, 'confirm')}</div>`;
+      }
+      contentEl.innerHTML = html;
+      contentEl.querySelectorAll('[data-jump-icao]').forEach((btn) => {
+        btn.addEventListener('click', () => navigateToIcao(btn.getAttribute('data-jump-icao')));
+      });
+    };
+
+    fetch('/api/account/profile', { credentials: 'same-origin' })
+      .then((res) => res.json().catch(() => ({})))
+      .then((data) => {
+        if (data && data.status === 'ok') {
+          if (data.user) {
+            STATE.authUser = data.user;
+            updateAuthNavButton();
+          }
+          renderActivityList(data.activity);
+        } else {
+          const contentEl = document.getElementById('profile-activity-content');
+          if (contentEl) contentEl.innerHTML = `<div class="profile-empty-note">${escapeHtmlAttr(data?.message || 'Unable to load profile activity.')}</div>`;
+        }
+      })
+      .catch((err) => {
+        const contentEl = document.getElementById('profile-activity-content');
+        if (contentEl) contentEl.innerHTML = `<div class="profile-empty-note">Failed to load activity: ${escapeHtmlAttr(err.message)}</div>`;
+      });
+
+    panes.password?.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const currentPassword = document.getElementById('profile-pw-current')?.value || '';
+      const newPassword = document.getElementById('profile-pw-new')?.value || '';
+      const confirmPassword = document.getElementById('profile-pw-confirm')?.value || '';
+      if (newPassword !== confirmPassword) {
+        setBanner('New passwords do not match.', 'error');
+        return;
+      }
+      const btn = document.getElementById('btn-profile-save-pw');
+      if (btn) { btn.disabled = true; btn.innerHTML = '<span>⏳ Updating...</span>'; }
+      setBanner('');
+      try {
+        const res = await fetch('/api/account/password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ currentPassword, newPassword })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.status !== 'ok') {
+          setBanner(data.message || 'Unable to update password.', 'error');
+          return;
+        }
+        if (data.user) STATE.authUser = data.user;
+        panes.password.reset();
+        setBanner(data.message || 'Password updated successfully.', 'success');
+        showToast('✅ Password updated');
+      } catch (err) {
+        setBanner(`Network error: ${err.message}`, 'error');
+      } finally {
+        const b = document.getElementById('btn-profile-save-pw');
+        if (b) { b.disabled = false; b.innerHTML = '<span>🔐 Update Password</span>'; }
+      }
+    });
+
+    panes.delete?.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const confirmVal = (document.getElementById('profile-delete-confirm')?.value || '').trim();
+      const currentPassword = document.getElementById('profile-delete-password')?.value || '';
+      if (confirmVal.toUpperCase() !== 'DELETE') {
+        setBanner('Type DELETE in the confirmation box to permanently delete your profile.', 'error');
+        return;
+      }
+      const btn = document.getElementById('btn-profile-delete-account');
+      if (btn) { btn.disabled = true; btn.innerHTML = '<span>⏳ Deleting...</span>'; }
+      setBanner('');
+      try {
+        const res = await fetch('/api/account', {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ confirm: confirmVal, currentPassword })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.status !== 'ok') {
+          setBanner(data.message || 'Unable to delete account.', 'error');
+          return;
+        }
+        STATE.authUser = null;
+        updateAuthNavButton();
+        closeAuthModal();
+        const hintEl = document.getElementById('pilot-report-auth-hint');
+        if (hintEl) {
+          hintEl.textContent = '🔒 Sign in with a verified account to submit price updates.';
+        }
+        showToast('Account permanently deleted.');
+      } catch (err) {
+        setBanner(`Network error: ${err.message}`, 'error');
+      } finally {
+        const b = document.getElementById('btn-profile-delete-account');
+        if (b) { b.disabled = false; b.innerHTML = '<span>🗑️ Permanently Delete My Account</span>'; }
+      }
+    });
+
+    document.getElementById('btn-auth-logout')?.addEventListener('click', async () => {
+      try {
+        await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+      } catch (_e) {}
+      STATE.authUser = null;
+      updateAuthNavButton();
+      closeAuthModal();
+      const hintEl = document.getElementById('pilot-report-auth-hint');
+      if (hintEl) {
+        hintEl.textContent = '🔒 Sign in with a verified account to submit price updates.';
+      }
+      showToast('Signed out.');
+    });
+  }
+
+  function setupAuthModal() {
+    const btnAuth = document.getElementById('btn-auth-account');
+    if (btnAuth) {
+      btnAuth.addEventListener('click', () => {
+        openAuthModal();
+      });
+    }
+    updateAuthNavButton();
   }
 
   // --- Load Latest Fuel Prices / Data Source Modal ---
@@ -7840,6 +8985,7 @@
         'high': 'Filtered: 60%–80% (High) 🟠',
         'exp': 'Filtered: Top 20% (Expensive) 🔴',
         'priced-only': 'Filtered: All priced airports ⛽',
+        'stale': 'Filtered: Outdated (>30d) quotes 🕒',
         'unpriced': 'Filtered: Unsearched / No price ⚪',
         'no-fuel': 'Filtered: Confirmed no commercial fuel'
       };
@@ -8003,7 +9149,9 @@
       setupDestinationSearch();
       setupRoutePlanner();
       setupDataSourceModal();
+      setupAuthModal();
       initLegendHUD();
+      loadAuthStatus();
     } catch (e) {
       console.error('Error setting up UI components:', e);
     }
@@ -8151,6 +9299,9 @@
       confirmAirportPrice: confirmAirportPrice,
       getAirportQuoteAgeDays: getAirportQuoteAgeDays,
       isNexradEnabled: () => isNexradEnabled,
+      openAuthModal: openAuthModal,
+      closeAuthModal: closeAuthModal,
+      loadAuthStatus: loadAuthStatus,
       getState: () => STATE
     };
 

@@ -140,8 +140,22 @@ def init_cache_tables(db_path: str) -> None:
                 "price REAL NOT NULL, "
                 "confirmer_ip_hash TEXT NOT NULL, "
                 "confirmed_at REAL NOT NULL, "
-                "confirmed_iso TEXT NOT NULL)"
+                "confirmed_iso TEXT NOT NULL, "
+                "confirmer_user_id INTEGER, "
+                "confirmer_email TEXT NOT NULL DEFAULT '')"
             )
+            pc_cols = {
+                row[1]
+                for row in conn.execute("PRAGMA table_info(price_confirmations)").fetchall()
+            }
+            if "confirmer_user_id" not in pc_cols:
+                conn.execute(
+                    "ALTER TABLE price_confirmations ADD COLUMN confirmer_user_id INTEGER"
+                )
+            if "confirmer_email" not in pc_cols:
+                conn.execute(
+                    "ALTER TABLE price_confirmations ADD COLUMN confirmer_email TEXT NOT NULL DEFAULT ''"
+                )
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_price_confirmations_icao "
                 "ON price_confirmations(icao, confirmed_at)"
@@ -149,6 +163,10 @@ def init_cache_tables(db_path: str) -> None:
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_price_confirmations_ip "
                 "ON price_confirmations(confirmer_ip_hash, icao, confirmed_at)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_price_confirmations_user "
+                "ON price_confirmations(confirmer_user_id, confirmed_at)"
             )
             conn.execute(
                 "CREATE TABLE IF NOT EXISTS warmer_no_fuel_flags ("

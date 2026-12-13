@@ -65,12 +65,19 @@ if [ -d "${PROJECT_DIR}/data" ]; then
     --exclude '.airnav_guard.db*' \
     --exclude '.airnav_route_cache' \
     --exclude '.pilot_reports.db*' \
+    --exclude '.secret_key' \
     --exclude '*.db-wal' \
     --exclude '*.db-shm' \
     --exclude 'docker-compose.portal.yml' \
     --exclude 'docker-compose.local.yml' \
     "${PROJECT_DIR}/data/" \
     "${HOST}:${REMOTE_DIR}/data/"
+fi
+
+if [ -f "${PROJECT_DIR}/.env" ]; then
+  echo "✉️  Seeding missing .env configuration (preserving existing Pi .env)..."
+  rsync -avz --ignore-existing "${PROJECT_DIR}/.env" "${HOST}:${REMOTE_DIR}/.env"
+  ssh "${HOST}" "chmod 600 '${REMOTE_DIR}/.env' && grep -q '^AEROFUEL_COOKIE_SECURE=' '${REMOTE_DIR}/.env' || echo 'AEROFUEL_COOKIE_SECURE=true' >> '${REMOTE_DIR}/.env'"
 fi
 
 echo "🐳 [3/4] Building and starting ${CONTAINER_NAME} on port ${PORT}..."

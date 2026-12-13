@@ -446,6 +446,8 @@ class PriceIntelligenceStore:
         price: Any,
         ip: str = "unknown",
         is_admin: bool = False,
+        user_id: Optional[int] = None,
+        confirmer_email: str = "",
     ) -> Dict[str, Any]:
         """Record a 1-click pilot confirmation that the displayed fuel price is still accurate."""
         clean_icao = re.sub(r"[^A-Z0-9]", "", (icao or "").upper().strip())
@@ -496,11 +498,13 @@ class PriceIntelligenceStore:
                         retry_after=3600,
                     )
 
+            clean_uid = int(user_id) if user_id is not None else None
+            clean_email = str(confirmer_email or "").strip().lower()[:254]
             conn.execute(
                 "INSERT INTO price_confirmations "
-                "(icao, fuel_type, service_type, price, confirmer_ip_hash, confirmed_at, confirmed_iso) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (clean_icao, norm_fuel, norm_service, price_val, ip_hash, now, iso),
+                "(icao, fuel_type, service_type, price, confirmer_ip_hash, confirmed_at, confirmed_iso, confirmer_user_id, confirmer_email) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (clean_icao, norm_fuel, norm_service, price_val, ip_hash, now, iso, clean_uid, clean_email),
             )
             _upsert_price_history_row(
                 conn=conn,

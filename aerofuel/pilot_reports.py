@@ -120,10 +120,17 @@ class PilotReportStore:
                     "price REAL NOT NULL, "
                     "notes TEXT NOT NULL DEFAULT '', "
                     "reporter_ip_hash TEXT NOT NULL, "
+                    "reporter_user_id INTEGER, "
+                    "reporter_email TEXT NOT NULL DEFAULT '', "
                     "reported_at REAL NOT NULL, "
                     "reported_iso TEXT NOT NULL, "
                     "status TEXT NOT NULL DEFAULT 'active')"
                 )
+                cols = {r[1] for r in conn.execute("PRAGMA table_info(pilot_reports)").fetchall()}
+                if "reporter_user_id" not in cols:
+                    conn.execute("ALTER TABLE pilot_reports ADD COLUMN reporter_user_id INTEGER")
+                if "reporter_email" not in cols:
+                    conn.execute("ALTER TABLE pilot_reports ADD COLUMN reporter_email TEXT NOT NULL DEFAULT ''")
                 conn.execute(
                     "CREATE INDEX IF NOT EXISTS idx_pilot_reports_icao "
                     "ON pilot_reports(icao, status, reported_at)"
@@ -182,6 +189,8 @@ class PilotReportStore:
         notes: str = "",
         ip: str = "unknown",
         is_admin: bool = False,
+        user_id: Optional[int] = None,
+        reporter_email: str = "",
     ) -> Dict[str, Any]:
         clean_icao = re.sub(r"[^A-Z0-9]", "", (icao or "").upper().strip())
         if not clean_icao:
@@ -239,11 +248,24 @@ class PilotReportStore:
                             retry_after=retry_after,
                         )
 
+            clean_reporter_email = str(reporter_email or "").strip().lower()[:254]
             cur = conn.execute(
                 "INSERT INTO pilot_reports "
-                "(icao, fbo_name, fuel_type, service_type, price, notes, reporter_ip_hash, reported_at, reported_iso, status) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')",
-                (clean_icao, clean_fbo, norm_fuel, norm_service, price_val, clean_notes, ip_hash, now, reported_iso),
+                "(icao, fbo_name, fuel_type, service_type, price, notes, reporter_ip_hash, reporter_user_id, reporter_email, reported_at, reported_iso, status) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')",
+                (
+                    clean_icao,
+                    clean_fbo,
+                    norm_fuel,
+                    norm_service,
+                    price_val,
+                    clean_notes,
+                    ip_hash,
+                    int(user_id) if user_id is not None else None,
+                    clean_reporter_email,
+                    now,
+                    reported_iso,
+                ),
             )
             new_id = cur.lastrowid
             # A human pilot reporting live fuel clears any automated no-fuel flag

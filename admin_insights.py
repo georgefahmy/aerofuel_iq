@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from flask import Blueprint, abort, current_app, jsonify, request
 
-from aerofuel.core import DATA_DIR, DB_PATH, airnav, cache_warmer, load_catalog, pilot_reports, price_intel
+from aerofuel.core import DATA_DIR, DB_PATH, airnav, auth_store, cache_warmer, load_catalog, pilot_reports, price_intel
 
 VIEWS = [
     {
@@ -30,6 +30,19 @@ VIEWS = [
         "default_lines": 100,
         "supports_follow": False,
         "supports_search": True,
+    },
+    {
+        "id": "auth",
+        "label": "Auth & Price Logs",
+        "type": "logs",
+        "default_lines": 100,
+        "supports_follow": False,
+        "supports_search": True,
+    },
+    {
+        "id": "users",
+        "label": "Users",
+        "type": "table",
     },
     {
         "id": "airports",
@@ -112,11 +125,15 @@ def _iter_log_lines(log_path: str) -> list[str]:
     return entries
 
 
+_AUDIT_LOG_RE = re.compile(r"\[(AUTH|PRICE_UPDATE|PRICE_CONFIRM)\]")
+
+
 def _read_log_lines(
     log_path: str,
     q: str,
     limit: int,
     errors_only: bool = False,
+    audit_only: bool = False,
 ) -> tuple[list[str], int]:
     needle = q.strip().lower()
     matched: list[str] = []
@@ -125,10 +142,41 @@ def _read_log_lines(
             parsed = _parse_log_line(line)
             if not parsed or parsed[4] < 400:
                 continue
+        if audit_only and not _AUDIT_LOG_RE.search(line):
+            continue
         if needle and needle not in line.lower():
             continue
         matched.append(line)
     return matched[-limit:], len(matched)
+
+
+def _build_users_table() -> dict:
+    users = auth_store.list_users(limit=500)
+    rows = [
+        {
+            "email": u["email"],
+            "verified": "Yes" if u["email_verified"] else "Pending",
+            "reports": int(u.get("report_count", 0) or 0),
+            "last_login": u.get("last_login_iso") or "-",
+            "created": u.get("created_iso") or "-",
+            "last_ip": u.get("last_ip") or "-",
+        }
+        for u in users
+    ]
+    verified_count = sum(1 for u in users if u.get("email_verified"))
+    return {
+        "type": "table",
+        "columns": [
+            {"key": "email", "label": "Email"},
+            {"key": "verified", "label": "Verified"},
+            {"key": "reports", "label": "Price Updates"},
+            {"key": "last_login", "label": "Last Login"},
+            {"key": "created", "label": "Created"},
+            {"key": "last_ip", "label": "Last IP"},
+        ],
+        "rows": rows,
+        "summary": f"{verified_count} verified / {len(rows)} total user(s)",
+    }
 
 
 def _extract_airports_from_request(path_qs: str) -> list[str]:
@@ -344,6 +392,7 @@ def _build_status_report() -> dict:
                 "title": "Pilot Price Reports",
                 "type": "kv",
                 "items": [
+                    {"label": "Verified Pilot Accounts", "value": f"{auth_store.get_stats()['verified_users']:,}"},
                     {"label": "Active Reports", "value": f"{pilot_stats['active_reports']:,}"},
                     {"label": "Airports with Pilot Reports", "value": f"{pilot_stats['airports_with_reports']:,}"},
                     {"label": "Reports (Last 24h)", "value": f"{pilot_stats['reports_24h']:,}"},
@@ -376,7 +425,7 @@ def get_view(view_id: str):
     log_path = current_app.config.get("AEROFUEL_LOG_FILE") or os.path.join(DATA_DIR, "aerofuel.log")
     if view_id == "status":
         return jsonify(_build_status_report())
-    if view_id in ("access", "errors"):
+    if view_id in ("access", "errors", "auth"):
         q = request.args.get("q", "")
         try:
             limit = max(1, min(int(request.args.get("lines", "100")), 1000))
@@ -387,12 +436,15 @@ def get_view(view_id: str):
             q=q,
             limit=limit,
             errors_only=(view_id == "errors"),
+            audit_only=(view_id == "auth"),
         )
         return jsonify({
             "type": "logs",
             "lines": lines,
             "total": total,
         })
+    if view_id == "users":
+        return jsonify(_build_users_table())
     if view_id == "airports":
         return jsonify(_build_airports_table(log_path))
     if view_id == "ips":

@@ -18,6 +18,7 @@ from typing import Dict, List, Optional, Any
 try:
     from .airnav_client import AirNavClient
     from .airnav_guard import DEFAULT_CACHE_TTL, DEFAULT_MIN_REQUEST_DELAY
+    from .auth import AuthStore
     from .cache_warmer import AirNavCacheWarmer
     from .db import get_default_db_path, migrate_legacy_files_to_db, sanitize_cached_fuel_data
     from .pilot_reports import PilotReportStore, merge_pilot_reports_into_airport
@@ -25,6 +26,7 @@ try:
 except ImportError:
     from airnav_client import AirNavClient
     from airnav_guard import DEFAULT_CACHE_TTL, DEFAULT_MIN_REQUEST_DELAY
+    from auth import AuthStore
     from cache_warmer import AirNavCacheWarmer
     from db import get_default_db_path, migrate_legacy_files_to_db, sanitize_cached_fuel_data
     from pilot_reports import PilotReportStore, merge_pilot_reports_into_airport
@@ -61,6 +63,7 @@ airnav = AirNavClient(
 
 pilot_reports = PilotReportStore(DB_PATH)
 price_intel = PriceIntelligenceStore(DB_PATH)
+auth_store = AuthStore(DB_PATH)
 try:
     price_intel.seed_history_from_cache()
 except Exception as _seed_err:
