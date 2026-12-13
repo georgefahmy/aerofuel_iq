@@ -952,7 +952,7 @@ class AirNavClient:
             "fuels_available": sorted(list(fuels_available_set)),
             "last_updated": time.strftime("%Y-%m-%d"),
             "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            "source": "AirNav Live Feed"
+            "source": "Live Fuel Feed"
         }
 
     def _extract_fbo_blocks(self, html_str, icao):
@@ -1094,11 +1094,23 @@ class AirNavClient:
         if m_phone:
             phone = m_phone.group(1).strip()
 
-        # 3. Radio / UNICOM
+        # 3. Radio / UNICOM & optional email/website contacts
         unicom = None
         m_freq = re.search(r'(?:UNICOM|Frequency|Freq|ASR|ARINC)\s*:?\s*([1-9]\d{2}\.\d{1,3})', block_html, re.IGNORECASE)
         if m_freq:
             unicom = m_freq.group(1).strip()
+
+        fbo_email = ""
+        m_mailto = re.search(r'mailto:([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})', block_html, re.IGNORECASE)
+        if m_mailto:
+            fbo_email = m_mailto.group(1).strip().lower()
+
+        fbo_website = ""
+        for m_href in re.finditer(r'href=["\'](https?://[^"\'>\s]+)["\']', block_html, re.IGNORECASE):
+            href_val = m_href.group(1).strip()
+            if "airnav.com" not in href_val.lower():
+                fbo_website = href_val[:255]
+                break
 
         # 4. Notes / Guarantee / Brand / Hours
         notes_parts = []
@@ -1142,6 +1154,9 @@ class AirNavClient:
             "name": fbo_name,
             "brand": fbo_brand,
             "phone": phone,
+            "email": fbo_email,
+            "website": fbo_website,
+            "unicom_freq": unicom or "",
             "notes": notes,
             "quote_date": quote_date,
             "fuels": fuels_dict
@@ -1432,9 +1447,9 @@ class AirNavClient:
         fuels = self._extract_fuels_from_text_or_table(html_str)
         if fuels:
             fbo = {
-                "name": "AirNav Reported Fuel Island",
+                "name": "Airport Fuel Island",
                 "phone": "N/A",
-                "notes": "AirNav Public Retail Fuel Feed",
+                "notes": "Public Retail Fuel Feed",
                 "fuels": fuels
             }
             return fuels, fbo
@@ -1453,7 +1468,7 @@ class AirNavClient:
             "no_fuel_reported": True,
             "last_updated": time.strftime("%Y-%m-%d"),
             "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            "source": "AirNav Live Feed",
+            "source": "Live Fuel Feed",
         }
 
     def get_airport_fuel(self, icao, force_refresh=False):
@@ -1470,10 +1485,14 @@ class AirNavClient:
                 return cached
 
         with self.guard.singleflight(f"airport:{clean_icao}") as (is_leader, waited):
-            if waited and not force_refresh:
-                cached = self.get_from_cache(clean_icao, allow_expired=False)
-                if cached:
+            if waited:
+                waited_entry = self.get_cache_entry(clean_icao)
+                if waited_entry and (
+                    (not force_refresh and not waited_entry["is_expired"])
+                    or (force_refresh and waited_entry["age_seconds"] < 30.0)
+                ):
                     self.guard.record_cache_hit()
+                    cached = waited_entry["data"]
                     cached["from_cache"] = True
                     return cached
 
@@ -1983,7 +2002,7 @@ class AirNavClient:
                                 "fuels_available": [],
                                 "last_updated": now_date,
                                 "fetched_at": now_iso,
-                                "source": "AirNav Local Fuel"
+                                "source": "Regional Fuel Feed"
                             }
                             airports_dict[cand_icao] = current_apt
                         else:
@@ -2038,7 +2057,7 @@ class AirNavClient:
                                 "fuels_available": [],
                                 "last_updated": now_date,
                                 "fetched_at": now_iso,
-                                "source": "AirNav Local Fuel"
+                                "source": "Regional Fuel Feed"
                             }
                             airports_dict[cand_row_icao] = current_apt
                         else:
@@ -2063,7 +2082,7 @@ class AirNavClient:
                             "fuels_available": [],
                             "last_updated": now_date,
                             "fetched_at": now_iso,
-                            "source": "AirNav Local Fuel"
+                            "source": "Regional Fuel Feed"
                         }
                         airports_dict[source_ident] = current_apt
 
@@ -2270,7 +2289,7 @@ class AirNavClient:
                 fbos.append({
                     "name": fbo_name,
                     "phone": "N/A",
-                    "notes": "AirNav Local Fuel Feed",
+                    "notes": "Retail FBO Fuel Feed",
                     "fuels": fuels
                 })
 
@@ -2289,7 +2308,7 @@ class AirNavClient:
                 "fuels_available": [],
                 "last_updated": now_date,
                 "fetched_at": now_iso,
-                "source": "AirNav Local Fuel"
+                "source": "Regional Fuel Feed"
             }
 
         return airports_dict
@@ -2309,7 +2328,24 @@ class AirNavClient:
             alts.add("K" + ident)
         return bool(cands & alts)
 
-    def fetch_local_fuel_prices(self, airport_code, force_refresh=False, use_cache=True):
+    @staticmethod
+    def _catalog_faa_reports_fuel(ident):
+        """Return catalog faa_reports_fuel bool when available, else None."""
+        try:
+            try:
+                from . import core
+            except ImportError:
+                import core
+            apt = core.find_catalog_airport(ident, directory=core.DATA_DIR)
+            if isinstance(apt, dict) and "faa_reports_fuel" in apt:
+                return bool(apt.get("faa_reports_fuel"))
+        except Exception:
+            pass
+        return None
+
+    def fetch_local_fuel_prices(
+        self, airport_code, force_refresh=False, use_cache=True, faa_reports_fuel=None
+    ):
         """
         Fetch fuel pricing for the given airport and all airports within its local search radius
         using cache-first lookup, singleflight coalescing, and guarded AirNav requests.
@@ -2338,10 +2374,14 @@ class AirNavClient:
 
         # 2. Singleflight-guarded upstream fetch
         with self.guard.singleflight(f"local:{clean_ident}") as (is_leader, waited):
-            if waited and use_cache and not force_refresh:
-                cached_target = self.get_from_cache(clean_ident, allow_expired=False)
-                if cached_target:
+            if waited and use_cache:
+                waited_entry = self.get_cache_entry(clean_ident)
+                if waited_entry and (
+                    (not force_refresh and not waited_entry["is_expired"])
+                    or (force_refresh and waited_entry["age_seconds"] < 30.0)
+                ):
                     self.guard.record_cache_hit()
+                    cached_target = waited_entry["data"]
                     cached_target["from_cache"] = True
                     return {
                         "success": True,
@@ -2371,13 +2411,19 @@ class AirNavClient:
                     # Ensure target airport itself is cached (negatively or via single lookup if absent)
                     target_present = any(self._matches_ident(a, clean_ident) for a in parsed["airports"])
                     if not target_present:
+                        has_faa_fuel = (
+                            bool(faa_reports_fuel)
+                            if faa_reports_fuel is not None
+                            else self._catalog_faa_reports_fuel(clean_ident)
+                        )
                         single = None
-                        try:
-                            single = self.get_airport_fuel(clean_ident, force_refresh=force_refresh)
-                        except (AirNavGuardBlocked, AirNavUpstreamStatusError):
-                            single = None
-                        except Exception:
-                            single = None
+                        if has_faa_fuel is not False:
+                            try:
+                                single = self.get_airport_fuel(clean_ident, force_refresh=force_refresh)
+                            except (AirNavGuardBlocked, AirNavUpstreamStatusError):
+                                single = None
+                            except Exception:
+                                single = None
 
                         if single and (single.get("fbos") or single.get("best_price") is not None):
                             parsed["airports"].insert(0, single)

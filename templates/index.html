@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
 
   <!-- Application CSS -->
-  <link rel="stylesheet" href="/static/css/style.css?v=3.5.0">
+  <link rel="stylesheet" href="/static/css/style.css?v=3.6.0">
 
   <!-- Favicon -->
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>✈️</text></svg>">
@@ -234,7 +234,7 @@
               <input type="number" id="route-range-input" class="hud-number-input" value="400" min="50" max="3000" step="25" title="Aircraft Fuel Range in Nautical Miles" />
               <span class="range-unit-tag">NM</span>
             </div>
-            <button id="btn-plan-route" class="btn-hud btn-hud-primary btn-plan-route" title="Calculate multi-stop fuel route using local engine (0 AirNav calls)">
+            <button id="btn-plan-route" class="btn-hud btn-hud-primary btn-plan-route" title="Calculate multi-stop fuel route using local routing engine">
               <span>✈️ Plan Route</span>
             </button>
           </div>
@@ -390,7 +390,7 @@
               <span class="legend-tier-val" style="color: #94a3b8; font-size: 0.62rem;">Click to refresh</span>
             </div>
           </div>
-          <div class="legend-tier-row tier-no-fuel" data-tier="no-fuel" title="Airports checked on AirNav with no commercial fuel reported">
+          <div class="legend-tier-row tier-no-fuel" data-tier="no-fuel" title="Airports checked with no commercial fuel reported">
             <div class="legend-color-dot" style="background: #475569; border-color: #f43f5e; box-shadow: 0 0 6px rgba(244, 63, 94, 0.6);"></div>
             <div class="legend-tier-info">
               <span class="legend-tier-name">No Fuel <span class="legend-tier-count" id="legend-count-no-fuel">(--)</span></span>
@@ -468,8 +468,8 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 
   <!-- Application JS -->
-  <script src="/static/js/app.js?v=3.5.0"></script>
-  <script src="/static/js/duo_layout.js?v=3.5.0"></script>
+  <script src="/static/js/app.js?v=3.6.0"></script>
+  <script src="/static/js/duo_layout.js?v=3.6.0"></script>
 
 </body>
 </html>

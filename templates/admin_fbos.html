@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AeroFuel IQ — FBO Directory &amp; Outreach Console</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⛽</text></svg>">
+  <style>
+    :root {
+      --bg: #0b1120;
+      --card: #111827;
+      --border: rgba(148, 163, 184, 0.22);
+      --text: #e2e8f0;
+      --dim: #94a3b8;
+      --cyan: #38bdf8;
+      --green: #34d399;
+      --amber: #fbbf24;
+      --rose: #fb7185;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 20px;
+    }
+    .wrap { max-width: 1280px; margin: 0 auto; }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 18px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    h1 { margin: 0; font-size: 1.35rem; color: #fff; }
+    .sub { color: var(--dim); font-size: 0.85rem; margin-top: 4px; }
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .stat-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .stat-k { font-size: 0.72rem; color: var(--dim); text-transform: uppercase; letter-spacing: 0.04em; }
+    .stat-v { font-size: 1.35rem; font-weight: 800; color: var(--cyan); margin-top: 4px; font-family: ui-monospace, monospace; }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      margin-bottom: 14px;
+    }
+    input, select, textarea {
+      background: #0f172a;
+      border: 1px solid var(--border);
+      color: #fff;
+      border-radius: 6px;
+      padding: 7px 10px;
+      font-size: 0.85rem;
+    }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--cyan); }
+    button {
+      background: #1e293b;
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 7px 12px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { border-color: var(--cyan); color: #fff; }
+    .btn-primary { background: #0284c7; border-color: #38bdf8; color: #fff; }
+    .btn-green { background: rgba(16, 185, 129, 0.2); border-color: rgba(52, 211, 153, 0.5); color: #6ee7b7; }
+    .btn-amber { background: rgba(245, 158, 11, 0.18); border-color: rgba(251, 191, 36, 0.45); color: #fde68a; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      font-size: 0.83rem;
+    }
+    th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid rgba(148, 163, 184, 0.12); vertical-align: top; }
+    th { background: rgba(15, 23, 42, 0.85); color: var(--dim); font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.04em; }
+    tr:hover td { background: rgba(30, 41, 59, 0.45); }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .pill {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 0.70rem;
+      font-weight: 700;
+      background: rgba(56, 189, 248, 0.15);
+      color: #7dd3fc;
+      border: 1px solid rgba(56, 189, 248, 0.3);
+    }
+    .pill.direct { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; border-color: rgba(52, 211, 153, 0.4); }
+    .pill.optout { background: rgba(244, 63, 94, 0.18); color: #fda4af; border-color: rgba(244, 63, 94, 0.4); }
+    .actions { display: flex; flex-wrap: wrap; gap: 5px; }
+    .banner {
+      padding: 10px 12px;
+      border-radius: 8px;
+      margin-bottom: 12px;
+      font-size: 0.84rem;
+      display: none;
+    }
+    .banner.ok { display: block; background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(52, 211, 153, 0.4); color: #a7f3d0; }
+    .banner.err { display: block; background: rgba(244, 63, 94, 0.15); border: 1px solid rgba(244, 63, 94, 0.4); color: #fecdd3; }
+    .modal-bg {
+      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.75);
+      display: none; align-items: center; justify-content: center; padding: 16px; z-index: 50;
+    }
+    .modal-bg.open { display: flex; }
+    .modal {
+      width: 100%; max-width: 560px; background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 18px; max-height: 90vh; overflow-y: auto;
+    }
+    .modal h2 { margin: 0 0 12px; font-size: 1.08rem; }
+    .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+    .field label { font-size: 0.76rem; color: var(--dim); font-weight: 600; }
+    .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    pre.preview-box {
+      white-space: pre-wrap; background: #0f172a; border: 1px solid var(--border);
+      padding: 10px; border-radius: 8px; font-size: 0.78rem; color: #cbd5e1; max-height: 220px; overflow-y: auto;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>⛽ FBO Directory &amp; Outreach Console</h1>
+        <div class="sub">Manage FBO contacts, send fuel price inquiry emails, and apply direct fuel price updates.</div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <button id="btn-backfill">🔄 Backfill from Cache</button>
+        <button id="btn-add-fbo" class="btn-primary">+ Add FBO</button>
+        <a href="/" style="color:var(--cyan);font-size:0.84rem;text-decoration:none;margin-left:6px;">← Radar Map</a>
+      </div>
+    </header>
+
+    <div id="status-banner" class="banner"></div>
+
+    <div class="stats-grid" id="stats-grid">
+      <div class="stat-card"><div class="stat-k">Total FBOs</div><div class="stat-v" id="st-total">{{ fbo_stats.total_fbos }}</div></div>
+      <div class="stat-card"><div class="stat-k">With Phone</div><div class="stat-v" id="st-phone">{{ fbo_stats.with_phone }}</div></div>
+      <div class="stat-card"><div class="stat-k">With Email</div><div class="stat-v" id="st-email">{{ fbo_stats.with_email }}</div></div>
+      <div class="stat-card"><div class="stat-k">Direct Updates</div><div class="stat-v" id="st-direct">{{ fbo_stats.direct_updated }}</div></div>
+      <div class="stat-card"><div class="stat-k">Outreach (30d)</div><div class="stat-v" id="st-outreach">{{ fbo_stats.outreach_30d }}</div></div>
+    </div>
+
+    <div class="toolbar">
+      <input type="text" id="filter-q" placeholder="Search ICAO, FBO name, email, phone..." style="min-width:250px;flex:1;" />
+      <select id="filter-email">
+        <option value="">All Email States</option>
+        <option value="true">Has Email</option>
+        <option value="false">Missing Email</option>
+      </select>
+      <select id="filter-stale">
+        <option value="">Any Price Age</option>
+        <option value="7">Stale (&gt;7 days)</option>
+        <option value="30">Outdated (&gt;30 days)</option>
+      </select>
+      <button id="btn-search" class="btn-primary">Filter</button>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Airport</th>
+          <th>FBO &amp; Brand</th>
+          <th>Contacts</th>
+          <th>Current Fuels</th>
+          <th>Updated / Source</th>
+          <th>Outreach</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody id="fbo-tbody">
+        <tr><td colspan="7" style="color:var(--dim);text-align:center;padding:24px;">Loading FBO directory...</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div id="modal-bg" class="modal-bg">
+    <div class="modal" id="modal-body"></div>
+  </div>
+
+  <script>
+    const urlToken = new URLSearchParams(window.location.search).get('token') || '';
+    function adminHeaders(extra = {}) {
+      const h = { ...extra };
+      if (urlToken) h['X-Admin-Token'] = urlToken;
+      return h;
+    }
+    function esc(s) {
+      return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+    function setBanner(msg, ok = true) {
+      const el = document.getElementById('status-banner');
+      el.className = 'banner ' + (ok ? 'ok' : 'err');
+      el.textContent = msg;
+    }
+    function closeModal() {
+      document.getElementById('modal-bg').classList.remove('open');
+    }
+    document.getElementById('modal-bg').addEventListener('click', (e) => {
+      if (e.target.id === 'modal-bg') closeModal();
+    });
+
+    let currentFbos = [];
+
+    async function loadFbos() {
+      const q = document.getElementById('filter-q').value.trim();
+      const hasEmail = document.getElementById('filter-email').value;
+      const stale = document.getElementById('filter-stale').value;
+      const params = new URLSearchParams({ limit: '100' });
+      if (q) params.set('q', q);
+      if (hasEmail) params.set('has_email', hasEmail);
+      if (stale) params.set('stale_days', stale);
+
+      const res = await fetch('/api/admin/fbos?' + params.toString(), { headers: adminHeaders() });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.status !== 'ok') {
+        setBanner(data.message || 'Failed to load FBOs', false);
+        return;
+      }
+      currentFbos = data.fbos || [];
+      if (data.stats) {
+        document.getElementById('st-total').textContent = data.stats.total_fbos;
+        document.getElementById('st-phone').textContent = data.stats.with_phone;
+        document.getElementById('st-email').textContent = data.stats.with_email;
+        document.getElementById('st-direct').textContent = data.stats.direct_updated;
+        document.getElementById('st-outreach').textContent = data.stats.outreach_30d;
+      }
+      renderTable();
+    }
+
+    function renderTable() {
+      const tb = document.getElementById('fbo-tbody');
+      if (!currentFbos.length) {
+        tb.innerHTML = '<tr><td colspan="7" style="color:var(--dim);text-align:center;padding:24px;">No matching FBOs found.</td></tr>';
+        return;
+      }
+      tb.innerHTML = currentFbos.map(f => {
+        const fuels = Object.values(f.fuels || {}).map(x => `<span class="mono">${esc(x.type)} ${esc(x.service === 'Full-Serve' ? 'FS' : 'SS')} $${Number(x.price).toFixed(2)}</span>`).join('<br>') || '<span style="color:var(--dim);">None</span>';
+        const srcPill = `<span class="pill ${f.last_price_source && f.last_price_source.includes('direct') ? 'direct' : ''}">${esc(f.last_price_source || 'feed')}</span>`;
+        const optPill = f.opt_out ? ' <span class="pill optout">OPT-OUT</span>' : '';
+        return `
+          <tr>
+            <td class="mono" style="font-weight:800;color:var(--cyan);">${esc(f.icao)}</td>
+            <td>
+              <div style="font-weight:700;color:#fff;">${esc(f.name)}${optPill}</div>
+              ${f.brand ? `<div style="font-size:0.74rem;color:var(--dim);">${esc(f.brand)}</div>` : ''}
+            </td>
+            <td style="font-size:0.78rem;">
+              ${f.contact_name ? `<div>👤 ${esc(f.contact_name)}</div>` : ''}
+              ${f.email ? `<div>✉️ ${esc(f.email)}</div>` : '<div style="color:var(--dim);">No email</div>'}
+              ${f.phone ? `<div>📞 ${esc(f.phone)}</div>` : ''}
+              ${f.website ? `<div>🔗 <a href="${esc(f.website)}" target="_blank" rel="noopener" style="color:var(--cyan);">Website</a></div>` : ''}
+            </td>
+            <td style="font-size:0.78rem;">${fuels}</td>
+            <td style="font-size:0.76rem;">
+              ${srcPill}
+              <div style="color:var(--dim);margin-top:4px;">${esc((f.last_price_updated_iso || '').slice(0, 10) || '—')}</div>
+            </td>
+            <td style="font-size:0.76rem;">
+              <div>Sent: <strong>${f.contact_count || 0}</strong></div>
+              <div style="color:var(--dim);">${esc((f.last_contacted_iso || '').slice(0, 10) || 'Never')}</div>
+            </td>
+            <td>
+              <div class="actions">
+                <button onclick="openEditModal(${f.id})">Edit</button>
+                <button class="btn-green" onclick="openPriceModal(${f.id})">Prices</button>
+                <button class="btn-amber" onclick="openOutreachModal(${f.id})">Outreach</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function openEditModal(fboId) {
+      const f = fboId ? currentFbos.find(x => x.id === fboId) : {};
+      const isNew = !fboId;
+      const m = document.getElementById('modal-body');
+      m.innerHTML = `
+        <h2>${isNew ? '+ Add FBO' : `Edit ${esc(f.name)} (${esc(f.icao)})`}</h2>
+        <form id="fbo-edit-form">
+          ${isNew ? `<div class="row2"><div class="field"><label>Airport ICAO</label><input id="ed-icao" required placeholder="KSQL" /></div><div class="field"><label>FBO Name</label><input id="ed-name" required placeholder="Rabbit Aviation" /></div></div>` : `<div class="field"><label>FBO Name</label><input id="ed-name" value="${esc(f.name)}" required /></div>`}
+          <div class="row2">
+            <div class="field"><label>Email</label><input id="ed-email" type="email" value="${esc(f.email)}" placeholder="fuel@fbo.com" /></div>
+            <div class="field"><label>Phone</label><input id="ed-phone" value="${esc(f.phone)}" placeholder="(650) 555-1234" /></div>
+          </div>
+          <div class="row2">
+            <div class="field"><label>Contact Person</label><input id="ed-contact" value="${esc(f.contact_name)}" /></div>
+            <div class="field"><label>Brand / UNICOM</label><input id="ed-brand" value="${esc(f.brand)}" placeholder="Avfuel" /></div>
+          </div>
+          <div class="field"><label>Website</label><input id="ed-website" value="${esc(f.website)}" placeholder="https://..." /></div>
+          <div class="field"><label>Notes</label><textarea id="ed-notes" rows="2">${esc(f.notes)}</textarea></div>
+          <label style="display:flex;align-items:center;gap:8px;font-size:0.82rem;margin-bottom:12px;">
+            <input type="checkbox" id="ed-optout" ${f.opt_out ? 'checked' : ''} /> Opt out of outreach emails
+          </label>
+          <div style="display:flex;justify-content:flex-end;gap:8px;">
+            <button type="button" onclick="closeModal()">Cancel</button>
+            <button type="submit" class="btn-primary">Save</button>
+          </div>
+        </form>
+      `;
+      document.getElementById('modal-bg').classList.add('open');
+      document.getElementById('fbo-edit-form').onsubmit = async (ev) => {
+        ev.preventDefault();
+        const body = {
+          name: document.getElementById('ed-name').value.trim(),
+          email: document.getElementById('ed-email').value.trim(),
+          phone: document.getElementById('ed-phone').value.trim(),
+          contact_name: document.getElementById('ed-contact').value.trim(),
+          brand: document.getElementById('ed-brand').value.trim(),
+          website: document.getElementById('ed-website').value.trim(),
+          notes: document.getElementById('ed-notes').value.trim(),
+          opt_out: document.getElementById('ed-optout').checked
+        };
+        let url = `/api/admin/fbos/${fboId}`;
+        let method = 'PATCH';
+        if (isNew) {
+          body.icao = document.getElementById('ed-icao').value.trim().toUpperCase();
+          url = '/api/admin/fbos';
+          method = 'POST';
+        }
+        const res = await fetch(url, {
+          method,
+          headers: adminHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify(body)
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.status !== 'ok') {
+          alert(data.message || 'Save failed');
+          return;
+        }
+        closeModal();
+        setBanner(`Saved ${data.fbo.name} (${data.fbo.icao}).`);
+        loadFbos();
+      };
+    }
+
+    function openPriceModal(fboId) {
+      const f = currentFbos.find(x => x.id === fboId);
+      if (!f) return;
+      const existing = Object.values(f.fuels || {});
+      const findPrice = (t, s) => {
+        const hit = existing.find(x => x.type === t && x.service === s);
+        return hit ? Number(hit.price).toFixed(2) : '';
+      };
+      const m = document.getElementById('modal-body');
+      m.innerHTML = `
+        <h2>Update Direct Prices — ${esc(f.name)} (${esc(f.icao)})</h2>
+        <form id="fbo-price-form">
+          <div class="row2">
+            <div class="field"><label>100LL Self-Serve ($/gal)</label><input id="pr-100ll-ss" type="number" step="0.01" min="2" max="20" value="${findPrice('100LL','Self-Serve')}" placeholder="e.g. 6.25" /></div>
+            <div class="field"><label>100LL Full-Serve ($/gal)</label><input id="pr-100ll-fs" type="number" step="0.01" min="2" max="20" value="${findPrice('100LL','Full-Serve')}" placeholder="e.g. 7.15" /></div>
+          </div>
+          <div class="row2">
+            <div class="field"><label>94UL Self-Serve ($/gal)</label><input id="pr-94ul-ss" type="number" step="0.01" min="2" max="20" value="${findPrice('94UL','Self-Serve')}" /></div>
+            <div class="field"><label>Jet-A Full-Serve ($/gal)</label><input id="pr-jeta-fs" type="number" step="0.01" min="2" max="20" value="${findPrice('Jet-A','Full-Serve')}" /></div>
+          </div>
+          <div class="field"><label>Notes (optional)</label><input id="pr-notes" value="${esc(f.notes)}" placeholder="Verified by phone / email" /></div>
+          <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+            <button type="button" onclick="closeModal()">Cancel</button>
+            <button type="submit" class="btn-primary">Publish to Database &amp; Radar</button>
+          </div>
+        </form>
+      `;
+      document.getElementById('modal-bg').classList.add('open');
+      document.getElementById('fbo-price-form').onsubmit = async (ev) => {
+        ev.preventDefault();
+        const prices = [];
+        const candidates = [
+          ['100LL', 'Self-Serve', 'pr-100ll-ss'],
+          ['100LL', 'Full-Serve', 'pr-100ll-fs'],
+          ['94UL', 'Self-Serve', 'pr-94ul-ss'],
+          ['Jet-A', 'Full-Serve', 'pr-jeta-fs']
+        ];
+        candidates.forEach(([fuel_type, service_type, id]) => {
+          const val = document.getElementById(id).value.trim();
+          if (val) prices.push({ fuel_type, service_type, price: parseFloat(val) });
+        });
+        if (!prices.length) { alert('Enter at least one fuel price.'); return; }
+        const res = await fetch(`/api/admin/fbos/${fboId}/prices`, {
+          method: 'POST',
+          headers: adminHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ prices, notes: document.getElementById('pr-notes').value.trim() })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.status !== 'ok') { alert(data.message || 'Price update failed'); return; }
+        closeModal();
+        setBanner(`Updated direct fuel prices for ${f.name} (${f.icao}).`);
+        loadFbos();
+      };
+    }
+
+    async function openOutreachModal(fboId) {
+      const f = currentFbos.find(x => x.id === fboId);
+      if (!f) return;
+      const m = document.getElementById('modal-body');
+      m.innerHTML = `
+        <h2>Outreach Email — ${esc(f.name)} (${esc(f.icao)})</h2>
+        <div class="field"><label>Custom Note (optional)</label><input id="out-note" placeholder="Hi! Confirming current 100LL pump pricing before the weekend..." /></div>
+        <label style="display:flex;align-items:center;gap:8px;font-size:0.82rem;margin-bottom:8px;">
+          <input type="checkbox" id="out-link" checked /> Include 7-day direct price update link
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;font-size:0.82rem;margin-bottom:10px;">
+          <input type="checkbox" id="out-force" /> Override 14-day cooldown / opt-out
+        </label>
+        <div style="display:flex;gap:8px;margin-bottom:10px;">
+          <button type="button" id="btn-preview-outreach">👁️ Refresh Preview</button>
+        </div>
+        <div id="outreach-preview-area"><pre class="preview-box">Loading preview...</pre></div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+          <button type="button" onclick="closeModal()">Close</button>
+          <button type="button" class="btn-primary" id="btn-send-outreach">✉️ Send Email Now</button>
+        </div>
+      `;
+      document.getElementById('modal-bg').classList.add('open');
+
+      async function runOutreach(sendFlag) {
+        const res = await fetch(`/api/admin/fbos/${fboId}/outreach`, {
+          method: 'POST',
+          headers: adminHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({
+            send: sendFlag,
+            include_update_link: document.getElementById('out-link').checked,
+            custom_note: document.getElementById('out-note').value.trim(),
+            force: document.getElementById('out-force').checked,
+            base_url: window.location.origin
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.status !== 'ok') {
+          document.getElementById('outreach-preview-area').innerHTML = `<div class="banner err" style="display:block;">${esc(data.message || data.error || 'Outreach error')}</div>`;
+          return;
+        }
+        if (sendFlag) {
+          closeModal();
+          setBanner(`Sent outreach email to ${data.recipient} for ${f.name} (${f.icao}).`);
+          loadFbos();
+        } else {
+          document.getElementById('outreach-preview-area').innerHTML = `<div style="font-size:0.78rem;margin-bottom:6px;"><strong>To:</strong> ${esc(data.recipient)}<br><strong>Subject:</strong> ${esc(data.subject)}</div><pre class="preview-box">${esc(data.text_body)}</pre>`;
+        }
+      }
+      document.getElementById('btn-preview-outreach').onclick = () => runOutreach(false);
+      document.getElementById('btn-send-outreach').onclick = () => runOutreach(true);
+      runOutreach(false);
+    }
+
+    document.getElementById('btn-search').onclick = loadFbos;
+    document.getElementById('filter-q').addEventListener('keydown', (e) => { if (e.key === 'Enter') loadFbos(); });
+    document.getElementById('btn-add-fbo').onclick = () => openEditModal(null);
+    document.getElementById('btn-backfill').onclick = async () => {
+      const res = await fetch('/api/admin/fbos/backfill', { method: 'POST', headers: adminHeaders() });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.status === 'ok') {
+        setBanner(`Backfill complete: scanned ${data.airports_scanned} airports, synced ${data.fbos_synced} FBOs (${data.total_fbos} active total).`);
+        loadFbos();
+      } else {
+        setBanner(data.message || 'Backfill failed', false);
+      }
+    };
+    loadFbos();
+  </script>
+</body>
+</html>

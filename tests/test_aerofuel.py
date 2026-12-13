@@ -207,7 +207,7 @@ class TestAeroFuelStandalone:
             assert res_views.status_code == 200
             views = res_views.get_json()["views"]
             view_ids = {v["id"] for v in views}
-            assert view_ids == {"access", "errors", "auth", "users", "airports", "ips", "status"}
+            assert view_ids == {"access", "errors", "auth", "users", "fbos", "airports", "ips", "status"}
 
             res_status = client.get("/api/admin/views/status", headers=headers)
             assert res_status.status_code == 200
@@ -936,8 +936,8 @@ class TestAirNavAntiSpamGuardrails:
         monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen_429)
 
         with app.app_context():
-            # Should make ONLY 1 upstream call (no POST->GET retry!), trip circuit, and return stale KSQL
-            res_stale = client.get("/api/airnav?icao=KSQL")
+            # Explicit refresh (?refresh=1) triggers live fetch -> 1 upstream call trips circuit & returns stale KSQL
+            res_stale = client.get("/api/airnav?icao=KSQL&refresh=1")
             assert res_stale.status_code == 200
             stale_json = res_stale.get_json()
             assert stale_json["stale_fallback"] is True
@@ -2699,6 +2699,630 @@ class TestPilotEmailAuthenticationAndAudit:
             assert "/api/auth/reset-password" in js
             assert "/api/account/profile" in js
             assert "/api/account/password" in js
+
+
+class TestAirNavConcurrencyAndHardening:
+    """Tests for fail-fast queue bounds, concurrent reservations, stale-while-revalidate, singleflight & cache headers."""
+
+    def test_fail_fast_pacing_queue_rejects_excessive_wait(self, tmp_path):
+        """acquire_upstream_slot raises AirNavBudgetExceededError(queue_busy) immediately if wait exceeds max_queue_wait."""
+        import time
+        from aerofuel.airnav_guard import AirNavBudgetExceededError, AirNavGuard
+
+        guard = AirNavGuard(
+            db_path=str(tmp_path / "aerofuel.db"),
+            min_request_delay=3.0,
+            jitter_max=0.0,
+            max_queue_wait=4.0,
+            global_max_per_minute=20,
+            global_max_per_hour=100,
+        )
+
+        # First call runs immediately (planned_wait = 0 <= 4.0)
+        w1 = guard.acquire_upstream_slot("local_fuel", "KSQL")
+        assert w1 == 0.0
+
+        # Second call waits ~3.0s (still <= 4.0s threshold) — check planned failure at +6s via fast direct clock/3rd call
+        # With max_queue_wait=2.5s override, second slot (~3.0s ahead) must fail fast without sleeping
+        t0 = time.monotonic()
+        with pytest.raises(AirNavBudgetExceededError) as exc_info:
+            guard.acquire_upstream_slot("local_fuel", "KPAO", max_queue_wait=2.5)
+        elapsed = time.monotonic() - t0
+        assert exc_info.value.code == "queue_busy"
+        assert exc_info.value.retry_after >= 2
+        assert elapsed < 0.5
+        # Rejected call must not consume a reservation
+        metrics = guard.get_metrics()
+        assert metrics["inflight_reservations"] == 1
+        assert metrics["budget_rejects"] == 1
+
+    def test_exact_per_minute_budget_under_concurrency(self, tmp_path):
+        """Parallel threads behind a barrier cannot exceed global_max_per_minute due to outbound reservations."""
+        import threading
+        from aerofuel.airnav_guard import AirNavBudgetExceededError, AirNavGuard
+
+        guard = AirNavGuard(
+            db_path=str(tmp_path / "aerofuel.db"),
+            min_request_delay=0.0,
+            jitter_max=0.0,
+            max_queue_wait=4.0,
+            global_max_per_minute=5,
+            global_max_per_hour=100,
+        )
+
+        n_threads = 20
+        barrier = threading.Barrier(n_threads)
+        successes = []
+        rejections = []
+        other_errors = []
+        res_lock = threading.Lock()
+
+        def worker(idx: int):
+            barrier.wait()
+            try:
+                guard.acquire_upstream_slot("airport", f"K{idx:03d}")
+                with res_lock:
+                    successes.append(idx)
+            except AirNavBudgetExceededError as err:
+                with res_lock:
+                    rejections.append(err.code)
+            except Exception as exc:
+                with res_lock:
+                    other_errors.append(exc)
+
+        threads = [threading.Thread(target=worker, args=(i,)) for i in range(n_threads)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+
+        assert not other_errors
+        assert len(successes) == 5
+        assert len(rejections) == 15
+        assert all(c == "global_budget" for c in rejections)
+        assert guard.get_metrics()["inflight_reservations"] == 5
+
+        # Recording those 5 completed requests releases reservations cleanly without double-counting
+        for idx in successes:
+            guard.record_upstream_result("airport", f"K{idx:03d}", 200, True)
+
+        metrics = guard.get_metrics()
+        assert metrics["inflight_reservations"] == 0
+        assert metrics["outbound_1m"] == 5
+        with pytest.raises(AirNavBudgetExceededError):
+            guard.acquire_upstream_slot("airport", "KEXTRA")
+
+    def test_stale_while_revalidate_and_demand_drain(self, app, client, tmp_path, monkeypatch):
+        """Expired cache serves stale immediately with 0 AirNav calls, queues demand, and drains asynchronously."""
+        import urllib.request
+        from aerofuel import core, routes
+        from aerofuel.cache_warmer import AirNavCacheWarmer
+
+        test_airnav, guard, _db_path = TestAirNavAntiSpamGuardrails._make_isolated_airnav(
+            tmp_path,
+            monkeypatch,
+            min_request_delay=0.0,
+            global_max_per_minute=15,
+            global_max_per_hour=100,
+        )
+        warmer = AirNavCacheWarmer(
+            test_airnav,
+            data_dir=str(tmp_path),
+            enabled=True,
+            interval_seconds=600,
+            jitter_ratio=0.0,
+        )
+        monkeypatch.setattr(core, "cache_warmer", warmer)
+        monkeypatch.setattr(routes, "cache_warmer", warmer)
+
+        test_airnav.save_to_cache(
+            "KSQL",
+            {
+                "icao": "KSQL",
+                "faa": "SQL",
+                "fbos": [{"name": "Old FBO", "fuels": {"100LL_SS": {"price": 6.10, "type": "100LL", "service": "Self-Serve"}}}],
+                "best_price": 6.10,
+                "primary_fuel": "100LL",
+                "fuels_available": ["100LL"],
+            },
+        )
+        test_airnav.set_cache_timestamp("KSQL", 1000.0)
+
+        calls = []
+
+        def fake_local(req, *a, **kw):
+            calls.append(req.full_url)
+            return _FakeResponse(
+                b"<html><body><h2>Fuel prices within 45 miles of KSQL</h2>"
+                b"<table><tr><th>Airport</th><th>Brand</th><th>100LL</th></tr>"
+                b"<tr><td><a href='/airport/KSQL'>KSQL</a></td><td>Self Serve</td><td>SS $6.88</td></tr>"
+                b"</table></body></html>"
+            )
+
+        monkeypatch.setattr(urllib.request, "urlopen", fake_local)
+
+        with app.app_context():
+            res = client.get("/api/airnav?icao=KSQL")
+            assert res.status_code == 200
+            data = res.get_json()
+            assert data["status"] == "ok"
+            assert data["from_cache"] is True
+            assert data["stale_fallback"] is True
+            assert data["queued_refresh"] is True
+            assert data["target"]["best_price"] == 6.10
+            # Zero upstream HTTP requests during user-facing SWR response
+            assert len(calls) == 0
+
+            # Demand queue recorded KSQL; demand drain refreshes it with 1 AirNav call and clears queue
+            assert warmer._pick_next_demand_target() == "KSQL"
+            drain_res = warmer.run_demand_drain_once()
+            assert drain_res["ran"] is True
+            assert drain_res["tier"] == "demand_drain"
+            assert drain_res["target_icao"] == "KSQL"
+            assert len(calls) == 1
+            assert test_airnav.get_from_cache("KSQL")["best_price"] == 6.88
+            assert warmer._pick_next_demand_target() is None
+
+    def test_concurrent_force_refresh_singleflight_reuses_leader_result(self, tmp_path, monkeypatch):
+        """Concurrent force_refresh=True callers share singleflight and waiters reuse the fresh leader cache (<30s)."""
+        import threading
+        import time
+        import urllib.request
+
+        test_airnav, _guard, _ = TestAirNavAntiSpamGuardrails._make_isolated_airnav(
+            tmp_path, monkeypatch, min_request_delay=0.0
+        )
+        calls = []
+        call_lock = threading.Lock()
+
+        local_html = (
+            b"<html><body><h2>Fuel prices within 45 miles of KPAO</h2>"
+            b"<table><tr><th>Airport</th><th>Brand</th><th>100LL</th></tr>"
+            b"<tr><td><a href='/airport/KPAO'>KPAO</a></td><td>Rossi</td><td>SS $6.95</td></tr>"
+            b"</table></body></html>"
+        )
+
+        def slow_local(req, *a, **kw):
+            with call_lock:
+                calls.append(req.full_url)
+            time.sleep(0.25)
+            return _FakeResponse(local_html)
+
+        monkeypatch.setattr(urllib.request, "urlopen", slow_local)
+
+        barrier = threading.Barrier(4)
+        results = []
+        errors = []
+        res_lock = threading.Lock()
+
+        def worker():
+            barrier.wait()
+            try:
+                res = test_airnav.fetch_local_fuel_prices("KPAO", force_refresh=True, use_cache=True)
+                with res_lock:
+                    results.append(res)
+            except Exception as exc:
+                with res_lock:
+                    errors.append(exc)
+
+        threads = [threading.Thread(target=worker) for _ in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+
+        assert not errors
+        assert len(results) == 4
+        assert len(calls) == 1
+        assert sum(1 for r in results if not r.get("from_cache")) == 1
+        assert sum(1 for r in results if r.get("from_cache")) == 3
+        assert all(r["target"]["best_price"] == 6.95 for r in results)
+
+    def test_fetch_local_skips_single_fallback_when_faa_no_fuel(self, tmp_path, monkeypatch):
+        """When local.html omits target and faa_reports_fuel=False, negative-cache directly without get_airport_fuel()."""
+        import urllib.request
+
+        test_airnav, _guard, _ = TestAirNavAntiSpamGuardrails._make_isolated_airnav(
+            tmp_path, monkeypatch, min_request_delay=0.0
+        )
+        local_html = (
+            b"<html><body><h2>Fuel prices within 45 miles</h2>"
+            b"<table><tr><th>Airport</th><th>Brand</th><th>100LL</th></tr>"
+            b"<tr><td><a href='/airport/KTOA'>KTOA</a> Torrance</td><td></td><td></td></tr>"
+            b"<tr><td><a href='/airport/KTOA/fbo'>South Bay</a></td><td>Avfuel</td><td>SS $6.59</td></tr>"
+            b"</table></body></html>"
+        )
+        monkeypatch.setattr(urllib.request, "urlopen", lambda req, *a, **kw: _FakeResponse(local_html))
+
+        single_calls = []
+
+        def fake_single(ident, force_refresh=False):
+            single_calls.append(ident)
+            return {"icao": ident, "fbos": [], "best_price": None, "no_fuel_reported": True}
+
+        monkeypatch.setattr(test_airnav, "get_airport_fuel", fake_single)
+
+        # Case 1: faa_reports_fuel=False -> skip single-airport HTTP fallback completely
+        res_skip = test_airnav.fetch_local_fuel_prices("0O9", faa_reports_fuel=False)
+        assert res_skip is not None
+        assert single_calls == []
+        assert res_skip["target"]["icao"] == "0O9"
+        assert res_skip["target"]["no_fuel_reported"] is True
+        assert test_airnav.get_cache_entry("0O9")["is_negative"] is True
+
+        # Case 2: faa_reports_fuel=True -> keep single-airport fallback check
+        res_keep = test_airnav.fetch_local_fuel_prices("KPAO", force_refresh=True, faa_reports_fuel=True)
+        assert res_keep is not None
+        assert single_calls == ["KPAO"]
+
+    def test_http_cache_headers_gunicorn_threads_and_ui_messages(self, app, client):
+        """Verify /api/airports Cache-Control, Dockerfile threads=8, and friendlier JS queue/SWR messages."""
+        with app.app_context():
+            r_airports = client.get("/api/airports")
+            assert r_airports.status_code == 200
+            assert r_airports.headers.get("Cache-Control") == "public, max-age=60, stale-while-revalidate=300"
+
+            r_reload = client.get("/api/airports?reload=1")
+            assert r_reload.status_code == 200
+            assert r_reload.headers.get("Cache-Control") == "no-store"
+
+            js = client.get("/static/js/app.js").data.decode("utf-8")
+            assert "queued_refresh" in js
+            assert "background refresh queued" in js
+            assert "High demand" in js
+
+        with open(os.path.join(PROJECT_ROOT, "Dockerfile"), "r", encoding="utf-8") as df:
+            dockerfile_src = df.read()
+        assert "--threads 8" in dockerfile_src
+        assert "-w 2" in dockerfile_src
+
+    def test_popup_centering_helpers_and_scroll_cap(self, app, client):
+        """Popup centering helpers and .popup-fuels-container scroll cap prevent top navbar clipping."""
+        with app.app_context():
+            js = client.get("/static/js/app.js").data.decode("utf-8")
+            assert "flyToAirportForPopup" in js
+            assert "getPopupCenteredLatLng" in js
+            assert "centerActivePopupInView" in js
+
+            css = client.get("/static/css/style.css").data.decode("utf-8")
+            idx = css.find("\n.popup-fuels-container {")
+            assert idx != -1
+            snippet = css[idx : idx + 350]
+            assert "overflow-y: auto" in snippet
+            assert "max-height:" in snippet
+
+    def test_no_user_visible_airnav_mentions_except_link(self, app, client):
+        """UI templates and user-visible JS strings omit 'AirNav' except for the external airport link pill."""
+        with app.app_context():
+            html = client.get("/").data.decode("utf-8")
+            assert "airnav" not in html.lower()
+
+            js = client.get("/static/js/app.js").data.decode("utf-8")
+            assert 'href="https://www.airnav.com/airport/${apt.icao}"' in js
+            assert "🌐 AirNav</a>" in js
+
+            for lineno, line in enumerate(js.splitlines(), start=1):
+                stripped = line.strip()
+                if stripped.startswith("//") or stripped.startswith("*"):
+                    continue
+                # Strip inline trailing comments, API endpoint paths, DOM IDs/CSS classes, and the external link line
+                if "https://www.airnav.com/airport/" in line:
+                    continue
+                if ".replace(" in line and "gi," in line:
+                    continue
+                cleaned = re.sub(r"//.*$", "", line)
+                cleaned = re.sub(r"/api/airnav[a-zA-Z0-9_/?=&-]*", "", cleaned)
+                cleaned = re.sub(r"===\s*'airnav'", "=== ''", cleaned)
+                cleaned = re.sub(r"\b(?:btn-hud-airnav|btn-fetch-live-airnav|btnAirNav|aerofuel_airnav_cache|\.airnav_cache)\b", "", cleaned)
+                assert "airnav" not in cleaned.lower(), f"Unexpected AirNav mention in app.js:{lineno}: {line}"
+
+
+class TestFBODirectoryOutreachAndDirectUpdates:
+    """Tests for SQLite FBO contact directory, strict-admin console/API, outreach emails, token portal & CLI."""
+
+    @staticmethod
+    def _setup_fbo_env(tmp_path, app, monkeypatch):
+        from aerofuel import core, routes
+        from aerofuel.airnav_client import AirNavClient
+        from aerofuel.airnav_guard import AirNavGuard
+        from aerofuel.fbo_directory import FBODirectoryStore
+        from aerofuel.pilot_reports import PilotReportStore
+        from aerofuel.price_intelligence import PriceIntelligenceStore
+        import admin_insights
+
+        db_path = str(tmp_path / "aerofuel.db")
+        guard = AirNavGuard(db_path=db_path, jitter_max=0.0)
+        an = AirNavClient(db_path=db_path, guard=guard)
+        fbo_dir = FBODirectoryStore(db_path)
+        pi_store = PriceIntelligenceStore(db_path)
+        pr_store = PilotReportStore(db_path)
+
+        monkeypatch.setattr(core, "airnav", an)
+        monkeypatch.setattr(routes, "airnav", an)
+        monkeypatch.setattr(admin_insights, "airnav", an)
+        monkeypatch.setattr(core, "fbo_directory", fbo_dir)
+        monkeypatch.setattr(routes, "fbo_directory", fbo_dir)
+        monkeypatch.setattr(admin_insights, "fbo_directory", fbo_dir)
+        monkeypatch.setattr(core, "price_intel", pi_store)
+        monkeypatch.setattr(routes, "price_intel", pi_store)
+        monkeypatch.setattr(admin_insights, "price_intel", pi_store)
+        monkeypatch.setattr(core, "pilot_reports", pr_store)
+        monkeypatch.setattr(routes, "pilot_reports", pr_store)
+        monkeypatch.setattr(admin_insights, "pilot_reports", pr_store)
+        monkeypatch.setattr(core, "DB_PATH", db_path)
+        monkeypatch.setattr(admin_insights, "DB_PATH", db_path)
+        app.config["AEROFUEL_LOG_FILE"] = str(tmp_path / "aerofuel.log")
+        return an, fbo_dir, pi_store
+
+    def test_fbo_block_parsing_backfill_and_contact_preservation(self, tmp_path, app, monkeypatch):
+        """Parser extracts FBO contacts cleanly; backfill/sync preserve admin-curated email & opt-out."""
+        an, fbo_dir, _pi = self._setup_fbo_env(tmp_path, app, monkeypatch)
+
+        fbo_html = """
+        <div>
+          <a href="/airport/KSQL/rabbit">Rabbit Aviation Services</a>
+          <p>Phone: (650) 555-0142 • UNICOM: 122.95</p>
+          <a href="mailto:FuelDesk@RabbitAviation.com">Email</a>
+          <a href="https://rabbitaviation.example.org/fuel">Website</a>
+          <table><tr><td>100LL Self Service</td><td>$6.45</td></tr></table>
+        </div>
+        """
+        parsed_fbo = an._parse_single_fbo_block(fbo_html, "KSQL")
+        assert parsed_fbo["name"] == "Rabbit Aviation Services"
+        assert parsed_fbo["phone"] == "(650) 555-0142"
+        assert parsed_fbo["email"] == "fueldesk@rabbitaviation.com"
+        assert parsed_fbo["website"] == "https://rabbitaviation.example.org/fuel"
+        assert parsed_fbo["unicom_freq"] == "122.95"
+
+        an.save_to_cache(
+            "KSQL",
+            {
+                "icao": "KSQL",
+                "faa": "SQL",
+                "fbos": [parsed_fbo],
+                "best_price": 6.45,
+                "primary_fuel": "100LL",
+                "fuels_available": ["100LL"],
+            },
+        )
+        bf = fbo_dir.backfill_from_airnav_cache()
+        assert bf["airports_scanned"] == 1
+        assert bf["fbos_synced"] == 1
+        assert bf["total_fbos"] == 1
+
+        fbos = fbo_dir.get_fbos_for_icao("KSQL")
+        assert len(fbos) == 1
+        fid = fbos[0]["id"]
+        fbo_dir.update_fbo(fid, email="ops@rabbitaviation.org", contact_name="Jane Doe", opt_out=True)
+
+        # Subsequent feed sync must NOT wipe admin-edited email, contact_name, or opt_out
+        fbo_dir.sync_from_airport_record(
+            "KSQL",
+            {
+                "icao": "KSQL",
+                "fbos": [
+                    {
+                        "name": "Rabbit Aviation Services",
+                        "phone": "(650) 555-0142",
+                        "email": "fueldesk@rabbitaviation.com",
+                        "fuels": {"100LL_SS": {"type": "100LL", "service": "Self-Serve", "price": 6.55}},
+                    }
+                ],
+            },
+            source="feed",
+        )
+        refreshed = fbo_dir.get_fbo(fid)
+        assert refreshed["email"] == "ops@rabbitaviation.org"
+        assert refreshed["contact_name"] == "Jane Doe"
+        assert refreshed["opt_out"] is True
+        assert refreshed["best_price"] == 6.55
+
+    def test_admin_console_direct_price_outreach_and_token_portal(self, app, client, tmp_path, monkeypatch):
+        """Strict admin endpoints, outreach dry-run/SMTP/cooldown, tokenized FBO portal, and Admin Insights work end-to-end."""
+        import smtplib
+
+        an, fbo_dir, pi_store = self._setup_fbo_env(tmp_path, app, monkeypatch)
+        monkeypatch.setenv("AEROFUEL_ADMIN_TOKEN", "fbo-admin-secret")
+        monkeypatch.setenv("PORTAL_PROXY_SECRET", "portal-secret")
+        admin_hdrs = {"X-Admin-Token": "fbo-admin-secret"}
+        portal_hdrs = {"X-Auth-Proxy-Secret": "portal-secret", "X-Auth-User-Role": "admin"}
+
+        with app.app_context():
+            # Main dashboard keeps admin/FBO URLs strictly out-of-band
+            home_html = client.get("/").data.decode("utf-8")
+            assert "/admin/fbos" not in home_html
+            assert "/fbo/update/" not in home_html
+
+            # Strict gating on /admin/fbos and APIs
+            assert client.get("/admin/fbos").status_code == 403
+            assert client.get("/api/admin/fbos").status_code == 403
+            assert client.get("/admin/fbos?token=fbo-admin-secret").status_code == 200
+
+            # Admin creates an FBO contact for KPAO
+            r_add = client.post(
+                "/api/admin/fbos",
+                headers=admin_hdrs,
+                json={
+                    "icao": "KPAO",
+                    "name": "Palo Alto Fuel Center",
+                    "email": "manager@paofuel.org",
+                    "phone": "(650) 555-0199",
+                    "contact_name": "Alex",
+                    "brand": "Avfuel",
+                },
+            )
+            assert r_add.status_code == 201
+            fbo_id = r_add.get_json()["fbo"]["id"]
+
+            # Direct admin price update writes to fbos, cache, price history, and /api/airport/KPAO
+            r_pr = client.post(
+                f"/api/admin/fbos/{fbo_id}/prices",
+                headers=admin_hdrs,
+                json={
+                    "prices": [
+                        {"fuel_type": "100LL", "service_type": "Self-Serve", "price": 6.29},
+                        {"fuel_type": "Jet-A", "service_type": "Full-Serve", "price": 7.49},
+                    ],
+                    "notes": "Confirmed by phone with Alex",
+                },
+            )
+            assert r_pr.status_code == 200
+            assert r_pr.get_json()["fbo"]["best_price"] == 6.29
+            assert r_pr.get_json()["fbo"]["last_price_source"] == "admin_direct"
+            assert an.get_from_cache("KPAO")["best_price"] == 6.29
+            apt_api = client.get("/api/airport/KPAO").get_json()["airport"]
+            assert apt_api["best_price"] == 6.29
+            hist = pi_store.get_airport_history("KPAO")
+            assert len(hist["series"]) >= 1
+
+            # Outreach dry-run preview contains zero 'AirNav' mentions
+            r_prev = client.post(
+                f"/api/admin/fbos/{fbo_id}/outreach",
+                headers=admin_hdrs,
+                json={"send": False, "include_update_link": True, "custom_note": "Checking weekend rate"},
+            )
+            assert r_prev.status_code == 200
+            prev = r_prev.get_json()
+            assert prev["dry_run"] is True
+            assert "airnav" not in prev["subject"].lower()
+            assert "airnav" not in prev["text_body"].lower()
+            assert "/fbo/update/" in prev["update_url"]
+
+            # Mocked SMTP outreach send creates real single-use update link and enforces cooldown
+            monkeypatch.setenv("SMTP_USER", "vans.rv7.pilot@gmail.com")
+            monkeypatch.setenv("SMTP_PASSWORD", "test-app-pass")
+            sent_emails = []
+
+            class _FakeSMTP:
+                def __init__(self, host, port, timeout=12):
+                    pass
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    return False
+
+                def starttls(self):
+                    pass
+
+                def login(self, u, p):
+                    pass
+
+                def send_message(self, msg):
+                    sent_emails.append(msg)
+
+            monkeypatch.setattr(smtplib, "SMTP", _FakeSMTP)
+
+            r_send = client.post(
+                f"/api/admin/fbos/{fbo_id}/outreach",
+                headers=admin_hdrs,
+                json={"send": True, "include_update_link": True, "base_url": "https://fuel.n890gf.com"},
+            )
+            assert r_send.status_code == 200
+            send_json = r_send.get_json()
+            assert send_json["sent"] is True
+            assert len(sent_emails) == 1
+            tok = send_json["update_url"].split("/fbo/update/")[-1]
+
+            # 14-day cooldown blocks immediate second email unless force=True
+            r_cool = client.post(
+                f"/api/admin/fbos/{fbo_id}/outreach",
+                headers=admin_hdrs,
+                json={"send": True},
+            )
+            assert r_cool.status_code == 400
+            assert "cooldown" in r_cool.get_json()["message"].lower()
+
+            # Opt-out blocks outreach cleanly
+            client.patch(f"/api/admin/fbos/{fbo_id}", headers=admin_hdrs, json={"opt_out": True})
+            r_opt = client.post(
+                f"/api/admin/fbos/{fbo_id}/outreach",
+                headers=admin_hdrs,
+                json={"send": True},
+            )
+            assert r_opt.status_code == 400
+            assert "opted out" in r_opt.get_json()["message"].lower()
+
+            # Tokenized FBO self-service update GET & single-use POST
+            r_tok_get = client.get(f"/fbo/update/{tok}")
+            assert r_tok_get.status_code == 200
+            assert "Palo Alto Fuel Center" in r_tok_get.data.decode("utf-8")
+
+            r_tok_post = client.post(
+                f"/fbo/update/{tok}",
+                json={
+                    "prices": [{"fuel_type": "100LL", "service_type": "Self-Serve", "price": 6.18}],
+                    "notes": "Weekend special",
+                },
+            )
+            assert r_tok_post.status_code == 200
+            assert r_tok_post.get_json()["fbo"]["best_price"] == 6.18
+            assert r_tok_post.get_json()["fbo"]["last_price_source"] == "fbo_direct"
+            assert client.get("/api/airport/KPAO").get_json()["airport"]["best_price"] == 6.18
+
+            # Consumed token cannot be reused; invalid token returns 404
+            assert client.post(f"/fbo/update/{tok}", json={"prices": [{"fuel_type": "100LL", "service_type": "Self-Serve", "price": 5.99}]}).status_code == 404
+            assert client.get("/fbo/update/bogus-invalid-token").status_code == 404
+
+            # Admin Insights includes 'fbos' table view and 'FBO Directory' status section
+            views = client.get("/api/admin/views", headers=portal_hdrs).get_json()["views"]
+            assert any(v["id"] == "fbos" for v in views)
+            fbo_tbl = client.get("/api/admin/views/fbos", headers=portal_hdrs).get_json()
+            assert fbo_tbl["type"] == "table"
+            assert any(r["icao"] == "KPAO" and r["best_price"] == "$6.18" for r in fbo_tbl["rows"])
+            st_sections = client.get("/api/admin/views/status", headers=portal_hdrs).get_json()["sections"]
+            assert any(s["title"] == "FBO Directory" for s in st_sections)
+
+            # Outreach log records both sent email and price updates
+            r_log = client.get(f"/api/admin/fbos/{fbo_id}/outreach-log", headers=admin_hdrs)
+            assert r_log.status_code == 200
+            statuses = [row["status"] for row in r_log.get_json()["log"]]
+            assert "sent" in statuses
+            assert "price_updated" in statuses
+
+    def test_fbo_admin_cli_workflow(self, tmp_path, monkeypatch, capsys):
+        """fbo_admin.py CLI supports add, list, edit, update-price, contact (dry-run), stats & log."""
+        import fbo_admin
+        from aerofuel import core
+
+        data_dir = tmp_path / "data"
+        data_dir.mkdir(parents=True)
+        monkeypatch.setattr(core, "DATA_DIR", str(data_dir))
+        monkeypatch.setattr(core, "DB_PATH", str(data_dir / "aerofuel.db"))
+
+        # Isolate core stores cleanly onto tmp_path data_dir
+        from aerofuel.fbo_directory import FBODirectoryStore
+        from aerofuel.airnav_client import AirNavClient
+        from aerofuel.price_intelligence import PriceIntelligenceStore
+
+        dbp = str(data_dir / "aerofuel.db")
+        monkeypatch.setattr(core, "fbo_directory", FBODirectoryStore(dbp))
+        monkeypatch.setattr(core, "airnav", AirNavClient(db_path=dbp))
+        monkeypatch.setattr(core, "price_intel", PriceIntelligenceStore(dbp))
+
+        assert fbo_admin.main(["--json", "add", "--icao", "KHAF", "--name", "Half Moon Bay Fuel", "--email", "fuel@khaf.org"]) == 0
+        added = json.loads(capsys.readouterr().out)
+        fid = added["id"]
+
+        assert fbo_admin.main(["--json", "edit", "--id", str(fid), "--phone", "(650) 555-0111"]) == 0
+        edited = json.loads(capsys.readouterr().out)
+        assert edited["phone"] == "(650) 555-0111"
+
+        assert fbo_admin.main(["--json", "update-price", "--id", str(fid), "--fuel", "100LL", "--service", "Self-Serve", "--price", "6.85"]) == 0
+        updated = json.loads(capsys.readouterr().out)
+        assert updated["best_price"] == 6.85
+
+        assert fbo_admin.main(["--json", "contact", "--id", str(fid), "--with-link"]) == 0
+        contact_out = json.loads(capsys.readouterr().out)
+        assert contact_out[0]["dry_run"] is True
+        assert contact_out[0]["recipient"] == "fuel@khaf.org"
+
+        assert fbo_admin.main(["--json", "stats"]) == 0
+        st = json.loads(capsys.readouterr().out)
+        assert st["total_fbos"] >= 1
+
+
 
 
 

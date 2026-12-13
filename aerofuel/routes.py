@@ -21,10 +21,12 @@ from .core import (
     DATA_DIR,
     airnav,
     apply_confirmations_to_catalog,
+    apply_direct_fbo_prices,
     apply_pilot_reports_to_catalog,
     auth_store,
     cache_warmer,
     compute_best_piston_price,
+    fbo_directory,
     find_catalog_airport,
     get_cached_nearby_airports,
     get_public_ourairports_lookup,
@@ -92,7 +94,11 @@ def _is_admin_request() -> bool:
 
     bearer = request.headers.get("Authorization", "")
     bearer_token = bearer[7:].strip() if bearer.startswith("Bearer ") else ""
-    req_token = request.headers.get("X-Admin-Token", "").strip() or bearer_token
+    req_token = (
+        request.headers.get("X-Admin-Token", "").strip()
+        or bearer_token
+        or request.args.get("token", "").strip()
+    )
     if admin_token and req_token and hmac.compare_digest(req_token, admin_token):
         return True
 
@@ -542,7 +548,9 @@ def api_airports():
     force_reload = request.args.get("reload", "").lower() in ("1", "true")
     summary_bytes = get_summary_catalog_bytes(directory=DATA_DIR, force_reload=force_reload)
     resp = Response(summary_bytes, mimetype="application/json; charset=utf-8")
-    resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    resp.headers["Cache-Control"] = (
+        "no-store" if force_reload else "public, max-age=60, stale-while-revalidate=300"
+    )
     return resp
 
 
@@ -839,6 +847,235 @@ def api_delete_pilot_report(report_id: int):
         "icao": affected_icao,
         "airport": updated_apt,
     })
+
+
+@aerofuel_bp.route("/admin/fbos", methods=["GET"])
+def admin_fbos_page():
+    """Standalone out-of-band FBO Directory & Outreach console (strict admin only)."""
+    auth_err = _require_strict_admin()
+    if auth_err is not None:
+        return auth_err
+    return render_template("admin_fbos.html", fbo_stats=fbo_directory.get_stats())
+
+
+@aerofuel_bp.route("/api/admin/fbos", methods=["GET"])
+def api_admin_list_fbos():
+    """List and filter FBO directory records with contact and fuel metadata."""
+    auth_err = _require_strict_admin()
+    if auth_err is not None:
+        return auth_err
+    icao = request.args.get("icao", "").strip()
+    q = request.args.get("q", "").strip()
+    has_email_raw = request.args.get("has_email", "").strip().lower()
+    has_email = True if has_email_raw in ("1", "true", "yes") else (False if has_email_raw in ("0", "false", "no") else None)
+    stale_raw = request.args.get("stale_days", "").strip()
+    stale_days = int(stale_raw) if stale_raw.isdigit() else None
+    try:
+        limit = int(request.args.get("limit", "100"))
+        offset = int(request.args.get("offset", "0"))
+    except ValueError:
+        limit, offset = 100, 0
+    include_inactive = request.args.get("include_inactive", "").lower() in ("1", "true")
+    data = fbo_directory.list_fbos(
+        icao=icao,
+        q=q,
+        has_email=has_email,
+        stale_days=stale_days,
+        include_inactive=include_inactive,
+        limit=limit,
+        offset=offset,
+    )
+    return jsonify({
+        "status": "ok",
+        "stats": fbo_directory.get_stats(),
+        **data,
+    })
+
+
+@aerofuel_bp.route("/api/admin/fbos", methods=["POST"])
+def api_admin_create_fbo():
+    """Create or update an FBO entry in the directory."""
+    auth_err = _require_strict_admin()
+    if auth_err is not None:
+        return auth_err
+    payload = request.get_json(silent=True) or {}
+    try:
+        fbo = fbo_directory.upsert_fbo(
+            icao=payload.get("icao", ""),
+            name=payload.get("name", ""),
+            brand=payload.get("brand", ""),
+            phone=payload.get("phone", ""),
+            email=payload.get("email", ""),
+            website=payload.get("website", ""),
+            unicom_freq=payload.get("unicom_freq", ""),
+            contact_name=payload.get("contact_name", ""),
+            notes=payload.get("notes", ""),
+            opt_out=bool(payload.get("opt_out", False)),
+        )
+    except ValueError as val_err:
+        return jsonify({"status": "error", "message": str(val_err)}), 400
+    _audit_log("FBO_ADMIN", f"UPSERT | ip={_get_client_ip()} | id={fbo['id']} | icao={fbo['icao']} | name={fbo['name']}")
+    return jsonify({"status": "ok", "fbo": fbo}), 201
+
+
+@aerofuel_bp.route("/api/admin/fbos/<int:fbo_id>", methods=["PATCH"])
+def api_admin_update_fbo(fbo_id: int):
+    """Edit contact details, notes, or opt-out status on an FBO."""
+    auth_err = _require_strict_admin()
+    if auth_err is not None:
+        return auth_err
+    payload = request.get_json(silent=True) or {}
+    allowed_keys = ("name", "brand", "phone", "email", "website", "unicom_freq", "contact_name", "notes", "opt_out", "status")
+    kwargs = {k: payload[k] for k in allowed_keys if k in payload}
+    try:
+        updated = fbo_directory.update_fbo(fbo_id, **kwargs)
+    except ValueError as val_err:
+        return jsonify({"status": "error", "message": str(val_err)}), 400
+    if not updated:
+        return jsonify({"status": "error", "message": f"FBO #{fbo_id} not found"}), 404
+    _audit_log("FBO_ADMIN", f"EDIT | ip={_get_client_ip()} | id={updated['id']} | icao={updated['icao']}")
+    return jsonify({"status": "ok", "fbo": updated})
+
+
+@aerofuel_bp.route("/api/admin/fbos/<int:fbo_id>/prices", methods=["POST"])
+def api_admin_update_fbo_prices(fbo_id: int):
+    """Directly update an FBO's fuel prices in the database and propagate to live airport catalog."""
+    auth_err = _require_strict_admin()
+    if auth_err is not None:
+        return auth_err
+    payload = request.get_json(silent=True) or {}
+    prices = payload.get("prices")
+    if not prices and payload.get("fuel_type") and payload.get("price") is not None:
+        prices = [{
+            "fuel_type": payload.get("fuel_type"),
+            "service_type": payload.get("service_type", "Self-Serve"),
+            "price": payload.get("price"),
+        }]
+    try:
+        res = apply_direct_fbo_prices(
+            fbo_id=fbo_id,
+            price_entries=prices or [],
+            notes=payload.get("notes", ""),
+            source="admin_direct",
+            directory=DATA_DIR,
+        )
+    except LookupError as not_found:
+        return jsonify({"status": "error", "message": str(not_found)}), 404
+    except ValueError as val_err:
+        return jsonify({"status": "error", "message": str(val_err)}), 400
+    _audit_log("FBO_PRICE_UPDATE", f"ip={_get_client_ip()} | id={fbo_id} | icao={res['fbo']['icao']} | name={res['fbo']['name']}")
+    return jsonify({"status": "ok", **res})
+
+
+@aerofuel_bp.route("/api/admin/fbos/<int:fbo_id>/outreach", methods=["POST"])
+def api_admin_outreach_fbo(fbo_id: int):
+    """Preview (dry-run) or send a fuel price inquiry email to an FBO."""
+    auth_err = _require_strict_admin()
+    if auth_err is not None:
+        return auth_err
+    payload = request.get_json(silent=True) or {}
+    send = bool(payload.get("send", False))
+    include_link = bool(payload.get("include_update_link", False))
+    force = bool(payload.get("force", False))
+    custom_note = str(payload.get("custom_note", "") or "")
+    base_url = str(payload.get("base_url", "") or request.host_url.rstrip("/"))
+    try:
+        res = fbo_directory.send_outreach_email(
+            fbo_id=fbo_id,
+            send=send,
+            include_update_link=include_link,
+            base_url=base_url,
+            custom_note=custom_note,
+            force=force,
+        )
+    except LookupError as not_found:
+        return jsonify({"status": "error", "message": str(not_found)}), 404
+    except ValueError as val_err:
+        return jsonify({"status": "error", "message": str(val_err)}), 400
+    except RuntimeError as rt_err:
+        return jsonify({"status": "error", "message": str(rt_err)}), 503
+
+    if not res.get("ok"):
+        return jsonify({"status": "error", "message": res.get("error", "Email send failed"), **res}), 502
+    if res.get("sent"):
+        _audit_log("FBO_OUTREACH", f"ip={_get_client_ip()} | id={fbo_id} | icao={res['icao']} | to={res['recipient']}")
+    return jsonify({"status": "ok", **res})
+
+
+@aerofuel_bp.route("/api/admin/fbos/<int:fbo_id>/outreach-log", methods=["GET"])
+def api_admin_fbo_outreach_log(fbo_id: int):
+    """Return outreach & direct update history for an FBO."""
+    auth_err = _require_strict_admin()
+    if auth_err is not None:
+        return auth_err
+    return jsonify({
+        "status": "ok",
+        "log": fbo_directory.get_outreach_log(fbo_id=fbo_id, limit=50),
+    })
+
+
+@aerofuel_bp.route("/api/admin/fbos/backfill", methods=["POST"])
+def api_admin_backfill_fbos():
+    """Backfill FBO directory entries from cached airport fuel records."""
+    auth_err = _require_strict_admin()
+    if auth_err is not None:
+        return auth_err
+    summary = fbo_directory.backfill_from_airnav_cache()
+    _audit_log("FBO_ADMIN", f"BACKFILL | ip={_get_client_ip()} | synced={summary['fbos_synced']} | total={summary['total_fbos']}")
+    return jsonify({"status": "ok", **summary})
+
+
+@aerofuel_bp.route("/fbo/update/<token>", methods=["GET", "POST"])
+def fbo_self_service_update(token: str):
+    """Tokenized direct fuel price update form for invited FBO contacts."""
+    resolved = fbo_directory.resolve_update_token(token)
+    if not resolved:
+        if request.method == "POST":
+            return jsonify({"status": "error", "message": "This update link is invalid, expired, or has already been used."}), 404
+        return (
+            render_template(
+                "fbo_update.html",
+                error="This update link is invalid, expired, or has already been used.",
+                fbo=None,
+                current_prices={},
+                expires_iso="",
+                submitted=False,
+            ),
+            404,
+        )
+
+    fbo = resolved["fbo"]
+    if request.method == "GET":
+        cur_prices = {}
+        for fkey, fobj in (fbo.get("fuels") or {}).items():
+            if isinstance(fobj, dict) and fobj.get("price") is not None:
+                cur_prices[fkey] = f"{float(fobj['price']):.2f}"
+        return render_template(
+            "fbo_update.html",
+            error=None,
+            fbo=fbo,
+            current_prices=cur_prices,
+            expires_iso=resolved["expires_iso"],
+            submitted=False,
+        )
+
+    payload = request.get_json(silent=True) or {}
+    prices = payload.get("prices") or []
+    notes = str(payload.get("notes", "") or "")
+    try:
+        res = apply_direct_fbo_prices(
+            fbo_id=fbo["id"],
+            price_entries=prices,
+            notes=notes,
+            source="fbo_direct",
+            directory=DATA_DIR,
+        )
+    except ValueError as val_err:
+        return jsonify({"status": "error", "message": str(val_err)}), 400
+
+    fbo_directory.consume_update_token(token)
+    _audit_log("FBO_SELF_UPDATE", f"ip={_get_client_ip()} | id={fbo['id']} | icao={fbo['icao']} | name={fbo['name']}")
+    return jsonify({"status": "ok", **res})
 
 
 @aerofuel_bp.route("/api/airnav/health", methods=["GET"])
@@ -1234,9 +1471,33 @@ def api_airnav(icao_param=None):
             "updated_stored": False,
         })
 
-    # 3. Live AirNav lookup required: enqueue for background warming & enforce per-IP budget
-    if not cache_entry or cache_entry.get("is_expired"):
+    # 2b. Expired cache hit when not force_refresh -> Stale-While-Revalidate (0ms wait, background refresh)
+    if not force_refresh and cache_entry and cache_entry.get("is_expired"):
+        airnav.guard.record_stale_fallback()
         cache_warmer.enqueue_demand(canonical_icao)
+        cache_warmer.trigger_demand_drain()
+        target_data = _merge_catalog_with_cached(matched_apt, cache_entry["data"])
+        nearby = get_cached_nearby_airports(target_data, radius_miles=45.0, directory=DATA_DIR)
+        return jsonify({
+            "status": "ok",
+            "success": True,
+            "icao": canonical_icao,
+            "source_airport": canonical_icao,
+            "radius_miles": 45,
+            "count": len(nearby),
+            "data": target_data,
+            "target": target_data,
+            "airports": nearby,
+            "fallback": False,
+            "from_cache": True,
+            "stale_fallback": True,
+            "queued_refresh": True,
+            "stale_reason": "Expired cache served immediately; background refresh queued.",
+            "updated_stored": False,
+        })
+
+    # 3. Synchronous live AirNav lookup (uncached airports or explicit ?refresh=1)
+    cache_warmer.enqueue_demand(canonical_icao)
 
     if not is_admin:
         allowed, retry_after = airnav.guard.check_and_consume_ip_budget(_get_client_ip(), "airport")
@@ -1259,6 +1520,7 @@ def api_airnav(icao_param=None):
                     "fallback": False,
                     "from_cache": True,
                     "stale_fallback": True,
+                    "queued": True,
                     "rate_limited": True,
                     "retry_after": retry_after,
                     "message": "Rate limit reached; serving cached fuel prices.",
@@ -1267,9 +1529,10 @@ def api_airnav(icao_param=None):
             resp = jsonify({
                 "status": "error",
                 "icao": canonical_icao,
+                "queued": True,
                 "rate_limited": True,
                 "retry_after": retry_after,
-                "message": f"Live AirNav lookup rate limit reached. Please try again in {retry_after}s.",
+                "message": f"Live fuel lookup rate limit reached. Please try again in {retry_after}s.",
             })
             resp.status_code = 429
             resp.headers["Retry-After"] = str(retry_after)
@@ -1280,6 +1543,7 @@ def api_airnav(icao_param=None):
             canonical_icao,
             force_refresh=force_refresh,
             use_cache=True,
+            faa_reports_fuel=matched_apt.get("faa_reports_fuel"),
         )
 
         if local_res and local_res.get("airports"):
@@ -1343,12 +1607,14 @@ def api_airnav(icao_param=None):
         return jsonify({
             "status": "error",
             "icao": canonical_icao,
-            "message": f"No fuel or FBO pricing data found on AirNav for {canonical_icao}",
+            "message": f"No active fuel or FBO pricing data found for {canonical_icao}",
         }), 404
     except AirNavGuardBlocked as blk:
+        cache_warmer.enqueue_demand(canonical_icao)
         resp = jsonify({
             "status": "error",
             "icao": canonical_icao,
+            "queued": True,
             "rate_limited": True,
             "retry_after": blk.retry_after,
             "message": str(blk),
@@ -1361,7 +1627,7 @@ def api_airnav(icao_param=None):
             "status": "error",
             "icao": canonical_icao,
             "retry_after": up_err.retry_after,
-            "message": f"AirNav temporarily unavailable (HTTP {up_err.status_code}).",
+            "message": f"Live fuel feed temporarily unavailable (HTTP {up_err.status_code}).",
         })
         resp.status_code = 503
         if up_err.retry_after:
@@ -1371,7 +1637,7 @@ def api_airnav(icao_param=None):
         return jsonify({
             "status": "error",
             "icao": canonical_icao,
-            "message": f"Failed to fetch AirNav data: {str(e)}",
+            "message": f"Failed to fetch live fuel data: {str(e)}",
         }), 502
 
 

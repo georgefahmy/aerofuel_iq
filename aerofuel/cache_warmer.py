@@ -22,6 +22,7 @@ DEFAULT_WARMER_INTERVAL_SECONDS = int(os.environ.get("AIRNAV_WARMER_INTERVAL_SEC
 DEFAULT_WARMER_JITTER_RATIO = float(os.environ.get("AIRNAV_WARMER_JITTER_RATIO", "0.35"))
 DEFAULT_WARMER_STALE_THRESHOLD_SECONDS = int(os.environ.get("AIRNAV_WARMER_STALE_THRESHOLD_SECONDS", "216000"))  # 60h
 DEFAULT_WARMER_GRID_RADIUS_MILES = float(os.environ.get("AIRNAV_WARMER_GRID_RADIUS_MILES", "55.0"))
+DEFAULT_DEMAND_DRAIN_COOLDOWN_SECONDS = float(os.environ.get("AIRNAV_DEMAND_DRAIN_COOLDOWN_SECONDS", "15.0"))
 try:
     from .faa_nasr import (
         DEFAULT_FAA_NASR_AUTO_SYNC,
@@ -97,6 +98,9 @@ class AirNavCacheWarmer:
 
         self._stop_event = threading.Event()
         self._thread: Optional[threading.Thread] = None
+        self._drain_lock = threading.Lock()
+        self._drain_running = False
+        self.demand_drain_cooldown_seconds = DEFAULT_DEMAND_DRAIN_COOLDOWN_SECONDS
         self._grid_centers: Optional[List[str]] = None
         self._grid_cells: Optional[List[Dict[str, Any]]] = None
         self._grid_sig: Optional[Tuple[int, float]] = None
@@ -268,7 +272,33 @@ class AirNavCacheWarmer:
         if not entry:
             return True, float("inf")
         age = float(entry["age_seconds"])
-        return age >= self.stale_threshold_seconds, age
+        return bool(entry.get("is_expired")) or (age >= self.stale_threshold_seconds), age
+
+    def _pick_next_demand_target(self, flagged: Optional[set] = None) -> Optional[str]:
+        """Pick oldest unflagged stale/missing item from warmer_queue and prune fresh/flagged entries."""
+        flagged_set = flagged if flagged is not None else self.get_flagged_no_fuel_icaos()
+        conn = self.guard._connect()
+        try:
+            queued_rows = conn.execute(
+                "SELECT icao FROM warmer_queue ORDER BY queued_at ASC, hits DESC"
+            ).fetchall()
+        finally:
+            conn.close()
+
+        prune_from_queue = []
+        picked: Optional[str] = None
+        for (q_icao,) in queued_rows:
+            if q_icao in flagged_set:
+                prune_from_queue.append(q_icao)
+                continue
+            is_stale, _age = self._is_stale_or_missing(q_icao)
+            if is_stale:
+                picked = q_icao
+                break
+            prune_from_queue.append(q_icao)
+        if prune_from_queue:
+            self._remove_from_queue(prune_from_queue)
+        return picked
 
     def _load_cache_freshness_index(self) -> Dict[str, Tuple[float, int]]:
         """Bulk-load (cached_at, is_negative) keyed by ICAO & aliases in one SQLite read."""
@@ -302,27 +332,9 @@ class AirNavCacheWarmer:
         flagged = self.get_flagged_no_fuel_icaos()
 
         # Tier 1: Demand queue
-        conn = self.guard._connect()
-        try:
-            queued_rows = conn.execute(
-                "SELECT icao FROM warmer_queue ORDER BY queued_at ASC, hits DESC"
-            ).fetchall()
-        finally:
-            conn.close()
-
-        prune_from_queue = []
-        for (q_icao,) in queued_rows:
-            if q_icao in flagged:
-                prune_from_queue.append(q_icao)
-                continue
-            is_stale, _age = self._is_stale_or_missing(q_icao)
-            if is_stale:
-                if prune_from_queue:
-                    self._remove_from_queue(prune_from_queue)
-                return q_icao, "demand_queue"
-            prune_from_queue.append(q_icao)
-        if prune_from_queue:
-            self._remove_from_queue(prune_from_queue)
+        q_icao = self._pick_next_demand_target(flagged=flagged)
+        if q_icao:
+            return q_icao, "demand_queue"
 
         # Tier 2: Home-region priority airports (randomized across unflagged stale candidates)
         stale_homes = []
@@ -400,18 +412,86 @@ class AirNavCacheWarmer:
             delay += base * random.uniform(0.45, 1.15)
         return max(5.0, round(delay, 2))
 
-    def _set_warmer_status(self, status: str, target_icao: Optional[str] = None, refreshed_count: int = 0) -> None:
+    def _set_warmer_status(
+        self,
+        status: str,
+        target_icao: Optional[str] = None,
+        refreshed_count: int = 0,
+        update_schedule: bool = True,
+    ) -> None:
         now = time.time()
         next_run_at = now + self._compute_next_delay_seconds()
         with self.guard._write_tx() as conn:
-            self.guard._set_kv(conn, "warmer_last_run_at", f"{now:.3f}")
-            self.guard._set_kv(conn, "warmer_next_run_at", f"{next_run_at:.3f}")
+            if update_schedule:
+                self.guard._set_kv(conn, "warmer_last_run_at", f"{now:.3f}")
+                self.guard._set_kv(conn, "warmer_next_run_at", f"{next_run_at:.3f}")
             self.guard._set_kv(conn, "warmer_last_status", status[:120])
             if target_icao:
                 self.guard._set_kv(conn, "warmer_last_icao", target_icao)
             if refreshed_count > 0:
                 self.guard._inc_kv(conn, "warmer_runs", 1)
                 self.guard._inc_kv(conn, "warmer_airports_refreshed", refreshed_count)
+
+    def _warm_target(self, target_icao: str, tier: str, update_schedule: bool = True) -> Dict[str, Any]:
+        """Fetch local AirNav fuel data for target_icao, update catalog & no-fuel flags, and clean queue."""
+        core = self._get_catalog_helpers()
+        try:
+            local_res = self.airnav.fetch_local_fuel_prices(target_icao, force_refresh=True, use_cache=True)
+            airports_list = (local_res or {}).get("airports") or []
+            filtered = [
+                a
+                for a in airports_list
+                if core.find_catalog_airport(a.get("icao") or a.get("faa") or "", directory=self.data_dir) is not None
+                or (a.get("icao") or "").upper() == target_icao
+            ]
+            updated_icaos = []
+            is_stale_fb = bool((local_res or {}).get("stale_fallback"))
+            if filtered and not is_stale_fb:
+                updated_icaos = core.update_stored_fuel_data(filtered, directory=self.data_dir)
+
+            if not is_stale_fb:
+                target_has_fuel = any(
+                    self.airnav._matches_ident(a, target_icao)
+                    and (bool(a.get("fbos")) or a.get("best_price") is not None)
+                    for a in filtered
+                )
+                if not target_has_fuel:
+                    entry = self.airnav.get_cache_entry(target_icao)
+                    if entry and not entry.get("is_negative") and (entry.get("data") or {}).get("fbos"):
+                        target_has_fuel = True
+                if target_has_fuel:
+                    self.clear_no_fuel_flag(target_icao)
+                else:
+                    self.flag_no_fuel(target_icao, reason="no_fuel_reported")
+
+            refreshed = sorted(set([target_icao] + [c for c in updated_icaos if c]))
+            self._remove_from_queue(refreshed)
+            self._set_warmer_status(
+                f"ok ({tier}: {len(updated_icaos)} updated)",
+                target_icao=target_icao,
+                refreshed_count=max(1, len(updated_icaos)),
+                update_schedule=update_schedule,
+            )
+            return {
+                "ran": True,
+                "tier": tier,
+                "target_icao": target_icao,
+                "updated_count": len(updated_icaos),
+                "updated_icaos": updated_icaos,
+            }
+        except Exception as exc:
+            self._set_warmer_status(
+                f"error ({str(exc)[:80]})",
+                target_icao=target_icao,
+                update_schedule=update_schedule,
+            )
+            return {
+                "ran": False,
+                "tier": tier,
+                "target_icao": target_icao,
+                "reason": "error",
+                "error": str(exc),
+            }
 
     def run_once(self, force: bool = False) -> Dict[str, Any]:
         """Execute at most one regional AirNav cache warm if interval and budget allow."""
@@ -452,55 +532,75 @@ class AirNavCacheWarmer:
                 self._set_warmer_status("all_fresh")
                 return {"ran": False, "reason": "all_fresh"}
 
-            core = self._get_catalog_helpers()
+            return self._warm_target(target_icao, tier=tier, update_schedule=True)
+
+    def run_demand_drain_once(self) -> Dict[str, Any]:
+        """Drain at most one stale demand-queued airport if budget, pacing, and cooldown allow."""
+        if not self.enabled:
+            return {"ran": False, "reason": "disabled"}
+
+        now = time.time()
+        conn = self.guard._connect()
+        try:
+            last_drain = float(self.guard._get_kv(conn, "warmer_last_demand_drain_at", "0") or 0)
+            next_allowed = float(self.guard._get_kv(conn, "next_allowed_at", "0") or 0)
+        finally:
+            conn.close()
+
+        if self.demand_drain_cooldown_seconds > 0 and (now - last_drain) < self.demand_drain_cooldown_seconds:
+            return {"ran": False, "reason": "cooldown_not_elapsed"}
+
+        with self.guard.singleflight("warmer:demand_drain", ttl=60.0, wait_timeout=0.1) as (is_leader, _waited):
+            if not is_leader:
+                return {"ran": False, "reason": "lock_held"}
+
+            circuit_open, retry_after, _reason = self.guard.check_circuit()
+            if circuit_open:
+                return {"ran": False, "reason": "circuit_open", "retry_after": retry_after}
+
+            metrics = self.guard.get_metrics()
+            if self.guard.global_max_per_hour > 0:
+                hr_cap = max(1, int(self.guard.global_max_per_hour * 0.7))
+                if (metrics["outbound_1h"] + metrics.get("inflight_reservations", 0)) >= hr_cap:
+                    return {"ran": False, "reason": "budget_headroom"}
+
+            if self.guard.global_max_per_minute > 0:
+                min_cap = max(1, int(self.guard.global_max_per_minute * 0.6))
+                if (metrics["outbound_1m"] + metrics.get("inflight_reservations", 0)) >= min_cap:
+                    return {"ran": False, "reason": "minute_headroom"}
+
+            if self.guard.max_queue_wait >= 0 and max(0.0, next_allowed - time.time()) > self.guard.max_queue_wait:
+                return {"ran": False, "reason": "queue_busy"}
+
+            target_icao = self._pick_next_demand_target()
+            if not target_icao:
+                return {"ran": False, "reason": "queue_empty"}
+
+            with self.guard._write_tx() as conn:
+                self.guard._set_kv(conn, "warmer_last_demand_drain_at", f"{time.time():.3f}")
+
+            return self._warm_target(target_icao, tier="demand_drain", update_schedule=False)
+
+    def trigger_demand_drain(self) -> bool:
+        """Spawn a lightweight non-blocking background pass to drain demand-queued airports."""
+        if not self.enabled or os.environ.get("PYTEST_CURRENT_TEST"):
+            return False
+        with self._drain_lock:
+            if self._drain_running:
+                return False
+            self._drain_running = True
+
+        def _worker():
             try:
-                local_res = self.airnav.fetch_local_fuel_prices(target_icao, force_refresh=True, use_cache=True)
-                airports_list = (local_res or {}).get("airports") or []
-                filtered = [
-                    a
-                    for a in airports_list
-                    if core.find_catalog_airport(a.get("icao") or a.get("faa") or "", directory=self.data_dir) is not None
-                    or (a.get("icao") or "").upper() == target_icao
-                ]
-                updated_icaos = []
-                is_stale_fb = bool((local_res or {}).get("stale_fallback"))
-                if filtered and not is_stale_fb:
-                    updated_icaos = core.update_stored_fuel_data(filtered, directory=self.data_dir)
+                self.run_demand_drain_once()
+            except Exception:
+                pass
+            finally:
+                with self._drain_lock:
+                    self._drain_running = False
 
-                if not is_stale_fb:
-                    target_has_fuel = any(
-                        self.airnav._matches_ident(a, target_icao)
-                        and (bool(a.get("fbos")) or a.get("best_price") is not None)
-                        for a in filtered
-                    )
-                    if not target_has_fuel:
-                        entry = self.airnav.get_cache_entry(target_icao)
-                        if entry and not entry.get("is_negative") and (entry.get("data") or {}).get("fbos"):
-                            target_has_fuel = True
-                    if target_has_fuel:
-                        self.clear_no_fuel_flag(target_icao)
-                    else:
-                        self.flag_no_fuel(target_icao, reason="no_fuel_reported")
-
-                refreshed = sorted(set([target_icao] + [c for c in updated_icaos if c]))
-                self._remove_from_queue(refreshed)
-                self._set_warmer_status(f"ok ({tier}: {len(updated_icaos)} updated)", target_icao=target_icao, refreshed_count=max(1, len(updated_icaos)))
-                return {
-                    "ran": True,
-                    "tier": tier,
-                    "target_icao": target_icao,
-                    "updated_count": len(updated_icaos),
-                    "updated_icaos": updated_icaos,
-                }
-            except Exception as exc:
-                self._set_warmer_status(f"error ({str(exc)[:80]})", target_icao=target_icao)
-                return {
-                    "ran": False,
-                    "tier": tier,
-                    "target_icao": target_icao,
-                    "reason": "error",
-                    "error": str(exc),
-                }
+        threading.Thread(target=_worker, name="airnav-demand-drain", daemon=True).start()
+        return True
 
     def maybe_refresh_faa_nasr(self, force: bool = False) -> Dict[str, Any]:
         """Periodically verify and sync active FAA 28-day NASR data (coordinated across workers)."""

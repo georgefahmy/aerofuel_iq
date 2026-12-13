@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AeroFuel IQ — FBO Direct Price Update</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⛽</text></svg>">
+  <style>
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0b1120;
+      color: #e2e8f0;
+      padding: 24px 16px;
+    }
+    .card {
+      max-width: 540px;
+      margin: 24px auto;
+      background: #111827;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 14px;
+      padding: 22px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+    }
+    h1 { margin: 0 0 6px; font-size: 1.25rem; color: #fff; }
+    .sub { font-size: 0.85rem; color: #94a3b8; margin-bottom: 16px; }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
+    label { font-size: 0.78rem; color: #cbd5e1; font-weight: 600; }
+    input {
+      background: #0f172a;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      color: #fff;
+      border-radius: 8px;
+      padding: 9px 11px;
+      font-size: 0.92rem;
+    }
+    input:focus { outline: none; border-color: #38bdf8; }
+    button {
+      width: 100%;
+      padding: 11px 16px;
+      border-radius: 8px;
+      border: 1px solid #38bdf8;
+      background: #0284c7;
+      color: #fff;
+      font-weight: 700;
+      font-size: 0.94rem;
+      cursor: pointer;
+    }
+    .msg { padding: 12px; border-radius: 8px; margin-bottom: 14px; font-size: 0.86rem; }
+    .msg.ok { background: rgba(16, 185, 129, 0.16); border: 1px solid rgba(52, 211, 153, 0.45); color: #a7f3d0; }
+    .msg.err { background: rgba(244, 63, 94, 0.16); border: 1px solid rgba(244, 63, 94, 0.45); color: #fecdd3; }
+    a.back { display: inline-block; margin-top: 12px; color: #38bdf8; font-size: 0.85rem; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    {% if error %}
+      <h1>⚠️ Link Unavailable</h1>
+      <div class="msg err">{{ error }}</div>
+      <a class="back" href="/">← Open AeroFuel IQ Map</a>
+    {% elif submitted %}
+      <h1>✅ Prices Published!</h1>
+      <p class="sub">Thank you — updated fuel prices for <strong>{{ fbo.name }} ({{ fbo.icao }})</strong> are now live on AeroFuel IQ.</p>
+      <div class="msg ok">Published directly to live pilot search &amp; radar.</div>
+      <a class="back" href="/">View on AeroFuel IQ Map →</a>
+    {% else %}
+      <h1>✈️ Update Fuel Prices — {{ fbo.icao }}</h1>
+      <p class="sub">Direct FBO update for <strong>{{ fbo.name }}</strong> (link expires {{ expires_iso[:10] }}).</p>
+      <form id="fbo-token-form">
+        <div class="grid2">
+          <div class="field">
+            <label for="p-100ll-ss">100LL Self-Serve ($/gal)</label>
+            <input id="p-100ll-ss" type="number" step="0.01" min="2" max="20" value="{{ current_prices.get('100LL_SS', '') }}" placeholder="e.g. 6.25" />
+          </div>
+          <div class="field">
+            <label for="p-100ll-fs">100LL Full-Serve ($/gal)</label>
+            <input id="p-100ll-fs" type="number" step="0.01" min="2" max="20" value="{{ current_prices.get('100LL_FS', '') }}" placeholder="e.g. 7.15" />
+          </div>
+        </div>
+        <div class="grid2">
+          <div class="field">
+            <label for="p-94ul-ss">94UL Self-Serve ($/gal)</label>
+            <input id="p-94ul-ss" type="number" step="0.01" min="2" max="20" value="{{ current_prices.get('94UL_SS', '') }}" />
+          </div>
+          <div class="field">
+            <label for="p-jeta-fs">Jet-A Full-Serve ($/gal)</label>
+            <input id="p-jeta-fs" type="number" step="0.01" min="2" max="20" value="{{ current_prices.get('JET_A', '') }}" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="p-notes">Notes / Hours / Ramp Fee Info (optional)</label>
+          <input id="p-notes" type="text" maxlength="200" value="{{ fbo.notes }}" placeholder="24/7 card reader open; fee waived with 10 gal" />
+        </div>
+        <div id="token-status"></div>
+        <button type="submit" id="btn-submit-prices">Publish Updated Fuel Prices</button>
+      </form>
+      <script>
+        document.getElementById('fbo-token-form').addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          const prices = [];
+          [
+            ['100LL', 'Self-Serve', 'p-100ll-ss'],
+            ['100LL', 'Full-Serve', 'p-100ll-fs'],
+            ['94UL', 'Self-Serve', 'p-94ul-ss'],
+            ['Jet-A', 'Full-Serve', 'p-jeta-fs']
+          ].forEach(([fuel_type, service_type, id]) => {
+            const v = document.getElementById(id).value.trim();
+            if (v) prices.push({ fuel_type, service_type, price: parseFloat(v) });
+          });
+          if (!prices.length) {
+            document.getElementById('token-status').innerHTML = '<div class="msg err">Please enter at least one fuel price.</div>';
+            return;
+          }
+          const btn = document.getElementById('btn-submit-prices');
+          btn.disabled = true;
+          btn.textContent = 'Publishing...';
+          try {
+            const res = await fetch(window.location.pathname, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ prices, notes: document.getElementById('p-notes').value.trim() })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || data.status !== 'ok') {
+              document.getElementById('token-status').innerHTML = `<div class="msg err">${data.message || 'Unable to publish prices'}</div>`;
+              btn.disabled = false;
+              btn.textContent = 'Publish Updated Fuel Prices';
+              return;
+            }
+            const card = document.querySelector('.card');
+            if (card) {
+              const icao = (data.fbo && data.fbo.icao) || '{{ fbo.icao if fbo else "" }}';
+              const name = (data.fbo && data.fbo.name) || 'Your FBO';
+              card.innerHTML = `
+                <h1>✅ Prices Published!</h1>
+                <p class="sub">Thank you — updated fuel prices for <strong>${name} (${icao})</strong> are now live on AeroFuel IQ.</p>
+                <div class="msg ok">Published directly to live pilot search &amp; radar.</div>
+                <a class="back" href="/">View on AeroFuel IQ Map →</a>
+              `;
+            }
+          } catch (err) {
+            document.getElementById('token-status').innerHTML = `<div class="msg err">${err.message}</div>`;
+            btn.disabled = false;
+            btn.textContent = 'Publish Updated Fuel Prices';
+          }
+        });
+      </script>
+    {% endif %}
+  </div>
+</body>
+</html>

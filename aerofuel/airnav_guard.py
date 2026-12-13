@@ -34,6 +34,7 @@ DEFAULT_IP_LIVE_LIMIT = int(os.environ.get("AIRNAV_IP_LIVE_LIMIT", "10"))
 DEFAULT_IP_ROUTE_LIMIT = int(os.environ.get("AIRNAV_IP_ROUTE_LIMIT", "5"))
 DEFAULT_SYNC_MIN_DELAY = float(os.environ.get("AIRNAV_SYNC_MIN_DELAY", "1.5"))
 DEFAULT_SYNC_MAX_BATCH = int(os.environ.get("AIRNAV_SYNC_MAX_BATCH", "25"))
+DEFAULT_MAX_QUEUE_WAIT_SECONDS = float(os.environ.get("AIRNAV_MAX_QUEUE_WAIT_SECONDS", "4.0"))
 
 _BACKOFF_SCHEDULE = (300, 900, 3600)
 
@@ -108,6 +109,7 @@ class AirNavGuard:
         ip_live_limit: Optional[int] = None,
         ip_route_limit: Optional[int] = None,
         jitter_max: float = 0.35,
+        max_queue_wait: Optional[float] = None,
     ):
         self.db_path = os.path.abspath(db_path)
         db_dir = os.path.dirname(self.db_path)
@@ -133,6 +135,9 @@ class AirNavGuard:
             DEFAULT_IP_ROUTE_LIMIT if ip_route_limit is None else ip_route_limit
         )
         self.jitter_max = max(0.0, float(jitter_max))
+        self.max_queue_wait = float(
+            DEFAULT_MAX_QUEUE_WAIT_SECONDS if max_queue_wait is None else max_queue_wait
+        )
         self._thread_lock = get_db_lock(self.db_path)
         self._init_db()
 
@@ -175,6 +180,18 @@ class AirNavGuard:
                     "lock_key TEXT PRIMARY KEY, "
                     "owner TEXT NOT NULL, "
                     "expires_at REAL NOT NULL)"
+                )
+                conn.execute(
+                    "CREATE TABLE IF NOT EXISTS outbound_reservations ("
+                    "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                    "ts REAL NOT NULL, "
+                    "endpoint TEXT NOT NULL, "
+                    "target TEXT NOT NULL, "
+                    "expires_at REAL NOT NULL)"
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_outbound_res_ts "
+                    "ON outbound_reservations(ts, expires_at)"
                 )
             finally:
                 conn.close()
@@ -228,7 +245,7 @@ class AirNavGuard:
         try:
             open_until = float(self._get_kv(conn, "circuit_open_until", "0") or 0)
             if open_until > now:
-                reason = self._get_kv(conn, "circuit_reason", "AirNav upstream cooldown")
+                reason = self._get_kv(conn, "circuit_reason", "Live fuel feed cooldown")
                 return True, max(1, int(open_until - now + 0.999)), reason
             return False, 0, ""
         finally:
@@ -264,60 +281,101 @@ class AirNavGuard:
             return True, 0
 
     def acquire_upstream_slot(
-        self, endpoint: str, target: str, min_delay: Optional[float] = None
+        self,
+        endpoint: str,
+        target: str,
+        min_delay: Optional[float] = None,
+        max_queue_wait: Optional[float] = None,
     ) -> float:
         """
-        Check circuit breaker and global budgets, reserve a spaced upstream slot,
-        and sleep outside the DB lock if needed before sending the HTTP request.
+        Check circuit breaker, combined live+reserved global budgets, and pacing queue wait;
+        reserve a spaced upstream slot atomically and sleep outside the DB lock if needed.
         """
         delay = max(self.min_request_delay, float(min_delay or 0.0))
+        wait_limit = self.max_queue_wait if max_queue_wait is None else float(max_queue_wait)
+        clean_ep = str(endpoint)[:64]
+        clean_target = str(target)[:64]
         scheduled = 0.0
         now = time.time()
+        blocked_exc: Optional[AirNavGuardBlocked] = None
 
         with self._write_tx() as conn:
             open_until = float(self._get_kv(conn, "circuit_open_until", "0") or 0)
             if open_until > now:
                 retry_after = max(1, int(open_until - now + 0.999))
                 reason = self._get_kv(conn, "circuit_reason", "upstream cooldown")
-                raise AirNavCircuitOpenError(
-                    f"AirNav circuit breaker open ({reason}); retry in {retry_after}s",
+                blocked_exc = AirNavCircuitOpenError(
+                    f"Live fuel feed temporarily cooling down ({reason}); retry in {retry_after}s",
                     retry_after=retry_after,
                 )
+            else:
+                conn.execute("DELETE FROM outbound_reservations WHERE expires_at <= ?", (now,))
 
-            if self.global_max_per_minute > 0:
-                min_rows = conn.execute(
-                    "SELECT ts FROM outbound_requests WHERE ts >= ? ORDER BY ts ASC",
-                    (now - 60.0,),
-                ).fetchall()
-                if len(min_rows) >= self.global_max_per_minute:
-                    self._inc_kv(conn, "budget_rejects", 1)
-                    oldest = float(min_rows[0][0])
-                    retry_after = max(1, int((oldest + 60.0) - now + 0.999))
-                    raise AirNavBudgetExceededError(
-                        f"AirNav per-minute outbound budget exhausted ({self.global_max_per_minute}/min)",
-                        retry_after=retry_after,
-                        code="global_budget",
-                    )
+                if self.global_max_per_minute > 0:
+                    min_rows = conn.execute(
+                        "SELECT ts FROM outbound_requests WHERE ts >= ? ORDER BY ts ASC",
+                        (now - 60.0,),
+                    ).fetchall()
+                    res_min_rows = conn.execute(
+                        "SELECT ts FROM outbound_reservations WHERE ts >= ? AND expires_at > ? ORDER BY ts ASC",
+                        (now - 60.0, now),
+                    ).fetchall()
+                    combined_min = sorted(float(r[0]) for r in (min_rows + res_min_rows))
+                    if len(combined_min) >= self.global_max_per_minute:
+                        self._inc_kv(conn, "budget_rejects", 1)
+                        oldest = combined_min[0]
+                        retry_after = max(1, int((oldest + 60.0) - now + 0.999))
+                        blocked_exc = AirNavBudgetExceededError(
+                            f"Live fuel lookup per-minute budget exhausted ({self.global_max_per_minute}/min)",
+                            retry_after=retry_after,
+                            code="global_budget",
+                        )
 
-            if self.global_max_per_hour > 0:
-                hr_rows = conn.execute(
-                    "SELECT ts FROM outbound_requests WHERE ts >= ? ORDER BY ts ASC",
-                    (now - 3600.0,),
-                ).fetchall()
-                if len(hr_rows) >= self.global_max_per_hour:
-                    self._inc_kv(conn, "budget_rejects", 1)
-                    oldest = float(hr_rows[0][0])
-                    retry_after = max(1, int((oldest + 3600.0) - now + 0.999))
-                    raise AirNavBudgetExceededError(
-                        f"AirNav hourly outbound budget exhausted ({self.global_max_per_hour}/hr)",
-                        retry_after=retry_after,
-                        code="global_budget",
-                    )
+                if blocked_exc is None and self.global_max_per_hour > 0:
+                    hr_rows = conn.execute(
+                        "SELECT ts FROM outbound_requests WHERE ts >= ? ORDER BY ts ASC",
+                        (now - 3600.0,),
+                    ).fetchall()
+                    res_hr_rows = conn.execute(
+                        "SELECT ts FROM outbound_reservations WHERE ts >= ? AND expires_at > ? ORDER BY ts ASC",
+                        (now - 3600.0, now),
+                    ).fetchall()
+                    combined_hr = sorted(float(r[0]) for r in (hr_rows + res_hr_rows))
+                    if len(combined_hr) >= self.global_max_per_hour:
+                        self._inc_kv(conn, "budget_rejects", 1)
+                        oldest = combined_hr[0]
+                        retry_after = max(1, int((oldest + 3600.0) - now + 0.999))
+                        blocked_exc = AirNavBudgetExceededError(
+                            f"Live fuel lookup hourly budget exhausted ({self.global_max_per_hour}/hr)",
+                            retry_after=retry_after,
+                            code="global_budget",
+                        )
 
-            next_allowed = float(self._get_kv(conn, "next_allowed_at", "0") or 0)
-            scheduled = max(now, next_allowed)
-            jitter = random.uniform(0.0, self.jitter_max) if (delay > 0 and self.jitter_max > 0) else 0.0
-            self._set_kv(conn, "next_allowed_at", f"{scheduled + delay + jitter:.6f}")
+                if blocked_exc is None:
+                    next_allowed = float(self._get_kv(conn, "next_allowed_at", "0") or 0)
+                    scheduled = max(now, next_allowed)
+                    planned_wait = max(0.0, scheduled - now)
+                    if wait_limit >= 0 and planned_wait > wait_limit:
+                        self._inc_kv(conn, "budget_rejects", 1)
+                        blocked_exc = AirNavBudgetExceededError(
+                            f"Live fuel lookup queue busy (estimated wait {planned_wait:.1f}s exceeds {wait_limit:.1f}s limit)",
+                            retry_after=max(1, int(planned_wait + 0.999)),
+                            code="queue_busy",
+                        )
+                    else:
+                        jitter = (
+                            random.uniform(0.0, self.jitter_max)
+                            if (delay > 0 and self.jitter_max > 0)
+                            else 0.0
+                        )
+                        self._set_kv(conn, "next_allowed_at", f"{scheduled + delay + jitter:.6f}")
+                        conn.execute(
+                            "INSERT INTO outbound_reservations(ts, endpoint, target, expires_at) VALUES (?, ?, ?, ?)",
+                            (now, clean_ep, clean_target, scheduled + 60.0),
+                        )
+
+        if blocked_exc is not None:
+            raise blocked_exc
 
         wait_seconds = max(0.0, scheduled - time.time())
         if wait_seconds > 0:
@@ -333,14 +391,23 @@ class AirNavGuard:
         retry_after: Optional[int] = None,
         error_msg: str = "",
     ) -> None:
-        """Record an outbound AirNav request and update circuit breaker state."""
+        """Record an outbound AirNav request, release its reservation, and update circuit breaker state."""
         now = time.time()
         prune_before = now - 7 * 86400
+        clean_ep = str(endpoint)[:64]
+        clean_target = str(target)[:64]
 
         with self._write_tx() as conn:
             conn.execute(
+                "DELETE FROM outbound_reservations WHERE id = ("
+                "SELECT id FROM outbound_reservations WHERE endpoint = ? AND target = ? ORDER BY id ASC LIMIT 1"
+                ")",
+                (clean_ep, clean_target),
+            )
+            conn.execute("DELETE FROM outbound_reservations WHERE expires_at <= ?", (now,))
+            conn.execute(
                 "INSERT INTO outbound_requests(ts, endpoint, target, status_code, ok) VALUES (?, ?, ?, ?, ?)",
-                (now, str(endpoint)[:64], str(target)[:64], status_code, 1 if ok else 0),
+                (now, clean_ep, clean_target, status_code, 1 if ok else 0),
             )
             conn.execute("DELETE FROM outbound_requests WHERE ts < ?", (prune_before,))
 
@@ -475,6 +542,10 @@ class AirNavGuard:
                 "SELECT COUNT(*) FROM outbound_requests WHERE ts >= ? AND ok = 0 AND (status_code IS NULL OR status_code != 404)",
                 (now - 86400.0,),
             ).fetchone()[0]
+            inflight_reservations = conn.execute(
+                "SELECT COUNT(*) FROM outbound_reservations WHERE expires_at > ?",
+                (now,),
+            ).fetchone()[0]
 
             kv = dict(conn.execute("SELECT key, value FROM kv_state").fetchall())
         finally:
@@ -509,6 +580,8 @@ class AirNavGuard:
             "ip_live_limit": self.ip_live_limit,
             "ip_route_limit": self.ip_route_limit,
             "min_request_delay": self.min_request_delay,
+            "max_queue_wait": self.max_queue_wait,
+            "inflight_reservations": int(inflight_reservations or 0),
             "circuit_open": circuit_open,
             "circuit_retry_after": circuit_retry_after,
             "circuit_failures": circuit_failures,

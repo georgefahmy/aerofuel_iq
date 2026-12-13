@@ -1,0 +1,1152 @@
+#!/usr/bin/env python3
+"""
+fbo_directory.py
+SQLite-backed FBO directory, contact management, outreach email engine,
+and tokenized self-service/admin direct fuel price updates for AeroFuel IQ.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import secrets
+import smtplib
+import sqlite3
+import time
+from contextlib import contextmanager
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+from html import escape
+from typing import Any, Dict, List, Optional, Tuple
+
+try:
+    from .auth import is_smtp_configured, validate_email_address
+    from .db import connect_db, get_db_lock
+    from .pilot_reports import (
+        _canonical_fuel_key_and_label,
+        _normalize_fuel_grade,
+        _normalize_service,
+    )
+except ImportError:
+    from auth import is_smtp_configured, validate_email_address
+    from db import connect_db, get_db_lock
+    from pilot_reports import (
+        _canonical_fuel_key_and_label,
+        _normalize_fuel_grade,
+        _normalize_service,
+    )
+
+MIN_FBO_PRICE = 2.00
+MAX_FBO_PRICE = 20.00
+DEFAULT_OUTREACH_COOLDOWN_DAYS = 14
+DEFAULT_UPDATE_TOKEN_TTL_DAYS = 7
+
+
+def sanitize_fbo_name(raw_name: Any) -> str:
+    """Normalize an FBO display name without any third-party boilerplate."""
+    text = str(raw_name or "").strip()
+    text = re.sub(r"\bAirNav Reported Fuel Island\b", "Airport Fuel Island", text, flags=re.IGNORECASE)
+    text = re.sub(r"\bAirNav\s+", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"\s+", " ", text).strip()
+    return (text or "Airport Fuel Facility")[:120]
+
+
+def normalize_fbo_key(raw_name: Any) -> str:
+    """Deterministic key used to deduplicate FBOs at the same airport."""
+    cleaned = sanitize_fbo_name(raw_name).lower()
+    key = re.sub(r"[^a-z0-9]+", " ", cleaned).strip()
+    return (key or "airport fuel facility")[:120]
+
+
+def sanitize_phone(raw_phone: Any) -> str:
+    val = str(raw_phone or "").strip()
+    if not val or val.upper() in ("N/A", "NONE", "UNKNOWN", "-"):
+        return ""
+    return val[:48]
+
+
+def _extract_unicom_from_notes(notes: str) -> str:
+    if not notes:
+        return ""
+    m = re.search(r"UNICOM\s*:\s*([1-9]\d{2}\.\d{1,3})", notes, flags=re.IGNORECASE)
+    return m.group(1).strip() if m else ""
+
+
+def _parse_iso_to_ts(iso_val: Any) -> Optional[float]:
+    if not iso_val or not isinstance(iso_val, str):
+        return None
+    s = iso_val.strip()
+    for fmt in ("%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+        try:
+            return float(time.mktime(time.strptime(s, fmt))) - time.timezone
+        except Exception:
+            continue
+    return None
+
+
+def _hash_token(raw_token: str) -> str:
+    return hashlib.sha256(str(raw_token).encode("utf-8")).hexdigest()
+
+
+class FBODirectoryStore:
+    """Thread- and multi-worker-safe SQLite store for FBO contacts, prices, outreach, and update tokens."""
+
+    def __init__(self, db_path: str):
+        self.db_path = os.path.abspath(db_path)
+        db_dir = os.path.dirname(self.db_path)
+        if db_dir:
+            os.makedirs(db_dir, exist_ok=True)
+        self._lock = get_db_lock(self.db_path)
+        self._init_db()
+
+    def _connect(self) -> sqlite3.Connection:
+        return connect_db(self.db_path)
+
+    @contextmanager
+    def _write_tx(self):
+        with self._lock:
+            conn = self._connect()
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                yield conn
+                conn.execute("COMMIT")
+            except Exception:
+                try:
+                    conn.execute("ROLLBACK")
+                except Exception:
+                    pass
+                raise
+            finally:
+                conn.close()
+
+    def _init_db(self) -> None:
+        with self._lock:
+            conn = self._connect()
+            try:
+                conn.execute(
+                    "CREATE TABLE IF NOT EXISTS fbos ("
+                    "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                    "icao TEXT NOT NULL, "
+                    "name TEXT NOT NULL, "
+                    "name_key TEXT NOT NULL, "
+                    "brand TEXT NOT NULL DEFAULT '', "
+                    "phone TEXT NOT NULL DEFAULT '', "
+                    "email TEXT NOT NULL DEFAULT '', "
+                    "website TEXT NOT NULL DEFAULT '', "
+                    "unicom_freq TEXT NOT NULL DEFAULT '', "
+                    "contact_name TEXT NOT NULL DEFAULT '', "
+                    "notes TEXT NOT NULL DEFAULT '', "
+                    "fuels_json TEXT NOT NULL DEFAULT '{}', "
+                    "last_price_updated_at REAL, "
+                    "last_price_updated_iso TEXT NOT NULL DEFAULT '', "
+                    "last_price_source TEXT NOT NULL DEFAULT 'feed', "
+                    "last_contacted_at REAL, "
+                    "last_contacted_iso TEXT NOT NULL DEFAULT '', "
+                    "contact_count INTEGER NOT NULL DEFAULT 0, "
+                    "opt_out INTEGER NOT NULL DEFAULT 0, "
+                    "status TEXT NOT NULL DEFAULT 'active', "
+                    "created_at REAL NOT NULL, "
+                    "created_iso TEXT NOT NULL, "
+                    "updated_at REAL NOT NULL, "
+                    "updated_iso TEXT NOT NULL, "
+                    "UNIQUE(icao, name_key))"
+                )
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_fbos_icao ON fbos(icao)")
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_fbos_email ON fbos(email)")
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_fbos_outreach ON fbos(status, opt_out, last_price_updated_at)"
+                )
+
+                conn.execute(
+                    "CREATE TABLE IF NOT EXISTS fbo_outreach_log ("
+                    "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                    "fbo_id INTEGER, "
+                    "icao TEXT NOT NULL DEFAULT '', "
+                    "fbo_name TEXT NOT NULL DEFAULT '', "
+                    "recipient_email TEXT NOT NULL DEFAULT '', "
+                    "channel TEXT NOT NULL DEFAULT 'email', "
+                    "status TEXT NOT NULL, "
+                    "detail TEXT NOT NULL DEFAULT '', "
+                    "created_at REAL NOT NULL, "
+                    "created_iso TEXT NOT NULL)"
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_fbo_outreach_fbo ON fbo_outreach_log(fbo_id, created_at)"
+                )
+
+                conn.execute(
+                    "CREATE TABLE IF NOT EXISTS fbo_update_tokens ("
+                    "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                    "fbo_id INTEGER NOT NULL, "
+                    "token_hash TEXT UNIQUE NOT NULL, "
+                    "created_at REAL NOT NULL, "
+                    "expires_at REAL NOT NULL, "
+                    "used_at REAL, "
+                    "created_by TEXT NOT NULL DEFAULT 'admin')"
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_fbo_tokens_fbo ON fbo_update_tokens(fbo_id, expires_at)"
+                )
+            finally:
+                conn.close()
+
+    _COLS = (
+        "id, icao, name, name_key, brand, phone, email, website, unicom_freq, "
+        "contact_name, notes, fuels_json, last_price_updated_at, last_price_updated_iso, "
+        "last_price_source, last_contacted_at, last_contacted_iso, contact_count, "
+        "opt_out, status, created_at, created_iso, updated_at, updated_iso"
+    )
+
+    @staticmethod
+    def _row_to_dict(row) -> Optional[Dict[str, Any]]:
+        if not row:
+            return None
+        try:
+            fuels = json.loads(row[11] or "{}")
+            if not isinstance(fuels, dict):
+                fuels = {}
+        except Exception:
+            fuels = {}
+
+        best_100ll = None
+        best_piston = None
+        for _fk, fobj in fuels.items():
+            if not isinstance(fobj, dict):
+                continue
+            ftype = fobj.get("type")
+            pval = fobj.get("price")
+            if ftype in ("Jet-A", "SAF") or pval is None:
+                continue
+            try:
+                pnum = round(float(pval), 2)
+            except (TypeError, ValueError):
+                continue
+            if ftype == "100LL":
+                if best_100ll is None or pnum < best_100ll:
+                    best_100ll = pnum
+            if best_piston is None or pnum < best_piston:
+                best_piston = pnum
+
+        return {
+            "id": int(row[0]),
+            "icao": row[1],
+            "name": row[2],
+            "name_key": row[3],
+            "brand": row[4] or "",
+            "phone": row[5] or "",
+            "email": row[6] or "",
+            "website": row[7] or "",
+            "unicom_freq": row[8] or "",
+            "contact_name": row[9] or "",
+            "notes": row[10] or "",
+            "fuels": fuels,
+            "best_price": best_100ll if best_100ll is not None else best_piston,
+            "last_price_updated_at": float(row[12]) if row[12] is not None else None,
+            "last_price_updated_iso": row[13] or "",
+            "last_price_source": row[14] or "feed",
+            "last_contacted_at": float(row[15]) if row[15] is not None else None,
+            "last_contacted_iso": row[16] or "",
+            "contact_count": int(row[17] or 0),
+            "opt_out": bool(row[18]),
+            "status": row[19] or "active",
+            "created_at": float(row[20]),
+            "created_iso": row[21],
+            "updated_at": float(row[22]),
+            "updated_iso": row[23],
+        }
+
+    def count_fbos(self) -> int:
+        conn = self._connect()
+        try:
+            row = conn.execute("SELECT COUNT(*) FROM fbos WHERE status = 'active'").fetchone()
+            return int(row[0] or 0) if row else 0
+        finally:
+            conn.close()
+
+    def _upsert_fbo_in_tx(
+        self,
+        conn: sqlite3.Connection,
+        icao: str,
+        fbo_obj: Dict[str, Any],
+        source: str = "feed",
+        record_ts: Optional[float] = None,
+        now: Optional[float] = None,
+    ) -> int:
+        ts_now = time.time() if now is None else float(now)
+        iso_now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts_now))
+        clean_icao = re.sub(r"[^A-Z0-9]", "", (icao or "").upper().strip())
+        if not clean_icao or not isinstance(fbo_obj, dict):
+            return 0
+
+        name = sanitize_fbo_name(fbo_obj.get("name"))
+        name_key = normalize_fbo_key(name)
+        brand = str(fbo_obj.get("brand") or "").strip()[:64]
+        phone = sanitize_phone(fbo_obj.get("phone"))
+        email_raw = str(fbo_obj.get("email") or "").strip().lower()
+        email = ""
+        if email_raw:
+            ok_e, norm_e = validate_email_address(email_raw)
+            if ok_e:
+                email = norm_e
+        website = str(fbo_obj.get("website") or "").strip()[:255]
+        notes_raw = str(fbo_obj.get("notes") or "").strip()
+        notes_clean = re.sub(r"\bAirNav Public Retail Fuel Feed\b", "Public Retail Fuel Feed", notes_raw, flags=re.IGNORECASE)
+        notes_clean = re.sub(r"\bAirNav Local Fuel Feed\b", "Retail FBO Fuel Feed", notes_clean, flags=re.IGNORECASE)
+        notes_clean = re.sub(r"\bAirNav\s+", "", notes_clean, flags=re.IGNORECASE).strip()[:500]
+
+        unicom = str(fbo_obj.get("unicom_freq") or "").strip()[:16] or _extract_unicom_from_notes(notes_clean)
+        fuels = fbo_obj.get("fuels") if isinstance(fbo_obj.get("fuels"), dict) else {}
+        fuels_json = json.dumps(fuels, separators=(",", ":"))
+
+        price_ts = float(record_ts) if (record_ts and fuels) else (ts_now if fuels else None)
+        price_iso = (
+            time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(price_ts))
+            if price_ts is not None
+            else ""
+        )
+
+        existing = conn.execute(
+            "SELECT id, brand, phone, email, website, unicom_freq, contact_name, notes, "
+            "fuels_json, last_price_updated_at, last_price_updated_iso, last_price_source "
+            "FROM fbos WHERE icao = ? AND name_key = ?",
+            (clean_icao, name_key),
+        ).fetchone()
+
+        if existing:
+            fbo_id = int(existing[0])
+            new_brand = brand or (existing[1] or "")
+            new_phone = existing[2] or phone
+            new_email = existing[3] or email
+            new_website = existing[4] or website
+            new_unicom = existing[5] or unicom
+            new_notes = existing[7] or notes_clean
+
+            existing_src = existing[11] or "feed"
+            existing_price_ts = float(existing[9]) if existing[9] is not None else 0.0
+            keep_existing_direct = (
+                source == "feed"
+                and existing_src in ("admin_direct", "fbo_direct")
+                and (ts_now - existing_price_ts) < 14 * 86400
+            )
+            if keep_existing_direct or not fuels:
+                final_fuels_json = existing[8] or "{}"
+                final_price_ts = existing[9]
+                final_price_iso = existing[10] or ""
+                final_price_src = existing_src
+            else:
+                final_fuels_json = fuels_json
+                final_price_ts = price_ts
+                final_price_iso = price_iso
+                final_price_src = source
+
+            conn.execute(
+                "UPDATE fbos SET name = ?, brand = ?, phone = ?, email = ?, website = ?, "
+                "unicom_freq = ?, notes = ?, fuels_json = ?, last_price_updated_at = ?, "
+                "last_price_updated_iso = ?, last_price_source = ?, updated_at = ?, updated_iso = ? "
+                "WHERE id = ?",
+                (
+                    name,
+                    new_brand,
+                    new_phone,
+                    new_email,
+                    new_website,
+                    new_unicom,
+                    new_notes,
+                    final_fuels_json,
+                    final_price_ts,
+                    final_price_iso,
+                    final_price_src,
+                    ts_now,
+                    iso_now,
+                    fbo_id,
+                ),
+            )
+            return fbo_id
+
+        cur = conn.execute(
+            "INSERT INTO fbos ("
+            "icao, name, name_key, brand, phone, email, website, unicom_freq, contact_name, notes, "
+            "fuels_json, last_price_updated_at, last_price_updated_iso, last_price_source, "
+            "created_at, created_iso, updated_at, updated_iso"
+            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                clean_icao,
+                name,
+                name_key,
+                brand,
+                phone,
+                email,
+                website,
+                unicom,
+                notes_clean,
+                fuels_json,
+                price_ts,
+                price_iso,
+                source if fuels else "none",
+                ts_now,
+                iso_now,
+                ts_now,
+                iso_now,
+            ),
+        )
+        return int(cur.lastrowid)
+
+    def sync_from_airport_record(
+        self,
+        icao: str,
+        airport_dict: Dict[str, Any],
+        source: str = "feed",
+        record_ts: Optional[float] = None,
+    ) -> int:
+        """Upsert non-pilot-reported FBO cards from an airport record into fbos."""
+        if not isinstance(airport_dict, dict):
+            return 0
+        fbos = airport_dict.get("fbos") or []
+        if not isinstance(fbos, list) or not fbos:
+            return 0
+
+        eff_ts = record_ts or _parse_iso_to_ts(airport_dict.get("fetched_at")) or _parse_iso_to_ts(airport_dict.get("last_updated"))
+        synced = 0
+        now = time.time()
+        with self._write_tx() as conn:
+            for fbo in fbos:
+                if not isinstance(fbo, dict) or fbo.get("pilot_reported"):
+                    continue
+                if self._upsert_fbo_in_tx(conn, icao, fbo, source=source, record_ts=eff_ts, now=now):
+                    synced += 1
+        return synced
+
+    def backfill_from_airnav_cache(self) -> Dict[str, int]:
+        """Populate/sync FBO directory from all positive entries in airnav_cache in one transaction."""
+        conn_read = self._connect()
+        try:
+            tables = {
+                r[0]
+                for r in conn_read.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+            }
+            if "airnav_cache" not in tables:
+                return {"airports_scanned": 0, "fbos_synced": 0, "total_fbos": self.count_fbos()}
+            rows = conn_read.execute(
+                "SELECT icao, data_json, cached_at FROM airnav_cache WHERE is_negative = 0"
+            ).fetchall()
+        finally:
+            conn_read.close()
+
+        airports_scanned = 0
+        fbos_synced = 0
+        now = time.time()
+        with self._write_tx() as conn:
+            for row_icao, data_json, cached_at in rows:
+                airports_scanned += 1
+                try:
+                    data = json.loads(data_json)
+                except Exception:
+                    continue
+                if not isinstance(data, dict):
+                    continue
+                canon = re.sub(r"[^A-Z0-9]", "", str(data.get("icao") or row_icao or "").upper().strip())
+                if not canon:
+                    continue
+                rec_ts = float(cached_at) if cached_at else _parse_iso_to_ts(data.get("fetched_at"))
+                for fbo in data.get("fbos") or []:
+                    if not isinstance(fbo, dict) or fbo.get("pilot_reported"):
+                        continue
+                    if self._upsert_fbo_in_tx(conn, canon, fbo, source="feed", record_ts=rec_ts, now=now):
+                        fbos_synced += 1
+
+            total_row = conn.execute("SELECT COUNT(*) FROM fbos WHERE status = 'active'").fetchone()
+            total_fbos = int(total_row[0] or 0) if total_row else 0
+
+        return {
+            "airports_scanned": airports_scanned,
+            "fbos_synced": fbos_synced,
+            "total_fbos": total_fbos,
+        }
+
+    def get_fbo(self, fbo_id: Any) -> Optional[Dict[str, Any]]:
+        try:
+            fid = int(fbo_id)
+        except (TypeError, ValueError):
+            return None
+        conn = self._connect()
+        try:
+            row = conn.execute(f"SELECT {self._COLS} FROM fbos WHERE id = ?", (fid,)).fetchone()
+        finally:
+            conn.close()
+        return self._row_to_dict(row)
+
+    def get_fbos_for_icao(self, icao: str, include_inactive: bool = False) -> List[Dict[str, Any]]:
+        clean_icao = re.sub(r"[^A-Z0-9]", "", (icao or "").upper().strip())
+        if not clean_icao:
+            return []
+        conn = self._connect()
+        try:
+            status_clause = "" if include_inactive else " AND status = 'active'"
+            rows = conn.execute(
+                f"SELECT {self._COLS} FROM fbos WHERE icao = ?{status_clause} ORDER BY name ASC",
+                (clean_icao,),
+            ).fetchall()
+        finally:
+            conn.close()
+        return [d for d in (self._row_to_dict(r) for r in rows) if d]
+
+    def list_fbos(
+        self,
+        icao: str = "",
+        q: str = "",
+        has_email: Optional[bool] = None,
+        stale_days: Optional[int] = None,
+        include_inactive: bool = False,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> Dict[str, Any]:
+        where: List[str] = []
+        params: List[Any] = []
+        if not include_inactive:
+            where.append("status = 'active'")
+        if icao:
+            clean_icao = re.sub(r"[^A-Z0-9]", "", icao.upper().strip())
+            where.append("icao = ?")
+            params.append(clean_icao)
+        if q:
+            like_q = f"%{q.strip()}%"
+            where.append(
+                "(icao LIKE ? OR name LIKE ? OR email LIKE ? OR phone LIKE ? OR contact_name LIKE ? OR brand LIKE ?)"
+            )
+            params.extend([like_q, like_q, like_q, like_q, like_q, like_q])
+        if has_email is True:
+            where.append("email != ''")
+        elif has_email is False:
+            where.append("email = ''")
+        if stale_days is not None and int(stale_days) > 0:
+            cutoff = time.time() - (int(stale_days) * 86400.0)
+            where.append("(last_price_updated_at IS NULL OR last_price_updated_at < ?)")
+            params.append(cutoff)
+
+        where_sql = ("WHERE " + " AND ".join(where)) if where else ""
+        lim = max(1, min(500, int(limit)))
+        off = max(0, int(offset))
+
+        conn = self._connect()
+        try:
+            total = int(
+                conn.execute(f"SELECT COUNT(*) FROM fbos {where_sql}", tuple(params)).fetchone()[0] or 0
+            )
+            rows = conn.execute(
+                f"SELECT {self._COLS} FROM fbos {where_sql} "
+                "ORDER BY (CASE WHEN email != '' THEN 0 ELSE 1 END) ASC, "
+                "COALESCE(last_price_updated_at, 0) DESC, icao ASC, name ASC "
+                "LIMIT ? OFFSET ?",
+                tuple(params) + (lim, off),
+            ).fetchall()
+        finally:
+            conn.close()
+
+        return {
+            "total": total,
+            "limit": lim,
+            "offset": off,
+            "fbos": [d for d in (self._row_to_dict(r) for r in rows) if d],
+        }
+
+    def upsert_fbo(
+        self,
+        icao: str,
+        name: str,
+        brand: str = "",
+        phone: str = "",
+        email: str = "",
+        website: str = "",
+        unicom_freq: str = "",
+        contact_name: str = "",
+        notes: str = "",
+        opt_out: bool = False,
+    ) -> Dict[str, Any]:
+        clean_icao = re.sub(r"[^A-Z0-9]", "", (icao or "").upper().strip())
+        if not clean_icao or len(clean_icao) < 3:
+            raise ValueError("Valid airport ICAO/ident is required.")
+        clean_name = sanitize_fbo_name(name)
+        if not clean_name:
+            raise ValueError("FBO name is required.")
+        clean_email = ""
+        if email and str(email).strip():
+            ok_e, err_or_email = validate_email_address(email)
+            if not ok_e:
+                raise ValueError(err_or_email)
+            clean_email = err_or_email
+
+        name_key = normalize_fbo_key(clean_name)
+        now = time.time()
+        iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+
+        with self._write_tx() as conn:
+            existing = conn.execute(
+                "SELECT id FROM fbos WHERE icao = ? AND name_key = ?",
+                (clean_icao, name_key),
+            ).fetchone()
+            if existing:
+                fbo_id = int(existing[0])
+                conn.execute(
+                    "UPDATE fbos SET name = ?, brand = ?, phone = ?, email = ?, website = ?, "
+                    "unicom_freq = ?, contact_name = ?, notes = ?, opt_out = ?, status = 'active', "
+                    "updated_at = ?, updated_iso = ? WHERE id = ?",
+                    (
+                        clean_name,
+                        str(brand or "").strip()[:64],
+                        sanitize_phone(phone),
+                        clean_email,
+                        str(website or "").strip()[:255],
+                        str(unicom_freq or "").strip()[:16],
+                        str(contact_name or "").strip()[:100],
+                        str(notes or "").strip()[:500],
+                        1 if opt_out else 0,
+                        now,
+                        iso,
+                        fbo_id,
+                    ),
+                )
+            else:
+                cur = conn.execute(
+                    "INSERT INTO fbos ("
+                    "icao, name, name_key, brand, phone, email, website, unicom_freq, contact_name, notes, "
+                    "fuels_json, opt_out, status, created_at, created_iso, updated_at, updated_iso"
+                    ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', ?, 'active', ?, ?, ?, ?)",
+                    (
+                        clean_icao,
+                        clean_name,
+                        name_key,
+                        str(brand or "").strip()[:64],
+                        sanitize_phone(phone),
+                        clean_email,
+                        str(website or "").strip()[:255],
+                        str(unicom_freq or "").strip()[:16],
+                        str(contact_name or "").strip()[:100],
+                        str(notes or "").strip()[:500],
+                        1 if opt_out else 0,
+                        now,
+                        iso,
+                        now,
+                        iso,
+                    ),
+                )
+                fbo_id = int(cur.lastrowid)
+
+        return self.get_fbo(fbo_id)
+
+    def update_fbo(self, fbo_id: Any, **fields: Any) -> Optional[Dict[str, Any]]:
+        """Update editable metadata/contact fields on an existing FBO record."""
+        try:
+            fid = int(fbo_id)
+        except (TypeError, ValueError):
+            raise ValueError("Invalid FBO id.")
+
+        updates: List[str] = []
+        params: List[Any] = []
+
+        if "name" in fields and fields["name"] is not None:
+            clean_name = sanitize_fbo_name(fields["name"])
+            updates.extend(["name = ?", "name_key = ?"])
+            params.extend([clean_name, normalize_fbo_key(clean_name)])
+
+        if "email" in fields and fields["email"] is not None:
+            raw_e = str(fields["email"]).strip()
+            if raw_e:
+                ok_e, norm_e = validate_email_address(raw_e)
+                if not ok_e:
+                    raise ValueError(norm_e)
+                updates.append("email = ?")
+                params.append(norm_e)
+            else:
+                updates.append("email = ''")
+
+        if "phone" in fields and fields["phone"] is not None:
+            updates.append("phone = ?")
+            params.append(sanitize_phone(fields["phone"]))
+
+        for col, max_len in (
+            ("brand", 64),
+            ("website", 255),
+            ("unicom_freq", 16),
+            ("contact_name", 100),
+            ("notes", 500),
+        ):
+            if col in fields and fields[col] is not None:
+                updates.append(f"{col} = ?")
+                params.append(str(fields[col]).strip()[:max_len])
+
+        if "opt_out" in fields and fields["opt_out"] is not None:
+            updates.append("opt_out = ?")
+            params.append(1 if bool(fields["opt_out"]) else 0)
+
+        if "status" in fields and fields["status"] is not None:
+            st = str(fields["status"]).strip().lower()
+            if st not in ("active", "inactive"):
+                raise ValueError("status must be 'active' or 'inactive'.")
+            updates.append("status = ?")
+            params.append(st)
+
+        if not updates:
+            return self.get_fbo(fid)
+
+        now = time.time()
+        iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+        updates.extend(["updated_at = ?", "updated_iso = ?"])
+        params.extend([now, iso, fid])
+
+        with self._write_tx() as conn:
+            cur = conn.execute(
+                f"UPDATE fbos SET {', '.join(updates)} WHERE id = ?",
+                tuple(params),
+            )
+            if cur.rowcount == 0:
+                return None
+
+        return self.get_fbo(fid)
+
+    def record_direct_prices(
+        self,
+        fbo_id: Any,
+        price_entries: List[Dict[str, Any]],
+        notes: str = "",
+        source: str = "admin_direct",
+    ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+        """Validate & persist one or more direct fuel price updates on an FBO."""
+        try:
+            fid = int(fbo_id)
+        except (TypeError, ValueError):
+            raise ValueError("Invalid FBO id.")
+        if not isinstance(price_entries, list) or not price_entries:
+            raise ValueError("At least one fuel price entry is required.")
+
+        parsed_updates: Dict[str, Dict[str, Any]] = {}
+        summary_parts: List[str] = []
+
+        for item in price_entries:
+            if not isinstance(item, dict):
+                continue
+            grade = _normalize_fuel_grade(item.get("fuel_type", ""))
+            if not grade:
+                raise ValueError(f"Unsupported fuel grade: {item.get('fuel_type')!r}")
+            svc = _normalize_service(item.get("service_type", "Self-Serve"))
+            try:
+                pnum = round(float(item.get("price")), 2)
+            except (TypeError, ValueError):
+                raise ValueError(f"Invalid price value for {grade}: {item.get('price')!r}")
+            if not (MIN_FBO_PRICE <= pnum <= MAX_FBO_PRICE):
+                raise ValueError(
+                    f"Fuel price for {grade} must be between ${MIN_FBO_PRICE:.2f} and ${MAX_FBO_PRICE:.2f}/gal."
+                )
+            fkey, label = _canonical_fuel_key_and_label(grade, svc)
+            parsed_updates[fkey] = {
+                "type": grade,
+                "service": svc,
+                "label": label,
+                "price": pnum,
+            }
+            summary_parts.append(f"{grade} {svc} ${pnum:.2f}")
+
+        if not parsed_updates:
+            raise ValueError("At least one valid fuel price entry is required.")
+
+        now = time.time()
+        iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+        clean_src = str(source or "admin_direct").strip()[:32] or "admin_direct"
+        clean_notes = str(notes or "").strip()[:500]
+
+        with self._write_tx() as conn:
+            row = conn.execute(f"SELECT {self._COLS} FROM fbos WHERE id = ?", (fid,)).fetchone()
+            existing = self._row_to_dict(row)
+            if not existing:
+                raise LookupError(f"FBO #{fid} not found.")
+
+            merged_fuels = dict(existing["fuels"] or {})
+            merged_fuels.update(parsed_updates)
+            fuels_json = json.dumps(merged_fuels, separators=(",", ":"))
+            new_notes = clean_notes if clean_notes else existing["notes"]
+
+            conn.execute(
+                "UPDATE fbos SET fuels_json = ?, notes = ?, last_price_updated_at = ?, "
+                "last_price_updated_iso = ?, last_price_source = ?, updated_at = ?, updated_iso = ? "
+                "WHERE id = ?",
+                (fuels_json, new_notes, now, iso, clean_src, now, iso, fid),
+            )
+            conn.execute(
+                "INSERT INTO fbo_outreach_log "
+                "(fbo_id, icao, fbo_name, recipient_email, channel, status, detail, created_at, created_iso) "
+                "VALUES (?, ?, ?, ?, ?, 'price_updated', ?, ?, ?)",
+                (
+                    fid,
+                    existing["icao"],
+                    existing["name"],
+                    existing["email"],
+                    clean_src,
+                    ", ".join(summary_parts)[:240],
+                    now,
+                    iso,
+                ),
+            )
+
+        updated = self.get_fbo(fid)
+        return updated, parsed_updates
+
+    def create_update_token(
+        self,
+        fbo_id: Any,
+        ttl_days: int = DEFAULT_UPDATE_TOKEN_TTL_DAYS,
+        created_by: str = "admin",
+    ) -> Dict[str, Any]:
+        """Create a single-use URL token allowing an FBO to submit updated fuel prices directly."""
+        fbo = self.get_fbo(fbo_id)
+        if not fbo or fbo["status"] != "active":
+            raise LookupError(f"FBO #{fbo_id} not found or inactive.")
+
+        raw_token = secrets.token_urlsafe(24)
+        token_hash = _hash_token(raw_token)
+        now = time.time()
+        expires_at = now + max(1, int(ttl_days)) * 86400.0
+        expires_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(expires_at))
+
+        with self._write_tx() as conn:
+            conn.execute(
+                "INSERT INTO fbo_update_tokens (fbo_id, token_hash, created_at, expires_at, created_by) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (fbo["id"], token_hash, now, expires_at, str(created_by or "admin")[:64]),
+            )
+
+        return {
+            "token": raw_token,
+            "fbo_id": fbo["id"],
+            "expires_at": expires_at,
+            "expires_iso": expires_iso,
+        }
+
+    def resolve_update_token(self, raw_token: str) -> Optional[Dict[str, Any]]:
+        if not raw_token or not isinstance(raw_token, str):
+            return None
+        thash = _hash_token(raw_token.strip())
+        now = time.time()
+        conn = self._connect()
+        try:
+            row = conn.execute(
+                "SELECT id, fbo_id, expires_at, used_at FROM fbo_update_tokens WHERE token_hash = ?",
+                (thash,),
+            ).fetchone()
+        finally:
+            conn.close()
+
+        if not row:
+            return None
+        token_id, fbo_id, expires_at, used_at = int(row[0]), int(row[1]), float(row[2]), row[3]
+        if used_at is not None or now >= expires_at:
+            return None
+        fbo = self.get_fbo(fbo_id)
+        if not fbo or fbo["status"] != "active":
+            return None
+        return {
+            "token_id": token_id,
+            "fbo": fbo,
+            "expires_iso": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(expires_at)),
+        }
+
+    def consume_update_token(self, raw_token: str) -> bool:
+        if not raw_token or not isinstance(raw_token, str):
+            return False
+        thash = _hash_token(raw_token.strip())
+        now = time.time()
+        with self._write_tx() as conn:
+            cur = conn.execute(
+                "UPDATE fbo_update_tokens SET used_at = ? "
+                "WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?",
+                (now, thash, now),
+            )
+            return cur.rowcount > 0
+
+    @staticmethod
+    def compose_outreach_email(
+        fbo: Dict[str, Any],
+        update_url: Optional[str] = None,
+        custom_note: str = "",
+    ) -> Tuple[str, str, str]:
+        """Build clean outreach email subject, text body, and HTML body for an FBO."""
+        icao = fbo.get("icao", "")
+        name = fbo.get("name", "FBO Team")
+        contact = fbo.get("contact_name", "").strip()
+        greeting = f"Hi {contact}," if contact else f"Hello {name} team,"
+
+        current_lines = []
+        for _fk, fobj in sorted((fbo.get("fuels") or {}).items()):
+            if isinstance(fobj, dict) and fobj.get("price") is not None:
+                current_lines.append(
+                    f"  - {fobj.get('type', _fk)} ({fobj.get('service', 'Self-Serve')}): ${float(fobj['price']):.2f}/gal"
+                )
+        current_block = (
+            "\n".join(current_lines)
+            if current_lines
+            else "  (No current retail fuel rates listed yet)"
+        )
+
+        link_text = (
+            f"\nYou can update your published prices directly in under 30 seconds here:\n{update_url}\n"
+            if update_url
+            else "\nSimply reply to this email with your current self-serve and/or full-serve per-gallon prices (and any fee/hours notes) and we will update your listing right away.\n"
+        )
+        note_text = f"\nNote: {custom_note.strip()}\n" if custom_note and custom_note.strip() else ""
+
+        subject = f"{icao} Fuel Price Check — {name} (AeroFuel IQ)"
+        text_body = (
+            f"{greeting}\n\n"
+            f"We maintain live general aviation fuel pricing for {icao} on AeroFuel IQ (https://fuel.n890gf.com) "
+            f"to help local and visiting pilots plan fuel stops.\n\n"
+            f"Currently listed rates for {name}:\n"
+            f"{current_block}\n"
+            f"{link_text}"
+            f"{note_text}\n"
+            "If you prefer not to receive periodic fuel price check emails, reply with OPTOUT and we will disable outreach immediately.\n\n"
+            "Blue skies,\n"
+            "AeroFuel IQ (fuel.n890gf.com)\n"
+        )
+
+        current_html = (
+            "".join(
+                f"<li><strong>{escape(fobj.get('type', fk))}</strong> ({escape(fobj.get('service', 'Self-Serve'))}): "
+                f"<strong>${float(fobj['price']):.2f}/gal</strong></li>"
+                for fk, fobj in sorted((fbo.get("fuels") or {}).items())
+                if isinstance(fobj, dict) and fobj.get("price") is not None
+            )
+            or "<li>No current retail fuel rates listed yet</li>"
+        )
+        link_html = (
+            f'<p style="margin: 16px 0;"><a href="{escape(update_url)}" '
+            'style="display:inline-block;background:#0284c7;color:#ffffff;text-decoration:none;'
+            'padding:10px 18px;border-radius:8px;font-weight:700;">Update Fuel Prices Direct Link</a></p>'
+            if update_url
+            else "<p>Simply reply to this email with your current retail pump/truck prices and we'll update your listing immediately.</p>"
+        )
+        note_html = (
+            f'<p style="padding:10px 12px;background:#1e293b;border-left:3px solid #38bdf8;color:#e2e8f0;">'
+            f"{escape(custom_note.strip())}</p>"
+            if custom_note and custom_note.strip()
+            else ""
+        )
+        html_body = f"""
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; background: #0f172a; color: #e2e8f0; border-radius: 12px; border: 1px solid #334155;">
+          <div style="font-size: 16px; font-weight: 700; color: #38bdf8; margin-bottom: 12px;">✈️ AeroFuel IQ — {escape(icao)} Fuel Price Update</div>
+          <p style="font-size: 14px; line-height: 1.5; color: #cbd5e1;">{escape(greeting)}</p>
+          <p style="font-size: 14px; line-height: 1.5; color: #cbd5e1;">
+            We list live aviation fuel pricing for <strong>{escape(name)}</strong> at <strong>{escape(icao)}</strong> on AeroFuel IQ (<a href="https://fuel.n890gf.com" style="color:#38bdf8;">fuel.n890gf.com</a>) to help visiting pilots plan fuel stops.
+          </p>
+          <div style="background:#1e293b;border:1px solid #334155;border-radius:8px;padding:12px 16px;margin:14px 0;">
+            <div style="font-size:12px;font-weight:700;color:#94a3b8;margin-bottom:6px;">CURRENTLY LISTED RATES</div>
+            <ul style="margin:0;padding-left:18px;color:#f8fafc;font-size:14px;">{current_html}</ul>
+          </div>
+          {note_html}
+          {link_html}
+          <p style="margin-top: 16px; font-size: 12px; color: #94a3b8;">
+            Reply with OPTOUT anytime to stop receiving fuel price check requests.
+          </p>
+        </div>
+        """
+        return subject, text_body, html_body
+
+    def send_outreach_email(
+        self,
+        fbo_id: Any,
+        send: bool = False,
+        include_update_link: bool = False,
+        base_url: str = "https://fuel.n890gf.com",
+        custom_note: str = "",
+        force: bool = False,
+        cooldown_days: int = DEFAULT_OUTREACH_COOLDOWN_DAYS,
+    ) -> Dict[str, Any]:
+        """Preview (dry-run) or send a fuel price inquiry email to an FBO via configured SMTP."""
+        fbo = self.get_fbo(fbo_id)
+        if not fbo:
+            raise LookupError(f"FBO #{fbo_id} not found.")
+        if fbo["opt_out"] and not force:
+            raise ValueError(f"{fbo['name']} ({fbo['icao']}) has opted out of outreach.")
+        if not fbo["email"]:
+            raise ValueError(f"{fbo['name']} ({fbo['icao']}) does not have an email address on file.")
+
+        now = time.time()
+        iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+        if send and not force and fbo["last_contacted_at"]:
+            elapsed_days = (now - float(fbo["last_contacted_at"])) / 86400.0
+            if elapsed_days < float(cooldown_days):
+                wait_days = max(1, int(float(cooldown_days) - elapsed_days + 0.999))
+                raise ValueError(
+                    f"{fbo['name']} ({fbo['icao']}) was contacted recently; cooldown active ({wait_days}d remaining, pass force=True to override)."
+                )
+
+        clean_base = str(base_url or "https://fuel.n890gf.com").rstrip("/")
+        update_url = None
+        if include_update_link:
+            if send:
+                tok_info = self.create_update_token(fbo["id"], ttl_days=DEFAULT_UPDATE_TOKEN_TTL_DAYS, created_by="outreach")
+                update_url = f"{clean_base}/fbo/update/{tok_info['token']}"
+            else:
+                update_url = f"{clean_base}/fbo/update/<7-day-token-preview>"
+
+        subject, text_body, html_body = self.compose_outreach_email(
+            fbo, update_url=update_url, custom_note=custom_note
+        )
+
+        if not send:
+            return {
+                "ok": True,
+                "dry_run": True,
+                "sent": False,
+                "fbo_id": fbo["id"],
+                "icao": fbo["icao"],
+                "fbo_name": fbo["name"],
+                "recipient": fbo["email"],
+                "subject": subject,
+                "text_body": text_body,
+                "update_url": update_url,
+            }
+
+        if not is_smtp_configured():
+            raise RuntimeError("SMTP credentials (SMTP_USER / SMTP_PASSWORD) are not configured.")
+
+        smtp_user = os.environ.get("SMTP_USER", "").strip()
+        smtp_pass = os.environ.get("SMTP_PASSWORD", "").strip()
+        smtp_host = os.environ.get("SMTP_HOST", "smtp.gmail.com").strip() or "smtp.gmail.com"
+        try:
+            smtp_port = int(os.environ.get("SMTP_PORT", "587").strip() or "587")
+        except ValueError:
+            smtp_port = 587
+        smtp_from = os.environ.get("SMTP_FROM", "").strip() or f"AeroFuel IQ <{smtp_user}>"
+
+        try:
+            msg = MIMEMultipart("alternative")
+            msg["From"] = smtp_from
+            msg["To"] = fbo["email"]
+            msg["Subject"] = subject
+            msg.attach(MIMEText(text_body, "plain", "utf-8"))
+            msg.attach(MIMEText(html_body, "html", "utf-8"))
+
+            with smtplib.SMTP(smtp_host, smtp_port, timeout=12) as server:
+                server.starttls()
+                server.login(smtp_user, smtp_pass)
+                server.send_message(msg)
+        except Exception as exc:
+            with self._write_tx() as conn:
+                conn.execute(
+                    "INSERT INTO fbo_outreach_log "
+                    "(fbo_id, icao, fbo_name, recipient_email, channel, status, detail, created_at, created_iso) "
+                    "VALUES (?, ?, ?, ?, 'email', 'failed', ?, ?, ?)",
+                    (fbo["id"], fbo["icao"], fbo["name"], fbo["email"], str(exc)[:240], now, iso),
+                )
+            return {
+                "ok": False,
+                "dry_run": False,
+                "sent": False,
+                "fbo_id": fbo["id"],
+                "icao": fbo["icao"],
+                "fbo_name": fbo["name"],
+                "recipient": fbo["email"],
+                "error": str(exc),
+            }
+
+        with self._write_tx() as conn:
+            conn.execute(
+                "UPDATE fbos SET last_contacted_at = ?, last_contacted_iso = ?, "
+                "contact_count = contact_count + 1, updated_at = ?, updated_iso = ? WHERE id = ?",
+                (now, iso, now, iso, fbo["id"]),
+            )
+            conn.execute(
+                "INSERT INTO fbo_outreach_log "
+                "(fbo_id, icao, fbo_name, recipient_email, channel, status, detail, created_at, created_iso) "
+                "VALUES (?, ?, ?, ?, 'email', 'sent', ?, ?, ?)",
+                (
+                    fbo["id"],
+                    fbo["icao"],
+                    fbo["name"],
+                    fbo["email"],
+                    ("with_self_update_link" if update_url else "reply_requested"),
+                    now,
+                    iso,
+                ),
+            )
+
+        return {
+            "ok": True,
+            "dry_run": False,
+            "sent": True,
+            "fbo_id": fbo["id"],
+            "icao": fbo["icao"],
+            "fbo_name": fbo["name"],
+            "recipient": fbo["email"],
+            "subject": subject,
+            "update_url": update_url,
+            "fbo": self.get_fbo(fbo["id"]),
+        }
+
+    def get_outreach_log(self, fbo_id: Optional[int] = None, limit: int = 50) -> List[Dict[str, Any]]:
+        lim = max(1, min(500, int(limit)))
+        conn = self._connect()
+        try:
+            if fbo_id is not None:
+                rows = conn.execute(
+                    "SELECT id, fbo_id, icao, fbo_name, recipient_email, channel, status, detail, created_iso "
+                    "FROM fbo_outreach_log WHERE fbo_id = ? ORDER BY created_at DESC, id DESC LIMIT ?",
+                    (int(fbo_id), lim),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT id, fbo_id, icao, fbo_name, recipient_email, channel, status, detail, created_iso "
+                    "FROM fbo_outreach_log ORDER BY created_at DESC, id DESC LIMIT ?",
+                    (lim,),
+                ).fetchall()
+        finally:
+            conn.close()
+
+        return [
+            {
+                "id": int(r[0]),
+                "fbo_id": int(r[1]) if r[1] is not None else None,
+                "icao": r[2],
+                "fbo_name": r[3],
+                "recipient_email": r[4],
+                "channel": r[5],
+                "status": r[6],
+                "detail": r[7],
+                "created_iso": r[8],
+            }
+            for r in rows
+        ]
+
+    def get_stats(self) -> Dict[str, Any]:
+        cutoff_30d = time.time() - 30 * 86400.0
+        conn = self._connect()
+        try:
+            total_fbos = conn.execute("SELECT COUNT(*) FROM fbos WHERE status = 'active'").fetchone()[0]
+            with_phone = conn.execute(
+                "SELECT COUNT(*) FROM fbos WHERE status = 'active' AND phone != ''"
+            ).fetchone()[0]
+            with_email = conn.execute(
+                "SELECT COUNT(*) FROM fbos WHERE status = 'active' AND email != ''"
+            ).fetchone()[0]
+            with_website = conn.execute(
+                "SELECT COUNT(*) FROM fbos WHERE status = 'active' AND website != ''"
+            ).fetchone()[0]
+            direct_updated = conn.execute(
+                "SELECT COUNT(*) FROM fbos WHERE status = 'active' AND last_price_source IN ('admin_direct', 'fbo_direct')"
+            ).fetchone()[0]
+            outreach_30d = conn.execute(
+                "SELECT COUNT(*) FROM fbo_outreach_log WHERE status = 'sent' AND created_at >= ?",
+                (cutoff_30d,),
+            ).fetchone()[0]
+        finally:
+            conn.close()
+
+        return {
+            "total_fbos": int(total_fbos or 0),
+            "with_phone": int(with_phone or 0),
+            "with_email": int(with_email or 0),
+            "with_website": int(with_website or 0),
+            "direct_updated": int(direct_updated or 0),
+            "outreach_30d": int(outreach_30d or 0),
+            "smtp_configured": is_smtp_configured(),
+        }

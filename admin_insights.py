@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from flask import Blueprint, abort, current_app, jsonify, request
 
-from aerofuel.core import DATA_DIR, DB_PATH, airnav, auth_store, cache_warmer, load_catalog, pilot_reports, price_intel
+from aerofuel.core import DATA_DIR, DB_PATH, airnav, auth_store, cache_warmer, fbo_directory, load_catalog, pilot_reports, price_intel
 
 VIEWS = [
     {
@@ -42,6 +42,11 @@ VIEWS = [
     {
         "id": "users",
         "label": "Users",
+        "type": "table",
+    },
+    {
+        "id": "fbos",
+        "label": "FBO Directory",
         "type": "table",
     },
     {
@@ -176,6 +181,42 @@ def _build_users_table() -> dict:
         ],
         "rows": rows,
         "summary": f"{verified_count} verified / {len(rows)} total user(s)",
+    }
+
+
+def _build_fbos_table() -> dict:
+    res = fbo_directory.list_fbos(limit=250)
+    fbos = res.get("fbos", [])
+    rows = [
+        {
+            "icao": f["icao"],
+            "name": f["name"],
+            "phone": f.get("phone") or "-",
+            "email": f.get("email") or "-",
+            "best_price": f"${f['best_price']:.2f}" if f.get("best_price") is not None else "-",
+            "price_source": f.get("last_price_source") or "feed",
+            "last_updated": f.get("last_price_updated_iso") or "-",
+            "contact_count": int(f.get("contact_count") or 0),
+            "opt_out": "Yes" if f.get("opt_out") else "No",
+        }
+        for f in fbos
+    ]
+    stats = fbo_directory.get_stats()
+    return {
+        "type": "table",
+        "columns": [
+            {"key": "icao", "label": "Airport"},
+            {"key": "name", "label": "FBO"},
+            {"key": "phone", "label": "Phone"},
+            {"key": "email", "label": "Email"},
+            {"key": "best_price", "label": "Best 100LL"},
+            {"key": "price_source", "label": "Source"},
+            {"key": "last_updated", "label": "Updated"},
+            {"key": "contact_count", "label": "Emails Sent"},
+            {"key": "opt_out", "label": "Opt-Out"},
+        ],
+        "rows": rows,
+        "summary": f"{stats['total_fbos']:,} FBO(s) • {stats['with_email']:,} with email • {stats['with_phone']:,} with phone",
     }
 
 
@@ -409,6 +450,17 @@ def _build_status_report() -> dict:
                     {"label": "Confirmed Airports (14d)", "value": f"{intel_stats['confirmed_airports']:,}"},
                 ],
             },
+            {
+                "title": "FBO Directory",
+                "type": "kv",
+                "items": [
+                    {"label": "Tracked FBOs", "value": f"{fbo_directory.get_stats()['total_fbos']:,}"},
+                    {"label": "With Phone", "value": f"{fbo_directory.get_stats()['with_phone']:,}"},
+                    {"label": "With Email", "value": f"{fbo_directory.get_stats()['with_email']:,}"},
+                    {"label": "Direct FBO Updates", "value": f"{fbo_directory.get_stats()['direct_updated']:,}"},
+                    {"label": "Outreach Sent (30d)", "value": f"{fbo_directory.get_stats()['outreach_30d']:,}"},
+                ],
+            },
         ],
     }
 
@@ -445,6 +497,8 @@ def get_view(view_id: str):
         })
     if view_id == "users":
         return jsonify(_build_users_table())
+    if view_id == "fbos":
+        return jsonify(_build_fbos_table())
     if view_id == "airports":
         return jsonify(_build_airports_table(log_path))
     if view_id == "ips":

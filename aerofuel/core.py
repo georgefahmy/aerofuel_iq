@@ -21,6 +21,7 @@ try:
     from .auth import AuthStore
     from .cache_warmer import AirNavCacheWarmer
     from .db import get_default_db_path, migrate_legacy_files_to_db, sanitize_cached_fuel_data
+    from .fbo_directory import FBODirectoryStore, normalize_fbo_key
     from .pilot_reports import PilotReportStore, merge_pilot_reports_into_airport
     from .price_intelligence import PriceIntelligenceStore
 except ImportError:
@@ -29,6 +30,7 @@ except ImportError:
     from auth import AuthStore
     from cache_warmer import AirNavCacheWarmer
     from db import get_default_db_path, migrate_legacy_files_to_db, sanitize_cached_fuel_data
+    from fbo_directory import FBODirectoryStore, normalize_fbo_key
     from pilot_reports import PilotReportStore, merge_pilot_reports_into_airport
     from price_intelligence import PriceIntelligenceStore
 
@@ -64,6 +66,12 @@ airnav = AirNavClient(
 pilot_reports = PilotReportStore(DB_PATH)
 price_intel = PriceIntelligenceStore(DB_PATH)
 auth_store = AuthStore(DB_PATH)
+fbo_directory = FBODirectoryStore(DB_PATH)
+if not os.environ.get("PYTEST_CURRENT_TEST") and fbo_directory.count_fbos() == 0:
+    try:
+        fbo_directory.backfill_from_airnav_cache()
+    except Exception as _fbo_bf_err:
+        print(f"Notice: FBO directory backfill skipped ({_fbo_bf_err})", file=sys.stderr)
 try:
     price_intel.seed_history_from_cache()
 except Exception as _seed_err:
@@ -555,7 +563,9 @@ def get_public_ourairports_lookup(directory: str = DATA_DIR) -> Dict[str, Any]:
     return lookup
 
 
-def update_stored_fuel_data(airport_data: Any, directory: str = DATA_DIR) -> List[str]:
+def update_stored_fuel_data(
+    airport_data: Any, directory: str = DATA_DIR, sync_fbo_directory: bool = True
+) -> List[str]:
     """
     Updates the in-memory master dataset and saves each airport directly to its
     individual .airnav_cache/<ICAO>.json file without rewriting monolithic disk files.
@@ -668,6 +678,11 @@ def update_stored_fuel_data(airport_data: Any, directory: str = DATA_DIR) -> Lis
             clean_save_ident = target_apt.get("icao") or icao_code
             if clean_save_ident:
                 airnav.save_to_cache(clean_save_ident, target_apt)
+                if sync_fbo_directory:
+                    try:
+                        fbo_directory.sync_from_airport_record(clean_save_ident, target_apt, source="feed")
+                    except Exception:
+                        pass
                 rep_list = pilot_reports.get_active_reports_for_icao(clean_save_ident)
                 if rep_list:
                     merged_back = merge_pilot_reports_into_airport(target_apt, rep_list)
@@ -737,6 +752,11 @@ def update_stored_fuel_data(airport_data: Any, directory: str = DATA_DIR) -> Lis
                 if new_entry.get("faa"):
                     apt_by_ident[new_entry["faa"]] = new_entry
                 airnav.save_to_cache(new_ident, new_entry)
+                if sync_fbo_directory:
+                    try:
+                        fbo_directory.sync_from_airport_record(new_ident, new_entry, source="feed")
+                    except Exception:
+                        pass
                 if new_ident not in updated_icaos:
                     updated_icaos.append(new_ident)
 
@@ -795,6 +815,97 @@ def apply_pilot_reports_to_catalog(icao: str, directory: str = DATA_DIR) -> Opti
     _summary_bytes_cache = None
     _summary_dirty = True
     return updated_apt
+
+
+def apply_direct_fbo_prices(
+    fbo_id: Any,
+    price_entries: List[Dict[str, Any]],
+    notes: str = "",
+    source: str = "admin_direct",
+    directory: str = DATA_DIR,
+) -> Dict[str, Any]:
+    """
+    Update fuel prices on an FBO record directly in SQLite and propagate them to the
+    cached/catalog airport record, price intelligence history, and no-fuel warmer flags.
+    """
+    updated_fbo, parsed_updates = fbo_directory.record_direct_prices(
+        fbo_id=fbo_id,
+        price_entries=price_entries,
+        notes=notes,
+        source=source,
+    )
+    icao = updated_fbo["icao"]
+    matched = find_catalog_airport(icao, directory=directory)
+    base_apt = dict(matched or {"icao": icao, "faa": icao[1:] if (icao.startswith("K") and len(icao) == 4) else icao})
+    cached_rec = airnav.get_from_cache(icao, allow_expired=True)
+    if cached_rec and not base_apt.get("fbos"):
+        for k in ("fbos", "best_price", "primary_fuel", "fuels_available"):
+            if k in cached_rec and cached_rec[k] is not None:
+                base_apt[k] = cached_rec[k]
+
+    now = time.time()
+    today_iso = time.strftime("%Y-%m-%d", time.gmtime(now))
+    now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+    quote_date = time.strftime("%d-%b-%Y", time.gmtime(now))
+
+    existing_fbos = [dict(f) for f in (base_apt.get("fbos") or []) if isinstance(f, dict) and not f.get("pilot_reported")]
+    target_key = normalize_fbo_key(updated_fbo["name"])
+    fbo_card = {
+        "name": updated_fbo["name"],
+        "brand": updated_fbo.get("brand", ""),
+        "phone": updated_fbo.get("phone") or "N/A",
+        "notes": updated_fbo.get("notes") or "Direct FBO Fuel Update",
+        "quote_date": quote_date,
+        "fuels": updated_fbo.get("fuels") or {},
+    }
+    replaced = False
+    for idx, f in enumerate(existing_fbos):
+        if normalize_fbo_key(f.get("name", "")) == target_key:
+            merged_card = dict(f)
+            merged_fuels = dict(merged_card.get("fuels") or {})
+            merged_fuels.update(fbo_card["fuels"])
+            merged_card.update(fbo_card)
+            merged_card["fuels"] = merged_fuels
+            existing_fbos[idx] = merged_card
+            replaced = True
+            break
+    if not replaced:
+        existing_fbos.insert(0, fbo_card)
+
+    payload = {
+        **base_apt,
+        "icao": base_apt.get("icao") or icao,
+        "fbos": existing_fbos,
+        "best_price": compute_best_piston_price(existing_fbos),
+        "fetched_at": now_iso,
+        "last_updated": today_iso,
+        "source": "Direct FBO Update",
+        "no_fuel_reported": False,
+    }
+    update_stored_fuel_data([payload], directory=directory, sync_fbo_directory=False)
+
+    try:
+        cache_warmer.clear_no_fuel_flag(icao)
+    except Exception:
+        pass
+
+    for _fk, fobj in parsed_updates.items():
+        try:
+            price_intel.record_point(
+                icao=icao,
+                fuel_type=fobj["type"],
+                service_type=fobj["service"],
+                price=fobj["price"],
+                source=source,
+            )
+        except Exception:
+            pass
+
+    updated_apt = apply_pilot_reports_to_catalog(icao, directory=directory) or payload
+    return {
+        "fbo": updated_fbo,
+        "airport": updated_apt,
+    }
 
 
 def apply_confirmations_to_catalog(icao: str, directory: str = DATA_DIR) -> Optional[Dict[str, Any]]:
