@@ -10,6 +10,7 @@ Provides caching with TTL and polite request throttling.
 import gzip
 import html
 import json
+import logging
 import os
 import re
 import ssl
@@ -19,6 +20,12 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from html.parser import HTMLParser
+
+logger = logging.getLogger(__name__)
+_STDLIB_URLOPEN = urllib.request.urlopen
+
+MAX_HTTP_TEXT_BYTES = 10 * 1024 * 1024  # 10 MB compressed/raw HTML cap
+MAX_DECOMPRESSED_TEXT_BYTES = 50 * 1024 * 1024  # 50 MB decompressed HTML cap
 
 try:
     from .airnav_guard import (
@@ -83,9 +90,84 @@ def _is_bogus_fbo_name(name: str) -> bool:
     return any(sub in clean for sub in BOGUS_FBO_NAME_SUBSTRINGS)
 
 
-def _read_http_text(response) -> str:
-    """Read HTTP response bytes, decompressing gzip if needed, and decode as UTF-8."""
-    raw_bytes = response.read()
+def validate_allowed_https_url(url: str, allowed_hosts) -> str:
+    """
+    Strictly validate that `url` uses https://, has no embedded credentials or control chars,
+    uses the default HTTPS port (None or 443), and targets an exact host in `allowed_hosts`.
+    Raises ValueError on any violation.
+    """
+    if not isinstance(url, str) or not url.strip():
+        raise ValueError("Upstream URL must be a non-empty string.")
+    if any(ch in url for ch in ("\r", "\n", "\x00")):
+        raise ValueError("Upstream URL contains illegal control characters.")
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme.lower() != "https":
+        raise ValueError(f"Disallowed upstream URL scheme: {parsed.scheme!r}")
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError("Upstream URL must not contain credentials.")
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError("Upstream URL has invalid port.") from exc
+    if port not in (None, 443):
+        raise ValueError(f"Disallowed upstream URL port: {port}")
+    host = (parsed.hostname or "").lower()
+    allowed_set = {str(h).strip().lower() for h in allowed_hosts if h}
+    if not host or host not in allowed_set:
+        raise ValueError(f"Disallowed upstream URL host: {host!r}")
+    return url
+
+
+class _AllowlistedRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """HTTP redirect handler that rejects any redirect leaving the allowed HTTPS hosts."""
+
+    def __init__(self, allowed_hosts):
+        super().__init__()
+        self.allowed_hosts = frozenset(str(h).strip().lower() for h in allowed_hosts if h)
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        resolved = urllib.parse.urljoin(req.full_url, newurl)
+        validate_allowed_https_url(resolved, self.allowed_hosts)
+        return super().redirect_request(req, fp, code, msg, headers, resolved)
+
+
+def _read_response_bounded(response, max_bytes: int, chunk_size: int = 65536) -> bytes:
+    """Read bytes from a urllib response stream while enforcing a strict maximum byte limit."""
+    headers = getattr(response, "headers", None)
+    if headers is not None:
+        try:
+            cl = headers.get("Content-Length")
+            if cl is not None and int(str(cl).strip()) > max_bytes:
+                raise ValueError(f"Upstream response exceeds max allowed size ({max_bytes} bytes).")
+        except ValueError as ve:
+            if "max allowed size" in str(ve):
+                raise
+        except Exception:
+            pass
+
+    chunks = []
+    total = 0
+    while True:
+        try:
+            chunk = response.read(chunk_size)
+        except TypeError:
+            # Support minimal unit-test response doubles whose read() accepts no size argument
+            chunk = response.read()
+            if chunk and len(chunk) > max_bytes:
+                raise ValueError(f"Upstream response exceeds max allowed size ({max_bytes} bytes).")
+            return chunk or b""
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise ValueError(f"Upstream response exceeds max allowed size ({max_bytes} bytes).")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def _read_http_text(response, max_bytes: int = MAX_HTTP_TEXT_BYTES) -> str:
+    """Read HTTP response bytes with a byte cap, decompressing gzip safely if needed, and decode as UTF-8."""
+    raw_bytes = _read_response_bounded(response, max_bytes=max_bytes)
     if not raw_bytes:
         return ""
     headers = getattr(response, "headers", None)
@@ -97,16 +179,38 @@ def _read_http_text(response) -> str:
             encoding = ""
     if "gzip" in encoding or raw_bytes[:2] == b"\x1f\x8b":
         try:
-            raw_bytes = gzip.decompress(raw_bytes)
+            import io
+            with gzip.GzipFile(fileobj=io.BytesIO(raw_bytes)) as gz:
+                decompressed = gz.read(MAX_DECOMPRESSED_TEXT_BYTES + 1)
+                if len(decompressed) > MAX_DECOMPRESSED_TEXT_BYTES:
+                    raise ValueError("Decompressed HTTP response exceeds maximum allowed size.")
+                raw_bytes = decompressed
+        except ValueError:
+            raise
         except Exception:
             pass
     return raw_bytes.decode("utf-8", errors="ignore")
 
 
+_SYSTEM_CA_BUNDLE_CANDIDATES = (
+    "/etc/ssl/cert.pem",                   # macOS / Alpine / OpenBSD
+    "/etc/ssl/certs/ca-certificates.crt",  # Debian / Ubuntu / Docker python:slim
+    "/etc/pki/tls/certs/ca-bundle.crt",    # RHEL / Fedora / CentOS
+    "/opt/homebrew/etc/openssl@3/cert.pem",
+    "/usr/local/etc/openssl@3/cert.pem",
+)
+
+
 def _get_ssl_context(verify=True):
     """
-    Build an SSLContext using certifi (if available) or system CA certs when verify=True,
-    or an unverified SSLContext when verify=False.
+    Build an SSLContext using verified CA roots when verify=True:
+    1. Honor explicit SSL_CERT_FILE if set.
+    2. Use certifi.where() when certifi is installed.
+    3. Use Python's default SSL context if its trust store actually loaded CA certs.
+    4. Fall back to standard OS CA bundle paths (e.g. /etc/ssl/cert.pem on macOS,
+       /etc/ssl/certs/ca-certificates.crt on Linux) so macOS python.org Framework
+       builds without certifi still verify TLS strictly against OS root CAs.
+    Only returns an unverified SSLContext when verify=False is explicitly requested.
     """
     if not verify:
         if hasattr(ssl, "_create_unverified_context"):
@@ -116,62 +220,82 @@ def _get_ssl_context(verify=True):
         ctx.verify_mode = ssl.CERT_NONE
         return ctx
 
+    env_cafile = os.environ.get("SSL_CERT_FILE", "").strip()
+    if env_cafile and os.path.isfile(env_cafile):
+        return ssl.create_default_context(cafile=env_cafile)
+
     try:
         import certifi
-        return ssl.create_default_context(cafile=certifi.where())
+        ca_path = certifi.where()
+        if ca_path and os.path.isfile(ca_path):
+            return ssl.create_default_context(cafile=ca_path)
     except Exception:
-        return ssl.create_default_context()
+        pass
 
-
-def _urlopen_with_ssl_fallback(req, timeout=15):
-    """
-    Safely execute urllib.request.urlopen with SSL verification fallback.
-    If SSL verification fails (e.g. self-signed certificates in chain, corporate proxy/VPN inspection,
-    or missing root certificates), retries with an unverified SSL context so data fetching succeeds.
-    """
-    # Check if user explicitly disabled SSL verification via environment variable
-    if os.environ.get("AIRNAV_SSL_VERIFY", "1").lower() in ("0", "false", "no"):
-        try:
-            return urllib.request.urlopen(req, timeout=timeout, context=_get_ssl_context(verify=False))
-        except (TypeError, ValueError):
-            return urllib.request.urlopen(req, timeout=timeout)
-
+    ctx = ssl.create_default_context()
     try:
-        ctx = _get_ssl_context(verify=True)
-        return urllib.request.urlopen(req, timeout=timeout, context=ctx)
-    except (TypeError, ValueError):
-        # When mocked by unit tests that don't accept `context` keyword argument
-        try:
-            return urllib.request.urlopen(req, timeout=timeout)
-        except Exception:
-            raise
-    except urllib.error.URLError as e:
-        err_str = str(e)
-        reason_str = str(getattr(e, "reason", ""))
-        is_ssl_err = (
-            "CERTIFICATE_VERIFY_FAILED" in err_str or
-            "certificate verify failed" in err_str or
-            "self-signed certificate" in err_str or
-            "CERTIFICATE_VERIFY_FAILED" in reason_str or
-            "certificate verify failed" in reason_str or
-            "self-signed certificate" in reason_str or
-            "SSLError" in type(getattr(e, "reason", None)).__name__ or
-            isinstance(getattr(e, "reason", None), ssl.SSLError)
+        if int(ctx.cert_store_stats().get("x509_ca", 0)) > 0:
+            return ctx
+    except Exception:
+        pass
+
+    for candidate in _SYSTEM_CA_BUNDLE_CANDIDATES:
+        if os.path.isfile(candidate):
+            try:
+                ctx.load_verify_locations(cafile=candidate)
+                if int(ctx.cert_store_stats().get("x509_ca", 0)) > 0:
+                    return ctx
+            except Exception:
+                continue
+
+    return ctx
+
+
+def _urlopen_with_ssl_fallback(req, timeout=15, allowed_hosts=None):
+    """
+    Execute an outbound HTTPS request with verified TLS by default (using certifi CA bundle).
+    Fails closed on TLS/certificate errors unless AIRNAV_SSL_VERIFY=0 is explicitly set.
+    When `allowed_hosts` is provided, enforces exact HTTPS host allowlisting on both the
+    initial URL and any HTTP redirects.
+    """
+    req_url = req.full_url if isinstance(req, urllib.request.Request) else str(req)
+    if allowed_hosts is not None:
+        validate_allowed_https_url(req_url, allowed_hosts)
+
+    verify_ssl = os.environ.get("AIRNAV_SSL_VERIFY", "1").strip().lower() not in ("0", "false", "no")
+    ctx = _get_ssl_context(verify=verify_ssl)
+
+    if allowed_hosts is not None and urllib.request.urlopen is _STDLIB_URLOPEN:
+        opener = urllib.request.build_opener(
+            _AllowlistedRedirectHandler(allowed_hosts),
+            urllib.request.HTTPSHandler(context=ctx),
         )
-        if is_ssl_err:
-            try:
-                return urllib.request.urlopen(req, timeout=timeout, context=_get_ssl_context(verify=False))
-            except (TypeError, ValueError):
-                return urllib.request.urlopen(req, timeout=timeout)
-        raise
-    except Exception as e:
-        err_str = str(e)
-        if "CERTIFICATE_VERIFY_FAILED" in err_str or "certificate verify failed" in err_str or "self-signed certificate" in err_str:
-            try:
-                return urllib.request.urlopen(req, timeout=timeout, context=_get_ssl_context(verify=False))
-            except (TypeError, ValueError):
-                return urllib.request.urlopen(req, timeout=timeout)
-        raise
+        resp = opener.open(req, timeout=timeout)
+    else:
+        try:
+            resp = urllib.request.urlopen(req, timeout=timeout, context=ctx)
+        except TypeError as te:
+            # Support unit-test mocks of urlopen() that do not accept a `context` keyword argument
+            if "context" in str(te):
+                resp = urllib.request.urlopen(req, timeout=timeout)
+            else:
+                raise
+
+    if allowed_hosts is not None and resp is not None:
+        geturl_fn = getattr(resp, "geturl", None)
+        if callable(geturl_fn):
+            final_url = geturl_fn()
+            if final_url:
+                try:
+                    validate_allowed_https_url(final_url, allowed_hosts)
+                except Exception:
+                    try:
+                        resp.close()
+                    except Exception:
+                        pass
+                    raise
+
+    return resp
 
 
 class AirNavHTMLStripper(HTMLParser):
@@ -813,7 +937,7 @@ class AirNavClient:
         req = urllib.request.Request(url, headers=self._build_request_headers())
 
         try:
-            with _urlopen_with_ssl_fallback(req, timeout=12) as response:
+            with _urlopen_with_ssl_fallback(req, timeout=12, allowed_hosts=("www.airnav.com",)) as response:
                 text = _read_http_text(response)
                 self.guard.record_upstream_result("airport", clean_ident, 200, True)
                 return text
@@ -832,7 +956,7 @@ class AirNavClient:
                 self.guard.acquire_upstream_slot("airport", alt_ident, min_delay=self.request_delay)
                 req_alt = urllib.request.Request(alt_url, headers=self._build_request_headers())
                 try:
-                    with _urlopen_with_ssl_fallback(req_alt, timeout=12) as response:
+                    with _urlopen_with_ssl_fallback(req_alt, timeout=12, allowed_hosts=("www.airnav.com",)) as response:
                         text = _read_http_text(response)
                         self.guard.record_upstream_result("airport", alt_ident, 200, True)
                         return text
@@ -1581,7 +1705,7 @@ class AirNavClient:
         self.guard.acquire_upstream_slot("local_fuel", clean_ident, min_delay=self.request_delay)
         try:
             req = urllib.request.Request(post_url, data=post_data, headers=headers, method="POST")
-            with _urlopen_with_ssl_fallback(req, timeout=15) as response:
+            with _urlopen_with_ssl_fallback(req, timeout=15, allowed_hosts=("www.airnav.com",)) as response:
                 html_resp = _read_http_text(response)
                 self.guard.record_upstream_result("local_fuel", clean_ident, 200, True)
                 if _is_results_html(html_resp):
@@ -1602,7 +1726,7 @@ class AirNavClient:
                 self.guard.acquire_upstream_slot("local_fuel", alt_ident, min_delay=self.request_delay)
                 try:
                     req_alt = urllib.request.Request(post_url, data=alt_post_data, headers=headers, method="POST")
-                    with _urlopen_with_ssl_fallback(req_alt, timeout=15) as resp_alt:
+                    with _urlopen_with_ssl_fallback(req_alt, timeout=15, allowed_hosts=("www.airnav.com",)) as resp_alt:
                         html_resp = _read_http_text(resp_alt)
                         self.guard.record_upstream_result("local_fuel", alt_ident, 200, True)
                         if _is_results_html(html_resp):
@@ -1643,7 +1767,7 @@ class AirNavClient:
 
         try:
             req_get = urllib.request.Request(get_url, headers=get_headers)
-            with _urlopen_with_ssl_fallback(req_get, timeout=15) as response:
+            with _urlopen_with_ssl_fallback(req_get, timeout=15, allowed_hosts=("www.airnav.com",)) as response:
                 html_resp = _read_http_text(response)
                 self.guard.record_upstream_result("local_fuel_get", clean_ident, 200, True)
                 if _is_results_html(html_resp):
@@ -1663,7 +1787,7 @@ class AirNavClient:
                 self.guard.acquire_upstream_slot("local_fuel_get", alt_ident, min_delay=self.request_delay)
                 try:
                     req_alt_get = urllib.request.Request(alt_get_url, headers=get_headers)
-                    with _urlopen_with_ssl_fallback(req_alt_get, timeout=15) as resp_alt_get:
+                    with _urlopen_with_ssl_fallback(req_alt_get, timeout=15, allowed_hosts=("www.airnav.com",)) as resp_alt_get:
                         html_resp = _read_http_text(resp_alt_get)
                         self.guard.record_upstream_result("local_fuel_get", alt_ident, 200, True)
                         if _is_results_html(html_resp):

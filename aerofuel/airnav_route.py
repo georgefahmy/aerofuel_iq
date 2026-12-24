@@ -1,5 +1,7 @@
 import hashlib
+import html
 import json
+import logging
 import os
 import re
 import time
@@ -7,6 +9,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from bs4 import BeautifulSoup
+
+logger = logging.getLogger(__name__)
 
 try:
     import airportsdata
@@ -20,6 +24,7 @@ try:
         _urlopen_with_ssl_fallback,
         clean_text,
         parse_price_val,
+        validate_allowed_https_url,
     )
     from .airnav_guard import (
         AirNavGuard,
@@ -35,6 +40,7 @@ except ImportError:
         _urlopen_with_ssl_fallback,
         clean_text,
         parse_price_val,
+        validate_allowed_https_url,
     )
     from airnav_guard import (
         AirNavGuard,
@@ -45,6 +51,12 @@ except ImportError:
     from db import connect_db, get_default_db_path, init_cache_tables, write_tx
 
 BASE_URL = "https://www.airnav.com/cgi-bin/"
+ALLOWED_AIRNAV_HOSTS = frozenset({"www.airnav.com"})
+
+
+def _validate_airnav_url(url: str) -> str:
+    """Allowlist only https://www.airnav.com (exact host and https scheme)."""
+    return validate_allowed_https_url(url, ALLOWED_AIRNAV_HOSTS)
 HEADERS = {
     "User-Agent": DEFAULT_USER_AGENT,
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
@@ -303,8 +315,13 @@ def _parse_fuelplan_routes(html_content: str):
 
         match = pattern.search(line)
         if match:
-            url_part = match.group(1)
-            full_url = url_part if url_part.startswith("http") else (BASE_URL + url_part)
+            url_part = html.unescape(match.group(1).strip())
+            full_url = urllib.parse.urljoin(BASE_URL, url_part)
+            try:
+                full_url = _validate_airnav_url(full_url)
+            except ValueError:
+                logger.warning("Rejected disallowed AirNav fuelplan href: %r", url_part[:200])
+                continue
             savings_val = 0.0
             try:
                 savings_val = float(match.group(5).strip())
@@ -357,11 +374,13 @@ def _parse_route_detail_stops(route_detail_html: str):
             continue
 
         a_tag = airport_tds[0].find("a")
-        airport_url = (
-            f"https://www.airnav.com{a_tag['href']}"
-            if (a_tag and a_tag.has_attr("href"))
-            else None
-        )
+        airport_url = None
+        if a_tag and a_tag.has_attr("href"):
+            cand_url = urllib.parse.urljoin("https://www.airnav.com/", str(a_tag["href"]).strip())
+            try:
+                airport_url = _validate_airnav_url(cand_url)
+            except ValueError:
+                airport_url = None
 
         code_price_raw = airport_tds[0].get_text(separator="|", strip=True).split("|")
         airport_code = clean_text(code_price_raw[0]) if len(code_price_raw) > 0 else ""
@@ -473,7 +492,7 @@ def fetch_route(
                         headers={**HEADERS, "Content-Type": "application/x-www-form-urlencoded"},
                         method="POST",
                     )
-                    with _urlopen_with_ssl_fallback(req, timeout=15) as resp:
+                    with _urlopen_with_ssl_fallback(req, timeout=15, allowed_hosts=ALLOWED_AIRNAV_HOSTS) as resp:
                         html_content = _read_http_text(resp)
                         active_guard.record_upstream_result("route_plan", plan_ident, 200, True)
                     parsed_routes, err_msg = _parse_fuelplan_routes(html_content)
@@ -523,7 +542,8 @@ def fetch_route(
                             "route_string": "",
                         }
                 except Exception as e:
-                    active_guard.record_upstream_result("route_plan", plan_ident, None, False, error_msg=str(e))
+                    logger.warning("AirNav fuelplan upstream request failed (%s -> %s): %s", origin, destination, e)
+                    active_guard.record_upstream_result("route_plan", plan_ident, None, False, error_msg=type(e).__name__)
                     stale_plan = _read_route_cache_entry(resolved_db, plan_key, ttl, allow_expired=True)
                     if stale_plan:
                         active_guard.record_stale_fallback()
@@ -533,7 +553,7 @@ def fetch_route(
                     else:
                         return {
                             "success": False,
-                            "error": f"Failed to connect to AirNav fuel planner: {e}",
+                            "error": "Failed to connect to upstream fuel planner.",
                             "routes": [],
                             "stops": [],
                             "route_string": "",
@@ -557,9 +577,10 @@ def fetch_route(
 
             if stops is None:
                 try:
+                    validated_route_url = _validate_airnav_url(target_route["url"])
                     active_guard.acquire_upstream_slot("route_detail", detail_hash)
-                    req_route = urllib.request.Request(target_route["url"], headers=HEADERS)
-                    with _urlopen_with_ssl_fallback(req_route, timeout=15) as resp:
+                    req_route = urllib.request.Request(validated_route_url, headers=HEADERS)
+                    with _urlopen_with_ssl_fallback(req_route, timeout=15, allowed_hosts=ALLOWED_AIRNAV_HOSTS) as resp:
                         route_detail_html = _read_http_text(resp)
                         active_guard.record_upstream_result("route_detail", detail_hash, 200, True)
                     stops = _parse_route_detail_stops(route_detail_html)
@@ -602,7 +623,8 @@ def fetch_route(
                             "route_string": target_route["route"],
                         }
                 except Exception as e:
-                    active_guard.record_upstream_result("route_detail", detail_hash, None, False, error_msg=str(e))
+                    logger.warning("AirNav route detail upstream request failed (%s -> %s): %s", origin, destination, e)
+                    active_guard.record_upstream_result("route_detail", detail_hash, None, False, error_msg=type(e).__name__)
                     stale_stops = _read_route_cache_entry(resolved_db, detail_key, ttl, allow_expired=True)
                     if stale_stops is not None:
                         active_guard.record_stale_fallback()
@@ -612,7 +634,7 @@ def fetch_route(
                     else:
                         return {
                             "success": False,
-                            "error": f"Failed to fetch route details: {e}",
+                            "error": "Failed to fetch route details from upstream.",
                             "routes": parsed_routes,
                             "stops": [],
                             "route_string": target_route["route"],

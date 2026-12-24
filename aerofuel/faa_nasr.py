@@ -12,26 +12,44 @@ from __future__ import annotations
 import csv
 import io
 import json
+import logging
 import os
 import re
 import tempfile
 import time
+import urllib.parse
 import urllib.request
 import zipfile
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
+logger = logging.getLogger(__name__)
+
 try:
-    from .airnav_client import DEFAULT_USER_AGENT, _urlopen_with_ssl_fallback
+    from .airnav_client import (
+        DEFAULT_USER_AGENT,
+        _read_response_bounded,
+        _urlopen_with_ssl_fallback,
+        validate_allowed_https_url,
+    )
     from .build_airport_database import DATA_DIR, normalize_surface, _HELIPAD_ID_RE
 except ImportError:
-    from airnav_client import DEFAULT_USER_AGENT, _urlopen_with_ssl_fallback
+    from airnav_client import (
+        DEFAULT_USER_AGENT,
+        _read_response_bounded,
+        _urlopen_with_ssl_fallback,
+        validate_allowed_https_url,
+    )
     from build_airport_database import DATA_DIR, normalize_surface, _HELIPAD_ID_RE
 
 NASR_LANDING_URL = (
     "https://www.faa.gov/air_traffic/flight_info/aeronav/aero_data/NASR_Subscription/"
 )
 FAA_USER_AGENT = "AeroFuel-IQ/3.3"
+ALLOWED_FAA_HOSTS = frozenset({"nfdc.faa.gov", "www.faa.gov"})
+MAX_NASR_HTML_BYTES = 10 * 1024 * 1024  # 10 MB
+MAX_NASR_DOWNLOAD_BYTES = 150 * 1024 * 1024  # 150 MB per ZIP
+MAX_NASR_UNCOMPRESSED_BYTES = 500 * 1024 * 1024  # 500 MB total uncompressed extraction cap
 
 DEFAULT_FAA_NASR_AUTO_SYNC = (
     os.environ.get("FAA_NASR_AUTO_SYNC", "1").lower() not in ("0", "false", "no")
@@ -194,6 +212,109 @@ def _fallback_nasr_cycle(now: datetime) -> Tuple[str, Dict[str, str]]:
     }
 
 
+def _validate_faa_url(url: str) -> str:
+    """Allowlist only https://nfdc.faa.gov and https://www.faa.gov."""
+    return validate_allowed_https_url(url, ALLOWED_FAA_HOSTS)
+
+
+def _download_to_temp_file(
+    response,
+    dest_dir: str,
+    max_bytes: int = MAX_NASR_DOWNLOAD_BYTES,
+    prefix: str = ".nasr_dl_",
+    chunk_size: int = 65536,
+) -> Tuple[str, int]:
+    """Stream an HTTP response to a temp file in dest_dir while enforcing max_bytes."""
+    headers = getattr(response, "headers", None)
+    if headers is not None:
+        try:
+            cl = headers.get("Content-Length")
+            if cl is not None and int(str(cl).strip()) > max_bytes:
+                raise ValueError(f"FAA NASR download exceeds max allowed size ({max_bytes} bytes).")
+        except ValueError as ve:
+            if "max allowed size" in str(ve):
+                raise
+        except Exception:
+            pass
+
+    os.makedirs(dest_dir, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(prefix=prefix, suffix=".tmp", dir=dest_dir)
+    total = 0
+    try:
+        with os.fdopen(fd, "wb") as f_out:
+            while True:
+                try:
+                    chunk = response.read(chunk_size)
+                except TypeError:
+                    chunk = response.read()
+                    if chunk:
+                        total += len(chunk)
+                        if total > max_bytes:
+                            raise ValueError(
+                                f"FAA NASR download exceeds max allowed size ({max_bytes} bytes)."
+                            )
+                        f_out.write(chunk)
+                    break
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > max_bytes:
+                    raise ValueError(
+                        f"FAA NASR download exceeds max allowed size ({max_bytes} bytes)."
+                    )
+                f_out.write(chunk)
+        return tmp_path, total
+    except Exception:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+
+
+def _extract_zip_member_atomic(
+    zf: zipfile.ZipFile,
+    member_path: str,
+    dest_path: str,
+    remaining_bytes: int,
+    chunk_size: int = 65536,
+) -> int:
+    """
+    Extract a single ZIP member atomically via temp file + os.replace(), enforcing
+    a strict cap on actual decompressed bytes written.
+    """
+    info = zf.getinfo(member_path)
+    if info.file_size > remaining_bytes:
+        raise ValueError(
+            f"FAA NASR archive member {member_path} exceeds uncompressed size cap."
+        )
+
+    parent = os.path.dirname(dest_path)
+    os.makedirs(parent, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(prefix=".nasr_", suffix=".tmp", dir=parent)
+    written = 0
+    try:
+        with zf.open(info, "r") as src, os.fdopen(fd, "wb") as dst:
+            while True:
+                chunk = src.read(chunk_size)
+                if not chunk:
+                    break
+                written += len(chunk)
+                if written > remaining_bytes:
+                    raise ValueError(
+                        f"FAA NASR archive member {member_path} exceeded uncompressed size cap during extraction."
+                    )
+                dst.write(chunk)
+        os.replace(tmp_path, dest_path)
+        return written
+    except Exception:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+
+
 def discover_active_nasr_cycle(today: Optional[datetime] = None) -> Tuple[str, Dict[str, str]]:
     """
     Resolve the active FAA 28-day NASR cycle date and ZIP URLs for APT and FRQ CSVs.
@@ -204,9 +325,11 @@ def discover_active_nasr_cycle(today: Optional[datetime] = None) -> Tuple[str, D
 
     headers = {"User-Agent": FAA_USER_AGENT}
     try:
-        req = urllib.request.Request(NASR_LANDING_URL, headers=headers)
-        with _urlopen_with_ssl_fallback(req, timeout=20) as resp:
-            landing_html = resp.read().decode("utf-8", errors="ignore")
+        req = urllib.request.Request(_validate_faa_url(NASR_LANDING_URL), headers=headers)
+        with _urlopen_with_ssl_fallback(req, timeout=20, allowed_hosts=ALLOWED_FAA_HOSTS) as resp:
+            landing_html = _read_response_bounded(resp, MAX_NASR_HTML_BYTES).decode(
+                "utf-8", errors="ignore"
+            )
 
         cycle_dates = sorted(
             set(re.findall(r"NASR_Subscription/(\d{4}-\d{2}-\d{2})", landing_html)),
@@ -218,27 +341,37 @@ def discover_active_nasr_cycle(today: Optional[datetime] = None) -> Tuple[str, D
         # Prefer the most recent cycle already in effect (<= today), else fallback to earliest
         active_cycle = next((c for c in cycle_dates if c <= today_str), cycle_dates[-1])
 
-        cycle_url = f"{NASR_LANDING_URL}{active_cycle}"
+        cycle_url = _validate_faa_url(f"{NASR_LANDING_URL}{active_cycle}")
         req_cycle = urllib.request.Request(cycle_url, headers=headers)
-        with _urlopen_with_ssl_fallback(req_cycle, timeout=20) as resp:
-            cycle_html = resp.read().decode("utf-8", errors="ignore")
+        with _urlopen_with_ssl_fallback(req_cycle, timeout=20, allowed_hosts=ALLOWED_FAA_HOSTS) as resp:
+            cycle_html = _read_response_bounded(resp, MAX_NASR_HTML_BYTES).decode(
+                "utf-8", errors="ignore"
+            )
 
-        apt_match = re.search(
-            r'href=["\'](https?://[^"\']*?_APT_CSV\.zip)["\']',
-            cycle_html,
-            re.IGNORECASE,
-        )
-        frq_match = re.search(
-            r'href=["\'](https?://[^"\']*?_FRQ_CSV\.zip)["\']',
-            cycle_html,
-            re.IGNORECASE,
-        )
-        if not apt_match or not frq_match:
-            raise RuntimeError(f"APT/FRQ CSV ZIP links missing for {active_cycle}")
+        apt_url = None
+        for cand in re.findall(r'href=["\']([^"\']*?_APT_CSV\.zip)["\']', cycle_html, re.IGNORECASE):
+            resolved = urllib.parse.urljoin(cycle_url, cand.strip())
+            try:
+                apt_url = _validate_faa_url(resolved)
+                break
+            except ValueError:
+                logger.warning("Skipping disallowed FAA APT href: %r", cand[:200])
+
+        frq_url = None
+        for cand in re.findall(r'href=["\']([^"\']*?_FRQ_CSV\.zip)["\']', cycle_html, re.IGNORECASE):
+            resolved = urllib.parse.urljoin(cycle_url, cand.strip())
+            try:
+                frq_url = _validate_faa_url(resolved)
+                break
+            except ValueError:
+                logger.warning("Skipping disallowed FAA FRQ href: %r", cand[:200])
+
+        if not apt_url or not frq_url:
+            raise RuntimeError(f"Allowlisted APT/FRQ CSV ZIP links missing for {active_cycle}")
 
         return active_cycle, {
-            "APT": apt_match.group(1),
-            "FRQ": frq_match.group(1),
+            "APT": apt_url,
+            "FRQ": frq_url,
         }
     except Exception:
         return _fallback_nasr_cycle(now)
@@ -272,24 +405,46 @@ def sync_faa_nasr_data(data_dir: Optional[str] = None) -> Dict[str, Any]:
     headers = {"User-Agent": FAA_USER_AGENT}
 
     extracted_sizes: Dict[str, int] = {}
+    total_uncompressed = 0
     targets = {
-        urls["APT"]: ("APT_BASE.csv", "APT_RWY.csv"),
-        urls["FRQ"]: ("FRQ.csv",),
+        _validate_faa_url(urls["APT"]): ("APT_BASE.csv", "APT_RWY.csv"),
+        _validate_faa_url(urls["FRQ"]): ("FRQ.csv",),
     }
 
     for zip_url, member_names in targets.items():
         req = urllib.request.Request(zip_url, headers=headers)
-        with _urlopen_with_ssl_fallback(req, timeout=60) as resp:
-            zip_bytes = resp.read()
-        with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
-            available = {os.path.basename(n).upper(): n for n in zf.namelist()}
-            for target_name in member_names:
-                member_key = target_name.upper()
-                if member_key not in available:
-                    raise RuntimeError(f"{target_name} missing from FAA NASR archive {zip_url}")
-                csv_bytes = zf.read(available[member_key])
-                _atomic_write_bytes(os.path.join(nasr_dir, target_name), csv_bytes)
-                extracted_sizes[target_name] = len(csv_bytes)
+        tmp_zip_path = None
+        try:
+            with _urlopen_with_ssl_fallback(req, timeout=60, allowed_hosts=ALLOWED_FAA_HOSTS) as resp:
+                tmp_zip_path, _zip_size = _download_to_temp_file(
+                    resp,
+                    nasr_dir,
+                    max_bytes=MAX_NASR_DOWNLOAD_BYTES,
+                    prefix=".nasr_zip_",
+                )
+            with zipfile.ZipFile(tmp_zip_path, "r") as zf:
+                available = {os.path.basename(n).upper(): n for n in zf.namelist()}
+                for target_name in member_names:
+                    member_key = target_name.upper()
+                    if member_key not in available:
+                        raise RuntimeError(f"{target_name} missing from FAA NASR archive {zip_url}")
+                    remaining = MAX_NASR_UNCOMPRESSED_BYTES - total_uncompressed
+                    if remaining <= 0:
+                        raise ValueError("FAA NASR uncompressed extraction byte cap exceeded.")
+                    written = _extract_zip_member_atomic(
+                        zf,
+                        available[member_key],
+                        os.path.join(nasr_dir, target_name),
+                        remaining_bytes=remaining,
+                    )
+                    total_uncompressed += written
+                    extracted_sizes[target_name] = written
+        finally:
+            if tmp_zip_path:
+                try:
+                    os.unlink(tmp_zip_path)
+                except OSError:
+                    pass
 
     now_dt = datetime.now(timezone.utc)
     now_ts = time.time()

@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-LAN_SERVER="georgefahmy@192.168.68.89"
-TUNNEL_SERVER="pi"
+LAN_SERVER="${AEROFUEL_LAN_SERVER:-georgefahmy@192.168.68.89}"
+TUNNEL_SERVER="${AEROFUEL_TUNNEL_SERVER:-pi}"
 HOST="${1:-${DEPLOY_SERVER:-}}"
 REMOTE_DIR="${REMOTE_DIR:-~/aerofuel_iq}"
 PORT="${AEROFUEL_PORT:-5009}"
 CONTAINER_NAME="aerofuel-iq"
+
+if ! [[ "${PORT}" =~ ^[0-9]+$ ]] || (( PORT < 1 || PORT > 65535 )); then
+  echo "❌ Invalid AEROFUEL_PORT: '${PORT}' (must be an integer between 1 and 65535)" >&2
+  exit 1
+fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -27,12 +32,39 @@ else
   python3 -m pytest
 fi
 if command -v node >/dev/null 2>&1; then
-  node --check static/js/app.js
-  node --check static/js/duo_layout.js
+  for js_file in static/js/*.js; do
+    [ -f "${js_file}" ] && node --check "${js_file}"
+  done
 fi
 
 echo "📦 [2/4] Syncing AeroFuel IQ code to ${HOST}:${REMOTE_DIR}..."
-ssh "${HOST}" "mkdir -p ${REMOTE_DIR}/data ${REMOTE_DIR}/deploy"
+ssh "${HOST}" bash -s -- "${REMOTE_DIR}" <<'EOF'
+set -euo pipefail
+TARGET_DIR="${1}"
+if [[ "${TARGET_DIR}" == "~/"* ]]; then
+  TARGET_DIR="${HOME}/${TARGET_DIR#~/}"
+elif [[ "${TARGET_DIR}" == "~" ]]; then
+  TARGET_DIR="${HOME}"
+fi
+mkdir -p "${TARGET_DIR}/data" "${TARGET_DIR}/deploy"
+EOF
+
+RSYNC_ITEMS=(
+  "${PROJECT_DIR}/app.py"
+  "${PROJECT_DIR}/admin_insights.py"
+  "${PROJECT_DIR}/fbo_admin.py"
+  "${PROJECT_DIR}/requirements.txt"
+  "${PROJECT_DIR}/Dockerfile"
+  "${PROJECT_DIR}/docker-compose.yml"
+  "${PROJECT_DIR}/aerofuel"
+  "${PROJECT_DIR}/templates"
+  "${PROJECT_DIR}/static"
+  "${PROJECT_DIR}/deploy"
+)
+if [ -f "${PROJECT_DIR}/.dockerignore" ]; then
+  RSYNC_ITEMS+=("${PROJECT_DIR}/.dockerignore")
+fi
+
 rsync -avz --delete \
   --exclude '.git' \
   --exclude 'data' \
@@ -40,16 +72,8 @@ rsync -avz --delete \
   --exclude '.pytest_cache' \
   --exclude 'tests' \
   --exclude '.env' \
-  "${PROJECT_DIR}/app.py" \
-  "${PROJECT_DIR}/admin_insights.py" \
-  "${PROJECT_DIR}/fbo_admin.py" \
-  "${PROJECT_DIR}/requirements.txt" \
-  "${PROJECT_DIR}/Dockerfile" \
-  "${PROJECT_DIR}/docker-compose.yml" \
-  "${PROJECT_DIR}/aerofuel" \
-  "${PROJECT_DIR}/templates" \
-  "${PROJECT_DIR}/static" \
-  "${PROJECT_DIR}/deploy" \
+  --exclude '.env.*' \
+  "${RSYNC_ITEMS[@]}" \
   "${HOST}:${REMOTE_DIR}/"
 
 if [ -d "${PROJECT_DIR}/data/faa_nasr" ]; then
@@ -61,6 +85,7 @@ if [ -d "${PROJECT_DIR}/data" ]; then
   echo "🗂️  Seeding missing airport data & unified DB (preserving existing Pi database)..."
   rsync -avz --ignore-existing \
     --exclude '*.log' \
+    --exclude '*.log.*' \
     --exclude '.airnav_cache' \
     --exclude '.airnav_cache/' \
     --exclude '.airnav_guard.db*' \
@@ -77,23 +102,59 @@ fi
 
 if [ -f "${PROJECT_DIR}/.env" ]; then
   echo "✉️  Seeding missing .env configuration (preserving existing Pi .env)..."
-  rsync -avz --ignore-existing "${PROJECT_DIR}/.env" "${HOST}:${REMOTE_DIR}/.env"
-  ssh "${HOST}" "cd ${REMOTE_DIR} && chmod 600 .env && (grep -q '^AEROFUEL_COOKIE_SECURE=' .env || echo 'AEROFUEL_COOKIE_SECURE=true' >> .env)"
+  rsync -avz --ignore-existing --chmod=F600 "${PROJECT_DIR}/.env" "${HOST}:${REMOTE_DIR}/.env"
 fi
 
-echo "🐳 [3/4] Building and starting ${CONTAINER_NAME} on port ${PORT}..."
-ssh "${HOST}" "bash -s" <<EOF
+echo "🐳 [3/4] Hardening permissions, building, and starting ${CONTAINER_NAME} on port ${PORT}..."
+ssh "${HOST}" bash -s -- "${REMOTE_DIR}" "${PORT}" <<'EOF'
 set -euo pipefail
-cd ${REMOTE_DIR}
+TARGET_DIR="${1}"
+PORT="${2}"
+if [[ "${TARGET_DIR}" == "~/"* ]]; then
+  TARGET_DIR="${HOME}/${TARGET_DIR#~/}"
+elif [[ "${TARGET_DIR}" == "~" ]]; then
+  TARGET_DIR="${HOME}"
+fi
 
-PORTAL_SECRET="\$HOME/Documents/n890gf-home/data/.proxy_secret"
-if [ -f "\$PORTAL_SECRET" ]; then
+cd "${TARGET_DIR}"
+
+# Always harden .env permissions and enforce secure session cookies on the Pi
+if [ -f ".env" ]; then
+  chmod 600 ".env"
+  if ! grep -q '^AEROFUEL_COOKIE_SECURE=' ".env"; then
+    printf '\nAEROFUEL_COOKIE_SECURE=true\n' >> ".env"
+  fi
+fi
+
+# Tighten data/ directory and sensitive runtime file permissions (owned by Pi UID 1000 for non-root container)
+mkdir -p "data"
+NON_OWNER_COUNT="$(find data -maxdepth 2 ! -user "$(id -u)" 2>/dev/null | wc -l | tr -d ' ')"
+if [ "${NON_OWNER_COUNT}" != "0" ]; then
+  echo "⚠️  Found ${NON_OWNER_COUNT} file(s) in ${TARGET_DIR}/data not owned by $(id -un) (likely from an earlier root container)." >&2
+  if sudo -n chown -R "$(id -u):$(id -g)" "data" 2>/dev/null; then
+    echo "🔧 Fixed ownership on ${TARGET_DIR}/data for non-root container user."
+  else
+    echo "   Run once on the Pi: sudo chown -R $(id -u):$(id -g) ${TARGET_DIR}/data" >&2
+  fi
+fi
+chmod 750 "data" 2>/dev/null || true
+shopt -s nullglob
+for sensitive_file in data/aerofuel.db data/aerofuel.db-wal data/aerofuel.db-shm data/aerofuel.log data/aerofuel.log.* data/.secret_key; do
+  if [ -f "${sensitive_file}" ]; then
+    chmod 600 "${sensitive_file}" 2>/dev/null || true
+  fi
+done
+shopt -u nullglob
+
+PORTAL_SECRET="${HOME}/Documents/n890gf-home/data/.proxy_secret"
+if [ -f "${PORTAL_SECRET}" ]; then
   cat > data/docker-compose.portal.yml <<YAML
 services:
   aerofuel-iq:
     volumes:
-      - \${PORTAL_SECRET}:/app/.proxy_secret:ro
+      - ${PORTAL_SECRET}:/app/.proxy_secret:ro
 YAML
+  chmod 600 data/docker-compose.portal.yml 2>/dev/null || true
 fi
 
 COMPOSE_FILES=(-f docker-compose.yml)
@@ -104,11 +165,22 @@ if [ -f data/docker-compose.local.yml ]; then
   COMPOSE_FILES+=(-f data/docker-compose.local.yml)
 fi
 
-AEROFUEL_PORT=${PORT} docker compose "\${COMPOSE_FILES[@]}" up -d --build
+AEROFUEL_PORT="${PORT}" docker compose "${COMPOSE_FILES[@]}" up -d --build
 EOF
 
 echo "🩺 [4/4] Waiting for health check..."
-ssh "${HOST}" "for i in \$(seq 1 20); do curl -fsS http://127.0.0.1:${PORT}/api/health && exit 0; sleep 1; done; echo 'Health check failed' >&2; exit 1"
+ssh "${HOST}" bash -s -- "${PORT}" <<'EOF'
+set -euo pipefail
+PORT="${1}"
+for _ in $(seq 1 20); do
+  if curl -fsS "http://127.0.0.1:${PORT}/api/health"; then
+    exit 0
+  fi
+  sleep 1
+done
+echo "Health check failed" >&2
+exit 1
+EOF
 
 echo ""
 echo "✅ AeroFuel IQ is running on ${HOST} port ${PORT}."

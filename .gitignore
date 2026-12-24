@@ -2,7 +2,12 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .env
+.env.*
+!.env.example
 .DS_Store
+*proxy_secret*
+*.key
+*.pem
 data/*.csv
 data/faa_nasr/
 data/.airnav_cache/
@@ -13,6 +18,7 @@ data/aerofuel.db*
 data/.secret_key
 data/airports_summary.json
 data/.ourairports_meta.json
-data/*.log
+data/*.log*
+data/*.tmp
 data/docker-compose.portal.yml
 data/docker-compose.local.yml

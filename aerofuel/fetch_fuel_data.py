@@ -14,11 +14,16 @@ import math
 import os
 import re
 import sys
+import tempfile
 import time
 import urllib.request
 
 try:
-    from .airnav_client import AirNavClient, _urlopen_with_ssl_fallback
+    from .airnav_client import (
+        AirNavClient,
+        DEFAULT_USER_AGENT,
+        _urlopen_with_ssl_fallback,
+    )
     from .build_airport_database import (
         get_data_path,
         load_runways,
@@ -27,7 +32,11 @@ try:
     )
     from .faa_nasr import load_faa_nasr_overlay, sync_faa_nasr_data
 except ImportError:
-    from airnav_client import AirNavClient, _urlopen_with_ssl_fallback
+    from airnav_client import (
+        AirNavClient,
+        DEFAULT_USER_AGENT,
+        _urlopen_with_ssl_fallback,
+    )
     from build_airport_database import (
         get_data_path,
         load_runways,
@@ -37,6 +46,82 @@ except ImportError:
     from faa_nasr import load_faa_nasr_overlay, sync_faa_nasr_data
 
 DIRECTORY = os.path.dirname(os.path.abspath(__file__))
+
+MAX_CSV_DOWNLOAD_BYTES = 50 * 1024 * 1024  # 50 MB max per remote CSV download
+ALLOWED_OURAIRPORTS_HOSTS = frozenset({"davidmegginson.github.io"})
+
+
+def download_file_atomic(
+    url: str,
+    dest_path: str,
+    max_bytes: int = MAX_CSV_DOWNLOAD_BYTES,
+    timeout: int = 60,
+    allowed_hosts=None,
+    user_agent: str = DEFAULT_USER_AGENT,
+    chunk_size: int = 65536,
+) -> int:
+    """
+    Download a remote file with a strict maximum response byte cap and write it
+    atomically using a sibling temporary file + os.replace().
+    """
+    parent = os.path.dirname(os.path.abspath(dest_path))
+    os.makedirs(parent, exist_ok=True)
+    req = urllib.request.Request(url, headers={"User-Agent": user_agent})
+
+    fd, tmp_path = tempfile.mkstemp(prefix=".download_", suffix=".tmp", dir=parent)
+    total = 0
+    try:
+        with _urlopen_with_ssl_fallback(req, timeout=timeout, allowed_hosts=allowed_hosts) as resp:
+            headers = getattr(resp, "headers", None)
+            if headers is not None:
+                try:
+                    cl = headers.get("Content-Length")
+                    if cl is not None and int(str(cl).strip()) > max_bytes:
+                        raise ValueError(
+                            f"Remote file exceeds max allowed size ({max_bytes} bytes)."
+                        )
+                except ValueError as ve:
+                    if "max allowed size" in str(ve):
+                        raise
+                except Exception:
+                    pass
+
+            with os.fdopen(fd, "wb") as f_out:
+                fd = -1
+                while True:
+                    try:
+                        chunk = resp.read(chunk_size)
+                    except TypeError:
+                        chunk = resp.read()
+                        if chunk:
+                            total += len(chunk)
+                            if total > max_bytes:
+                                raise ValueError(
+                                    f"Remote file exceeds max allowed size ({max_bytes} bytes)."
+                                )
+                            f_out.write(chunk)
+                        break
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > max_bytes:
+                        raise ValueError(
+                            f"Remote file exceeds max allowed size ({max_bytes} bytes)."
+                        )
+                    f_out.write(chunk)
+        os.replace(tmp_path, dest_path)
+        return total
+    except Exception:
+        if fd >= 0:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
 
 # Primary GA reference airports for default live sync tasks
 DEFAULT_SYNC_AIRPORTS = [
@@ -772,7 +857,6 @@ if __name__ == "__main__":
     if args.sync_ourairports:
         print("🌐 Syncing OurAirports data directly into /data/ folder...")
         import build_airport_database
-        from airnav_client import DEFAULT_USER_AGENT
 
         urls = {
             "airports.csv": "https://davidmegginson.github.io/ourairports-data/airports.csv",
@@ -782,11 +866,15 @@ if __name__ == "__main__":
         for fname, url in urls.items():
             dest = os.path.join(build_airport_database.DATA_DIR, fname)
             print(f"  -> Downloading {url} to {dest}...")
-            req = urllib.request.Request(url, headers={"User-Agent": DEFAULT_USER_AGENT})
-            with _urlopen_with_ssl_fallback(req, timeout=60) as resp:
-                with open(dest, "wb") as f_out:
-                    f_out.write(resp.read())
-            print(f"     ✅ Saved {dest} ({os.path.getsize(dest):,} bytes)")
+            written = download_file_atomic(
+                url,
+                dest,
+                max_bytes=MAX_CSV_DOWNLOAD_BYTES,
+                timeout=60,
+                allowed_hosts=ALLOWED_OURAIRPORTS_HOSTS,
+                user_agent=DEFAULT_USER_AGENT,
+            )
+            print(f"     ✅ Saved {dest} ({written:,} bytes)")
 
         print("📡 Syncing active FAA 28-Day NASR CSVs...")
         try:

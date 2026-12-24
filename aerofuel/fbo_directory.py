@@ -9,19 +9,25 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 import secrets
 import smtplib
 import sqlite3
+import ssl
 import time
+import urllib.parse
 from contextlib import contextmanager
-from email.mime.multipart import MIMEMultipart
-from email.mime.text import MIMEText
+from email import policy as email_policy
+from email.message import EmailMessage
 from html import escape
 from typing import Any, Dict, List, Optional, Tuple
 
+logger = logging.getLogger(__name__)
+
 try:
+    from .airnav_client import _get_ssl_context
     from .auth import is_smtp_configured, validate_email_address
     from .db import connect_db, get_db_lock
     from .pilot_reports import (
@@ -30,6 +36,7 @@ try:
         _normalize_service,
     )
 except ImportError:
+    from airnav_client import _get_ssl_context
     from auth import is_smtp_configured, validate_email_address
     from db import connect_db, get_db_lock
     from pilot_reports import (
@@ -40,13 +47,59 @@ except ImportError:
 
 MIN_FBO_PRICE = 2.00
 MAX_FBO_PRICE = 20.00
+MAX_PRICE_ENTRIES_PER_UPDATE = 20
 DEFAULT_OUTREACH_COOLDOWN_DAYS = 14
 DEFAULT_UPDATE_TOKEN_TTL_DAYS = 7
 
+_HTML_TAG_RE = re.compile(r"<[^>]*>")
+_CTRL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def sanitize_plain_text(raw_val: Any, max_len: int = 500) -> str:
+    """Strip HTML tags and ASCII control characters from a plain-text field."""
+    text = str(raw_val or "")
+    prev = None
+    while prev != text:
+        prev = text
+        text = _HTML_TAG_RE.sub("", text)
+    text = text.replace("<", "").replace(">", "")
+    text = _CTRL_CHARS_RE.sub(" ", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text[:max_len]
+
+
+def sanitize_website(raw_website: Any, strict: bool = True) -> str:
+    """
+    Validate and normalize an FBO website URL.
+    Only allows http:// or https:// URLs with a non-empty host and no control chars.
+    When strict=True, raises ValueError on invalid schemes (e.g. javascript:, data:);
+    when strict=False, returns empty string for untrusted third-party inputs.
+    """
+    val = str(raw_website or "").strip()
+    if not val:
+        return ""
+    if _CTRL_CHARS_RE.search(val) or any(ch.isspace() for ch in val):
+        if strict:
+            raise ValueError("Website URL must not contain whitespace or control characters.")
+        return ""
+    parsed = urllib.parse.urlsplit(val)
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+        if strict:
+            raise ValueError("Website URL must use http:// or https:// with a valid host.")
+        return ""
+    return val[:255]
+
+
+def _assert_no_header_crlf(value: str, field: str = "header") -> str:
+    s = str(value or "")
+    if "\r" in s or "\n" in s or "\x00" in s:
+        raise ValueError(f"Email {field} header contains illegal control characters.")
+    return s
+
 
 def sanitize_fbo_name(raw_name: Any) -> str:
-    """Normalize an FBO display name without any third-party boilerplate."""
-    text = str(raw_name or "").strip()
+    """Normalize an FBO display name without HTML tags, control chars, or third-party boilerplate."""
+    text = sanitize_plain_text(raw_name, max_len=240)
     text = re.sub(r"\bAirNav Reported Fuel Island\b", "Airport Fuel Island", text, flags=re.IGNORECASE)
     text = re.sub(r"\bAirNav\s+", "", text, flags=re.IGNORECASE)
     text = re.sub(r"\s+", " ", text).strip()
@@ -61,7 +114,7 @@ def normalize_fbo_key(raw_name: Any) -> str:
 
 
 def sanitize_phone(raw_phone: Any) -> str:
-    val = str(raw_phone or "").strip()
+    val = sanitize_plain_text(raw_phone, max_len=48)
     if not val or val.upper() in ("N/A", "NONE", "UNKNOWN", "-"):
         return ""
     return val[:48]
@@ -282,7 +335,7 @@ class FBODirectoryStore:
 
         name = sanitize_fbo_name(fbo_obj.get("name"))
         name_key = normalize_fbo_key(name)
-        brand = str(fbo_obj.get("brand") or "").strip()[:64]
+        brand = sanitize_plain_text(fbo_obj.get("brand"), max_len=64)
         phone = sanitize_phone(fbo_obj.get("phone"))
         email_raw = str(fbo_obj.get("email") or "").strip().lower()
         email = ""
@@ -290,13 +343,13 @@ class FBODirectoryStore:
             ok_e, norm_e = validate_email_address(email_raw)
             if ok_e:
                 email = norm_e
-        website = str(fbo_obj.get("website") or "").strip()[:255]
-        notes_raw = str(fbo_obj.get("notes") or "").strip()
+        website = sanitize_website(fbo_obj.get("website"), strict=False)
+        notes_raw = sanitize_plain_text(fbo_obj.get("notes"), max_len=500)
         notes_clean = re.sub(r"\bAirNav Public Retail Fuel Feed\b", "Public Retail Fuel Feed", notes_raw, flags=re.IGNORECASE)
         notes_clean = re.sub(r"\bAirNav Local Fuel Feed\b", "Retail FBO Fuel Feed", notes_clean, flags=re.IGNORECASE)
         notes_clean = re.sub(r"\bAirNav\s+", "", notes_clean, flags=re.IGNORECASE).strip()[:500]
 
-        unicom = str(fbo_obj.get("unicom_freq") or "").strip()[:16] or _extract_unicom_from_notes(notes_clean)
+        unicom = sanitize_plain_text(fbo_obj.get("unicom_freq"), max_len=16) or _extract_unicom_from_notes(notes_clean)
         fuels = fbo_obj.get("fuels") if isinstance(fbo_obj.get("fuels"), dict) else {}
         fuels_json = json.dumps(fuels, separators=(",", ":"))
 
@@ -576,6 +629,12 @@ class FBODirectoryStore:
             if not ok_e:
                 raise ValueError(err_or_email)
             clean_email = err_or_email
+        clean_brand = sanitize_plain_text(brand, max_len=64)
+        clean_phone = sanitize_phone(phone)
+        clean_website = sanitize_website(website, strict=True)
+        clean_unicom = sanitize_plain_text(unicom_freq, max_len=16)
+        clean_contact = sanitize_plain_text(contact_name, max_len=100)
+        clean_notes = sanitize_plain_text(notes, max_len=500)
 
         name_key = normalize_fbo_key(clean_name)
         now = time.time()
@@ -594,13 +653,13 @@ class FBODirectoryStore:
                     "updated_at = ?, updated_iso = ? WHERE id = ?",
                     (
                         clean_name,
-                        str(brand or "").strip()[:64],
-                        sanitize_phone(phone),
+                        clean_brand,
+                        clean_phone,
                         clean_email,
-                        str(website or "").strip()[:255],
-                        str(unicom_freq or "").strip()[:16],
-                        str(contact_name or "").strip()[:100],
-                        str(notes or "").strip()[:500],
+                        clean_website,
+                        clean_unicom,
+                        clean_contact,
+                        clean_notes,
                         1 if opt_out else 0,
                         now,
                         iso,
@@ -617,13 +676,13 @@ class FBODirectoryStore:
                         clean_icao,
                         clean_name,
                         name_key,
-                        str(brand or "").strip()[:64],
-                        sanitize_phone(phone),
+                        clean_brand,
+                        clean_phone,
                         clean_email,
-                        str(website or "").strip()[:255],
-                        str(unicom_freq or "").strip()[:16],
-                        str(contact_name or "").strip()[:100],
-                        str(notes or "").strip()[:500],
+                        clean_website,
+                        clean_unicom,
+                        clean_contact,
+                        clean_notes,
                         1 if opt_out else 0,
                         now,
                         iso,
@@ -665,16 +724,19 @@ class FBODirectoryStore:
             updates.append("phone = ?")
             params.append(sanitize_phone(fields["phone"]))
 
+        if "website" in fields and fields["website"] is not None:
+            updates.append("website = ?")
+            params.append(sanitize_website(fields["website"], strict=True))
+
         for col, max_len in (
             ("brand", 64),
-            ("website", 255),
             ("unicom_freq", 16),
             ("contact_name", 100),
             ("notes", 500),
         ):
             if col in fields and fields[col] is not None:
                 updates.append(f"{col} = ?")
-                params.append(str(fields[col]).strip()[:max_len])
+                params.append(sanitize_plain_text(fields[col], max_len=max_len))
 
         if "opt_out" in fields and fields["opt_out"] is not None:
             updates.append("opt_out = ?")
@@ -719,6 +781,10 @@ class FBODirectoryStore:
             raise ValueError("Invalid FBO id.")
         if not isinstance(price_entries, list) or not price_entries:
             raise ValueError("At least one fuel price entry is required.")
+        if len(price_entries) > MAX_PRICE_ENTRIES_PER_UPDATE:
+            raise ValueError(
+                f"Too many fuel price entries (maximum {MAX_PRICE_ENTRIES_PER_UPDATE} per update)."
+            )
 
         parsed_updates: Dict[str, Dict[str, Any]] = {}
         summary_parts: List[str] = []
@@ -752,8 +818,8 @@ class FBODirectoryStore:
 
         now = time.time()
         iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
-        clean_src = str(source or "admin_direct").strip()[:32] or "admin_direct"
-        clean_notes = str(notes or "").strip()[:500]
+        clean_src = sanitize_plain_text(source or "admin_direct", max_len=32) or "admin_direct"
+        clean_notes = sanitize_plain_text(notes, max_len=500)
 
         with self._write_tx() as conn:
             row = conn.execute(f"SELECT {self._COLS} FROM fbos WHERE id = ?", (fid,)).fetchone()
@@ -861,7 +927,7 @@ class FBODirectoryStore:
                 "WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?",
                 (now, thash, now),
             )
-            return cur.rowcount > 0
+            return cur.rowcount == 1
 
     @staticmethod
     def compose_outreach_email(
@@ -894,7 +960,7 @@ class FBODirectoryStore:
         )
         note_text = f"\nNote: {custom_note.strip()}\n" if custom_note and custom_note.strip() else ""
 
-        subject = f"{icao} Fuel Price Check — {name} (AeroFuel IQ)"
+        subject = sanitize_plain_text(f"{icao} Fuel Price Check — {name} (AeroFuel IQ)", max_len=200)
         text_body = (
             f"{greeting}\n\n"
             f"We maintain live general aviation fuel pricing for {icao} on AeroFuel IQ (https://fuel.n890gf.com) "
@@ -1018,25 +1084,31 @@ class FBODirectoryStore:
             smtp_port = 587
         smtp_from = os.environ.get("SMTP_FROM", "").strip() or f"AeroFuel IQ <{smtp_user}>"
 
-        try:
-            msg = MIMEMultipart("alternative")
-            msg["From"] = smtp_from
-            msg["To"] = fbo["email"]
-            msg["Subject"] = subject
-            msg.attach(MIMEText(text_body, "plain", "utf-8"))
-            msg.attach(MIMEText(html_body, "html", "utf-8"))
+        msg = EmailMessage(policy=email_policy.SMTP)
+        msg["From"] = _assert_no_header_crlf(smtp_from, "From")
+        msg["To"] = _assert_no_header_crlf(fbo["email"], "To")
+        msg["Subject"] = _assert_no_header_crlf(subject, "Subject")
+        msg.set_content(text_body, subtype="plain", charset="utf-8")
+        msg.add_alternative(html_body, subtype="html", charset="utf-8")
 
+        try:
             with smtplib.SMTP(smtp_host, smtp_port, timeout=12) as server:
-                server.starttls()
+                server.starttls(context=_get_ssl_context(verify=True))
                 server.login(smtp_user, smtp_pass)
                 server.send_message(msg)
         except Exception as exc:
+            logger.exception(
+                "FBO outreach email delivery failed for fbo_id=%s (%s)",
+                fbo["id"],
+                fbo["icao"],
+            )
+            err_kind = f"smtp_error:{type(exc).__name__}"[:240]
             with self._write_tx() as conn:
                 conn.execute(
                     "INSERT INTO fbo_outreach_log "
                     "(fbo_id, icao, fbo_name, recipient_email, channel, status, detail, created_at, created_iso) "
                     "VALUES (?, ?, ?, ?, 'email', 'failed', ?, ?, ?)",
-                    (fbo["id"], fbo["icao"], fbo["name"], fbo["email"], str(exc)[:240], now, iso),
+                    (fbo["id"], fbo["icao"], fbo["name"], fbo["email"], err_kind, now, iso),
                 )
             return {
                 "ok": False,
@@ -1046,7 +1118,7 @@ class FBODirectoryStore:
                 "icao": fbo["icao"],
                 "fbo_name": fbo["name"],
                 "recipient": fbo["email"],
-                "error": str(exc),
+                "error": "Failed to send outreach email via SMTP.",
             }
 
         with self._write_tx() as conn:

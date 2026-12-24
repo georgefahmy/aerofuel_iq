@@ -104,10 +104,13 @@ def _require_portal_admin() -> None:
     if secret and hmac.compare_digest(req_secret, secret) and req_role == "admin":
         return
     uid = session.get("user_id")
-    if uid:
-        user = auth_store.get_user_by_id(uid)
+    sv = session.get("session_version")
+    if uid and sv is not None:
+        user = auth_store.get_user_by_id(uid, expected_session_version=sv)
         if user and user.get("is_admin"):
             return
+        if not user:
+            session.clear()
     abort(403)
 
 
@@ -124,15 +127,26 @@ def _parse_log_line(line: str) -> Optional[tuple[str, str, str, str, int]]:
     return ts.strip(), ip.strip(), method.strip(), path_qs.strip(), status_code
 
 
+_MAX_LOG_READ_BYTES = 2 * 1024 * 1024  # Bound RAM usage to last ~2 MB of aerofuel.log
+
+
 def _iter_log_lines(log_path: str) -> list[str]:
     if not log_path or not os.path.isfile(log_path):
         return []
     entries: list[str] = []
-    with open(log_path, "r", encoding="utf-8", errors="ignore") as fh:
-        for raw in fh:
-            line = raw.rstrip("\r\n")
-            if line:
-                entries.append(line)
+    with open(log_path, "rb") as fh:
+        fh.seek(0, os.SEEK_END)
+        file_size = fh.tell()
+        if file_size > _MAX_LOG_READ_BYTES:
+            fh.seek(file_size - _MAX_LOG_READ_BYTES)
+            fh.readline()  # Discard partial leading line
+        else:
+            fh.seek(0)
+        raw_text = fh.read().decode("utf-8", errors="ignore")
+    for raw in raw_text.splitlines():
+        line = raw.rstrip("\r\n")
+        if line:
+            entries.append(line)
     return entries
 
 

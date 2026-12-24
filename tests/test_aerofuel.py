@@ -100,14 +100,26 @@ class TestAeroFuelStandalone:
             data = json.loads(response.data.decode("utf-8"))
             assert data["status"] == "error"
 
-    def test_api_airnav_health(self, app, client):
-        """Verify /api/airnav/health returns 200 with service details."""
+    def test_api_airnav_health(self, app, client, monkeypatch):
+        """Verify /api/airnav/health returns minimal public payload and full details for admins."""
+        monkeypatch.setenv("PORTAL_PROXY_SECRET", "health-admin-secret")
         with app.app_context():
             response = client.get("/api/airnav/health")
             assert response.status_code == 200
             data = json.loads(response.data.decode("utf-8"))
             assert data["status"] == "ok"
-            assert "AeroFuel AirNav Live Proxy" in data["service"]
+            assert "cached_airports" in data
+            assert "warmer" in data
+            assert "service" not in data
+
+            admin_res = client.get(
+                "/api/airnav/health",
+                headers={"X-Auth-Proxy-Secret": "health-admin-secret", "X-Auth-User-Role": "admin"},
+            )
+            assert admin_res.status_code == 200
+            admin_data = json.loads(admin_res.data.decode("utf-8"))
+            assert admin_data["status"] == "ok"
+            assert "AeroFuel AirNav Live Proxy" in admin_data["service"]
 
     def test_api_ourairports_status(self, app, client):
         """Verify /api/ourairports/status returns dataset metadata and timestamps."""
@@ -118,10 +130,17 @@ class TestAeroFuelStandalone:
             assert data["status"] == "ok"
             assert data["total_airports"] > 0
 
-    def test_api_fuel_prices_catalog(self, app, client):
-        """Verify /api/fuel-prices returns the master catalog."""
+    def test_api_fuel_prices_catalog(self, app, client, monkeypatch):
+        """Verify /api/fuel-prices requires admin auth and returns the master catalog for admins."""
+        monkeypatch.setenv("PORTAL_PROXY_SECRET", "catalog-admin-secret")
         with app.app_context():
-            response = client.get("/api/fuel-prices")
+            unauth = client.get("/api/fuel-prices")
+            assert unauth.status_code == 403
+
+            response = client.get(
+                "/api/fuel-prices",
+                headers={"X-Auth-Proxy-Secret": "catalog-admin-secret", "X-Auth-User-Role": "admin"},
+            )
             assert response.status_code == 200
             data = json.loads(response.data.decode("utf-8"))
             assert "airports" in data
@@ -151,12 +170,12 @@ class TestAeroFuelStandalone:
             assert response.status_code == 400
 
     def test_api_airnav_sync_invalid_payload(self, app, client, monkeypatch):
-        """Verify /api/airnav/sync with invalid payload returns 400 when no secret is set."""
+        """Verify /api/airnav/sync fails closed with 403 when no admin credentials are configured."""
         monkeypatch.delenv("PORTAL_PROXY_SECRET", raising=False)
         monkeypatch.delenv("AEROFUEL_ADMIN_TOKEN", raising=False)
         with app.app_context():
             response = client.post("/api/airnav/sync", json={})
-            assert response.status_code == 400
+            assert response.status_code == 403
 
     def test_api_airnav_sync_requires_admin_when_secret_configured(self, app, client, monkeypatch):
         """Verify /api/airnav/sync rejects unauthorized requests when PORTAL_PROXY_SECRET is set."""
@@ -1091,6 +1110,8 @@ ROUTE                          DIST      LONGEST LEG   SAVINGS
             return _FakeResponse(plan_html)
 
         monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+        monkeypatch.setenv("PORTAL_PROXY_SECRET", "route-admin-secret")
+        admin_hdrs = {"X-Auth-Proxy-Secret": "route-admin-secret", "X-Auth-User-Role": "admin"}
 
         with app.app_context():
             # Unknown airport rejected with 0 upstream calls
@@ -1101,27 +1122,40 @@ ROUTE                          DIST      LONGEST LEG   SAVINGS
             assert resolve_airport_coords("ZZZZ9") == (None, None)
             assert len(calls) == 0
 
-            # First AirNav proxy route request: 1 fuelplan POST + 1 detail GET = 2 calls
-            r0 = client.get("/api/airnav/route?origin=KSQL&destination=KDEN&range=400&selected=0&source=airnav")
+            # Unauthenticated source=airnav is rejected with 403 and 0 upstream calls
+            r_unauth = client.get("/api/airnav/route?origin=KSQL&destination=KDEN&range=400&selected=0&source=airnav")
+            assert r_unauth.status_code == 403
+            assert len(calls) == 0
+
+            # First AirNav proxy route request (admin): 1 fuelplan POST + 1 detail GET = 2 calls
+            r0 = client.get(
+                "/api/airnav/route?origin=KSQL&destination=KDEN&range=400&selected=0&source=airnav",
+                headers=admin_hdrs,
+            )
             assert r0.status_code == 200
             assert r0.get_json()["from_cache"] is False
             assert len(calls) == 2
 
             # Repeat same route: 0 upstream calls
-            r0_again = client.get("/api/airnav/route?origin=KSQL&destination=KDEN&range=400&selected=0&source=airnav")
+            r0_again = client.get(
+                "/api/airnav/route?origin=KSQL&destination=KDEN&range=400&selected=0&source=airnav",
+                headers=admin_hdrs,
+            )
             assert r0_again.status_code == 200
             assert r0_again.get_json()["from_cache"] is True
             assert len(calls) == 2
 
             # Switch to selected=1: reuses cached fuelplan, fetches only detail1 = +1 call (total 3)
-            r1 = client.get("/api/airnav/route?origin=KSQL&destination=KDEN&range=400&selected=1&source=airnav")
+            r1 = client.get(
+                "/api/airnav/route?origin=KSQL&destination=KDEN&range=400&selected=1&source=airnav",
+                headers=admin_hdrs,
+            )
             assert r1.status_code == 200
             assert len(calls) == 3
 
     def test_sync_clamps_delay_and_batch_size(self, app, client, tmp_path, monkeypatch):
         """POST /api/airnav/sync enforces minimum delay >= 1.5s and batch limit <= 25."""
-        monkeypatch.delenv("PORTAL_PROXY_SECRET", raising=False)
-        monkeypatch.delenv("AEROFUEL_ADMIN_TOKEN", raising=False)
+        monkeypatch.setenv("PORTAL_PROXY_SECRET", "sync-admin-secret")
         test_airnav, _guard, _ = self._make_isolated_airnav(tmp_path, monkeypatch, min_request_delay=0.0)
 
         captured = {}
@@ -1137,6 +1171,7 @@ ROUTE                          DIST      LONGEST LEG   SAVINGS
             res = client.post(
                 "/api/airnav/sync",
                 json={"icaos": ["KSQL", "FAKE9", "KPAO"], "delay": 0.1},
+                headers={"X-Auth-Proxy-Secret": "sync-admin-secret", "X-Auth-User-Role": "admin"},
             )
             assert res.status_code == 200
             body = res.get_json()
@@ -1155,7 +1190,15 @@ ROUTE                          DIST      LONGEST LEG   SAVINGS
             robots_txt = robots.data.decode("utf-8")
             assert "Disallow: /api/" in robots_txt
 
-            health = client.get("/api/airnav/health")
+            pub_health = client.get("/api/airnav/health")
+            assert pub_health.status_code == 200
+            assert pub_health.headers.get("X-Robots-Tag") == "noindex, nofollow"
+            assert "guard" not in pub_health.get_json()
+
+            health = client.get(
+                "/api/airnav/health",
+                headers={"X-Auth-Proxy-Secret": "portal-secret-123", "X-Auth-User-Role": "admin"},
+            )
             assert health.status_code == 200
             assert health.headers.get("X-Robots-Tag") == "noindex, nofollow"
             health_json = health.get_json()
@@ -1284,6 +1327,8 @@ class TestLocalRouterPilotReportsAndWarmer:
     def test_pilot_price_reports_lifecycle_limits_and_idempotency(self, app, client, tmp_path, monkeypatch):
         """Pilot reports require verified login, validate, rate-limit, merge idempotently, and keep email private."""
         monkeypatch.setenv("PORTAL_PROXY_SECRET", "pilot-admin-secret")
+        monkeypatch.delenv("SMTP_USER", raising=False)
+        monkeypatch.delenv("SMTP_PASSWORD", raising=False)
         from aerofuel import routes
         from aerofuel.pilot_reports import merge_pilot_reports_into_airport
 
@@ -1459,9 +1504,13 @@ class TestLocalRouterPilotReportsAndWarmer:
         assert res_budget["ran"] is False
         assert res_budget["reason"] == "budget_headroom"
 
-        # Verify /api/airnav/health exposes warmer & pilot_reports
+        # Verify /api/airnav/health exposes warmer & pilot_reports to admins
+        monkeypatch.setenv("PORTAL_PROXY_SECRET", "warmer-admin-secret")
         with app.app_context():
-            health = client.get("/api/airnav/health").get_json()
+            health = client.get(
+                "/api/airnav/health",
+                headers={"X-Auth-Proxy-Secret": "warmer-admin-secret", "X-Auth-User-Role": "admin"},
+            ).get_json()
             assert "warmer" in health
             assert "pilot_reports" in health
             assert health["warmer"]["grid_hubs_count"] > 50
@@ -1702,10 +1751,17 @@ class TestLocalRouterPilotReportsAndWarmer:
             assert len(d_hist["points"]) >= 3
             assert client.get("/api/airports/ZZZZ/history").status_code == 404
 
-            # 3. 1-Click Confirm Price endpoint
-            r_conf = client.post(
+            # 3. 1-Click Confirm Price endpoint validates against active published quote (7.10)
+            r_mismatch = client.post(
                 "/api/airports/KSQL/confirm-price",
                 json={"fuel_type": "100LL", "service_type": "Self-Serve", "price": 6.75},
+                headers={"CF-Connecting-IP": "198.51.100.54"},
+            )
+            assert r_mismatch.status_code == 400
+
+            r_conf = client.post(
+                "/api/airports/KSQL/confirm-price",
+                json={"fuel_type": "100LL", "service_type": "Self-Serve", "price": 7.10},
                 headers={"CF-Connecting-IP": "198.51.100.55"},
             )
             assert r_conf.status_code == 201
@@ -1718,7 +1774,7 @@ class TestLocalRouterPilotReportsAndWarmer:
             # Subsequent confirmation from another pilot increments count
             r_conf2 = client.post(
                 "/api/airports/KSQL/confirm-price",
-                json={"fuel_type": "100LL", "service_type": "Self-Serve", "price": 6.75},
+                json={"fuel_type": "100LL", "service_type": "Self-Serve", "price": 7.10},
                 headers={"CF-Connecting-IP": "198.51.100.56"},
             )
             assert r_conf2.status_code == 201
@@ -1727,23 +1783,27 @@ class TestLocalRouterPilotReportsAndWarmer:
             # Duplicate confirmation from same IP within 24h returns 429 with Retry-After
             r_dup = client.post(
                 "/api/airports/KSQL/confirm-price",
-                json={"fuel_type": "100LL", "service_type": "Self-Serve", "price": 6.75},
+                json={"fuel_type": "100LL", "service_type": "Self-Serve", "price": 7.10},
                 headers={"CF-Connecting-IP": "198.51.100.55"},
             )
             assert r_dup.status_code == 429
             assert int(r_dup.headers.get("Retry-After", "0")) >= 60
 
             # Honeypot and unknown airport validation
-            assert client.post("/api/airports/KSQL/confirm-price", json={"price": 6.75, "website": "http://bot.example"}).status_code == 400
-            assert client.post("/api/airports/ZZZZ/confirm-price", json={"price": 6.75}).status_code == 404
+            assert client.post("/api/airports/KSQL/confirm-price", json={"price": 7.10, "website": "http://bot.example"}).status_code == 400
+            assert client.post("/api/airports/ZZZZ/confirm-price", json={"price": 7.10}).status_code == 404
 
             # GET /api/airport/KSQL surfaces confirmation fields
             apt_json = client.get("/api/airport/KSQL").get_json()["airport"]
             assert apt_json["confirm_count"] == 2
             assert apt_json["last_confirmed_at"] is not None
 
-            # GET /api/airnav/health reports price_intelligence telemetry
-            health_json = client.get("/api/airnav/health").get_json()
+            # GET /api/airnav/health reports price_intelligence telemetry to admins
+            monkeypatch.setenv("PORTAL_PROXY_SECRET", "intel-admin-secret")
+            health_json = client.get(
+                "/api/airnav/health",
+                headers={"X-Auth-Proxy-Secret": "intel-admin-secret", "X-Auth-User-Role": "admin"},
+            ).get_json()
             assert "price_intelligence" in health_json
             assert health_json["price_intelligence"]["active_confirmations"] == 2
             assert health_json["price_intelligence"]["history_points"] >= 4
@@ -2300,6 +2360,7 @@ class TestPilotEmailAuthenticationAndAudit:
         import re
         import smtplib
         from aerofuel import core, routes
+        from aerofuel.airnav_client import AirNavClient
         from aerofuel.pilot_reports import PilotReportStore
         from aerofuel.price_intelligence import PriceIntelligenceStore
 
@@ -2311,8 +2372,22 @@ class TestPilotEmailAuthenticationAndAudit:
             email_window_limit=10,
             ip_hourly_limit=50,
         )
+        an_client = AirNavClient(db_path=db_path)
+        an_client.save_to_cache(
+            "KSQL",
+            {
+                "icao": "KSQL",
+                "faa": "SQL",
+                "best_price": 6.45,
+                "primary_fuel": "100LL",
+                "fuels_available": ["100LL"],
+                "fbos": [{"name": "SC Avgas", "fuels": {"100LL_SS": {"type": "100LL", "service": "Self-Serve", "price": 6.45}}}],
+            },
+        )
         store = PilotReportStore(db_path)
         intel = PriceIntelligenceStore(db_path)
+        monkeypatch.setattr(core, "airnav", an_client)
+        monkeypatch.setattr(routes, "airnav", an_client)
         monkeypatch.setattr(core, "pilot_reports", store)
         monkeypatch.setattr(routes, "pilot_reports", store)
         monkeypatch.setattr(core, "price_intel", intel)
@@ -2344,7 +2419,7 @@ class TestPilotEmailAuthenticationAndAudit:
                 def __exit__(self, *args):
                     return False
 
-                def starttls(self):
+                def starttls(self, context=None):
                     pass
 
                 def login(self, user, pw):
@@ -2517,7 +2592,7 @@ class TestPilotEmailAuthenticationAndAudit:
             def __exit__(self, *args):
                 return False
 
-            def starttls(self):
+            def starttls(self, context=None):
                 captured["tls"] = True
 
             def login(self, user, pw):
@@ -2542,12 +2617,27 @@ class TestPilotEmailAuthenticationAndAudit:
     def test_password_registration_verification_reset_profile_and_delete(self, app, client, tmp_path, monkeypatch):
         """Full email+password flow: register, verify email, sign in, reset password, view profile activity, edit password, and delete profile."""
         from aerofuel import core, routes
+        from aerofuel.airnav_client import AirNavClient
         from aerofuel.pilot_reports import PilotReportStore
         from aerofuel.price_intelligence import PriceIntelligenceStore
 
         store, db_path, log_path = self._setup_auth_env(tmp_path, app, monkeypatch, email_window_limit=10, ip_hourly_limit=30)
+        an_client = AirNavClient(db_path=db_path)
+        an_client.save_to_cache(
+            "KPAO",
+            {
+                "icao": "KPAO",
+                "faa": "PAO",
+                "best_price": 6.95,
+                "primary_fuel": "100LL",
+                "fuels_available": ["100LL"],
+                "fbos": [{"name": "PAO Fuel", "fuels": {"100LL_SS": {"type": "100LL", "service": "Self-Serve", "price": 6.95}}}],
+            },
+        )
         pr_store = PilotReportStore(db_path)
         pi_store = PriceIntelligenceStore(db_path)
+        monkeypatch.setattr(core, "airnav", an_client)
+        monkeypatch.setattr(routes, "airnav", an_client)
         monkeypatch.setattr(core, "pilot_reports", pr_store)
         monkeypatch.setattr(routes, "pilot_reports", pr_store)
         monkeypatch.setattr(core, "price_intel", pi_store)
@@ -2955,16 +3045,21 @@ class TestAirNavConcurrencyAndHardening:
         assert res_keep is not None
         assert single_calls == ["KPAO"]
 
-    def test_http_cache_headers_gunicorn_threads_and_ui_messages(self, app, client):
-        """Verify /api/airports Cache-Control, Dockerfile threads=8, and friendlier JS queue/SWR messages."""
+    def test_http_cache_headers_gunicorn_threads_and_ui_messages(self, app, client, monkeypatch):
+        """Verify /api/airports Cache-Control (admin-gated reload), Dockerfile threads=8, and JS queue/SWR messages."""
+        monkeypatch.setenv("AEROFUEL_ADMIN_TOKEN", "cache-admin-token")
         with app.app_context():
             r_airports = client.get("/api/airports")
             assert r_airports.status_code == 200
             assert r_airports.headers.get("Cache-Control") == "public, max-age=60, stale-while-revalidate=300"
 
-            r_reload = client.get("/api/airports?reload=1")
-            assert r_reload.status_code == 200
-            assert r_reload.headers.get("Cache-Control") == "no-store"
+            r_reload_pub = client.get("/api/airports?reload=1")
+            assert r_reload_pub.status_code == 200
+            assert r_reload_pub.headers.get("Cache-Control") == "public, max-age=60, stale-while-revalidate=300"
+
+            r_reload_admin = client.get("/api/airports?reload=1", headers={"X-Admin-Token": "cache-admin-token"})
+            assert r_reload_admin.status_code == 200
+            assert r_reload_admin.headers.get("Cache-Control") == "no-store"
 
             js = client.get("/static/js/app.js").data.decode("utf-8")
             assert "queued_refresh" in js
@@ -2998,7 +3093,7 @@ class TestAirNavConcurrencyAndHardening:
             assert "airnav" not in html.lower()
 
             js = client.get("/static/js/app.js").data.decode("utf-8")
-            assert 'href="https://www.airnav.com/airport/${apt.icao}"' in js
+            assert 'href="https://www.airnav.com/airport/${encodedIcaoUrl}"' in js
             assert "🌐 AirNav</a>" in js
 
             for lineno, line in enumerate(js.splitlines(), start=1):
@@ -3133,10 +3228,11 @@ class TestFBODirectoryOutreachAndDirectUpdates:
             assert "/admin/fbos" not in home_html
             assert "/fbo/update/" not in home_html
 
-            # Strict gating on /admin/fbos and APIs
+            # Strict gating on /admin/fbos and APIs (?token= query param rejected; header accepted)
             assert client.get("/admin/fbos").status_code == 403
             assert client.get("/api/admin/fbos").status_code == 403
-            assert client.get("/admin/fbos?token=fbo-admin-secret").status_code == 200
+            assert client.get("/admin/fbos?token=fbo-admin-secret").status_code == 403
+            assert client.get("/admin/fbos", headers=admin_hdrs).status_code == 200
 
             # Admin creates an FBO contact for KPAO
             r_add = client.post(
@@ -3203,7 +3299,7 @@ class TestFBODirectoryOutreachAndDirectUpdates:
                 def __exit__(self, *args):
                     return False
 
-                def starttls(self):
+                def starttls(self, context=None):
                     pass
 
                 def login(self, u, p):
@@ -3981,8 +4077,15 @@ class TestHoverGuardAndAirportsOptimization:
             assert r_304.data == b""
             assert r_304.headers.get("ETag") == etag
 
-            # 4. ?reload=1 bypasses 304 and forces no-store
-            r_reload = client.get("/api/airports?reload=1", headers={"If-None-Match": etag})
+            # 4. ?reload=1 is ignored for non-admin (still 304) and bypasses 304 with no-store for admins
+            r_reload_pub = client.get("/api/airports?reload=1", headers={"If-None-Match": etag})
+            assert r_reload_pub.status_code == 304
+
+            monkeypatch.setenv("AEROFUEL_ADMIN_TOKEN", "etag-admin-secret")
+            r_reload = client.get(
+                "/api/airports?reload=1",
+                headers={"If-None-Match": etag, "X-Admin-Token": "etag-admin-secret"},
+            )
             assert r_reload.status_code == 200
             assert r_reload.headers.get("Cache-Control") == "no-store"
 

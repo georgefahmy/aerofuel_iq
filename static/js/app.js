@@ -7,6 +7,15 @@
 (function () {
   'use strict';
 
+  function escHtml(val) {
+    return String(val ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
   // --- Configuration & Defaults ---
   const STATE = {
     airports: [],
@@ -589,17 +598,17 @@
       const legText = s.distance_to_next ? `${s.distance_to_next}` : (isLast ? 'Destination' : '');
 
       stopsHtml += `
-        <div class="route-stop-item" data-code="${s.airport_code}">
+        <div class="route-stop-item" data-code="${escHtml(s.airport_code)}">
           <div class="route-stop-info">
-            <span class="route-stop-idx">${badgeText}</span>
+            <span class="route-stop-idx">${escHtml(badgeText)}</span>
             <div>
-              <div class="route-stop-code">${s.airport_code}</div>
-              <div class="route-stop-name">${s.airport_name || s.location || ''}</div>
+              <div class="route-stop-code">${escHtml(s.airport_code)}</div>
+              <div class="route-stop-name">${escHtml(s.airport_name || s.location || '')}</div>
             </div>
           </div>
           <div class="route-stop-metrics">
-            <span class="route-stop-price">${priceText}</span>
-            <span class="route-stop-leg">${legText}</span>
+            <span class="route-stop-price">${escHtml(priceText)}</span>
+            <span class="route-stop-leg">${escHtml(legText)}</span>
           </div>
         </div>
       `;
@@ -612,13 +621,13 @@
       ? `<div class="route-stat-pill">Est. Fuel: <span class="route-stat-val">$${Number(routeData.est_fuel_cost).toFixed(0)}</span></div>`
       : '';
     const engineBadge = routeData.engine === 'local'
-      ? `<span class="route-engine-badge" title="Computed locally from cached fuel data">⚡ Local${routeData.fuel_type && routeData.fuel_type !== 'all' ? ' • ' + routeData.fuel_type : ''}</span>`
+      ? `<span class="route-engine-badge" title="Computed locally from cached fuel data">⚡ Local${routeData.fuel_type && routeData.fuel_type !== 'all' ? ' • ' + escHtml(routeData.fuel_type) : ''}</span>`
       : '';
 
     const altRoutes = Array.isArray(routeData.routes) ? routeData.routes : [];
     const activeRouteIdx = Number(routeData.selected_route_idx || 0);
     const altChipsHtml = altRoutes.length > 1
-      ? `<div class="route-alt-chips">${altRoutes.map(r => `<button type="button" class="route-alt-chip ${r.idx === activeRouteIdx ? 'active' : ''}" data-route-idx="${r.idx}" title="${r.route} (${r.distance})">#${r.idx + 1} ${r.distance}${r.est_fuel_cost ? ' • $' + Number(r.est_fuel_cost).toFixed(0) : ''}</button>`).join('')}</div>`
+      ? `<div class="route-alt-chips">${altRoutes.map(r => `<button type="button" class="route-alt-chip ${r.idx === activeRouteIdx ? 'active' : ''}" data-route-idx="${Number(r.idx)}" title="${escHtml(r.route)} (${escHtml(r.distance)})">#${Number(r.idx) + 1} ${escHtml(r.distance)}${r.est_fuel_cost ? ' • $' + Number(r.est_fuel_cost).toFixed(0) : ''}</button>`).join('')}</div>`
       : '';
 
     hud.innerHTML = `
@@ -630,8 +639,8 @@
         <span style="font-size: 0.7rem; color: var(--text-dim);">${stops.length} Stops</span>
       </div>
       <div class="route-itinerary-stats">
-        <div class="route-stat-pill">Dist: <span class="route-stat-val">${routeData.total_distance || '--'}</span></div>
-        <div class="route-stat-pill">Max Leg: <span class="route-stat-val">${routeData.longest_leg || '--'}</span></div>
+        <div class="route-stat-pill">Dist: <span class="route-stat-val">${escHtml(routeData.total_distance || '--')}</span></div>
+        <div class="route-stat-pill">Max Leg: <span class="route-stat-val">${escHtml(routeData.longest_leg || '--')}</span></div>
         ${estCostHtml}
         ${savingsHtml}
       </div>
@@ -851,9 +860,6 @@
   let isResizeHandleDragging = false;
   let lastRadarHandleDragEndAt = 0;
   let radarHandleDragRaf = null;
-  let spaceSweepActive = false;
-  let spaceDownAt = 0;
-  let spaceMovedDuringHold = false;
   let vectorLine = null;
   let originVectorLine = null;
   let originVectorLabel = null;
@@ -861,6 +867,7 @@
   let routeLayerGroup = null;
   let animFrameId = null;
   let mousePendingPos = null;
+  let lastMouseClientPos = null;
   let isMapDragging = false;
   let airportCanvasEl = null;
   let airportCanvasCtx = null;
@@ -2682,8 +2689,9 @@
    * 1. Dot distance: within 20px (36px on mobile/touch) of coordinate center dot
    * 2. Badge bounding box: horizontal distance |dx| <= 65px (80px on touch), vertical distance -45px <= dy <= 15px (-55px to 22px on touch)
    */
-  function findAirportNearPoint(latlng, maxPixelDist = 20) {
+  function findAirportNearPoint(latlng, maxPixelDist = 20, options = {}) {
     if (!map || !latlng || latlng.lat === undefined || latlng.lng === undefined || !STATE.airports || STATE.airports.length === 0) return null;
+    const includeBadgeHit = options.includeBadgeHit !== false;
     const isMobile = isTouchDevice();
     const hitTolerance = isMobile ? Math.max(maxPixelDist, 36) : Math.max(maxPixelDist, 20);
     const clickPt = map.latLngToContainerPoint(latlng);
@@ -2718,7 +2726,7 @@
       const isDotHit = dotDist <= hitTolerance;
 
       // Hit test 2: Within bubble badge bounding area only when a DOM badge is rendered
-      const hasDomBadge = Boolean(STATE.markers && STATE.markers.has(apt.icao));
+      const hasDomBadge = includeBadgeHit && Boolean(STATE.markers && STATE.markers.has(apt.icao));
       const isBadgeHit = hasDomBadge && (isMobile
         ? (Math.abs(dx) <= 80 && dy >= -55 && dy <= 22)
         : (Math.abs(dx) <= 65 && dy >= -45 && dy <= 15));
@@ -2873,13 +2881,8 @@
 
     map.on('dragstart', function () {
       isMapDragging = true;
-      if (animFrameId) {
-        cancelAnimationFrame(animFrameId);
-        animFrameId = null;
-      }
-      if (!STATE.radarEnabled) {
-        clearRadarOffHoverMarker();
-      }
+      cancelPendingMouseHoverFrame();
+      clearAllTransientHoverMarkers();
     });
 
     map.on('dragend', function (e) {
@@ -2894,15 +2897,13 @@
 
     // Track mouse move for 60 FPS circle repositioning (in Free Scan) or single airport tooltip hover
     mapContainer.addEventListener('mousemove', function (e) {
-      if (spaceSweepActive) {
-        spaceMovedDuringHold = true;
-      }
       if (isRadarHandleDragging) {
         return;
       }
       if (isMapDragging || (e.buttons !== undefined && e.buttons > 0)) {
         return;
       }
+      lastMouseClientPos = { x: e.clientX, y: e.clientY };
       const latlng = map.mouseEventToLatLng(e);
       if (latlng) {
         mousePendingPos = latlng;
@@ -2912,7 +2913,8 @@
       }
     });
 
-    mapContainer.addEventListener('mouseleave', function () {
+    function clearHoverOnMapExit() {
+      cancelPendingMouseHoverFrame();
       if (!STATE.radarEnabled) {
         clearRadarOffHoverMarker();
       } else {
@@ -2923,10 +2925,16 @@
           STATE.hoveredCanvasApt = null;
           if (STATE.lowestAirport) {
             updateBestDealHUD(STATE.lowestAirport, STATE.airportsInRadius);
+          } else {
+            updateBestDealHUD(null, []);
           }
         }
       }
-    });
+    }
+
+    mapContainer.addEventListener('mouseleave', clearHoverOnMapExit);
+    document.addEventListener('mouseleave', clearHoverOnMapExit);
+    window.addEventListener('blur', clearHoverOnMapExit);
 
     // Smooth map panning & dragging without jumping to center
     map.on('move', function () {
@@ -2950,11 +2958,8 @@
     });
 
     map.on('movestart zoomstart', function () {
-      if (!STATE.radarEnabled) {
-        clearRadarOffHoverMarker();
-      } else {
-        clearLockedRadarHoverMarker();
-      }
+      cancelPendingMouseHoverFrame();
+      clearAllTransientHoverMarkers();
     });
 
     // Click map to inspect clicked airport OR move anchored radar center on empty map click
@@ -3021,22 +3026,22 @@
       }
 
       const modalOpen = document.querySelector('.modal-backdrop.open');
-      if (!modalOpen && e.code === 'Space') {
+      if (!modalOpen && (e.code === 'Space' || e.key === ' ') && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
+        e.stopPropagation();
         if (e.repeat || !STATE.radarEnabled) return;
-        if (STATE.isLocked) {
-          spaceSweepActive = true;
-          spaceDownAt = Date.now();
-          spaceMovedDuringHold = false;
-          STATE.isLocked = false;
-          updateUIControls();
+        if (document.activeElement && document.activeElement.tagName === 'BUTTON') {
+          document.activeElement.blur();
+        }
+        STATE.isLocked = !STATE.isLocked;
+        updateUIControls();
+        if (!STATE.isLocked) {
+          clearLockedRadarHoverMarker();
           if (mousePendingPos && !animFrameId) {
             animFrameId = requestAnimationFrame(handleMouseMoveFrame);
           }
+          showToast('📡 Free Scan ON — press Space to anchor');
         } else {
-          spaceSweepActive = false;
-          STATE.isLocked = true;
-          updateUIControls();
           recalculateRadiusAirports();
           showToast('📍 Radar anchored');
         }
@@ -3126,19 +3131,44 @@
     });
 
     window.addEventListener('keyup', function (e) {
-      if (e.code === 'Space' && spaceSweepActive) {
-        spaceSweepActive = false;
-        if (!STATE.radarEnabled) return;
-        if (spaceMovedDuringHold || (Date.now() - spaceDownAt >= 260)) {
-          STATE.isLocked = true;
-          updateUIControls();
-          recalculateRadiusAirports();
-          showToast('📍 Radar anchored');
-        } else {
-          showToast('📡 Free Scan ON — press Space to anchor');
-        }
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable)) {
+        return;
+      }
+      const modalOpen = document.querySelector('.modal-backdrop.open');
+      if (!modalOpen && (e.code === 'Space' || e.key === ' ') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        // Prevent focused toolbar <button> elements from firing a duplicate click on Space keyup
+        e.preventDefault();
+        e.stopPropagation();
       }
     });
+  }
+
+  function cancelPendingMouseHoverFrame() {
+    if (animFrameId) {
+      cancelAnimationFrame(animFrameId);
+      animFrameId = null;
+    }
+    mousePendingPos = null;
+    lastMouseClientPos = null;
+  }
+
+  function isPointerInsideMarkerElement(icao) {
+    if (!icao || !lastMouseClientPos) return false;
+    const el = document.getElementById(`marker-${icao}`);
+    if (!el || !el.isConnected) return false;
+    const { x, y } = lastMouseClientPos;
+    const pad = 6;
+    const targets = [el.querySelector('.fuel-price-badge'), el.querySelector('.badge-origin-extension')].filter(Boolean);
+    if (targets.length === 0) targets.push(el);
+    for (let i = 0; i < targets.length; i++) {
+      const rect = targets[i].getBoundingClientRect();
+      if (rect && (rect.width > 0 || rect.height > 0)) {
+        if (x >= rect.left - pad && x <= rect.right + pad && y >= rect.top - pad && y <= rect.bottom + pad) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   let hoveredAirportIcao = null;
@@ -3227,10 +3257,10 @@
 
     if (!markerObj) {
       const iconHtml = `
-        <div class="airport-marker-container ${tierClass} ${hasPriceClass} in-radius ${originClass} ${routeClass} is-hover-bubble" id="marker-${apt.icao}" title="${apt.icao} - ${apt.name} (${apt.city}, ${apt.state})">
+        <div class="airport-marker-container ${tierClass} ${hasPriceClass} in-radius ${originClass} ${routeClass} is-hover-bubble" id="marker-${escHtml(apt.icao)}" title="${escHtml(apt.icao)} - ${escHtml(apt.name)} (${escHtml(apt.city)}, ${escHtml(apt.state)})">
           <div class="origin-ribbon" style="${isOrigin && !isRouteWaypoint ? 'display: flex;' : 'display: none;'}">🛫 ORIGIN</div>
           <div class="origin-pulse-ring" style="${isOrigin ? 'display: block;' : 'display: none;'}"></div>
-          <div class="route-ribbon" style="${isRouteWaypoint ? 'display: flex;' : 'display: none;'}">${routeInfo ? routeInfo.label : ''}</div>
+          <div class="route-ribbon" style="${isRouteWaypoint ? 'display: flex;' : 'display: none;'}">${routeInfo ? escHtml(routeInfo.label) : ''}</div>
           <div class="lowest-ribbon" style="display: none;">🏆 LOWEST</div>
           <div class="pulse-ring" style="display: none;"></div>
           <div class="fuel-price-badge ${hasPriceClass} ${tierClass}">
@@ -3278,7 +3308,7 @@
       });
 
       marker.addTo(markersLayerGroup);
-      markerObj = { marker, apt, tierClass, fuelInfo };
+      markerObj = { marker, apt, tierClass, fuelInfo, isHoverOnly: true };
       STATE.markers.set(apt.icao, markerObj);
       marker.setZIndexOffset(zOffset);
       attachMarkerDomListeners(apt.icao, apt);
@@ -3293,10 +3323,14 @@
     }
   }
 
-  function clearRadarOffHoverMarker(keepIcao = null) {
+  function clearAllTransientHoverMarkers(keepIcao = null) {
     const cleanKeep = keepIcao ? String(keepIcao).toUpperCase().trim() : null;
     if (!cleanKeep || (hoveredAirportIcao && hoveredAirportIcao.toUpperCase().trim() !== cleanKeep)) {
       hoveredAirportIcao = null;
+      isMouseOverHoverBubble = false;
+    }
+    if (!cleanKeep || (lockedRadarHoverIcao && lockedRadarHoverIcao.toUpperCase().trim() !== cleanKeep)) {
+      lockedRadarHoverIcao = null;
       isMouseOverHoverBubble = false;
     }
 
@@ -3315,22 +3349,32 @@
     let removedAny = false;
     for (const [mIcao, markerObj] of Array.from(STATE.markers.entries())) {
       const cleanM = (mIcao || '').toUpperCase().trim();
-      if (cleanKeep && cleanM === cleanKeep) continue;
-
       const aptObj = (markerObj && markerObj.apt) || STATE.airportsMap.get(cleanM) || (cleanM.startsWith('K') ? STATE.airportsMap.get(cleanM.slice(1)) : STATE.airportsMap.get('K' + cleanM)) || { icao: cleanM, faa: cleanM };
       const mFaa = (aptObj.faa || '').toUpperCase().trim();
+
+      if (cleanKeep && (cleanM === cleanKeep || (mFaa && mFaa === cleanKeep))) continue;
+
       const isOrigin = Boolean(originIcao && (cleanM === originIcao || (originFaa && (cleanM === originFaa || mFaa === originFaa))));
       const isDest = Boolean(destIcao && (cleanM === destIcao || (destFaa && (cleanM === destFaa || mFaa === destFaa))));
       const isPopupOpen = Boolean(activePopupIcao && (cleanM === activePopupIcao || (mFaa && mFaa === activePopupIcao)));
       const isRouteWaypoint = Boolean(getRouteStopInfo(aptObj));
       const isPinnedSelected = Boolean(selIcao && (cleanM === selIcao || (selFaa && (cleanM === selFaa || mFaa === selFaa))));
 
-      if (!isOrigin && !isDest && !isPopupOpen && !isRouteWaypoint && !isPinnedSelected) {
+      const isInRadarHighlight = Boolean(
+        STATE.radarEnabled &&
+        !(markerObj && markerObj.isHoverOnly) &&
+        (
+          (STATE.prevInRadiusIcaos && STATE.prevInRadiusIcaos.has(mIcao)) ||
+          (STATE.activeHighlightedIcaos && (STATE.activeHighlightedIcaos.has(cleanM) || (mFaa && STATE.activeHighlightedIcaos.has(mFaa))))
+        )
+      );
+
+      if (!isOrigin && !isDest && !isPopupOpen && !isRouteWaypoint && !isPinnedSelected && !isInRadarHighlight) {
         if (markerObj && markerObj.marker && markersLayerGroup) {
           markersLayerGroup.removeLayer(markerObj.marker);
         }
         STATE.markers.delete(mIcao);
-        if (STATE.activeHighlightedIcaos) {
+        if (!STATE.radarEnabled && STATE.activeHighlightedIcaos) {
           STATE.activeHighlightedIcaos.delete(cleanM);
           if (mFaa) STATE.activeHighlightedIcaos.delete(mFaa);
           if (cleanM.startsWith('K') && cleanM.length === 4) {
@@ -3348,71 +3392,41 @@
       }
     }
 
+    // Belt-and-suspenders sweep: remove any orphaned hover-bubble layers directly from markersLayerGroup
+    if (markersLayerGroup && typeof markersLayerGroup.eachLayer === 'function') {
+      const trackedLayers = new Set();
+      for (const markerObj of STATE.markers.values()) {
+        if (markerObj && markerObj.marker) trackedLayers.add(markerObj.marker);
+      }
+      const orphanLayers = [];
+      markersLayerGroup.eachLayer((layer) => {
+        if (trackedLayers.has(layer)) return;
+        const el = layer && typeof layer.getElement === 'function' ? layer.getElement() : null;
+        if (el && el.querySelector && el.querySelector('.is-hover-bubble')) {
+          orphanLayers.push(layer);
+        }
+      });
+      for (let i = 0; i < orphanLayers.length; i++) {
+        markersLayerGroup.removeLayer(orphanLayers[i]);
+        removedAny = true;
+      }
+    }
+
     if (removedAny) {
       redrawAirportCanvas();
     }
+    return removedAny;
+  }
 
+  function clearRadarOffHoverMarker(keepIcao = null) {
+    clearAllTransientHoverMarkers(keepIcao);
     if (!STATE.radarEnabled && !isSelectedAirportPinned && STATE.selectedAirport) {
       scheduleRadarOffHoverFade();
     }
   }
 
   function clearLockedRadarHoverMarker(keepIcao = null) {
-    if (!lockedRadarHoverIcao) return;
-    const cleanKeep = keepIcao ? String(keepIcao).toUpperCase().trim() : null;
-    const prevIcao = lockedRadarHoverIcao;
-    const cleanLocked = prevIcao.toUpperCase().trim();
-    if (cleanKeep && cleanKeep === cleanLocked) return;
-
-    lockedRadarHoverIcao = null;
-    isMouseOverHoverBubble = false;
-
-    const markerObj = STATE.markers.get(prevIcao) ||
-      Array.from(STATE.markers.entries()).find(([k]) => k.toUpperCase().trim() === cleanLocked)?.[1];
-    const mapKey = STATE.markers.has(prevIcao)
-      ? prevIcao
-      : (Array.from(STATE.markers.keys()).find(k => k.toUpperCase().trim() === cleanLocked) || prevIcao);
-
-    const aptObj = (markerObj && markerObj.apt) ||
-      STATE.airportsMap.get(cleanLocked) ||
-      (cleanLocked.startsWith('K') ? STATE.airportsMap.get(cleanLocked.slice(1)) : STATE.airportsMap.get('K' + cleanLocked)) ||
-      { icao: cleanLocked, faa: cleanLocked };
-    const mFaa = (aptObj.faa || '').toUpperCase().trim();
-
-    const originIcao = STATE.originAirport ? (STATE.originAirport.icao || '').toUpperCase().trim() : null;
-    const originFaa = STATE.originAirport ? (STATE.originAirport.faa || '').toUpperCase().trim() : null;
-    const destIcao = STATE.destinationAirport ? (STATE.destinationAirport.icao || '').toUpperCase().trim() : null;
-    const destFaa = STATE.destinationAirport ? (STATE.destinationAirport.faa || '').toUpperCase().trim() : null;
-    const activePopupIcao = STATE.activePopupIcao ? STATE.activePopupIcao.toUpperCase().trim() : null;
-    const selIcao = (isSelectedAirportPinned && STATE.selectedAirport && STATE.selectedAirport.icao)
-      ? String(STATE.selectedAirport.icao).toUpperCase().trim()
-      : null;
-    const selFaa = (isSelectedAirportPinned && STATE.selectedAirport && STATE.selectedAirport.faa)
-      ? String(STATE.selectedAirport.faa).toUpperCase().trim()
-      : null;
-
-    const isOrigin = Boolean(originIcao && (cleanLocked === originIcao || (originFaa && (cleanLocked === originFaa || mFaa === originFaa))));
-    const isDest = Boolean(destIcao && (cleanLocked === destIcao || (destFaa && (cleanLocked === destFaa || mFaa === destFaa))));
-    const isPopupOpen = Boolean(activePopupIcao && (cleanLocked === activePopupIcao || (mFaa && mFaa === activePopupIcao)));
-    const isRouteWaypoint = Boolean(getRouteStopInfo(aptObj));
-    const isPinnedSelected = Boolean(selIcao && (cleanLocked === selIcao || (selFaa && (cleanLocked === selFaa || mFaa === selFaa))));
-    const isInRadiusOrHighlighted = Boolean(
-      (STATE.prevInRadiusIcaos && STATE.prevInRadiusIcaos.has(mapKey)) ||
-      (STATE.activeHighlightedIcaos && (STATE.activeHighlightedIcaos.has(cleanLocked) || (mFaa && STATE.activeHighlightedIcaos.has(mFaa))))
-    );
-
-    if (!isOrigin && !isDest && !isPopupOpen && !isRouteWaypoint && !isPinnedSelected && !isInRadiusOrHighlighted) {
-      if (markerObj && markerObj.marker && markersLayerGroup) {
-        markersLayerGroup.removeLayer(markerObj.marker);
-      }
-      STATE.markers.delete(mapKey);
-      redrawAirportCanvas();
-    } else {
-      const el = document.getElementById(`marker-${mapKey}`);
-      if (el) {
-        el.classList.remove('is-hover-bubble');
-      }
-    }
+    clearAllTransientHoverMarkers(keepIcao);
   }
 
   function handleRadarOffHover(latlng) {
@@ -3421,18 +3435,21 @@
       return;
     }
     if (!latlng) {
-      if (!isMouseOverHoverBubble) {
+      if (!isMouseOverHoverBubble || !isPointerInsideMarkerElement(hoveredAirportIcao)) {
         clearRadarOffHoverMarker();
       }
       return;
     }
 
     if (isMouseOverHoverBubble && hoveredAirportIcao) {
-      cancelRadarOffHoverFade();
-      return;
+      if (isPointerInsideMarkerElement(hoveredAirportIcao)) {
+        cancelRadarOffHoverFade();
+        return;
+      }
+      isMouseOverHoverBubble = false;
     }
 
-    const hoveredApt = findAirportNearPoint(latlng, 20);
+    const hoveredApt = findAirportNearPoint(latlng, 20, { includeBadgeHit: false });
     if (!hoveredApt) {
       clearRadarOffHoverMarker();
       return;
@@ -3482,9 +3499,12 @@
   function setRadarEnabled(enabled, options = {}) {
     const silent = Boolean(options.silent);
     STATE.radarEnabled = Boolean(enabled);
+    cancelPendingMouseHoverFrame();
     cancelRadarOffHoverFade();
     isSelectedAirportPinned = false;
-    clearRadarOffHoverMarker();
+    STATE.hoveredAirport = null;
+    STATE.hoveredCanvasApt = null;
+    clearAllTransientHoverMarkers();
 
     if (STATE.radarEnabled) {
       STATE.selectedAirport = null;
@@ -3552,9 +3572,9 @@
     } catch (e) {}
 
     if (!STATE.hoverInfoEnabled) {
+      cancelPendingMouseHoverFrame();
       cancelRadarOffHoverFade();
-      clearLockedRadarHoverMarker();
-      clearRadarOffHoverMarker();
+      clearAllTransientHoverMarkers();
       hoveredAirportIcao = null;
       isMouseOverHoverBubble = false;
       STATE.hoveredAirport = null;
@@ -3600,36 +3620,47 @@
       } else {
         // Radius is locked: keep outside-radar hover tooltip + bottom HUD completely in sync
         if (!STATE.hoverInfoEnabled) return;
-        if (isMouseOverHoverBubble && lockedRadarHoverIcao) return;
-
-        if (hoveredAirportIcao && (!lockedRadarHoverIcao || hoveredAirportIcao.toUpperCase().trim() !== lockedRadarHoverIcao.toUpperCase().trim())) {
-          clearLockedRadarHoverMarker();
-          return;
+        if (isMouseOverHoverBubble && lockedRadarHoverIcao) {
+          if (isPointerInsideMarkerElement(lockedRadarHoverIcao)) {
+            return;
+          }
+          isMouseOverHoverBubble = false;
         }
 
-        const hoveredApt = findAirportNearPoint(mousePendingPos, 18);
+        const hoveredApt = findAirportNearPoint(mousePendingPos, 18, { includeBadgeHit: false });
         if (hoveredApt) {
           const cleanHover = (hoveredApt.icao || '').toUpperCase().trim();
-          if (!STATE.markers.has(hoveredApt.icao)) {
+          const existingMarker = STATE.markers.get(hoveredApt.icao);
+          if (!existingMarker) {
             clearLockedRadarHoverMarker(hoveredApt.icao);
             lockedRadarHoverIcao = hoveredApt.icao;
+            hoveredAirportIcao = hoveredApt.icao;
             renderSingleHoverMarker(hoveredApt);
             redrawAirportCanvas();
-          } else if (lockedRadarHoverIcao && lockedRadarHoverIcao.toUpperCase().trim() !== cleanHover) {
-            clearLockedRadarHoverMarker(hoveredApt.icao);
+          } else {
+            if (!existingMarker.isHoverOnly) {
+              clearLockedRadarHoverMarker(hoveredApt.icao);
+            } else if (!lockedRadarHoverIcao || lockedRadarHoverIcao.toUpperCase().trim() !== cleanHover) {
+              clearLockedRadarHoverMarker(hoveredApt.icao);
+              lockedRadarHoverIcao = hoveredApt.icao;
+            }
+            hoveredAirportIcao = hoveredApt.icao;
           }
           STATE.hoveredCanvasApt = hoveredApt;
           STATE.hoveredAirport = hoveredApt;
           showSelectedAirportHUD(hoveredApt);
-        } else if (lockedRadarHoverIcao || STATE.hoveredCanvasApt) {
+        } else {
+          const hadHover = Boolean(lockedRadarHoverIcao || STATE.hoveredCanvasApt || STATE.hoveredAirport || hoveredAirportIcao);
           clearLockedRadarHoverMarker();
-          STATE.hoveredCanvasApt = null;
-          STATE.hoveredAirport = null;
-          hoveredAirportIcao = null;
-          if (STATE.lowestAirport) {
-            updateBestDealHUD(STATE.lowestAirport, STATE.airportsInRadius);
-          } else {
-            updateBestDealHUD(null, []);
+          if (hadHover) {
+            STATE.hoveredCanvasApt = null;
+            STATE.hoveredAirport = null;
+            hoveredAirportIcao = null;
+            if (STATE.lowestAirport) {
+              updateBestDealHUD(STATE.lowestAirport, STATE.airportsInRadius);
+            } else {
+              updateBestDealHUD(null, []);
+            }
           }
         }
       }
@@ -3766,7 +3797,7 @@
       const readoutEl = document.getElementById('origin-vector-readout');
       if (readoutEl) {
         readoutEl.style.display = 'flex';
-        readoutEl.innerHTML = `<span class="readout-centered">🎯 Centered on ${targetIdent}</span>`;
+        readoutEl.innerHTML = `<span class="readout-centered">🎯 Centered on ${escHtml(targetIdent)}</span>`;
       }
       return;
     }
@@ -3791,11 +3822,11 @@
       originVectorLabel.setOpacity(1);
       const badgeHtml = `
         <div class="origin-vector-badge">
-          <span class="vector-bearing">🧭 ${bearingStr} ${direction}</span>
+          <span class="vector-bearing">🧭 ${escHtml(bearingStr)} ${escHtml(direction)}</span>
           <span class="vector-sep">•</span>
-          <span class="vector-dist">${distFormatted}</span>
+          <span class="vector-dist">${escHtml(distFormatted)}</span>
           <span class="vector-sep">•</span>
-          <span class="vector-target">${targetLabel}</span>
+          <span class="vector-target">${escHtml(targetLabel)}</span>
         </div>
       `;
       const el = originVectorLabel.getElement ? originVectorLabel.getElement() : null;
@@ -4232,7 +4263,7 @@
     const currentInRadiusIcaos = new Set(inRadiusList.map(a => a.icao));
 
     // Remove DOM markers for airports no longer in the active highlighted subset (NEVER remove active popup, destination, or route markers)
-    for (const [icao, markerObj] of STATE.markers.entries()) {
+    for (const [icao, markerObj] of Array.from(STATE.markers.entries())) {
       const cleanKey = (icao || '').toUpperCase().trim();
       if (activePopupIcao) {
         if (cleanKey === activePopupIcao) continue;
@@ -4247,6 +4278,10 @@
         }
         STATE.markers.delete(icao);
       }
+    }
+    if (hoveredAirportIcao && !STATE.markers.has(hoveredAirportIcao)) {
+      hoveredAirportIcao = null;
+      isMouseOverHoverBubble = false;
     }
 
     // Instantiate or update DOM markers for accepted highlighted airports
@@ -4286,10 +4321,10 @@
 
       if (!markerObj) {
         const iconHtml = `
-          <div class="airport-marker-container ${tierClass} ${hasPriceClass} ${inRadiusClass} ${originClass} ${routeClass}" id="marker-${apt.icao}" title="${apt.icao} - ${apt.name} (${apt.city}, ${apt.state})">
+          <div class="airport-marker-container ${tierClass} ${hasPriceClass} ${inRadiusClass} ${originClass} ${routeClass}" id="marker-${escHtml(apt.icao)}" title="${escHtml(apt.icao)} - ${escHtml(apt.name)} (${escHtml(apt.city)}, ${escHtml(apt.state)})">
             <div class="origin-ribbon" style="${isOrigin && !isRouteWaypoint ? 'display: flex;' : 'display: none;'}">🛫 ORIGIN</div>
             <div class="origin-pulse-ring" style="${isOrigin ? 'display: block;' : 'display: none;'}"></div>
-            <div class="route-ribbon" style="${isRouteWaypoint ? 'display: flex;' : 'display: none;'}">${routeInfo ? routeInfo.label : ''}</div>
+            <div class="route-ribbon" style="${isRouteWaypoint ? 'display: flex;' : 'display: none;'}">${routeInfo ? escHtml(routeInfo.label) : ''}</div>
             <div class="lowest-ribbon" style="display: none;">🏆 LOWEST</div>
             <div class="pulse-ring" style="display: none;"></div>
             <div class="fuel-price-badge ${hasPriceClass} ${tierClass}">
@@ -4378,8 +4413,10 @@
         markerObj.apt = apt;
         markerObj.tierClass = tierClass;
         markerObj.fuelInfo = fuelInfo;
+        markerObj.isHoverOnly = false;
         const el = document.getElementById(`marker-${apt.icao}`);
         if (el) {
+          el.classList.remove('is-hover-bubble');
           if (isInRadius || isOrigin || isDest || isPopupOpen || isRouteWaypoint || isPinnedSelected) {
             el.classList.add('in-radius');
           } else {
@@ -4516,6 +4553,8 @@
 
   function getBadgeHtml(apt, fuelInfo, isFetched) {
     const ident = apt.faa || apt.icao;
+    const escIdent = escHtml(ident);
+    const escIcao = escHtml(apt.icao);
     const originInfo = getOriginDistanceInfo(apt);
     const routeInfo = getRouteStopInfo(apt);
 
@@ -4526,10 +4565,10 @@
     const isOrigin = Boolean(originIcao && (cleanIcao === originIcao || (cleanFaa && cleanFaa === originFaa)));
 
     const extHtml = isOrigin
-      ? `<div class="badge-origin-extension is-origin-active" data-icao="${apt.icao}" title="Currently set as Origin (Click to clear)">
+      ? `<div class="badge-origin-extension is-origin-active" data-icao="${escIcao}" title="Currently set as Origin (Click to clear)">
            <span class="origin-ext-icon">🛫</span><span class="origin-ext-text">Origin • Clear ✕</span>
          </div>`
-      : `<div class="badge-origin-extension" data-icao="${apt.icao}" title="Set ${ident} as Origin Airport">
+      : `<div class="badge-origin-extension" data-icao="${escIcao}" title="Set ${escIdent} as Origin Airport">
            <span class="origin-ext-icon">🛫</span><span class="origin-ext-text">Set Origin</span>
          </div>`;
 
@@ -4540,42 +4579,42 @@
         : '';
       if (originInfo) {
         mainHtml = `
-          <span class="badge-code">${ident}</span>
+          <span class="badge-code">${escIdent}</span>
           <span class="badge-sep">•</span>
-          <span class="badge-dist">${originInfo.distFormatted}</span>
+          <span class="badge-dist">${escHtml(originInfo.distFormatted)}</span>
           <span class="badge-sep">•</span>
           <span class="badge-price">$${fuelInfo.price.toFixed(2)}</span>
-          <span class="badge-fuel-type">${fuelInfo.type}</span>
+          <span class="badge-fuel-type">${escHtml(fuelInfo.type)}</span>
           ${staleBadgeIcon}
         `;
       } else {
         mainHtml = `
-          <span class="badge-code">${ident}</span>
+          <span class="badge-code">${escIdent}</span>
           <span class="badge-sep">•</span>
           <span class="badge-price">$${fuelInfo.price.toFixed(2)}</span>
-          <span class="badge-fuel-type">${fuelInfo.type}</span>
+          <span class="badge-fuel-type">${escHtml(fuelInfo.type)}</span>
           ${staleBadgeIcon}
         `;
       }
     } else if (routeInfo && routeInfo.price && routeInfo.price !== '--') {
       const priceStr = String(routeInfo.price).trim().startsWith('$') ? routeInfo.price : `$${routeInfo.price}`;
       mainHtml = `
-        <span class="badge-code">${ident}</span>
+        <span class="badge-code">${escIdent}</span>
         <span class="badge-sep">•</span>
-        <span class="badge-price">${priceStr}</span>
+        <span class="badge-price">${escHtml(priceStr)}</span>
       `;
     } else if (isFetched && (!apt.fbos || apt.fbos.length === 0)) {
       if (originInfo) {
         mainHtml = `
-          <span class="badge-code">${ident}</span>
+          <span class="badge-code">${escIdent}</span>
           <span class="badge-sep">•</span>
-          <span class="badge-dist">${originInfo.distFormatted}</span>
+          <span class="badge-dist">${escHtml(originInfo.distFormatted)}</span>
           <span class="badge-sep">•</span>
           <span class="badge-price-unreported">No Fuel</span>
         `;
       } else {
         mainHtml = `
-          <span class="badge-code">${ident}</span>
+          <span class="badge-code">${escIdent}</span>
           <span class="badge-sep">•</span>
           <span class="badge-price-unreported">No Fuel</span>
         `;
@@ -4583,13 +4622,13 @@
     } else {
       if (originInfo) {
         mainHtml = `
-          <span class="badge-code">${ident}</span>
+          <span class="badge-code">${escIdent}</span>
           <span class="badge-sep">•</span>
-          <span class="badge-dist">${originInfo.distFormatted}</span>
+          <span class="badge-dist">${escHtml(originInfo.distFormatted)}</span>
         `;
       } else {
         mainHtml = `
-          <span class="badge-code">${ident}</span>
+          <span class="badge-code">${escIdent}</span>
         `;
       }
     }
@@ -4609,7 +4648,7 @@
         const apt = STATE.airportsMap.get(icao);
         const ident = apt ? (apt.faa || apt.icao) : icao;
         badge.innerHTML = `
-          <span class="badge-code">${ident}</span>
+          <span class="badge-code">${escHtml(ident)}</span>
           <span class="badge-loading-spinner">⏳</span>
         `;
       }
@@ -4787,8 +4826,10 @@
         isMouseOverHoverBubble = true;
         cancelRadarOffHoverFade();
         clearRadarOffHoverMarker(apt.icao);
-      } else if (lockedRadarHoverIcao && (apt.icao || '').toUpperCase().trim() === lockedRadarHoverIcao.toUpperCase().trim()) {
+      } else if ((markerObj && markerObj.isHoverOnly) || (lockedRadarHoverIcao && (apt.icao || '').toUpperCase().trim() === lockedRadarHoverIcao.toUpperCase().trim())) {
+        lockedRadarHoverIcao = apt.icao;
         isMouseOverHoverBubble = true;
+        clearLockedRadarHoverMarker(apt.icao);
       } else {
         clearLockedRadarHoverMarker();
       }
@@ -4806,15 +4847,15 @@
       if (!STATE.radarEnabled) {
         isMouseOverHoverBubble = false;
         const latlng = map ? map.mouseEventToLatLng(e) : null;
-        const stillNear = latlng ? findAirportNearPoint(latlng, 20) : null;
+        const stillNear = latlng ? findAirportNearPoint(latlng, 20, { includeBadgeHit: false }) : null;
         const stillSame = Boolean(stillNear && (stillNear.icao || '').toUpperCase().trim() === (apt.icao || '').toUpperCase().trim());
         if (!stillSame) {
           clearRadarOffHoverMarker();
         }
-      } else if (lockedRadarHoverIcao && (apt.icao || '').toUpperCase().trim() === lockedRadarHoverIcao.toUpperCase().trim()) {
+      } else if ((markerObj && markerObj.isHoverOnly) || (lockedRadarHoverIcao && (apt.icao || '').toUpperCase().trim() === lockedRadarHoverIcao.toUpperCase().trim())) {
         isMouseOverHoverBubble = false;
         const latlng = map ? map.mouseEventToLatLng(e) : null;
-        const stillNear = latlng ? findAirportNearPoint(latlng, 18) : null;
+        const stillNear = latlng ? findAirportNearPoint(latlng, 18, { includeBadgeHit: false }) : null;
         const stillSame = Boolean(stillNear && (stillNear.icao || '').toUpperCase().trim() === (apt.icao || '').toUpperCase().trim());
         if (!stillSame) {
           clearLockedRadarHoverMarker();
@@ -4970,17 +5011,17 @@
     if (!advisoryVal) {
       freqSpecHtml = `
         <div class="popup-spec-pill" title="Airport Radio Advisory Frequencies">
-          ${weatherVal ? `<span class="spec-k">🌤️ ${weatherLabel}:</span><span class="spec-v">${weatherVal}</span>` : `<span class="spec-k">📻 CTAF/UNICOM:</span><span class="spec-v" style="color: var(--text-dim);">Not listed</span>`}
-          ${appVal ? `<span class="spec-k" ${weatherVal ? 'style="margin-left: 8px;"' : ''}>📡 APP:</span><span class="spec-v">${appVal}</span>` : ''}
+          ${weatherVal ? `<span class="spec-k">🌤️ ${escHtml(weatherLabel)}:</span><span class="spec-v">${escHtml(weatherVal)}</span>` : `<span class="spec-k">📻 CTAF/UNICOM:</span><span class="spec-v" style="color: var(--text-dim);">Not listed</span>`}
+          ${appVal ? `<span class="spec-k" ${weatherVal ? 'style="margin-left: 8px;"' : ''}>📡 APP:</span><span class="spec-v">${escHtml(appVal)}</span>` : ''}
         </div>
       `;
     } else if (isSingleAdvisory) {
       freqSpecHtml = `
         <div class="popup-spec-pill" title="CTAF / UNICOM Advisory Radio Frequency">
           <span class="spec-k">📻 CTAF/UNICOM:</span>
-          <span class="spec-v">${advisoryVal}</span>
-          ${weatherVal ? `<span class="spec-k" style="margin-left: 8px;">🌤️ ${weatherLabel}:</span><span class="spec-v">${weatherVal}</span>` : ''}
-          ${(!weatherVal && appVal) ? `<span class="spec-k" style="margin-left: 8px;">📡 APP:</span><span class="spec-v">${appVal}</span>` : ''}
+          <span class="spec-v">${escHtml(advisoryVal)}</span>
+          ${weatherVal ? `<span class="spec-k" style="margin-left: 8px;">🌤️ ${escHtml(weatherLabel)}:</span><span class="spec-v">${escHtml(weatherVal)}</span>` : ''}
+          ${(!weatherVal && appVal) ? `<span class="spec-k" style="margin-left: 8px;">📡 APP:</span><span class="spec-v">${escHtml(appVal)}</span>` : ''}
         </div>
       `;
     } else {
@@ -4990,7 +5031,7 @@
           <span class="spec-v">${canonical.ctaf_freq.toFixed(2)} MHz</span>
           <span class="spec-k" style="margin-left: 8px;">UNICOM:</span>
           <span class="spec-v">${canonical.unicom_freq.toFixed(2)} MHz</span>
-          ${weatherVal ? `<span class="spec-k" style="margin-left: 8px;">🌤️ ${weatherLabel}:</span><span class="spec-v">${weatherVal}</span>` : ''}
+          ${weatherVal ? `<span class="spec-k" style="margin-left: 8px;">🌤️ ${escHtml(weatherLabel)}:</span><span class="spec-v">${escHtml(weatherVal)}</span>` : ''}
         </div>
       `;
     }
@@ -5012,9 +5053,9 @@
     let originSpecHtml = '';
     if (originInfo) {
       originSpecHtml = `
-        <div class="popup-spec-pill" title="Distance & Heading from Origin Airport (${originInfo.originIdent})">
-          <span class="spec-k">🛫 From Origin (${originInfo.originIdent}):</span>
-          <span class="spec-v" style="color: #38bdf8; font-weight: 700;">${originInfo.distFormatted} (${originInfo.bearing}° ${originInfo.direction})</span>
+        <div class="popup-spec-pill" title="Distance & Heading from Origin Airport (${escHtml(originInfo.originIdent)})">
+          <span class="spec-k">🛫 From Origin (${escHtml(originInfo.originIdent)}):</span>
+          <span class="spec-v" style="color: #38bdf8; font-weight: 700;">${escHtml(originInfo.distFormatted)} (${originInfo.bearing}° ${escHtml(originInfo.direction)})</span>
         </div>
       `;
     }
@@ -5026,7 +5067,7 @@
       fuelsHtml = `
         <div class="popup-loading-box">
           <span class="badge-loading-spinner" style="font-size: 1.1rem; margin-right: 6px;">⏳</span>
-          <span style="font-size: 0.82rem; color: #fff;">Fetching live fuel rates for <strong>${canonical.icao}</strong>...</span>
+          <span style="font-size: 0.82rem; color: #fff;">Fetching live fuel rates for <strong>${escHtml(canonical.icao)}</strong>...</span>
         </div>
       `;
     } else if (popupFbosWithFuels.length > 0) {
@@ -5040,9 +5081,9 @@
           const sLabel = fobj.service === 'Self-Serve' ? 'Self' : (fobj.service === 'Full-Serve' ? 'Full' : (fobj.service || ''));
           fuelRows += `
             <div class="popup-fuel-chip">
-              <span class="popup-fuel-type-label">${fobj.type || fkey}</span>
-              <span class="popup-fuel-service-label">${sLabel}</span>
-              <span class="popup-fuel-price-val">$${fobj.price.toFixed(2)}</span>
+              <span class="popup-fuel-type-label">${escHtml(fobj.type || fkey)}</span>
+              <span class="popup-fuel-service-label">${escHtml(sLabel)}</span>
+              <span class="popup-fuel-price-val">$${Number(fobj.price).toFixed(2)}</span>
             </div>
           `;
         }
@@ -5050,8 +5091,8 @@
         fboBlocks += `
           <div class="popup-fbo-card">
             <div class="popup-fbo-header">
-              <span class="popup-fbo-name">🏢 ${cleanFboDisplayName(fbo.name)}</span>
-              ${fbo.phone ? `<span class="popup-fbo-phone">📞 ${fbo.phone}</span>` : ''}
+              <span class="popup-fbo-name">🏢 ${escHtml(cleanFboDisplayName(fbo.name))}</span>
+              ${fbo.phone ? `<span class="popup-fbo-phone">📞 ${escHtml(fbo.phone)}</span>` : ''}
             </div>
             <div class="popup-fuels-grid">
               ${fuelRows || '<div class="popup-no-fuels">No fuel grades listed</div>'}
@@ -5063,9 +5104,9 @@
       const popupDateInfo = getAirportDateInfo(canonical);
       let freshnessBadge = '';
       if (popupDateInfo) {
-        freshnessBadge = `<span class="popup-timestamp-badge ${popupDateInfo.isStale ? 'is-stale' : ''}" title="${popupDateInfo.title}">⏱️ ${popupDateInfo.prefix || (popupDateInfo.quoteDate ? 'Quote: ' : 'Updated: ')}${popupDateInfo.dateStr}${popupDateInfo.relStr ? ` (${popupDateInfo.relStr})` : ''}</span>`;
+        freshnessBadge = `<span class="popup-timestamp-badge ${popupDateInfo.isStale ? 'is-stale' : ''}" title="${escHtml(popupDateInfo.title)}">⏱️ ${escHtml(popupDateInfo.prefix || (popupDateInfo.quoteDate ? 'Quote: ' : 'Updated: '))}${escHtml(popupDateInfo.dateStr)}${popupDateInfo.relStr ? ` (${escHtml(popupDateInfo.relStr)})` : ''}</span>`;
       } else if (canonical.last_updated) {
-        freshnessBadge = `<span class="popup-timestamp-badge">Updated: ${canonical.last_updated}</span>`;
+        freshnessBadge = `<span class="popup-timestamp-badge">Updated: ${escHtml(canonical.last_updated)}</span>`;
       } else {
         freshnessBadge = `<span class="popup-timestamp-badge">Live Fuel Feed</span>`;
       }
@@ -5083,11 +5124,11 @@
       const popupDateInfo = getAirportDateInfo(canonical);
       let freshnessBadge = '';
       if (popupDateInfo) {
-        freshnessBadge = ` • ⏱️ ${popupDateInfo.label}`;
+        freshnessBadge = ` • ⏱️ ${escHtml(popupDateInfo.label)}`;
       } else if (canonical.fetched_at) {
         const rel = formatRelativeTime(canonical.fetched_at);
         const isCached = (Date.now() - new Date(canonical.fetched_at).getTime()) < 72 * 60 * 60 * 1000;
-        freshnessBadge = ` • ⏱️ ${rel} ${isCached ? '(Cached)' : '(Stale)'}`;
+        freshnessBadge = ` • ⏱️ ${escHtml(rel)} ${isCached ? '(Cached)' : '(Stale)'}`;
       }
       fuelsHtml = `
         <div class="popup-unreported-notice">
@@ -5103,27 +5144,28 @@
     }
 
     const popupDateInfo = getAirportDateInfo(canonical);
-    const dateSubtitle = popupDateInfo ? ` • <span class="popup-meta-date ${popupDateInfo.isStale ? 'is-stale' : 'is-fresh'}" title="${popupDateInfo.title}">📅 ${popupDateInfo.label}</span>` : '';
+    const dateSubtitle = popupDateInfo ? ` • <span class="popup-meta-date ${popupDateInfo.isStale ? 'is-stale' : 'is-fresh'}" title="${escHtml(popupDateInfo.title)}">📅 ${escHtml(popupDateInfo.label)}</span>` : '';
     const confirmTagPopup = (popupDateInfo && popupDateInfo.isConfirmed)
-      ? ` <span class="confirm-badge" title="Confirmed accurate by ${popupDateInfo.confirmCount} pilot${popupDateInfo.confirmCount > 1 ? 's' : ''}">✓${popupDateInfo.confirmCount > 1 ? ' ' + popupDateInfo.confirmCount : ' Verified'}</span>`
+      ? ` <span class="confirm-badge" title="Confirmed accurate by ${Number(popupDateInfo.confirmCount)} pilot${popupDateInfo.confirmCount > 1 ? 's' : ''}">✓${popupDateInfo.confirmCount > 1 ? ' ' + Number(popupDateInfo.confirmCount) : ' Verified'}</span>`
       : '';
     const isFavPopup = isFavoriteAirport(canonical.icao);
     const effectivePopupFuel = getEffectiveFuelInfo(canonical);
+    const escCanonIcao = escHtml(canonical.icao);
 
     return `
-      <div class="airport-popup-bubble-content" data-icao="${canonical.icao}">
+      <div class="airport-popup-bubble-content" data-icao="${escCanonIcao}">
         <!-- Airport Header -->
         <div class="popup-header-block">
           <div class="popup-ident-row">
-            <span class="popup-ident-main">${identHeader}</span>
+            <span class="popup-ident-main">${escHtml(identHeader)}</span>
             <div style="display: inline-flex; align-items: center; gap: 6px;">
-              <button class="btn-fav-star btn-popup-favorite ${isFavPopup ? 'is-fav' : ''}" data-icao="${canonical.icao}" title="${isFavPopup ? 'Remove from Watchlist' : 'Star Airport to Watchlist'}" style="padding: 1px 6px; font-size: 0.78rem;">${isFavPopup ? '★' : '☆'}</button>
+              <button class="btn-fav-star btn-popup-favorite ${isFavPopup ? 'is-fav' : ''}" data-icao="${escCanonIcao}" title="${isFavPopup ? 'Remove from Watchlist' : 'Star Airport to Watchlist'}" style="padding: 1px 6px; font-size: 0.78rem;">${isFavPopup ? '★' : '☆'}</button>
               ${facilityBadge}
               <span class="popup-tower-tag ${canonical.tower ? 'is-towered' : 'is-nontowered'}">${towerStatus}</span>
             </div>
           </div>
-          <div class="popup-name-title">${canonical.name || `${canonical.icao} Airport`}</div>
-          <div class="popup-meta-subtitle">📍 ${canonical.city ? canonical.city + ', ' : ''}${canonical.state || ''} • Elev: ${elevText}${dateSubtitle}${confirmTagPopup}</div>
+          <div class="popup-name-title">${escHtml(canonical.name || `${canonical.icao} Airport`)}</div>
+          <div class="popup-meta-subtitle">📍 ${canonical.city ? escHtml(canonical.city) + ', ' : ''}${escHtml(canonical.state || '')} • Elev: ${escHtml(elevText)}${dateSubtitle}${confirmTagPopup}</div>
         </div>
 
         <!-- Quick Specs -->
@@ -5131,7 +5173,7 @@
           ${originSpecHtml}
           <div class="popup-spec-pill" title="Primary Runway Dimensions and Surface">
             <span class="spec-k">🛫 Runway:</span>
-            <span class="spec-v">${primaryRunwayText}</span>
+            <span class="spec-v">${escHtml(primaryRunwayText)}</span>
           </div>
           ${freqSpecHtml}
         </div>
@@ -5141,14 +5183,14 @@
 
         <!-- Actions -->
         <div class="popup-action-row">
-          <button class="btn-popup-set-origin" id="popup-btn-origin-${canonical.icao}" data-icao="${canonical.icao}" title="Set as origin airport for distance reference">
+          <button class="btn-popup-set-origin" id="popup-btn-origin-${escCanonIcao}" data-icao="${escCanonIcao}" title="Set as origin airport for distance reference">
             🛫 Set Origin
           </button>
-          ${effectivePopupFuel ? `<button class="btn-popup-confirm-price" id="popup-btn-confirm-${canonical.icao}" data-icao="${canonical.icao}" title="Confirm $${effectivePopupFuel.price.toFixed(2)} ${effectivePopupFuel.type} is still accurate">✓ Confirm</button>` : ''}
-          <button class="btn-popup-refresh" id="popup-btn-refresh-${canonical.icao}" data-icao="${canonical.icao}" title="Fetch fresh live fuel rates (6h refresh cooldown)" ${isLoading ? 'disabled' : ''}>
+          ${effectivePopupFuel ? `<button class="btn-popup-confirm-price" id="popup-btn-confirm-${escCanonIcao}" data-icao="${escCanonIcao}" title="Confirm $${Number(effectivePopupFuel.price).toFixed(2)} ${escHtml(effectivePopupFuel.type)} is still accurate">✓ Confirm</button>` : ''}
+          <button class="btn-popup-refresh" id="popup-btn-refresh-${escCanonIcao}" data-icao="${escCanonIcao}" title="Fetch fresh live fuel rates (6h refresh cooldown)" ${isLoading ? 'disabled' : ''}>
             🔄 Refresh Live
           </button>
-          <button class="btn-popup-open-details" id="popup-btn-details-${canonical.icao}" data-icao="${canonical.icao}">
+          <button class="btn-popup-open-details" id="popup-btn-details-${escCanonIcao}" data-icao="${escCanonIcao}">
             📋 Open Full Details
           </button>
         </div>
@@ -5773,17 +5815,14 @@
 
   // --- UI Update Functions ---
   function escapeHtmlAttr(val) {
-    return String(val ?? '')
-      .replace(/&/g, '&amp;')
-      .replace(/"/g, '&quot;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
+    return escHtml(val);
   }
 
-  function renderHudTicker(html, extraClass = '', titleAttr = '') {
+  function renderHudTicker(html, extraClass = '', titleAttr = '', isTrustedHtml = false) {
     const cls = extraClass ? `hud-ticker ${extraClass}` : 'hud-ticker';
-    const titleStr = titleAttr ? ` title="${escapeHtmlAttr(titleAttr)}"` : '';
-    return `<span class="${cls}"${titleStr}><span class="hud-ticker-track">${html}</span></span>`;
+    const titleStr = titleAttr ? ` title="${escHtml(titleAttr)}"` : '';
+    const inner = isTrustedHtml ? String(html ?? '') : escHtml(html);
+    return `<span class="${cls}"${titleStr}><span class="hud-ticker-track">${inner}</span></span>`;
   }
 
   function activateHudTickers(container) {
@@ -5860,7 +5899,7 @@
 
     let savingsLine = '';
     if (isTripCostBest) {
-      const originIdent = (STATE.originAirport.faa || STATE.originAirport.icao);
+      const originIdent = escHtml(STATE.originAirport.faa || STATE.originAirport.icao);
       if (lowest.tripCost.isOriginItself) {
         savingsLine = `🛫 Home base airfield (${originIdent}) • No return ferry fuel burn`;
       } else {
@@ -5877,18 +5916,18 @@
     const distStr = `📍 ${formatDistance(lowest.distanceMiles)} (${lowest.bearing}° ${lowest.direction})`;
     const fboStr = lowest.effectiveFuel.fboName || 'FBO';
     const dateSlotHtml = dateInfo
-      ? `<span class="best-deal-date ${dateInfo.isStale ? 'is-stale' : 'is-fresh'}" title="${escapeHtmlAttr(dateInfo.title)}">${dateInfo.dateStr}</span>`
+      ? `<span class="best-deal-date ${dateInfo.isStale ? 'is-stale' : 'is-fresh'}" title="${escHtml(dateInfo.title)}">${escHtml(dateInfo.dateStr)}</span>`
       : `<span class="best-deal-date is-empty" aria-hidden="true">--</span>`;
 
     hud.innerHTML = `
       <div class="best-deal-badge">
-        <span class="best-deal-badge-title" title="${escapeHtmlAttr(badgeTitle)}">${badgeTitle}</span>
+        <span class="best-deal-badge-title" title="${escHtml(badgeTitle)}">${escHtml(badgeTitle)}</span>
         <span class="best-deal-price">$${lowest.effectiveFuel.price.toFixed(2)}</span>
         ${renderHudTicker(fuelLabel, 'best-deal-fuel-type', fuelLabel)}
       </div>
       <div class="best-deal-info">
         <div class="best-deal-header">
-          <span class="best-deal-icao">${lowest.icao}</span>
+          <span class="best-deal-icao">${escHtml(lowest.icao)}</span>
           ${renderHudTicker(lowest.name || lowest.icao, 'best-deal-name', lowest.name || lowest.icao)}
           ${dateSlotHtml}
         </div>
@@ -5898,7 +5937,7 @@
           ${renderHudTicker(fboStr, 'best-deal-fbo', fboStr)}
         </div>
         <div class="best-deal-savings">
-          ${renderHudTicker(savingsLine)}
+          ${renderHudTicker(savingsLine, '', '', true)}
         </div>
         ${tripCostHtml}
       </div>
@@ -6025,7 +6064,7 @@
     const rwy = (canonical.runways && canonical.runways.length > 0) ? `${canonical.runways.length} Rwy${canonical.runways.length > 1 ? 's' : ''}` : '';
     const specsLine = [elev, freq, rwy].filter(Boolean).join(' • ') || 'Aviation Fuel & Facilities';
 
-    let savingsLine = specsLine;
+    let savingsLine = escHtml(specsLine);
     if (STATE.radarEnabled && STATE.lowestAirport) {
       const lowestCanonical = STATE.lowestAirport;
       const lowestPrice = (lowestCanonical.effectiveFuel && typeof lowestCanonical.effectiveFuel.price === 'number')
@@ -6045,9 +6084,9 @@
             : `⭐ Lowest rate among ${pricedInRadius.length} reporting fuel in area`;
         } else {
           const diff = fuelInfo.price - lowestPrice;
-          const lowestIdent = lowestCanonical.faa || lowestCanonical.icao;
+          const lowestIdent = escHtml(lowestCanonical.faa || lowestCanonical.icao);
           const diffStr = diff > 0.005 ? `+$${diff.toFixed(2)}/gal vs lowest ($${lowestPrice.toFixed(2)} at ${lowestIdent})` : `Matches lowest ($${lowestPrice.toFixed(2)} at ${lowestIdent})`;
-          savingsLine = `<span>${diffStr}</span> • <span>${specsLine}</span>`;
+          savingsLine = `<span>${diffStr}</span> • <span>${escHtml(specsLine)}</span>`;
         }
       }
     }
@@ -6074,20 +6113,20 @@
     STATE.prevSelectedHudSignature = selectedSig;
 
     const dateSlotHtml = dateInfo
-      ? `<span class="best-deal-date ${dateInfo.isStale ? 'is-stale' : 'is-fresh'}" title="${escapeHtmlAttr(dateInfo.title)}">${dateInfo.dateStr}</span>`
+      ? `<span class="best-deal-date ${dateInfo.isStale ? 'is-stale' : 'is-fresh'}" title="${escHtml(dateInfo.title)}">${escHtml(dateInfo.dateStr)}</span>`
       : `<span class="best-deal-date is-empty" aria-hidden="true">--</span>`;
     const identLabel = canonical.icao || canonical.faa;
     const airportNameLabel = canonical.name || identLabel;
 
     hud.innerHTML = `
       <div class="${badgeClass}">
-        <span class="best-deal-badge-title" title="${escapeHtmlAttr(badgeTitle)}">${badgeTitle}</span>
-        <span class="best-deal-price">${priceDisplay}</span>
+        <span class="best-deal-badge-title" title="${escHtml(badgeTitle)}">${escHtml(badgeTitle)}</span>
+        <span class="best-deal-price">${escHtml(priceDisplay)}</span>
         ${renderHudTicker(fuelTypeDisplay, 'best-deal-fuel-type', fuelTypeDisplay)}
       </div>
       <div class="best-deal-info">
         <div class="best-deal-header">
-          <span class="best-deal-icao">${identLabel}</span>
+          <span class="best-deal-icao">${escHtml(identLabel)}</span>
           ${renderHudTicker(airportNameLabel, 'best-deal-name', airportNameLabel)}
           ${dateSlotHtml}
         </div>
@@ -6097,7 +6136,7 @@
           ${renderHudTicker(fboName, 'best-deal-fbo', fboName)}
         </div>
         <div class="best-deal-savings">
-          ${renderHudTicker(savingsLine)}
+          ${renderHudTicker(savingsLine, '', '', true)}
         </div>
         ${tripCostHtml}
       </div>
@@ -6303,7 +6342,7 @@
           ? `radar-airport-card is-lowest-card has-fuel-card has-fuel-price ${tierCardClass}`
           : `radar-airport-card has-fuel-card has-fuel-price ${tierCardClass}`;
         const originInfo = getOriginDistanceInfo(apt);
-        const originTag = originInfo ? `<span class="card-dot">•</span> <span class="card-origin-dist" title="Distance from Origin ${originInfo.originIdent}">🛫 ${originInfo.distFormatted}</span>` : '';
+        const originTag = originInfo ? `<span class="card-dot">•</span> <span class="card-origin-dist" title="Distance from Origin ${escHtml(originInfo.originIdent)}">🛫 ${escHtml(originInfo.distFormatted)}</span>` : '';
 
         const tripCost = (apt.effectiveFuel && typeof apt.effectiveFuel.price === 'number')
           ? calculateTripFuelCost(apt, apt.effectiveFuel.price)
@@ -6340,7 +6379,7 @@
         const isFavCard = isFavoriteAirport(apt.icao);
         const cardDateInfo = getAirportDateInfo(apt, apt.effectiveFuel);
         const cardConfirmBadge = (cardDateInfo && cardDateInfo.isConfirmed)
-          ? `<span class="card-confirm-tag" title="Confirmed accurate by ${cardDateInfo.confirmCount} pilot${cardDateInfo.confirmCount > 1 ? 's' : ''}">✓${cardDateInfo.confirmCount > 1 ? cardDateInfo.confirmCount : ''}</span>`
+          ? `<span class="card-confirm-tag" title="Confirmed accurate by ${Number(cardDateInfo.confirmCount)} pilot${cardDateInfo.confirmCount > 1 ? 's' : ''}">✓${cardDateInfo.confirmCount > 1 ? Number(cardDateInfo.confirmCount) : ''}</span>`
           : '';
         const isOriginCard = Boolean(originInfo && originInfo.isOriginItself);
         const savePerGal = (!isOriginCard && originPricePerGal !== null && apt.effectiveFuel && typeof apt.effectiveFuel.price === 'number')
@@ -6349,33 +6388,34 @@
         const cardSaveTag = savePerGal >= 0.05
           ? `<span class="card-save-tag" title="Saves $${savePerGal.toFixed(2)}/gal vs Starting Airport ($${originPricePerGal.toFixed(2)})">Save $${savePerGal.toFixed(2)}/gal</span>`
           : '';
+        const escAptIcao = escHtml(apt.icao);
 
         html += `
-          <div class="${cardClass}" data-icao="${apt.icao}" title="Click to view specs and highlight ${apt.icao}">
+          <div class="${cardClass}" data-icao="${escAptIcao}" title="Click to view specs and highlight ${escAptIcao}">
             <div class="card-top-row">
               <div class="card-rank">${rankBadge}</div>
               <div class="card-main">
                 <div class="card-title-row">
-                  <span class="card-icao">${apt.faa || apt.icao}</span>
-                  <span class="card-name" title="${apt.name}">${apt.name}</span>
-                  <button type="button" class="card-fav-btn ${isFavCard ? 'is-fav' : ''}" data-fav-icao="${apt.icao}" title="${isFavCard ? 'Remove from Watchlist' : 'Star to Watchlist'}">${isFavCard ? '★' : '☆'}</button>
+                  <span class="card-icao">${escHtml(apt.faa || apt.icao)}</span>
+                  <span class="card-name" title="${escHtml(apt.name)}">${escHtml(apt.name)}</span>
+                  <button type="button" class="card-fav-btn ${isFavCard ? 'is-fav' : ''}" data-fav-icao="${escAptIcao}" title="${isFavCard ? 'Remove from Watchlist' : 'Star to Watchlist'}">${isFavCard ? '★' : '☆'}</button>
                 </div>
                 <div class="card-sub-row">
-                  <span class="card-city">${apt.city}, ${apt.state}</span>
+                  <span class="card-city">${escHtml(apt.city)}, ${escHtml(apt.state)}</span>
                   <span class="card-dot">•</span>
-                  <span class="card-dist-val">📍 ${formatDistance(apt.distanceMiles)}</span>
+                  <span class="card-dist-val">📍 ${escHtml(formatDistance(apt.distanceMiles))}</span>
                   ${originTag}
                 </div>
                 <div class="card-meta-row">
-                  <span>${apt.effectiveFuel.service}</span>
-                  ${cardDateInfo ? `<span class="card-dot">•</span> <span class="card-date-tag ${cardDateInfo.isStale ? 'is-stale' : 'is-fresh'}" title="${cardDateInfo.title}">${cardDateInfo.isStale ? '🕒' : '📅'} ${cardDateInfo.label}</span>` : ''}
+                  <span>${escHtml(apt.effectiveFuel.service)}</span>
+                  ${cardDateInfo ? `<span class="card-dot">•</span> <span class="card-date-tag ${cardDateInfo.isStale ? 'is-stale' : 'is-fresh'}" title="${escHtml(cardDateInfo.title)}">${cardDateInfo.isStale ? '🕒' : '📅'} ${escHtml(cardDateInfo.label)}</span>` : ''}
                   ${cardConfirmBadge}
                   ${cardSaveTag}
                 </div>
               </div>
               <div class="card-price-section">
                 <div class="card-price">$${apt.effectiveFuel.price.toFixed(2)}</div>
-                <div class="card-fuel-label">${apt.effectiveFuel.type}</div>
+                <div class="card-fuel-label">${escHtml(apt.effectiveFuel.type)}</div>
               </div>
             </div>
             ${tripCostMarkup}
@@ -6393,21 +6433,22 @@
       `;
       unfetched.forEach((apt) => {
         const originInfo = getOriginDistanceInfo(apt);
-        const originTag = originInfo ? `<span class="card-dot">•</span> <span class="card-origin-dist" title="Distance from Origin ${originInfo.originIdent}">🛫 ${originInfo.distFormatted}</span>` : '';
+        const originTag = originInfo ? `<span class="card-dot">•</span> <span class="card-origin-dist" title="Distance from Origin ${escHtml(originInfo.originIdent)}">🛫 ${escHtml(originInfo.distFormatted)}</span>` : '';
+        const escAptIcao = escHtml(apt.icao);
 
         html += `
-          <div class="radar-airport-card is-unfetched-card" data-icao="${apt.icao}" title="Click to fetch live fuel pricing for ${apt.icao}">
+          <div class="radar-airport-card is-unfetched-card" data-icao="${escAptIcao}" title="Click to fetch live fuel pricing for ${escAptIcao}">
             <div class="card-top-row">
               <div class="card-rank" style="color: var(--accent-cyan); font-size: 0.85rem;">⚡</div>
               <div class="card-main">
                 <div class="card-title-row">
-                  <span class="card-icao" style="color: var(--accent-cyan);">${apt.faa || apt.icao}</span>
-                  <span class="card-name" title="${apt.name}">${apt.name}</span>
+                  <span class="card-icao" style="color: var(--accent-cyan);">${escHtml(apt.faa || apt.icao)}</span>
+                  <span class="card-name" title="${escHtml(apt.name)}">${escHtml(apt.name)}</span>
                 </div>
                 <div class="card-sub-row">
-                  <span class="card-city">${apt.city}, ${apt.state}</span>
+                  <span class="card-city">${escHtml(apt.city)}, ${escHtml(apt.state)}</span>
                   <span class="card-dot">•</span>
-                  <span class="card-dist-val">📍 ${formatDistance(apt.distanceMiles)}</span>
+                  <span class="card-dist-val">📍 ${escHtml(formatDistance(apt.distanceMiles))}</span>
                   ${originTag}
                 </div>
                 <div class="card-meta-row">
@@ -6432,21 +6473,22 @@
       `;
       confirmedNoFuel.forEach((apt) => {
         const originInfo = getOriginDistanceInfo(apt);
-        const originTag = originInfo ? `<span class="card-dot">•</span> <span class="card-origin-dist" title="Distance from Origin ${originInfo.originIdent}">🛫 ${originInfo.distFormatted}</span>` : '';
+        const originTag = originInfo ? `<span class="card-dot">•</span> <span class="card-origin-dist" title="Distance from Origin ${escHtml(originInfo.originIdent)}">🛫 ${escHtml(originInfo.distFormatted)}</span>` : '';
+        const escAptIcao = escHtml(apt.icao);
 
         html += `
-          <div class="radar-airport-card is-unreported-card" data-icao="${apt.icao}" title="No retail fuel pricing reported for ${apt.icao}">
+          <div class="radar-airport-card is-unreported-card" data-icao="${escAptIcao}" title="No retail fuel pricing reported for ${escAptIcao}">
             <div class="card-top-row">
               <div class="card-rank" style="color: var(--text-dim);">—</div>
               <div class="card-main">
                 <div class="card-title-row">
-                  <span class="card-icao" style="color: var(--text-muted);">${apt.faa || apt.icao}</span>
-                  <span class="card-name" title="${apt.name}">${apt.name}</span>
+                  <span class="card-icao" style="color: var(--text-muted);">${escHtml(apt.faa || apt.icao)}</span>
+                  <span class="card-name" title="${escHtml(apt.name)}">${escHtml(apt.name)}</span>
                 </div>
                 <div class="card-sub-row">
-                  <span class="card-city">${apt.city}, ${apt.state}</span>
+                  <span class="card-city">${escHtml(apt.city)}, ${escHtml(apt.state)}</span>
                   <span class="card-dot">•</span>
-                  <span class="card-dist-val">📍 ${formatDistance(apt.distanceMiles)}</span>
+                  <span class="card-dist-val">📍 ${escHtml(formatDistance(apt.distanceMiles))}</span>
                   ${originTag}
                 </div>
                 <div class="card-meta-row">
@@ -6562,7 +6604,7 @@
         ? '<span>📡 Free Scan</span><kbd class="ui-kbd">Space</kbd>'
         : '<span>📍 Anchor Here</span><kbd class="ui-kbd">Space</kbd>';
       lockBtn.title = STATE.isLocked
-        ? 'Switch to Free Scan (circle follows mouse) — or hold Space to sweep (Shortcut: Space)'
+        ? 'Switch to Free Scan (circle follows mouse) (Shortcut: Space)'
         : 'Anchor radar circle in place (Shortcut: Space)';
       if (STATE.isLocked) {
         lockBtn.classList.add('active');
@@ -6763,7 +6805,7 @@
 
     const cheapestFav = favEntries.find(item => item.fuelInfo && typeof item.fuelInfo.price === 'number');
     const cheapestPill = cheapestFav
-      ? `<span class="fav-cheapest-pill" title="Lowest starred airport">🏆 ${cheapestFav.apt.faa || cheapestFav.apt.icao} $${cheapestFav.fuelInfo.price.toFixed(2)}</span>`
+      ? `<span class="fav-cheapest-pill" title="Lowest starred airport">🏆 ${escHtml(cheapestFav.apt.faa || cheapestFav.apt.icao)} $${cheapestFav.fuelInfo.price.toFixed(2)}</span>`
       : '';
 
     const rowsHtml = STATE.favoritesCollapsed ? '' : `
@@ -6772,12 +6814,13 @@
           const codeLabel = apt.faa || apt.icao;
           const priceText = fuelInfo ? `$${fuelInfo.price.toFixed(2)} ${fuelInfo.type}` : 'Unfetched';
           const confMark = (dateInfo && dateInfo.isConfirmed) ? ' ✓' : '';
+          const escIcao = escHtml(apt.icao);
           return `
-            <div class="fav-row" data-fav-row-icao="${apt.icao}" title="${apt.name} — Click to view">
-              <span class="fav-row-code">${codeLabel}</span>
-              <span class="fav-row-name">${apt.city || apt.name || ''}</span>
-              <span class="fav-row-price">${priceText}${confMark}</span>
-              <button type="button" class="fav-row-remove" data-fav-remove="${apt.icao}" title="Remove from Watchlist">&times;</button>
+            <div class="fav-row" data-fav-row-icao="${escIcao}" title="${escHtml(apt.name)} — Click to view">
+              <span class="fav-row-code">${escHtml(codeLabel)}</span>
+              <span class="fav-row-name">${escHtml(apt.city || apt.name || '')}</span>
+              <span class="fav-row-price">${escHtml(priceText)}${confMark}</span>
+              <button type="button" class="fav-row-remove" data-fav-remove="${escIcao}" title="Remove from Watchlist">&times;</button>
             </div>
           `;
         }).join('')}
@@ -6842,7 +6885,7 @@
           const s = seriesMap[grade];
           const pText = (s && typeof s.current_price === 'number') ? ` $${s.current_price.toFixed(2)}` : '';
           const isAct = grade === activeFuel;
-          return `<button type="button" class="history-fuel-tab${isAct ? ' active' : ''}" data-history-fuel="${grade}" role="tab" aria-selected="${isAct ? 'true' : 'false'}">${grade}<span class="history-tab-price">${pText}</span></button>`;
+          return `<button type="button" class="history-fuel-tab${isAct ? ' active' : ''}" data-history-fuel="${escHtml(grade)}" role="tab" aria-selected="${isAct ? 'true' : 'false'}">${escHtml(grade)}<span class="history-tab-price">${escHtml(pText)}</span></button>`;
         }).join('')}
       </div>
     ` : '';
@@ -6850,12 +6893,12 @@
     if (!activeSeries || !Array.isArray(activeSeries.points) || activeSeries.points.length === 0) {
       return `
         <div class="price-history-header">
-          <div class="section-heading" style="margin-bottom: 0;">📈 90-Day Price Trend (${activeFuel})</div>
+          <div class="section-heading" style="margin-bottom: 0;">📈 90-Day Price Trend (${escHtml(activeFuel)})</div>
           <span class="trend-pill is-flat">No History Logged Yet</span>
         </div>
         ${tabsHtml}
         <div style="font-size: 0.76rem; color: var(--text-dim); padding: 4px 0;">
-          Fetch a live quote or confirm a pump price below to start tracking historical trends for ${activeFuel}.
+          Fetch a live quote or confirm a pump price below to start tracking historical trends for ${escHtml(activeFuel)}.
         </div>
       `;
     }
@@ -6901,12 +6944,12 @@
       const isLast = idx === coords.length - 1;
       const r = isLast ? 3.5 : 2.3;
       const srcLabel = c.pt.source === 'airnav' ? 'Market Quote' : (c.pt.source === 'pilot' ? 'Pilot Report' : (c.pt.source === 'confirmed' ? 'Confirmed' : c.pt.source));
-      return `<circle cx="${c.x}" cy="${c.y}" r="${r}" fill="${strokeColor}" stroke="#0f172a" stroke-width="1"><title>${c.pt.date}: $${c.pt.price.toFixed(2)} (${srcLabel})</title></circle>`;
+      return `<circle cx="${c.x}" cy="${c.y}" r="${r}" fill="${strokeColor}" stroke="#0f172a" stroke-width="1"><title>${escHtml(c.pt.date)}: $${Number(c.pt.price).toFixed(2)} (${escHtml(srcLabel)})</title></circle>`;
     }).join('');
 
     return `
       <div class="price-history-header">
-        <div class="section-heading" style="margin-bottom: 0;">📈 90-Day Price Trend (${activeFuel} • ${pts.length} pt${pts.length > 1 ? 's' : ''})</div>
+        <div class="section-heading" style="margin-bottom: 0;">📈 90-Day Price Trend (${escHtml(activeFuel)} • ${pts.length} pt${pts.length > 1 ? 's' : ''})</div>
         ${trendBadge}
       </div>
       ${tabsHtml}
@@ -6974,7 +7017,7 @@
     } catch (err) {
       const targetEl = document.getElementById('modal-price-history-section');
       if (targetEl) {
-        targetEl.innerHTML = `<div style="font-size: 0.76rem; color: var(--text-dim);">📈 Price trend unavailable (${err.message}).</div>`;
+        targetEl.innerHTML = `<div style="font-size: 0.76rem; color: var(--text-dim);">📈 Price trend unavailable (${escHtml(err.message)}).</div>`;
       }
     }
   }
@@ -6998,7 +7041,11 @@
     try {
       const res = await fetch(`/api/airports/${encodeURIComponent(cleanIcao)}/confirm-price`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest'
+        },
         body: JSON.stringify({
           fuel_type: effFuel.type || '100LL',
           service_type: effFuel.service || 'Self-Serve',
@@ -7180,10 +7227,10 @@
 
       const tooltip = fullDesc ? `${typeLabel} ${entry.mhz.toFixed(2)} MHz — ${fullDesc}` : `${typeLabel} ${entry.mhz.toFixed(2)} MHz`;
       return `
-        <div class="freq-chip" title="${tooltip}">
-          <span class="freq-type">${typeLabel}</span>
+        <div class="freq-chip" title="${escHtml(tooltip)}">
+          <span class="freq-type">${escHtml(typeLabel)}</span>
           <span class="freq-mhz">${entry.mhz.toFixed(2)}</span>
-          ${shortDesc ? `<span class="freq-desc">${shortDesc}</span>` : ''}
+          ${shortDesc ? `<span class="freq-desc">${escHtml(shortDesc)}</span>` : ''}
         </div>
       `;
     }).join('');
@@ -7206,7 +7253,7 @@
     const runwayEmptyText = apt.facility_type === 'seaplane'
       ? 'Waterway / Not listed in FAA/OurAirports'
       : 'Not listed in FAA/OurAirports';
-    const runwaysList = (apt.runways || []).map(r => `<strong>${r.id}</strong>: ${r.length.toLocaleString()} ft (${r.surface})`).join(' • ') || runwayEmptyText;
+    const runwaysList = (apt.runways || []).map(r => `<strong>${escHtml(r.id)}</strong>: ${Number(r.length || 0).toLocaleString()} ft (${escHtml(r.surface)})`).join(' • ') || runwayEmptyText;
 
     const modalDateInfo = getAirportDateInfo(apt);
 
@@ -7219,7 +7266,7 @@
           <div class="badge-loading-spinner" style="font-size: 1.6rem; margin-bottom: 8px;">⏳</div>
           <div style="font-weight: 700; color: #fff; font-size: 0.95rem; margin-bottom: 4px;">Fetching Live Fuel Rates...</div>
           <p style="font-size: 0.78rem; color: var(--text-muted); line-height: 1.4;">
-            Fetching real-time retail FBO fuel pricing for <strong>${apt.icao}</strong>...
+            Fetching real-time retail FBO fuel pricing for <strong>${escHtml(apt.icao)}</strong>...
           </p>
         </div>
       `;
@@ -7230,9 +7277,9 @@
           const fuelDisplayLabel = f.label || (f.type ? `${f.type}${f.service ? ` (${f.service})` : ''}` : key);
           fuelsRows += `
             <tr>
-              <td><strong>${fuelDisplayLabel}</strong></td>
-              <td class="service-cell">${f.service || 'Standard'}</td>
-              <td class="price-cell">$${f.price.toFixed(2)}/gal</td>
+              <td><strong>${escHtml(fuelDisplayLabel)}</strong></td>
+              <td class="service-cell">${escHtml(f.service || 'Standard')}</td>
+              <td class="price-cell">$${Number(f.price).toFixed(2)}/gal</td>
             </tr>
           `;
         }
@@ -7244,10 +7291,10 @@
         fbosHtml += `
           <div class="fbo-card${isPilotCard ? ' is-pilot-reported' : ''}">
             <div class="fbo-header">
-              <span class="fbo-name">🏢 ${cleanFboDisplayName(fbo.name)} ${pilotBadge}</span>
-              <span class="fbo-phone">📞 ${fbo.phone || 'N/A'}</span>
+              <span class="fbo-name">🏢 ${escHtml(cleanFboDisplayName(fbo.name))} ${pilotBadge}</span>
+              <span class="fbo-phone">📞 ${escHtml(fbo.phone || 'N/A')}</span>
             </div>
-            ${displayNotes ? `<p style="font-size: 0.76rem; color: var(--text-muted); margin-bottom: 6px;">ℹ️ ${displayNotes}</p>` : ''}
+            ${displayNotes ? `<p style="font-size: 0.76rem; color: var(--text-muted); margin-bottom: 6px;">ℹ️ ${escHtml(displayNotes)}</p>` : ''}
             <table class="fuels-table">
               <thead>
                 <tr>
@@ -7292,19 +7339,19 @@
     if (originInfo) {
       originSpecModal = `
         <div class="spec-item" style="border-color: rgba(56, 189, 248, 0.4); background: rgba(2, 132, 199, 0.15);">
-          <div class="spec-title" style="color: #38bdf8;">Distance from Origin (${originInfo.originIdent})</div>
-          <div class="spec-val" style="color: #fff; font-weight: 700;">🛫 ${originInfo.distFormatted} (${originInfo.bearing}° ${originInfo.direction})</div>
+          <div class="spec-title" style="color: #38bdf8;">Distance from Origin (${escHtml(originInfo.originIdent)})</div>
+          <div class="spec-val" style="color: #fff; font-weight: 700;">🛫 ${escHtml(originInfo.distFormatted)} (${originInfo.bearing}° ${escHtml(originInfo.direction)})</div>
         </div>
       `;
     }
 
     let freshnessBadgeModal = '';
     if (modalDateInfo) {
-      freshnessBadgeModal = `<span class="modal-freshness-badge ${modalDateInfo.isStale ? 'is-stale' : ''}" title="${modalDateInfo.title}">⏱️ ${modalDateInfo.prefix || (modalDateInfo.quoteDate ? 'Quote: ' : 'Updated: ')}${modalDateInfo.dateStr}${modalDateInfo.relStr ? ` (${modalDateInfo.relStr})` : ''}</span>`;
+      freshnessBadgeModal = `<span class="modal-freshness-badge ${modalDateInfo.isStale ? 'is-stale' : ''}" title="${escHtml(modalDateInfo.title)}">⏱️ ${escHtml(modalDateInfo.prefix || (modalDateInfo.quoteDate ? 'Quote: ' : 'Updated: '))}${escHtml(modalDateInfo.dateStr)}${modalDateInfo.relStr ? ` (${escHtml(modalDateInfo.relStr)})` : ''}</span>`;
     } else if (apt.fetched_at) {
       const rel = formatRelativeTime(apt.fetched_at);
       const isCached = (Date.now() - new Date(apt.fetched_at).getTime()) < 72 * 60 * 60 * 1000;
-      freshnessBadgeModal = `<span class="modal-freshness-badge" title="Fetched at: ${apt.fetched_at}">⏱️ Quote: ${rel} ${isCached ? '(Cached)' : '(Stale)'}</span>`;
+      freshnessBadgeModal = `<span class="modal-freshness-badge" title="Fetched at: ${escHtml(apt.fetched_at)}">⏱️ Quote: ${escHtml(rel)} ${isCached ? '(Cached)' : '(Stale)'}</span>`;
     }
 
     const frequenciesHtml = buildCompactModalFrequencies(apt);
@@ -7312,15 +7359,19 @@
     const isFavModal = isFavoriteAirport(apt.icao);
     const modalEffectiveFuel = !isLoading ? getEffectiveFuelInfo(apt) : null;
     const modalConfirmBadge = (modalDateInfo && modalDateInfo.isConfirmed)
-      ? `<span class="confirm-badge" title="Confirmed accurate by ${modalDateInfo.confirmCount} pilot${modalDateInfo.confirmCount > 1 ? 's' : ''}">✓ Confirmed${modalDateInfo.confirmCount > 1 ? ' ×' + modalDateInfo.confirmCount : ''}</span>`
+      ? `<span class="confirm-badge" title="Confirmed accurate by ${Number(modalDateInfo.confirmCount)} pilot${modalDateInfo.confirmCount > 1 ? 's' : ''}">✓ Confirmed${modalDateInfo.confirmCount > 1 ? ' ×' + Number(modalDateInfo.confirmCount) : ''}</span>`
       : '';
+    const defaultReportFboName = ((apt.fbos || []).find(f => !f.pilot_reported && f.name) || {}).name || '';
+    const encodedIcaoUrl = encodeURIComponent(apt.icao || '');
+    const safeLat = Number(apt.lat);
+    const safeLon = Number(apt.lon);
 
     modalBackdrop.innerHTML = `
       <div class="modal-card">
         <div class="modal-header">
           <div class="modal-title-wrap">
-            <h2>✈️ ${apt.name} (${identHeader})</h2>
-            <div class="modal-subtitle">📍 ${apt.city}, ${apt.state}, USA${(apt.elevation_ft !== undefined && apt.elevation_ft !== null) ? ` • Elev: ${apt.elevation_ft.toLocaleString()} ft MSL` : ''}${apt.facility_type === 'military' ? ' • <span class="facility-badge is-military">🎖️ Military</span>' : (apt.facility_type === 'seaplane' ? ' • <span class="facility-badge is-seaplane">🌊 Seaplane</span>' : '')}${modalDateInfo ? ` • <span class="modal-meta-date ${modalDateInfo.isStale ? 'is-stale' : 'is-fresh'}" title="${modalDateInfo.title}">📅 ${modalDateInfo.label}</span>` : ''}</div>
+            <h2>✈️ ${escHtml(apt.name)} (${escHtml(identHeader)})</h2>
+            <div class="modal-subtitle">📍 ${escHtml(apt.city)}, ${escHtml(apt.state)}, USA${(apt.elevation_ft !== undefined && apt.elevation_ft !== null) ? ` • Elev: ${apt.elevation_ft.toLocaleString()} ft MSL` : ''}${apt.facility_type === 'military' ? ' • <span class="facility-badge is-military">🎖️ Military</span>' : (apt.facility_type === 'seaplane' ? ' • <span class="facility-badge is-seaplane">🌊 Seaplane</span>' : '')}${modalDateInfo ? ` • <span class="modal-meta-date ${modalDateInfo.isStale ? 'is-stale' : 'is-fresh'}" title="${escHtml(modalDateInfo.title)}">📅 ${escHtml(modalDateInfo.label)}</span>` : ''}</div>
           </div>
           <div class="modal-header-actions">
             <button type="button" class="btn-fav-star ${isFavModal ? 'is-fav' : ''}" id="btn-modal-favorite" title="${isFavModal ? 'Remove from Watchlist' : 'Star Airport to Watchlist'}">${isFavModal ? '★ Starred' : '☆ Star'}</button>
@@ -7337,7 +7388,7 @@
             </div>
             <div class="spec-item">
               <div class="spec-title">Coordinates</div>
-              <div class="spec-val">${apt.lat.toFixed(4)}°, ${apt.lon.toFixed(4)}°</div>
+              <div class="spec-val">${safeLat.toFixed(4)}°, ${safeLon.toFixed(4)}°</div>
             </div>
           </div>
 
@@ -7369,7 +7420,7 @@
                 ${modalConfirmBadge}
               </div>
               <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                ${modalEffectiveFuel ? `<button class="btn-hud btn-confirm-price" id="btn-confirm-price" style="font-size: 0.74rem; padding: 4px 10px;" title="Confirm $${modalEffectiveFuel.price.toFixed(2)}/gal ${modalEffectiveFuel.type} is still accurate"><span>✓ Confirm Price</span></button>` : ''}
+                ${modalEffectiveFuel ? `<button class="btn-hud btn-confirm-price" id="btn-confirm-price" style="font-size: 0.74rem; padding: 4px 10px;" title="Confirm $${Number(modalEffectiveFuel.price).toFixed(2)}/gal ${escHtml(modalEffectiveFuel.type)} is still accurate"><span>✓ Confirm Price</span></button>` : ''}
                 <button class="btn-hud" id="btn-toggle-report-price" style="font-size: 0.74rem; padding: 4px 10px;" title="Submit a recent pump price observed at this airport">
                   <span>📝 Report Price</span>
                 </button>
@@ -7380,7 +7431,7 @@
             </div>
             <form id="pilot-report-form" class="pilot-report-panel" style="display: none;">
               <div id="pilot-report-auth-hint" class="pilot-report-auth-hint">
-                ${STATE.authUser ? `🧑‍✈️ Submitting as <strong>${escapeHtmlAttr(STATE.authUser.email)}</strong>` : '🔒 Sign in with a verified email to submit price updates.'}
+                ${STATE.authUser ? `🧑‍✈️ Submitting as <strong>${escHtml(STATE.authUser.email)}</strong>` : '🔒 Sign in with a verified email to submit price updates.'}
               </div>
               <div class="pilot-report-grid">
                 <div>
@@ -7406,7 +7457,7 @@
                 </div>
                 <div>
                   <label class="pilot-report-label" for="pilot-report-fbo">FBO / Pump (optional)</label>
-                  <input type="text" id="pilot-report-fbo" class="hud-number-input" maxlength="80" placeholder="Self-Serve Island" value="${((apt.fbos || []).find(f => !f.pilot_reported && f.name) || {}).name || ''}" style="width: 100%;" />
+                  <input type="text" id="pilot-report-fbo" class="hud-number-input" maxlength="80" placeholder="Self-Serve Island" value="${escHtml(defaultReportFboName)}" style="width: 100%;" />
                 </div>
               </div>
               <div class="pilot-report-actions">
@@ -7422,9 +7473,9 @@
         </div>
         <div class="modal-footer">
           <div class="external-links">
-            <a href="https://www.airnav.com/airport/${apt.icao}" target="_blank" rel="noopener" class="link-pill">🌐 AirNav</a>
-            <a href="https://skyvector.com/?ll=${apt.lat},${apt.lon}&chart=301&zoom=2" target="_blank" rel="noopener" class="link-pill">🗺️ SkyVector Chart</a>
-            <a href="https://flightaware.com/live/airport/${apt.icao}" target="_blank" rel="noopener" class="link-pill">📡 FlightAware</a>
+            <a href="https://www.airnav.com/airport/${encodedIcaoUrl}" target="_blank" rel="noopener noreferrer" class="link-pill">🌐 AirNav</a>
+            <a href="https://skyvector.com/?ll=${safeLat},${safeLon}&chart=301&zoom=2" target="_blank" rel="noopener noreferrer" class="link-pill">🗺️ SkyVector Chart</a>
+            <a href="https://flightaware.com/live/airport/${encodedIcaoUrl}" target="_blank" rel="noopener noreferrer" class="link-pill">📡 FlightAware</a>
           </div>
           <button class="btn-hud" id="btn-modal-set-origin" title="Set as origin airport for distance calculation">
             <span>🛫 Set as Origin</span>
@@ -7547,7 +7598,11 @@
         try {
           const res = await fetch(`/api/airports/${encodeURIComponent(apt.icao)}/report-price`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Requested-With': 'XMLHttpRequest'
+            },
             body: JSON.stringify({
               fuel_type: fuelVal,
               service_type: svcVal,
@@ -7679,13 +7734,13 @@
         const fuel = getEffectiveFuelInfo(apt);
         const priceStr = fuel ? `$${fuel.price.toFixed(2)}` : (hasFetchedPrice(apt) ? 'No Fuel Data' : '⚡ On-Demand');
         html += `
-          <div class="search-item" data-icao="${apt.icao}">
-            <span class="search-item-code">${apt.faa || apt.icao}</span>
+          <div class="search-item" data-icao="${escHtml(apt.icao)}">
+            <span class="search-item-code">${escHtml(apt.faa || apt.icao)}</span>
             <div class="search-item-info">
-              <div><strong>${apt.name}</strong></div>
-              <div>${apt.city}, ${apt.state}</div>
+              <div><strong>${escHtml(apt.name)}</strong></div>
+              <div>${escHtml(apt.city)}, ${escHtml(apt.state)}</div>
             </div>
-            <span class="search-item-price ${fuel ? '' : 'search-item-unreported'}">${priceStr}</span>
+            <span class="search-item-price ${fuel ? '' : 'search-item-unreported'}">${escHtml(priceStr)}</span>
           </div>
         `;
       });
@@ -7755,11 +7810,11 @@
       matches.forEach(apt => {
         const ident = apt.faa || apt.icao;
         html += `
-          <div class="search-item origin-search-item" data-icao="${apt.icao}">
-            <span class="search-item-code">${ident}</span>
+          <div class="search-item origin-search-item" data-icao="${escHtml(apt.icao)}">
+            <span class="search-item-code">${escHtml(ident)}</span>
             <div class="search-item-info">
-              <div><strong>${apt.name}</strong></div>
-              <div>${apt.city}, ${apt.state}</div>
+              <div><strong>${escHtml(apt.name)}</strong></div>
+              <div>${escHtml(apt.city)}, ${escHtml(apt.state)}</div>
             </div>
             <span class="search-item-price" style="font-size: 0.72rem; color: var(--accent-cyan);">Set Origin</span>
           </div>
@@ -7918,11 +7973,11 @@
       matches.forEach(apt => {
         const ident = apt.faa || apt.icao;
         html += `
-          <div class="search-item destination-search-item" data-icao="${apt.icao}">
-            <span class="search-item-code">${ident}</span>
+          <div class="search-item destination-search-item" data-icao="${escHtml(apt.icao)}">
+            <span class="search-item-code">${escHtml(ident)}</span>
             <div class="search-item-info">
-              <div><strong>${apt.name}</strong></div>
-              <div>${apt.city}, ${apt.state}</div>
+              <div><strong>${escHtml(apt.name)}</strong></div>
+              <div>${escHtml(apt.city)}, ${escHtml(apt.state)}</div>
             </div>
             <span class="search-item-price" style="font-size: 0.72rem; color: #38bdf8;">Set Destination</span>
           </div>
@@ -8292,7 +8347,7 @@
         try {
           const res = await fetch('/api/auth/login', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
             credentials: 'same-origin',
             body: JSON.stringify({ email: emailVal, password: pwVal, website: honeypot })
           });
@@ -8332,7 +8387,7 @@
         try {
           const res = await fetch('/api/auth/register', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
             credentials: 'same-origin',
             body: JSON.stringify({ email: emailVal, password: pwVal, website: honeypot })
           });
@@ -8376,7 +8431,7 @@
         try {
           const res = await fetch('/api/auth/verify-code', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
             credentials: 'same-origin',
             body: JSON.stringify({ email: emailToVerify, code: codeVal })
           });
@@ -8408,7 +8463,7 @@
       try {
         const res = await fetch('/api/auth/request-code', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
           credentials: 'same-origin',
           body: JSON.stringify({ email: targetEmail })
         });
@@ -8435,7 +8490,7 @@
       try {
         const res = await fetch('/api/auth/forgot-password', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
           credentials: 'same-origin',
           body: JSON.stringify({ email: emailVal })
         });
@@ -8490,7 +8545,7 @@
         try {
           const res = await fetch('/api/auth/reset-password', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
             credentials: 'same-origin',
             body: JSON.stringify({ email: resetEmail, code: codeVal, password: pwVal })
           });
@@ -8806,7 +8861,7 @@
       try {
         const res = await fetch('/api/account/preferences', {
           method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
           credentials: 'same-origin',
           body: JSON.stringify({ priority_fuel: selectedPf })
         });
@@ -8849,7 +8904,7 @@
       try {
         const res = await fetch('/api/account/password', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
           credentials: 'same-origin',
           body: JSON.stringify({ currentPassword, newPassword })
         });
@@ -8887,7 +8942,7 @@
       try {
         const res = await fetch('/api/account', {
           method: 'DELETE',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
           credentials: 'same-origin',
           body: JSON.stringify({ confirm: confirmVal, currentPassword })
         });
@@ -8915,7 +8970,11 @@
 
     document.getElementById('btn-auth-logout')?.addEventListener('click', async () => {
       try {
-        await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+        await fetch('/api/auth/logout', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'X-Requested-With': 'XMLHttpRequest' }
+        });
       } catch (_e) {}
       STATE.authUser = null;
       updateAuthNavButton();
@@ -9067,6 +9126,14 @@
     });
   }
 
+  function csvSafeCell(val) {
+    let s = String(val ?? '');
+    if (/^[=+\-@\t\r]/.test(s)) {
+      s = "'" + s;
+    }
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+
   function exportRadiusCSV() {
     let csv = 'ICAO,FAA,Name,City,State,Lat,Lon,Distance_Miles,Fuel_Type,Service,Price_Per_Gal,FBO\n';
     STATE.airportsInRadius.forEach(a => {
@@ -9074,10 +9141,7 @@
       const fuelType = a.hasFuel ? (a.effectiveFuel.type || 'N/A') : 'N/A';
       const service = a.hasFuel ? (a.effectiveFuel.service || 'N/A') : 'N/A';
       const fbo = a.hasFuel ? (a.effectiveFuel.fboName || 'N/A') : 'N/A';
-      const cleanName = (a.name || '').replace(/"/g, '""');
-      const cleanCity = (a.city || '').replace(/"/g, '""');
-      const cleanFbo = fbo.replace(/"/g, '""');
-      csv += `"${a.icao}","${a.faa || ''}","${cleanName}","${cleanCity}","${a.state}",${a.lat},${a.lon},${a.distanceMiles.toFixed(1)},"${fuelType}","${service}",${priceVal},"${cleanFbo}"\n`;
+      csv += `${csvSafeCell(a.icao)},${csvSafeCell(a.faa || '')},${csvSafeCell(a.name || '')},${csvSafeCell(a.city || '')},${csvSafeCell(a.state || '')},${Number(a.lat)},${Number(a.lon)},${a.distanceMiles.toFixed(1)},${csvSafeCell(fuelType)},${csvSafeCell(service)},${priceVal},${csvSafeCell(fbo)}\n`;
     });
     downloadBlob(csv, `aerofuel_radius_${STATE.radiusValue}${STATE.radiusUnit}.csv`, 'text/csv');
   }
@@ -9318,10 +9382,10 @@
     if (btnLock) {
       btnLock.addEventListener('click', function () {
         STATE.isLocked = !STATE.isLocked;
-        spaceSweepActive = false;
+        this.blur();
         updateUIControls();
         recalculateRadiusAirports();
-        showToast(STATE.isLocked ? '📍 Radar anchored at current position' : '📡 Free Scan ON — move mouse to sweep');
+        showToast(STATE.isLocked ? '📍 Radar anchored at current position' : '📡 Free Scan ON — press Space to anchor');
       });
     }
 
@@ -9335,7 +9399,6 @@
         const ident = STATE.originAirport.faa || STATE.originAirport.icao;
         STATE.circleCenter = { lat, lng: lon };
         STATE.isLocked = true;
-        spaceSweepActive = false;
         updateCirclePosition(lat, lon);
         updateUIControls();
         recalculateRadiusAirports();
@@ -9410,10 +9473,10 @@
   }
 
   // --- Data Fetching ---
-  async function loadFuelData(forceReload = false) {
+  async function loadFuelData() {
     // 1. Fetch public airport directory from /api/airports (assembled in real-time from OurAirports CSVs)
     try {
-      const url = forceReload ? '/api/airports?t=' + Date.now() : '/api/airports';
+      const url = '/api/airports';
       const res = await fetch(url);
       if (res.ok) {
         const data = await res.json();
@@ -9864,7 +9927,7 @@
 
     // Welcome Toast
     setTimeout(() => {
-      showToast('✈️ Click map or drag crosshair to move radar • Drag ring handle to resize • Hold Space to sweep');
+      showToast('✈️ Click map or drag crosshair to move radar • Drag ring handle to resize • Press Space to toggle Free Scan');
     }, 600);
   }
 

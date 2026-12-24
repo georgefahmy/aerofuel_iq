@@ -3,6 +3,15 @@ services:
     build: .
     container_name: aerofuel-iq
     restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
+    mem_limit: 512m
+    pids_limit: 128
     ports:
       - "127.0.0.1:${AEROFUEL_PORT:-5009}:5009"
     env_file:
@@ -13,6 +22,8 @@ services:
       - PORT=5009
       - AEROFUEL_DATA_DIR=/app/data
       - AEROFUEL_LOG_FILE=/app/data/aerofuel.log
+      - AEROFUEL_COOKIE_SECURE=true
+      - PYTHONDONTWRITEBYTECODE=1
     volumes:
       - ./data:/app/data
     healthcheck:
