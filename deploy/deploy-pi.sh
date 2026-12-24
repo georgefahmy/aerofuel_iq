@@ -47,6 +47,17 @@ elif [[ "${TARGET_DIR}" == "~" ]]; then
   TARGET_DIR="${HOME}"
 fi
 mkdir -p "${TARGET_DIR}/data" "${TARGET_DIR}/deploy"
+NON_OWNER_COUNT="$(find "${TARGET_DIR}/data" -maxdepth 3 ! -user "$(id -u)" 2>/dev/null | wc -l | tr -d ' ')"
+if [ "${NON_OWNER_COUNT}" != "0" ]; then
+  echo "🔧 Migrating ${NON_OWNER_COUNT} root-owned file(s) in ${TARGET_DIR}/data to $(id -un) ($(id -u):$(id -g))..."
+  if sudo -n chown -R "$(id -u):$(id -g)" "${TARGET_DIR}/data" 2>/dev/null; then
+    echo "   Fixed ownership via sudo chown."
+  elif docker run --rm -v "${TARGET_DIR}/data:/data" python:3.12-slim chown -R "$(id -u):$(id -g)" /data 2>/dev/null; then
+    echo "   Fixed ownership via Docker helper container."
+  else
+    echo "⚠️  Could not auto-chown ${TARGET_DIR}/data. Run on Pi: sudo chown -R $(id -u):$(id -g) ${TARGET_DIR}/data" >&2
+  fi
+fi
 EOF
 
 RSYNC_ITEMS=(
@@ -102,7 +113,7 @@ fi
 
 if [ -f "${PROJECT_DIR}/.env" ]; then
   echo "✉️  Seeding missing .env configuration (preserving existing Pi .env)..."
-  rsync -avz --ignore-existing --chmod=F600 "${PROJECT_DIR}/.env" "${HOST}:${REMOTE_DIR}/.env"
+  rsync -avz --ignore-existing "${PROJECT_DIR}/.env" "${HOST}:${REMOTE_DIR}/.env"
 fi
 
 echo "🐳 [3/4] Hardening permissions, building, and starting ${CONTAINER_NAME} on port ${PORT}..."
@@ -128,11 +139,13 @@ fi
 
 # Tighten data/ directory and sensitive runtime file permissions (owned by Pi UID 1000 for non-root container)
 mkdir -p "data"
-NON_OWNER_COUNT="$(find data -maxdepth 2 ! -user "$(id -u)" 2>/dev/null | wc -l | tr -d ' ')"
+NON_OWNER_COUNT="$(find data -maxdepth 3 ! -user "$(id -u)" 2>/dev/null | wc -l | tr -d ' ')"
 if [ "${NON_OWNER_COUNT}" != "0" ]; then
   echo "⚠️  Found ${NON_OWNER_COUNT} file(s) in ${TARGET_DIR}/data not owned by $(id -un) (likely from an earlier root container)." >&2
   if sudo -n chown -R "$(id -u):$(id -g)" "data" 2>/dev/null; then
     echo "🔧 Fixed ownership on ${TARGET_DIR}/data for non-root container user."
+  elif docker run --rm -v "${TARGET_DIR}/data:/data" python:3.12-slim chown -R "$(id -u):$(id -g)" /data 2>/dev/null; then
+    echo "🔧 Fixed ownership on ${TARGET_DIR}/data via Docker helper container."
   else
     echo "   Run once on the Pi: sudo chown -R $(id -u):$(id -g) ${TARGET_DIR}/data" >&2
   fi
