@@ -42,10 +42,10 @@ _load_local_env()
 
 from admin_insights import admin_insights_bp
 from aerofuel.auth import get_rotating_file_logger
-from aerofuel.core import DATA_DIR, cache_warmer
+from aerofuel.core import DATA_DIR, cache_warmer, prewarm_summary_catalog_async
 from aerofuel.routes import aerofuel_bp, get_client_ip
 
-APP_VERSION = "4.0.1"
+APP_VERSION = "4.0.2"
 _SENSITIVE_QS_KEYS = frozenset({"token", "code", "password", "secret", "key"})
 _HTML_CSP = (
     "default-src 'self'; "
@@ -150,6 +150,7 @@ if (
     and not app.config.get("TESTING")
     and not (os.environ.get("FLASK_DEBUG") == "1" and os.environ.get("WERKZEUG_RUN_MAIN") != "true")
 ):
+    prewarm_summary_catalog_async(DATA_DIR)
     cache_warmer.start()
 
 

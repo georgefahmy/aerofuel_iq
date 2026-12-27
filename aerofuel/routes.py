@@ -799,9 +799,15 @@ def api_health():
 def api_airports():
     """Streams pre-compressed compact JSON summary of all US public airports with ETag/304 support."""
     force_reload = (request.args.get("reload", "").lower() in ("1", "true")) and _is_admin_request()
+    allow_stale = (
+        not force_reload
+        and not current_app.testing
+        and not os.environ.get("PYTEST_CURRENT_TEST")
+    )
     raw_bytes, gzip_bytes, etag = get_summary_catalog_bundle(
         directory=DATA_DIR,
         force_reload=force_reload,
+        allow_stale=allow_stale,
     )
     cache_ctrl = "no-store" if force_reload else "public, max-age=60, stale-while-revalidate=300"
 

@@ -5232,10 +5232,15 @@
   }
 
   // --- Data Loading & Init ---
+  // Start public catalog fetch immediately (consumes <link rel="preload" as="fetch" crossorigin="anonymous">)
+  let _earlyCatalogResponsePromise = fetch('/api/airports', { credentials: 'omit' }).catch(() => null);
+
   async function loadAirportCatalog() {
     try {
-      const res = await fetch('/api/airports');
-      if (!res.ok) return;
+      const earlyPromise = _earlyCatalogResponsePromise;
+      _earlyCatalogResponsePromise = null;
+      const res = (earlyPromise ? await earlyPromise : null) || (await fetch('/api/airports', { credentials: 'omit' }));
+      if (!res || !res.ok) return;
       const data = await res.json();
       STATE.airports = data.airports || (Array.isArray(data) ? data : []);
       STATE.airportsMap.clear();
@@ -5264,10 +5269,11 @@
   }
 
   async function init() {
+    const catalogPromise = loadAirportCatalog();
     initMap();
     setupControls();
     loadAuthStatus();
-    await loadAirportCatalog();
+    await catalogPromise;
     buildSpatialGridIndex();
     refreshAllViews();
 

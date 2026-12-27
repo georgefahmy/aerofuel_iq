@@ -17,6 +17,7 @@ data/.pilot_reports.db*
 data/aerofuel.db*
 data/.secret_key
 data/airports_summary.json
+data/airports_summary.json.gz
 data/.ourairports_meta.json
 data/*.log*
 data/*.tmp

@@ -28,4 +28,4 @@ EXPOSE 5009
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD python -c "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"PORT\", \"5009\")}/api/health', timeout=3)"
 
-CMD ["sh", "-c", "exec gunicorn -w 2 --threads 8 --timeout 60 --graceful-timeout 30 --max-requests 1000 --max-requests-jitter 100 --limit-request-line 4094 --limit-request-fields 50 --limit-request-field_size 8190 --forwarded-allow-ips=\"127.0.0.1,::1,172.16.0.0/12\" --access-logfile - --error-logfile - -b 0.0.0.0:${PORT:-5009} app:app"]
+CMD ["sh", "-c", "exec gunicorn --no-control-socket -w 2 --threads 8 --timeout 60 --graceful-timeout 30 --max-requests 1000 --max-requests-jitter 100 --limit-request-line 4094 --limit-request-fields 50 --limit-request-field_size 8190 --forwarded-allow-ips=\"127.0.0.1,::1,172.16.0.0/12\" --access-logfile - --error-logfile - -b 0.0.0.0:${PORT:-5009} app:app"]

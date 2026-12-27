@@ -14,6 +14,7 @@ import math
 import os
 import sys
 import tempfile
+import threading
 import time
 from typing import Dict, List, Optional, Any, Tuple
 
@@ -85,6 +86,8 @@ _catalog_cache = None
 _cached_directory = None
 _catalog_ident_index: Dict[str, Dict[str, Any]] = {}
 _summary_dirty = False
+_summary_rebuild_lock = threading.Lock()
+_summary_rebuild_inflight = False
 
 
 def load_all_airnav_cache(cache_dir: Optional[str] = None) -> Dict[str, Any]:
@@ -388,25 +391,201 @@ def _compact_summary_fbos(fbos: Any) -> List[Dict[str, Any]]:
     return compact_list
 
 
-def _store_summary_bundle(raw_bytes: bytes, directory: str) -> Tuple[bytes, bytes, str]:
-    """Compress and hash summary bytes once and cache the bundle in memory."""
+def _store_summary_bundle(
+    raw_bytes: bytes,
+    directory: str,
+    gzip_bytes: Optional[bytes] = None,
+) -> Tuple[bytes, bytes, str]:
+    """Compress (if not already compressed) and hash summary bytes once, caching in memory."""
     global _summary_bytes_cache, _summary_gzip_cache, _summary_etag_cache, _summary_cached_dir
-    gzip_bytes = gzip.compress(raw_bytes, compresslevel=6)
+    gz = gzip_bytes if gzip_bytes is not None else gzip.compress(raw_bytes, compresslevel=6)
     etag = f'"{hashlib.sha256(raw_bytes).hexdigest()[:16]}"'
     _summary_bytes_cache = raw_bytes
-    _summary_gzip_cache = gzip_bytes
+    _summary_gzip_cache = gz
     _summary_etag_cache = etag
     _summary_cached_dir = directory
-    return raw_bytes, gzip_bytes, etag
+    return raw_bytes, gz, etag
+
+
+def _read_disk_summary_bundle(summary_file: str, directory: str) -> Optional[Tuple[bytes, bytes, str]]:
+    """Load summary JSON (and matching pre-gzipped .gz sidecar if fresh) from disk into memory."""
+    try:
+        with open(summary_file, "rb") as f:
+            disk_bytes = f.read()
+        if not disk_bytes:
+            return None
+        gz_bytes = None
+        gz_file = summary_file + ".gz"
+        if os.path.exists(gz_file):
+            try:
+                if os.path.getmtime(gz_file) >= os.path.getmtime(summary_file) - 1.0:
+                    with open(gz_file, "rb") as gzf:
+                        candidate_gz = gzf.read()
+                    if candidate_gz.startswith(b"\x1f\x8b"):
+                        gz_bytes = candidate_gz
+            except OSError:
+                gz_bytes = None
+        return _store_summary_bundle(disk_bytes, directory, gzip_bytes=gz_bytes)
+    except Exception:
+        return None
+
+
+def _write_file_atomic(target_path: str, payload: bytes, prefix: str) -> None:
+    target_dir = os.path.dirname(target_path) or DATA_DIR
+    fd, tmp_path = tempfile.mkstemp(prefix=prefix, suffix=".tmp", dir=target_dir)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(payload)
+        os.replace(tmp_path, target_path)
+    except Exception:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+
+
+def _build_and_persist_summary_bundle(
+    directory: str = DATA_DIR,
+    force_catalog_reload: bool = False,
+) -> Tuple[bytes, bytes, str]:
+    """Synchronously assemble, gzip, cache, and atomically persist the summary catalog."""
+    global _summary_dirty
+    with _summary_rebuild_lock:
+        catalog = load_catalog(directory=directory, force_reload=force_catalog_reload)
+        airports = catalog.get("airports", [])
+        _omit_detail_keys = (
+            "frequencies",
+            "approach_desc",
+            "departure_desc",
+            "ground_desc",
+            "clearance_desc",
+            "weather_desc",
+            "country",
+        )
+        summary_airports = []
+        for apt in airports:
+            raw_summary = {
+                "icao": apt.get("icao"),
+                "faa": apt.get("faa"),
+                "iata": apt.get("iata", ""),
+                "name": apt.get("name"),
+                "city": apt.get("city"),
+                "state": apt.get("state"),
+                "lat": apt.get("lat"),
+                "lon": apt.get("lon"),
+                "elevation_ft": apt.get("elevation_ft"),
+                "facility_type": apt.get("facility_type", "public"),
+                "faa_reports_fuel": bool(apt.get("faa_reports_fuel", False)),
+                "tower": apt.get("tower", False),
+                "tower_freq": apt.get("tower_freq"),
+                "ctaf_freq": apt.get("ctaf_freq"),
+                "unicom_freq": apt.get("unicom_freq"),
+                "weather_freq": apt.get("weather_freq"),
+                "weather_type": apt.get("weather_type"),
+                "approach_freq": apt.get("approach_freq"),
+                "departure_freq": apt.get("departure_freq"),
+                "ground_freq": apt.get("ground_freq"),
+                "clearance_freq": apt.get("clearance_freq"),
+                "runways": apt.get("runways", []),
+                "fbos": _compact_summary_fbos(apt.get("fbos")),
+                "best_price": apt.get("best_price"),
+                "primary_fuel": apt.get("primary_fuel"),
+                "fuels_available": apt.get("fuels_available", []),
+                "no_fuel_reported": bool(apt.get("no_fuel_reported", False)),
+                "has_pilot_reports": bool(apt.get("has_pilot_reports", False)),
+                "pilot_report_count": int(apt.get("pilot_report_count", 0) or 0),
+                "confirm_count": int(apt.get("confirm_count", 0) or 0),
+                "last_confirmed_at": apt.get("last_confirmed_at"),
+                "last_updated": apt.get("last_updated"),
+                "fetched_at": apt.get("fetched_at"),
+            }
+            summary_obj: Dict[str, Any] = {}
+            for k, v in raw_summary.items():
+                if k in _omit_detail_keys:
+                    continue
+                if v is None or v is False or v == "" or v == []:
+                    continue
+                if k in ("pilot_report_count", "confirm_count") and v == 0:
+                    continue
+                if k == "facility_type" and v == "public":
+                    continue
+                summary_obj[k] = v
+            summary_airports.append(summary_obj)
+
+        now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        now_human = time.strftime("%b %d, %Y %I:%M %p UTC", time.gmtime())
+        summary_payload = {
+            "version": catalog.get("version", CATALOG_SCHEMA_VERSION),
+            "last_synced": now_iso,
+            "last_synced_human": now_human,
+            "total_airports": len(summary_airports),
+            "airports": summary_airports,
+        }
+
+        raw_bytes = json.dumps(summary_payload, separators=(",", ":")).encode("utf-8")
+        raw_out, gzip_out, etag_out = _store_summary_bundle(raw_bytes, directory)
+        _summary_dirty = False
+
+        # Persist atomically to airports_summary.json + .gz sidecar if directory is DATA_DIR
+        if directory == DATA_DIR:
+            try:
+                summary_file = os.path.join(DATA_DIR, "airports_summary.json")
+                _write_file_atomic(summary_file, raw_out, ".airports_summary_")
+                _write_file_atomic(summary_file + ".gz", gzip_out, ".airports_summary_gz_")
+            except Exception:
+                pass
+
+        return raw_out, gzip_out, etag_out
+
+
+def schedule_summary_rebuild(
+    directory: str = DATA_DIR,
+    force_catalog_reload: bool = False,
+) -> bool:
+    """Trigger a deduplicated background summary rebuild so HTTP requests never stall."""
+    global _summary_rebuild_inflight
+    if _summary_rebuild_inflight:
+        return False
+    _summary_rebuild_inflight = True
+
+    def _runner():
+        global _summary_rebuild_inflight
+        try:
+            _build_and_persist_summary_bundle(
+                directory=directory,
+                force_catalog_reload=force_catalog_reload,
+            )
+        except Exception as exc:
+            print(f"Notice: Background summary rebuild failed ({exc})", file=sys.stderr)
+        finally:
+            _summary_rebuild_inflight = False
+
+    t = threading.Thread(target=_runner, name="summary-rebuild", daemon=True)
+    t.start()
+    return True
+
+
+def prewarm_summary_catalog_async(directory: str = DATA_DIR) -> None:
+    """Pre-load the summary JSON + gzip bundle into worker RAM on startup."""
+    def _warm():
+        try:
+            get_summary_catalog_bundle(directory=directory, force_reload=False, allow_stale=True)
+        except Exception as exc:
+            print(f"Notice: Startup summary prewarm failed ({exc})", file=sys.stderr)
+
+    threading.Thread(target=_warm, name="summary-prewarm", daemon=True).start()
 
 
 def get_summary_catalog_bundle(
     directory: str = DATA_DIR,
     force_reload: bool = False,
+    allow_stale: bool = False,
 ) -> Tuple[bytes, bytes, str]:
     """
     Return (raw_json_bytes, gzip_json_bytes, etag) for airports_summary.json.
-    Regenerates automatically when cache updates occurred on disk or in-memory.
+    When allow_stale=True (production HTTP traffic), serves existing in-memory or
+    on-disk pre-gzipped bytes immediately and refreshes dirty/newer caches in the
+    background so visitors never hit a multi-second rebuild stall.
     """
     global _summary_bytes_cache, _summary_gzip_cache, _summary_etag_cache, _summary_cached_dir, _summary_dirty
     if (
@@ -415,14 +594,18 @@ def get_summary_catalog_bundle(
         and _summary_etag_cache is not None
         and _summary_cached_dir == directory
         and not force_reload
-        and not _summary_dirty
     ):
-        return _summary_bytes_cache, _summary_gzip_cache, _summary_etag_cache
+        if not _summary_dirty:
+            return _summary_bytes_cache, _summary_gzip_cache, _summary_etag_cache
+        if allow_stale:
+            schedule_summary_rebuild(directory=directory, force_catalog_reload=False)
+            return _summary_bytes_cache, _summary_gzip_cache, _summary_etag_cache
 
     summary_file = os.path.join(directory, "airports_summary.json")
     if not os.path.exists(summary_file):
         summary_file = os.path.join(DATA_DIR, "airports_summary.json")
 
+    schema_mismatch = False
     cache_newer_than_summary = False
     if os.path.exists(summary_file):
         try:
@@ -430,6 +613,7 @@ def get_summary_catalog_bundle(
                 hdr_bytes = fh_chk.read(256)
             expected_ver = f'"version":"{CATALOG_SCHEMA_VERSION}"'.encode("utf-8")
             if expected_ver not in hdr_bytes:
+                schema_mismatch = True
                 cache_newer_than_summary = True
             else:
                 summary_mtime = os.path.getmtime(summary_file)
@@ -442,107 +626,24 @@ def get_summary_catalog_bundle(
         except OSError:
             cache_newer_than_summary = False
 
-    if os.path.exists(summary_file) and not force_reload and not _summary_dirty and not cache_newer_than_summary:
-        try:
-            with open(summary_file, "rb") as f:
-                disk_bytes = f.read()
-                return _store_summary_bundle(disk_bytes, directory)
-        except Exception:
-            pass
+    if os.path.exists(summary_file) and not force_reload and not schema_mismatch:
+        if not _summary_dirty and not cache_newer_than_summary:
+            disk_bundle = _read_disk_summary_bundle(summary_file, directory)
+            if disk_bundle is not None:
+                return disk_bundle
+        elif allow_stale:
+            disk_bundle = _read_disk_summary_bundle(summary_file, directory)
+            if disk_bundle is not None:
+                schedule_summary_rebuild(
+                    directory=directory,
+                    force_catalog_reload=cache_newer_than_summary,
+                )
+                return disk_bundle
 
-    catalog = load_catalog(directory=directory, force_reload=force_reload or cache_newer_than_summary)
-    airports = catalog.get("airports", [])
-    _omit_detail_keys = (
-        "frequencies",
-        "approach_desc",
-        "departure_desc",
-        "ground_desc",
-        "clearance_desc",
-        "weather_desc",
-        "country",
+    return _build_and_persist_summary_bundle(
+        directory=directory,
+        force_catalog_reload=force_reload or cache_newer_than_summary,
     )
-    summary_airports = []
-    for apt in airports:
-        raw_summary = {
-            "icao": apt.get("icao"),
-            "faa": apt.get("faa"),
-            "iata": apt.get("iata", ""),
-            "name": apt.get("name"),
-            "city": apt.get("city"),
-            "state": apt.get("state"),
-            "lat": apt.get("lat"),
-            "lon": apt.get("lon"),
-            "elevation_ft": apt.get("elevation_ft"),
-            "facility_type": apt.get("facility_type", "public"),
-            "faa_reports_fuel": bool(apt.get("faa_reports_fuel", False)),
-            "tower": apt.get("tower", False),
-            "tower_freq": apt.get("tower_freq"),
-            "ctaf_freq": apt.get("ctaf_freq"),
-            "unicom_freq": apt.get("unicom_freq"),
-            "weather_freq": apt.get("weather_freq"),
-            "weather_type": apt.get("weather_type"),
-            "approach_freq": apt.get("approach_freq"),
-            "departure_freq": apt.get("departure_freq"),
-            "ground_freq": apt.get("ground_freq"),
-            "clearance_freq": apt.get("clearance_freq"),
-            "runways": apt.get("runways", []),
-            "fbos": _compact_summary_fbos(apt.get("fbos")),
-            "best_price": apt.get("best_price"),
-            "primary_fuel": apt.get("primary_fuel"),
-            "fuels_available": apt.get("fuels_available", []),
-            "no_fuel_reported": bool(apt.get("no_fuel_reported", False)),
-            "has_pilot_reports": bool(apt.get("has_pilot_reports", False)),
-            "pilot_report_count": int(apt.get("pilot_report_count", 0) or 0),
-            "confirm_count": int(apt.get("confirm_count", 0) or 0),
-            "last_confirmed_at": apt.get("last_confirmed_at"),
-            "last_updated": apt.get("last_updated"),
-            "fetched_at": apt.get("fetched_at"),
-        }
-        summary_obj: Dict[str, Any] = {}
-        for k, v in raw_summary.items():
-            if k in _omit_detail_keys:
-                continue
-            if v is None or v is False or v == "" or v == []:
-                continue
-            if k in ("pilot_report_count", "confirm_count") and v == 0:
-                continue
-            if k == "facility_type" and v == "public":
-                continue
-            summary_obj[k] = v
-        summary_airports.append(summary_obj)
-
-    now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    now_human = time.strftime("%b %d, %Y %I:%M %p UTC", time.gmtime())
-    summary_payload = {
-        "version": catalog.get("version", CATALOG_SCHEMA_VERSION),
-        "last_synced": now_iso,
-        "last_synced_human": now_human,
-        "total_airports": len(summary_airports),
-        "airports": summary_airports,
-    }
-
-    raw_bytes = json.dumps(summary_payload, separators=(",", ":")).encode("utf-8")
-    raw_out, gzip_out, etag_out = _store_summary_bundle(raw_bytes, directory)
-    _summary_dirty = False
-
-    # Persist atomically to airports_summary.json if directory is DATA_DIR
-    if directory == DATA_DIR:
-        try:
-            summary_file = os.path.join(DATA_DIR, "airports_summary.json")
-            fd, tmp_path = tempfile.mkstemp(prefix=".airports_summary_", suffix=".tmp", dir=DATA_DIR)
-            try:
-                with os.fdopen(fd, "wb") as f:
-                    f.write(raw_out)
-                os.replace(tmp_path, summary_file)
-            except Exception:
-                try:
-                    os.unlink(tmp_path)
-                except OSError:
-                    pass
-        except Exception:
-            pass
-
-    return raw_out, gzip_out, etag_out
 
 
 def get_summary_catalog_bytes(directory: str = DATA_DIR, force_reload: bool = False) -> bytes:
@@ -841,10 +942,7 @@ def update_stored_fuel_data(
                     updated_icaos.append(new_ident)
 
     if updated_icaos:
-        global _summary_bytes_cache, _summary_gzip_cache, _summary_etag_cache, _summary_dirty
-        _summary_bytes_cache = None
-        _summary_gzip_cache = None
-        _summary_etag_cache = None
+        global _summary_dirty
         _summary_dirty = True
         if isinstance(catalog, dict):
             catalog["airports"] = airports
@@ -853,6 +951,8 @@ def update_stored_fuel_data(
         _catalog_cache = catalog
         _cached_directory = directory
         _catalog_ident_index = _rebuild_ident_index(airports)
+        if not os.environ.get("PYTEST_CURRENT_TEST"):
+            schedule_summary_rebuild(directory=directory, force_catalog_reload=False)
 
     return updated_icaos
 
@@ -893,10 +993,9 @@ def apply_pilot_reports_to_catalog(icao: str, directory: str = DATA_DIR) -> Opti
     apply_confirmation_fields_to_airport(updated_apt, conf_summary)
     airports[matched_idx] = updated_apt
     _catalog_ident_index = _rebuild_ident_index(airports)
-    _summary_bytes_cache = None
-    _summary_gzip_cache = None
-    _summary_etag_cache = None
     _summary_dirty = True
+    if not os.environ.get("PYTEST_CURRENT_TEST"):
+        schedule_summary_rebuild(directory=directory, force_catalog_reload=False)
     return updated_apt
 
 
@@ -1040,8 +1139,7 @@ def apply_confirmations_to_catalog(icao: str, directory: str = DATA_DIR) -> Opti
     conf_summary = price_intel.get_confirmation_summary(canon_icao)
     apply_confirmation_fields_to_airport(airports[matched_idx], conf_summary)
     _catalog_ident_index = _rebuild_ident_index(airports)
-    _summary_bytes_cache = None
-    _summary_gzip_cache = None
-    _summary_etag_cache = None
     _summary_dirty = True
+    if not os.environ.get("PYTEST_CURRENT_TEST"):
+        schedule_summary_rebuild(directory=directory, force_catalog_reload=False)
     return airports[matched_idx]

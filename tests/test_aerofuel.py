@@ -44,7 +44,7 @@ class TestAeroFuelStandalone:
             data = json.loads(response.data.decode("utf-8"))
             assert data["status"] == "ok"
             assert data["service"] == "AeroFuel IQ"
-            assert data["version"] == "4.0.1"
+            assert data["version"] == "4.0.2"
             assert data["total_airports"] > 4000
             assert data["cached_airports"] >= 3000
 
@@ -56,10 +56,11 @@ class TestAeroFuelStandalone:
             html = response.data.decode("utf-8")
             assert "AeroFuel IQ" in html
             assert "viewport-fit=cover" in html
-            assert "/static/css/style.css?v=4.0.1" in html
-            assert "/static/js/duo_init.js?v=4.0.1" in html
-            assert "/static/js/app.js?v=4.0.1" in html
-            assert "/static/js/duo_layout.js?v=4.0.1" in html
+            assert 'rel="preload" href="/api/airports" as="fetch" crossorigin="anonymous"' in html
+            assert "/static/css/style.css?v=4.0.2" in html
+            assert "/static/js/duo_init.js?v=4.0.2" in html
+            assert "/static/js/app.js?v=4.0.2" in html
+            assert "/static/js/duo_layout.js?v=4.0.2" in html
             assert 'id="task-rail"' in html
             assert 'id="airport-inspector"' in html
             assert "N890GF Tracker" not in html
@@ -4093,6 +4094,95 @@ class TestUnifiedUIHotkeys:
             "k === 'x'",
         ):
             assert js_token in js, f"Missing JS hotkey: {js_token}"
+
+
+class TestSummaryStaleWhileRevalidate:
+    """Verify non-blocking stale-while-revalidate summary rebuild and pre-gzipped .gz sidecar reuse."""
+
+    def test_allow_stale_serves_cached_bundle_and_schedules_background_rebuild(self, monkeypatch):
+        from aerofuel import core as core_mod
+
+        orig_raw = core_mod._summary_bytes_cache
+        orig_gz = core_mod._summary_gzip_cache
+        orig_etag = core_mod._summary_etag_cache
+        orig_dir = core_mod._summary_cached_dir
+        orig_dirty = core_mod._summary_dirty
+
+        scheduled = []
+        monkeypatch.setattr(
+            core_mod,
+            "schedule_summary_rebuild",
+            lambda directory=core_mod.DATA_DIR, force_catalog_reload=False: scheduled.append(
+                (directory, force_catalog_reload)
+            ) or True,
+        )
+
+        try:
+            raw_seed = b'{"version":"3.4.0","total_airports":1,"airports":[{"icao":"KSQL"}]}'
+            core_mod._store_summary_bundle(raw_seed, core_mod.DATA_DIR)
+            core_mod._summary_dirty = True
+
+            raw_out, gz_out, etag_out = core_mod.get_summary_catalog_bundle(
+                directory=core_mod.DATA_DIR,
+                force_reload=False,
+                allow_stale=True,
+            )
+            assert raw_out == raw_seed
+            assert gz_out.startswith(b"\x1f\x8b")
+            assert etag_out.startswith('"')
+            assert len(scheduled) == 1
+            assert scheduled[0] == (core_mod.DATA_DIR, False)
+        finally:
+            core_mod._summary_bytes_cache = orig_raw
+            core_mod._summary_gzip_cache = orig_gz
+            core_mod._summary_etag_cache = orig_etag
+            core_mod._summary_cached_dir = orig_dir
+            core_mod._summary_dirty = orig_dirty
+
+    def test_disk_gz_sidecar_reused_without_recompressing(self, tmp_path, monkeypatch):
+        import gzip as gzip_mod
+        from aerofuel import core as core_mod
+
+        orig_raw = core_mod._summary_bytes_cache
+        orig_gz = core_mod._summary_gzip_cache
+        orig_etag = core_mod._summary_etag_cache
+        orig_dir = core_mod._summary_cached_dir
+        orig_dirty = core_mod._summary_dirty
+
+        raw_payload = (
+            f'{{"version":"{core_mod.CATALOG_SCHEMA_VERSION}","total_airports":1,"airports":[{{"icao":"KSQL"}}]}}'
+        ).encode("utf-8")
+        gz_payload = gzip_mod.compress(raw_payload, compresslevel=6)
+        summary_path = tmp_path / "airports_summary.json"
+        summary_path.write_bytes(raw_payload)
+        (tmp_path / "airports_summary.json.gz").write_bytes(gz_payload)
+
+        def _fail_compress(*args, **kwargs):
+            raise AssertionError("gzip.compress should not be called when fresh .gz sidecar exists")
+
+        monkeypatch.setattr(core_mod.gzip, "compress", _fail_compress)
+
+        try:
+            core_mod._summary_bytes_cache = None
+            core_mod._summary_gzip_cache = None
+            core_mod._summary_etag_cache = None
+            core_mod._summary_cached_dir = None
+            core_mod._summary_dirty = False
+
+            raw_out, gz_out, _etag = core_mod.get_summary_catalog_bundle(
+                directory=str(tmp_path),
+                force_reload=False,
+                allow_stale=True,
+            )
+            assert raw_out == raw_payload
+            assert gz_out == gz_payload
+        finally:
+            core_mod._summary_bytes_cache = orig_raw
+            core_mod._summary_gzip_cache = orig_gz
+            core_mod._summary_etag_cache = orig_etag
+            core_mod._summary_cached_dir = orig_dir
+            core_mod._summary_dirty = orig_dirty
+
 
 
 
