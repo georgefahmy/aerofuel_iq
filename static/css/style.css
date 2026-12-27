@@ -1274,9 +1274,9 @@ html, body {
 }
 
 .radar-airport-card.is-lowest-card {
-  background: rgba(6, 78, 59, 0.35);
-  border-color: rgba(16, 185, 129, 0.55);
-  border-left: 3px solid #10b981;
+  background: rgba(250, 204, 21, 0.13);
+  border-color: rgba(250, 204, 21, 0.55);
+  border-left: 3px solid #facc15;
 }
 
 .card-top-row {
@@ -1419,9 +1419,12 @@ html, body {
   color: var(--accent-cyan);
 }
 
-.tier-cheap .card-price,
-.is-lowest-card .card-price {
+.tier-cheap .card-price {
   color: var(--tier-cheap-text);
+}
+
+.is-lowest-card .card-price {
+  color: #fde047;
 }
 
 .tier-mid .card-price {
@@ -2410,13 +2413,34 @@ html, body {
 }
 
 .airport-marker-container.is-lowest .fuel-price-badge {
-  border: 2px solid #34d399;
-  background: linear-gradient(135deg, #065f46, #047857);
-  box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.4), 0 6px 16px rgba(0, 0, 0, 0.7);
+  border: 2px solid #fef9c3;
+  background: linear-gradient(135deg, #fde047, #f59e0b);
+  color: #090d16;
+  box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.45), 0 6px 18px rgba(0, 0, 0, 0.78);
 }
 
+.airport-marker-container.is-lowest .badge-code,
 .airport-marker-container.is-lowest .badge-price {
-  color: #ffffff;
+  color: #090d16;
+  font-weight: 900;
+}
+
+.airport-marker-container.is-lowest .badge-eff-tag {
+  color: #1e293b;
+}
+
+.airport-marker-container.is-lowest .badge-svc-pip {
+  background: rgba(9, 13, 22, 0.16);
+  color: #090d16;
+}
+
+.airport-marker-container.is-lowest .badge-svc-pip.is-ss {
+  background: rgba(6, 78, 59, 0.22);
+  color: #064e3b;
+}
+
+.airport-marker-container.is-lowest .badge-confirm-tick {
+  color: #065f46;
 }
 
 .airport-marker-container.is-route-waypoint .fuel-price-badge {
@@ -2470,8 +2494,9 @@ html, body {
 }
 
 .marker-ribbon.is-best {
-  background: linear-gradient(135deg, #f59e0b, #d97706);
-  color: #111827;
+  background: rgba(9, 13, 22, 0.96);
+  color: #fde047;
+  border: 1.5px solid #facc15;
 }
 
 .marker-dot {
@@ -2490,6 +2515,7 @@ html, body {
 .tier-high .marker-dot { background: var(--tier-high); }
 .tier-stale .marker-dot { background: #94a3b8; }
 .is-origin .marker-dot { background: #818cf8; width: 9px; height: 9px; }
+.is-lowest .marker-dot { background: #facc15; width: 10px; height: 10px; box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.55); }
 .is-route-waypoint .marker-dot { background: #38bdf8; width: 9px; height: 9px; }
 
 /* Light Basemap (FAA VFR Sectional / Voyager / OSM) High-Contrast Overrides */
@@ -2506,6 +2532,11 @@ body.basemap-light .tier-mid .fuel-price-badge {
 }
 body.basemap-light .tier-high .fuel-price-badge {
   background: rgba(64, 10, 10, 0.97);
+}
+body.basemap-light .airport-marker-container.is-lowest .fuel-price-badge {
+  background: linear-gradient(135deg, #fde047, #f59e0b);
+  border-color: #090d16;
+  box-shadow: 0 0 0 2px #facc15, 0 4px 14px rgba(0, 0, 0, 0.65);
 }
 
 /* Loading spinner */
