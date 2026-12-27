@@ -48,11 +48,9 @@ from .airnav_guard import (
     AirNavGuardBlocked,
     AirNavUpstreamStatusError,
     DEFAULT_MIN_REQUEST_DELAY,
-    DEFAULT_ROUTE_CACHE_TTL,
     DEFAULT_SYNC_MAX_BATCH,
     DEFAULT_SYNC_MIN_DELAY,
 )
-from .airnav_route import fetch_route, is_route_cached
 from .auth import (
     AUTH_CODE_TTL_SECONDS,
     AccountExistsError,
@@ -1499,7 +1497,6 @@ def api_airnav_health():
         "cache_ttl_seconds": airnav.cache_ttl,
         "negative_cache_ttl_seconds": airnav.negative_cache_ttl,
         "refresh_cooldown_seconds": airnav.refresh_cooldown,
-        "route_cache_ttl_seconds": DEFAULT_ROUTE_CACHE_TTL,
         "request_delay_seconds": airnav.request_delay,
         "guard": airnav.guard.get_metrics(),
         "warmer": warmer_status,
@@ -1698,23 +1695,91 @@ def api_ourairports_sync():
         return jsonify({"status": "error", "message": "Failed to sync OurAirports data."}), 500
 
 
+def _parse_bool_param(raw_val, default: bool = False) -> bool:
+    if raw_val is None or raw_val == "":
+        return default
+    if isinstance(raw_val, bool):
+        return raw_val
+    return str(raw_val).strip().lower() in ("1", "true", "yes", "on")
+
+
+def _parse_opt_float_param(raw_val, lo: float, hi: float, default=None):
+    if raw_val is None or str(raw_val).strip() == "":
+        return default
+    try:
+        return max(lo, min(float(raw_val), hi))
+    except (TypeError, ValueError):
+        return default
+
+
+def _parse_opt_int_param(raw_val, lo: int, hi: int, default=None):
+    if raw_val is None or str(raw_val).strip() == "":
+        return default
+    try:
+        return max(lo, min(int(float(raw_val)), hi))
+    except (TypeError, ValueError):
+        return default
+
+
+def _parse_icao_list_param(raw_val, max_items: int = 12) -> list[str]:
+    if not raw_val:
+        return []
+    if isinstance(raw_val, str):
+        tokens = re.split(r"[\s,;]+", raw_val)
+    elif isinstance(raw_val, (list, tuple)):
+        tokens = [str(x) for x in raw_val]
+    else:
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for tok in tokens:
+        clean = tok.strip().upper()
+        if clean and _IDENT_RE.match(clean) and clean not in seen:
+            seen.add(clean)
+            out.append(clean)
+            if len(out) >= max_items:
+                break
+    return out
+
+
+@aerofuel_bp.route("/api/route/plan", methods=["GET", "POST"])
 @aerofuel_bp.route("/api/airnav/route", methods=["GET"])
-def api_airnav_route():
-    """Computes cross-country fuel planning route between origin and destination."""
-    origin = request.args.get("origin", "").strip().upper()
-    destination = request.args.get("destination", "").strip().upper()
-    range_val = request.args.get("range", "400").strip()
-    selected_route = request.args.get("selected", "0").strip()
+def api_route_plan():
+    """Computes 100% local optimal fuel & tankering cross-country route between origin and destination."""
+    payload = request.get_json(silent=True) if request.method == "POST" else None
+    if not isinstance(payload, dict):
+        payload = {}
+
+    def _p(key: str, *aliases: str, default=None):
+        for k in (key, *aliases):
+            if k in payload and payload[k] is not None:
+                return payload[k]
+            if k in request.args and request.args.get(k) is not None:
+                return request.args.get(k)
+        return default
+
+    route_source = str(_p("source", default="local") or "local").strip().lower()
+    if route_source == "airnav":
+        return jsonify({
+            "status": "error",
+            "success": False,
+            "message": "AirNav fuel routing has been retired; use the local optimal fuel planner.",
+        }), 410
+
+    origin = str(_p("origin", default="") or "").strip().upper()
+    destination = str(_p("destination", default="") or "").strip().upper()
 
     if not origin or not destination:
         return jsonify({
             "status": "error",
-            "message": "Both 'origin' and 'destination' query parameters are required (e.g. /api/airnav/route?origin=KSQL&destination=KDEN&range=400)",
+            "success": False,
+            "message": "Both 'origin' and 'destination' parameters are required (e.g. /api/route/plan?origin=KSQL&destination=KDEN)",
         }), 400
 
     if not _IDENT_RE.match(origin) or not _IDENT_RE.match(destination):
         return jsonify({
             "status": "error",
+            "success": False,
             "message": "Origin and destination must be valid 3-5 character airport codes.",
         }), 400
 
@@ -1724,109 +1789,100 @@ def api_airnav_route():
         missing = origin if not origin_apt else destination
         return jsonify({
             "status": "error",
+            "success": False,
             "message": f"Airport '{missing}' not found in US public airport catalog",
         }), 404
 
-    try:
-        range_int = int(range_val)
-    except ValueError:
-        return jsonify({"status": "error", "message": "Invalid 'range' parameter"}), 400
-    if not (50 <= range_int <= 3000):
-        return jsonify({"status": "error", "message": "Range must be between 50 and 3000 nm"}), 400
-
-    try:
-        selected_idx = max(0, min(int(selected_route), 9))
-    except ValueError:
-        selected_idx = 0
-
-    route_source = request.args.get("source", "local").strip().lower()
-    if route_source != "airnav":
-        if not _is_admin_request():
-            allowed, retry_after = _check_local_route_rate_limit(_get_client_ip())
-            if not allowed:
-                resp = jsonify({
-                    "status": "error",
-                    "success": False,
-                    "rate_limited": True,
-                    "retry_after": retry_after,
-                    "message": f"Route planning rate limit reached. Please try again in {retry_after}s.",
-                })
-                resp.status_code = 429
-                resp.headers["Retry-After"] = str(retry_after)
-                return resp
-
+    raw_range = _p("range", "range_nm", default=None)
+    range_nm_val = None
+    if raw_range is not None and str(raw_range).strip() != "":
         try:
-            speed_kts = max(40.0, min(float(request.args.get("speed", "135")), 400.0))
-        except ValueError:
-            speed_kts = 135.0
-        try:
-            gph = max(2.0, min(float(request.args.get("gph", "8.0")), 100.0))
-        except ValueError:
-            gph = 8.0
-        try:
-            min_runway = max(0, min(int(request.args.get("min_runway", "0")), 15000))
-        except ValueError:
-            min_runway = 0
-        fuel_type = request.args.get("fuel_type", "all").strip()
-        service_type = request.args.get("service", "any").strip()
-
-        catalog = load_catalog(directory=DATA_DIR) or {}
-        route_res = compute_local_route(
-            origin_apt=origin_apt,
-            dest_apt=dest_apt,
-            catalog_airports=catalog.get("airports", []),
-            range_nm=float(range_int),
-            speed_kts=speed_kts,
-            gph=gph,
-            fuel_type=fuel_type,
-            service_type=service_type,
-            min_runway_ft=min_runway,
-            selected_route=selected_idx,
-        )
-        if route_res.get("success"):
-            return jsonify({"status": "ok", **route_res})
-        return jsonify({
-            "status": "error",
-            "message": route_res.get("error", "No reachable route found"),
-            **route_res,
-        }), 404
+            range_int = int(float(raw_range))
+        except (TypeError, ValueError):
+            return jsonify({"status": "error", "success": False, "message": "Invalid 'range' parameter"}), 400
+        if not (50 <= range_int <= 3000):
+            return jsonify({"status": "error", "success": False, "message": "Range must be between 50 and 3000 nm"}), 400
+        range_nm_val = float(range_int)
 
     if not _is_admin_request():
-        return jsonify({
-            "status": "error",
-            "message": "Admin authorization required for upstream AirNav routing.",
-        }), 403
+        allowed, retry_after = _check_local_route_rate_limit(_get_client_ip())
+        if not allowed:
+            resp = jsonify({
+                "status": "error",
+                "success": False,
+                "rate_limited": True,
+                "retry_after": retry_after,
+                "message": f"Route planning rate limit reached. Please try again in {retry_after}s.",
+            })
+            resp.status_code = 429
+            resp.headers["Retry-After"] = str(retry_after)
+            return resp
 
-    try:
-        route_res = fetch_route(
-            origin=origin,
-            destination=destination,
-            range_value=str(range_int),
-            selected_route=selected_idx,
-            guard=airnav.guard,
-        )
-        if route_res.get("success"):
-            return jsonify({"status": "ok", **route_res})
-        err_lower = route_res.get("error", "").lower()
-        if route_res.get("rate_limited"):
-            status_code = 503
-        elif "not found" in err_lower:
-            status_code = 404
-        else:
-            status_code = 502
-        resp = jsonify({
-            "status": "error",
-            "message": route_res.get("error", "Route computation failed"),
-            **route_res,
-        })
-        resp.status_code = status_code
-        if route_res.get("retry_after"):
-            resp.headers["Retry-After"] = str(route_res["retry_after"])
-        return resp
-    except Exception as route_err:
-        current_app.logger.exception("Route computation failed")
-        _audit_log("ROUTE_ERROR", f"ip={_get_client_ip()} | {origin}->{destination} | err={route_err}")
-        return jsonify({"status": "error", "message": "Route computation failed."}), 500
+    selected_idx = _parse_opt_int_param(_p("selected", "selected_route", default=0), 0, 9, default=0)
+    usable_gal = _parse_opt_float_param(_p("usable_gal", default=None), 10.0, 500.0, default=None)
+    reserve_min = _parse_opt_float_param(_p("reserve_min", default=45.0), 15.0, 180.0, default=45.0)
+    start_gal = _parse_opt_float_param(_p("start_gal", default=None), 0.0, 500.0, default=None)
+    can_fuel_at_origin = _parse_bool_param(_p("can_fuel_at_origin", default=True), default=True)
+    dest_fuel_mode = str(_p("dest_fuel_mode", default="top_off_at_dest") or "top_off_at_dest").strip().lower()
+    if dest_fuel_mode not in ("top_off_at_dest", "min_reserve"):
+        dest_fuel_mode = "top_off_at_dest"
+
+    tas_kts = _parse_opt_float_param(_p("tas_kts", "speed", default=155.0), 40.0, 450.0, default=155.0)
+    gph = _parse_opt_float_param(_p("gph", "burn", default=9.0), 2.0, 120.0, default=9.0)
+    headwind_kts = _parse_opt_float_param(_p("headwind_kts", default=0.0), -150.0, 150.0, default=0.0)
+    taxi_climb_gal = _parse_opt_float_param(_p("taxi_climb_gal", default=None), 0.0, 30.0, default=None)
+    stop_overhead_min = _parse_opt_float_param(_p("stop_overhead_min", default=20.0), 0.0, 120.0, default=20.0)
+    time_value_per_hr = _parse_opt_float_param(_p("time_value_per_hr", default=0.0), 0.0, 500.0, default=0.0)
+    min_runway = _parse_opt_int_param(_p("min_runway", "min_runway_ft", default=0), 0, 15000, default=0)
+    paved_only = _parse_bool_param(_p("paved_only", default=True), default=True)
+    lighted_only = _parse_bool_param(_p("lighted_only", default=False), default=False)
+    exclude_mil_sea = _parse_bool_param(_p("exclude_military_seaplane", default=True), default=True)
+    max_price_age_days = _parse_opt_int_param(_p("max_price_age_days", default=None), 1, 365, default=None)
+    corridor_nm = _parse_opt_float_param(_p("corridor_nm", default=None), 15.0, 250.0, default=None)
+    fuel_type = str(_p("fuel_type", default="all") or "all").strip()
+    service_type = str(_p("service", "service_type", default="any") or "any").strip()
+    pin_stops = _parse_icao_list_param(_p("pin_stops", default=None), max_items=6)
+    avoid_stops = _parse_icao_list_param(_p("avoid_stops", default=None), max_items=20)
+
+    catalog = load_catalog(directory=DATA_DIR) or {}
+    route_res = compute_local_route(
+        origin_apt=origin_apt,
+        dest_apt=dest_apt,
+        catalog_airports=catalog.get("airports", []),
+        range_nm=range_nm_val,
+        tas_kts=tas_kts,
+        gph=gph,
+        fuel_type=fuel_type,
+        service_type=service_type,
+        min_runway_ft=min_runway,
+        selected_route=selected_idx,
+        usable_gal=usable_gal,
+        reserve_min=reserve_min,
+        start_gal=start_gal,
+        can_fuel_at_origin=can_fuel_at_origin,
+        dest_fuel_mode=dest_fuel_mode,
+        headwind_kts=headwind_kts,
+        taxi_climb_gal=taxi_climb_gal,
+        stop_overhead_min=stop_overhead_min,
+        time_value_per_hr=time_value_per_hr,
+        paved_only=paved_only,
+        lighted_only=lighted_only,
+        exclude_military_seaplane=exclude_mil_sea,
+        max_price_age_days=max_price_age_days,
+        corridor_nm=corridor_nm,
+        pin_stops=pin_stops,
+        avoid_stops=avoid_stops,
+    )
+    if route_res.get("success"):
+        return jsonify({"status": "ok", **route_res})
+    return jsonify({
+        "status": "error",
+        "message": route_res.get("error", "No reachable route found"),
+        **route_res,
+    }), 404
+
+
+api_airnav_route = api_route_plan
 
 
 def _merge_catalog_with_cached(catalog_apt: dict, cached_data: dict) -> dict:

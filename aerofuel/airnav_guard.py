@@ -25,13 +25,13 @@ except ImportError:
 DEFAULT_CACHE_TTL = int(os.environ.get("AIRNAV_CACHE_TTL", "259200"))  # 72 hours
 DEFAULT_NEGATIVE_CACHE_TTL = int(os.environ.get("AIRNAV_NEGATIVE_CACHE_TTL", "604800"))  # 7 days
 DEFAULT_REFRESH_COOLDOWN = int(os.environ.get("AIRNAV_REFRESH_COOLDOWN", "21600"))  # 6 hours
-DEFAULT_ROUTE_CACHE_TTL = int(os.environ.get("AIRNAV_ROUTE_CACHE_TTL", "86400"))  # 24 hours
+DEFAULT_ROUTE_CACHE_TTL = int(os.environ.get("AIRNAV_ROUTE_CACHE_TTL", "86400"))  # Deprecated (AirNav routing retired)
 DEFAULT_MIN_REQUEST_DELAY = float(os.environ.get("AIRNAV_MIN_REQUEST_DELAY", "2.0"))
 DEFAULT_GLOBAL_MAX_PER_MINUTE = int(os.environ.get("AIRNAV_GLOBAL_MAX_PER_MINUTE", "15"))
 DEFAULT_GLOBAL_MAX_PER_HOUR = int(os.environ.get("AIRNAV_GLOBAL_MAX_PER_HOUR", "250"))
 DEFAULT_IP_WINDOW_SECONDS = int(os.environ.get("AIRNAV_IP_WINDOW_SECONDS", "600"))  # 10 minutes
 DEFAULT_IP_LIVE_LIMIT = int(os.environ.get("AIRNAV_IP_LIVE_LIMIT", "10"))
-DEFAULT_IP_ROUTE_LIMIT = int(os.environ.get("AIRNAV_IP_ROUTE_LIMIT", "5"))
+DEFAULT_IP_ROUTE_LIMIT = int(os.environ.get("AIRNAV_IP_ROUTE_LIMIT", "5"))  # Deprecated (AirNav routing retired)
 DEFAULT_SYNC_MIN_DELAY = float(os.environ.get("AIRNAV_SYNC_MIN_DELAY", "1.5"))
 DEFAULT_SYNC_MAX_BATCH = int(os.environ.get("AIRNAV_SYNC_MAX_BATCH", "25"))
 DEFAULT_MAX_QUEUE_WAIT_SECONDS = float(os.environ.get("AIRNAV_MAX_QUEUE_WAIT_SECONDS", "4.0"))

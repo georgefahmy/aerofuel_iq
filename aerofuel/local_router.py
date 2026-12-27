@@ -1,36 +1,89 @@
 #!/usr/bin/env python3
 """
 local_router.py
-100% local multi-stop aviation fuel route optimizer for AeroFuel IQ.
-Computes cheapest and shortest cross-country fuel routes using cached
-OurAirports + AirNav + pilot-reported data with zero upstream AirNav calls.
+100% self-hosted multi-stop aviation fuel & tankering route optimizer (local_v2).
+Computes optimal total-trip-cost tankering plans, direct-vs-stop comparisons,
+corridor geometry, and clickable alternate fuel stops purely from local catalog
+and cached fuel data with zero upstream AirNav calls.
 """
 
 from __future__ import annotations
 
-import heapq
 import math
+import re
 import statistics
-from typing import Any, Dict, List, Optional, Tuple
+import time
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 PISTON_FUELS = ("100LL", "94UL", "100UL", "100R", "Mogas")
+_EARTH_RADIUS_NM = 3440.065
 _CARDINALS = (
     "N", "NNE", "NE", "ENE",
     "E", "ESE", "SE", "SSE",
     "S", "SSW", "SW", "WSW",
     "W", "WNW", "NW", "NNW",
 )
+_PAVED_SURFACES = frozenset({
+    "asphalt",
+    "concrete",
+    "asphalt/concrete",
+    "concrete/asphalt",
+    "paved",
+    "treated",
+    "oil/chip",
+})
+_MONTH_MAP = {
+    "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
+    "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
+}
+_QUOTE_DM_RE = re.compile(r"^(\d{1,2})[-/\s]([A-Za-z]{3})(?:[-/\s](\d{2,4}))?$")
+_QUOTE_MD_RE = re.compile(r"^([A-Za-z]{3})[-/\s](\d{1,2})(?:,?\s*(\d{2,4}))?$")
+_ISO_DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})")
+
+# Cached spatial + static runway index keyed by lightweight catalog fingerprint.
+# Fuel prices & freshness are always read live from each airport dict so in-place
+# cache updates are reflected immediately without rebuilding geometry.
+_SPATIAL_CACHE_KEY: Optional[Tuple[Any, ...]] = None
+_SPATIAL_CACHE_ITEMS: List[Tuple[Any, ...]] = []
+
+
+def _latlon_to_ecef(lat_deg: float, lon_deg: float) -> Tuple[float, float, float]:
+    lat_r = math.radians(lat_deg)
+    lon_r = math.radians(lon_deg)
+    cos_lat = math.cos(lat_r)
+    return (
+        cos_lat * math.cos(lon_r),
+        cos_lat * math.sin(lon_r),
+        math.sin(lat_r),
+    )
+
+
+def _ecef_to_latlon(x: float, y: float, z: float) -> Tuple[float, float]:
+    norm = math.sqrt(x * x + y * y + z * z)
+    if norm <= 0.0:
+        return 0.0, 0.0
+    lat = math.degrees(math.asin(max(-1.0, min(1.0, z / norm))))
+    lon = math.degrees(math.atan2(y, x))
+    return round(lat, 4), round(lon, 4)
+
+
+def _vec_dist_nm(x1: float, y1: float, z1: float, x2: float, y2: float, z2: float) -> float:
+    """Exact great-circle distance in NM via unit-sphere chord length (fast & stable at small angles)."""
+    dx = x1 - x2
+    dy = y1 - y2
+    dz = z1 - z2
+    half_chord = 0.5 * math.sqrt(dx * dx + dy * dy + dz * dz)
+    if half_chord >= 1.0:
+        return math.pi * _EARTH_RADIUS_NM
+    return 2.0 * _EARTH_RADIUS_NM * math.asin(half_chord)
 
 
 def _haversine_nm(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     """Great-circle distance in nautical miles."""
-    r_nm = 3440.065
-    phi1 = math.radians(lat1)
-    phi2 = math.radians(lat2)
-    d_phi = math.radians(lat2 - lat1)
-    d_lam = math.radians(lon2 - lon1)
-    a = math.sin(d_phi / 2.0) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(d_lam / 2.0) ** 2
-    return 2.0 * r_nm * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1.0 - a)))
+    x1, y1, z1 = _latlon_to_ecef(lat1, lon1)
+    x2, y2, z2 = _latlon_to_ecef(lat2, lon2)
+    return _vec_dist_nm(x1, y1, z1, x2, y2, z2)
 
 
 def _initial_bearing_deg(lat1: float, lon1: float, lat2: float, lon2: float) -> int:
@@ -49,17 +102,117 @@ def _cardinal_dir(deg: int) -> str:
     return _CARDINALS[idx]
 
 
+def _is_paved_surface(surface: Any) -> bool:
+    if not surface:
+        return True
+    s = str(surface).strip().lower()
+    if not s:
+        return True
+    if s in _PAVED_SURFACES:
+        return True
+    return any(tok in s for tok in ("asph", "conc", "paved", "bit"))
+
+
+def _extract_runway_summary(apt: Dict[str, Any]) -> Tuple[int, int, int, int, bool, bool]:
+    """
+    Return (max_any_ft, max_paved_ft, max_lighted_any_ft, max_lighted_paved_ft, has_paved, has_lighted).
+    Falls back cleanly to legacy scalar `runway_length_ft` when `runways` list is absent.
+    """
+    rwys = apt.get("runways")
+    if not rwys or not isinstance(rwys, list):
+        fallback_len = 0
+        try:
+            fallback_len = int(float(apt.get("runway_length_ft") or 0))
+        except (TypeError, ValueError):
+            fallback_len = 0
+        return fallback_len, fallback_len, fallback_len, fallback_len, True, True
+
+    max_any = 0
+    max_paved = 0
+    max_lighted_any = 0
+    max_lighted_paved = 0
+    has_paved = False
+    has_lighted = False
+
+    for rwy in rwys:
+        if not isinstance(rwy, dict):
+            continue
+        try:
+            length = int(float(rwy.get("length") or 0))
+        except (TypeError, ValueError):
+            length = 0
+        if length <= 0:
+            continue
+        paved = _is_paved_surface(rwy.get("surface"))
+        lighted = bool(rwy.get("lighted"))
+
+        if length > max_any:
+            max_any = length
+        if paved:
+            has_paved = True
+            if length > max_paved:
+                max_paved = length
+        if lighted:
+            has_lighted = True
+            if length > max_lighted_any:
+                max_lighted_any = length
+            if paved and length > max_lighted_paved:
+                max_lighted_paved = length
+
+    return max_any, max_paved, max_lighted_any, max_lighted_paved, has_paved, has_lighted
+
+
 def _longest_runway_ft(apt: Dict[str, Any]) -> int:
-    best = 0
-    for rwy in apt.get("runways") or []:
-        if isinstance(rwy, dict):
-            try:
-                length = int(float(rwy.get("length") or 0))
-                if length > best:
-                    best = length
-            except (TypeError, ValueError):
-                continue
-    return best
+    return _extract_runway_summary(apt)[0]
+
+
+def _get_spatial_index(catalog_airports: List[Dict[str, Any]]) -> List[Tuple[Any, ...]]:
+    """
+    Build or reuse cached ECEF + static runway metadata index for catalog_airports.
+    Item tuple:
+      (apt, icao, lat, lon, x, y, z, is_public_land,
+       max_any_ft, max_paved_ft, max_lighted_any_ft, max_lighted_paved_ft,
+       has_paved, has_lighted)
+    """
+    global _SPATIAL_CACHE_KEY, _SPATIAL_CACHE_ITEMS
+    n = len(catalog_airports)
+    if n == 0:
+        return []
+    first_icao = (catalog_airports[0].get("icao") or "") if isinstance(catalog_airports[0], dict) else ""
+    last_icao = (catalog_airports[-1].get("icao") or "") if isinstance(catalog_airports[-1], dict) else ""
+    mid_icao = (catalog_airports[n // 2].get("icao") or "") if isinstance(catalog_airports[n // 2], dict) else ""
+    key = (id(catalog_airports), n, first_icao, mid_icao, last_icao)
+    if _SPATIAL_CACHE_KEY == key and _SPATIAL_CACHE_ITEMS:
+        return _SPATIAL_CACHE_ITEMS
+
+    items: List[Tuple[Any, ...]] = []
+    for apt in catalog_airports:
+        if not isinstance(apt, dict):
+            continue
+        icao = (apt.get("icao") or "").upper().strip()
+        if not icao:
+            continue
+        lat = apt.get("lat")
+        lon = apt.get("lon")
+        if lat is None or lon is None:
+            continue
+        try:
+            f_lat = float(lat)
+            f_lon = float(lon)
+        except (TypeError, ValueError):
+            continue
+        x, y, z = _latlon_to_ecef(f_lat, f_lon)
+        fac = (apt.get("facility_type") or "public").strip().lower()
+        is_public_land = fac not in ("military", "seaplane")
+        max_any, max_paved, max_l_any, max_l_paved, has_paved, has_lighted = _extract_runway_summary(apt)
+        items.append((
+            apt, icao, f_lat, f_lon, x, y, z, is_public_land,
+            max_any, max_paved, max_l_any, max_l_paved, has_paved, has_lighted,
+        ))
+
+    _SPATIAL_CACHE_KEY = key
+    _SPATIAL_CACHE_ITEMS = items
+    return items
 
 
 def _normalize_service_filter(service_type: str) -> str:
@@ -91,24 +244,146 @@ def _normalize_fuel_filter(fuel_type: str) -> str:
     return mapping.get(fl, f)
 
 
-def _best_matching_fuel_price(
+def _parse_iso_ts(val: Any) -> Optional[float]:
+    if not val or not isinstance(val, str):
+        return None
+    s = val.strip()
+    if not s:
+        return None
+    m = _ISO_DATE_RE.match(s)
+    if not m:
+        return None
+    try:
+        if "T" in s or " " in s:
+            clean = s.replace("Z", "+00:00")
+            dt = datetime.fromisoformat(clean)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return dt.timestamp()
+        dt = datetime(int(m.group(1)), int(m.group(2)), int(m.group(3)), tzinfo=timezone.utc)
+        return dt.timestamp()
+    except Exception:
+        return None
+
+
+def _parse_quote_date_ts(quote_date: Any, ref_ts: float) -> Optional[float]:
+    if not quote_date or not isinstance(quote_date, str):
+        return None
+    s = quote_date.strip()
+    if not s:
+        return None
+    iso_ts = _parse_iso_ts(s)
+    if iso_ts is not None:
+        return iso_ts
+
+    ref_dt = datetime.fromtimestamp(ref_ts, tz=timezone.utc)
+    day = month = year = None
+
+    m1 = _QUOTE_DM_RE.match(s)
+    if m1:
+        day = int(m1.group(1))
+        month = _MONTH_MAP.get(m1.group(2).lower())
+        if m1.group(3):
+            y = int(m1.group(3))
+            year = 2000 + y if y < 100 else y
+    else:
+        m2 = _QUOTE_MD_RE.match(s)
+        if m2:
+            month = _MONTH_MAP.get(m2.group(1).lower())
+            day = int(m2.group(2))
+            if m2.group(3):
+                y = int(m2.group(3))
+                year = 2000 + y if y < 100 else y
+
+    if not month or not day:
+        return None
+
+    if year is None:
+        year = ref_dt.year
+        try:
+            cand = datetime(year, month, day, tzinfo=timezone.utc)
+        except ValueError:
+            return None
+        if cand.timestamp() > ref_ts + 7 * 86400:
+            try:
+                cand = datetime(year - 1, month, day, tzinfo=timezone.utc)
+            except ValueError:
+                return None
+        return cand.timestamp()
+
+    try:
+        return datetime(year, month, day, tzinfo=timezone.utc).timestamp()
+    except ValueError:
+        return None
+
+
+def _compute_price_freshness(
+    apt: Dict[str, Any],
+    fbo: Optional[Dict[str, Any]],
+    fobj: Optional[Dict[str, Any]],
+    now_ts: float,
+) -> Tuple[Optional[int], str, float]:
+    """
+    Compute (price_age_days, price_freshness, stale_solver_penalty_per_gal).
+    Uses the freshest verified timestamp among pilot report, confirmation, FBO quote_date,
+    last_updated, and fetched_at.
+    """
+    candidates_ts: List[float] = []
+    if fobj and fobj.get("reported_at"):
+        ts = _parse_iso_ts(fobj.get("reported_at"))
+        if ts is not None:
+            candidates_ts.append(ts)
+    if apt.get("last_confirmed_at"):
+        ts = _parse_iso_ts(apt.get("last_confirmed_at"))
+        if ts is not None:
+            candidates_ts.append(ts)
+
+    fetched_ts = _parse_iso_ts(apt.get("fetched_at"))
+    updated_ts = _parse_iso_ts(apt.get("last_updated"))
+    ref_ts = fetched_ts or updated_ts or now_ts
+
+    quote_ts = _parse_quote_date_ts(fbo.get("quote_date"), ref_ts) if isinstance(fbo, dict) else None
+    if quote_ts is not None:
+        candidates_ts.append(quote_ts)
+    elif updated_ts is not None:
+        candidates_ts.append(updated_ts)
+    elif fetched_ts is not None:
+        candidates_ts.append(fetched_ts)
+
+    if not candidates_ts:
+        return None, "unknown", 0.0
+
+    best_ts = max(candidates_ts)
+    age_days = max(0, int((now_ts - best_ts) // 86400))
+    if age_days <= 7:
+        return age_days, "fresh", 0.0
+    if age_days <= 30:
+        return age_days, "recent", 0.0
+    if age_days <= 90:
+        return age_days, "aging", 0.10
+    if age_days <= 180:
+        return age_days, "stale", 0.25
+    if age_days <= 365:
+        return age_days, "stale", 0.65
+    return age_days, "stale", 1.25
+
+
+def _best_matching_fuel_details(
     apt: Dict[str, Any],
     fuel_type: str = "all",
     service_type: str = "any",
-) -> Tuple[Optional[float], Optional[str], Optional[str]]:
+    now_ts: Optional[float] = None,
+) -> Dict[str, Any]:
     """
-    Find the lowest price at an airport matching fuel_type and service_type.
-    Returns (price, fuel_label, source_label).
+    Find the lowest price at an airport matching fuel_type and service_type along with
+    service, FBO name, freshness, and solver staleness penalty.
     """
+    ts_now = now_ts if now_ts is not None else time.time()
     req_fuel = _normalize_fuel_filter(fuel_type)
     req_service = _normalize_service_filter(service_type)
 
-    best_ll_price: Optional[float] = None
-    best_ll_label: Optional[str] = None
-    best_ll_source: Optional[str] = None
-    best_price: Optional[float] = None
-    best_label: Optional[str] = None
-    best_source: Optional[str] = None
+    best_ll: Optional[Dict[str, Any]] = None
+    best_other: Optional[Dict[str, Any]] = None
 
     for fbo in apt.get("fbos") or []:
         if not isinstance(fbo, dict):
@@ -141,167 +416,680 @@ def _best_matching_fuel_price(
 
             rounded = round(pnum, 2)
             label = f_obj.get("label") or f"{ftype} ({fsvc})"
-            source = "Pilot Reported" if (is_pilot or f_obj.get("pilot_reported")) else (apt.get("source") or "AirNav Cache")
+            source = (
+                "Pilot Reported"
+                if (is_pilot or f_obj.get("pilot_reported"))
+                else (apt.get("source") or "Local Cache")
+            )
+            age_days, freshness, stale_pen = _compute_price_freshness(apt, fbo, f_obj, ts_now)
+            rec = {
+                "price": rounded,
+                "fuel_type": ftype,
+                "label": label,
+                "service": fsvc,
+                "self_serve": fsvc == "Self-Serve",
+                "source": source,
+                "fbo_name": fbo.get("name") or "",
+                "age_days": age_days,
+                "freshness": freshness,
+                "stale_penalty": stale_pen,
+                "is_100ll": ftype.upper() == "100LL",
+            }
 
             if req_fuel == "all" and ftype.upper() == "100LL":
-                if best_ll_price is None or pnum < best_ll_price:
-                    best_ll_price = rounded
-                    best_ll_label = label
-                    best_ll_source = source
-            elif best_price is None or pnum < best_price:
-                best_price = rounded
-                best_label = label
-                best_source = source
+                if best_ll is None or rounded < best_ll["price"] or (
+                    rounded == best_ll["price"] and rec["self_serve"] and not best_ll["self_serve"]
+                ):
+                    best_ll = rec
+            else:
+                if best_other is None or rounded < best_other["price"] or (
+                    rounded == best_other["price"] and rec["self_serve"] and not best_other["self_serve"]
+                ):
+                    best_other = rec
 
-    if req_fuel == "all" and best_ll_price is not None:
-        return best_ll_price, best_ll_label, best_ll_source
-
-    if best_price is not None:
-        return best_price, best_label, best_source
+    if req_fuel == "all" and best_ll is not None:
+        return best_ll
+    if best_other is not None:
+        return best_other
 
     fallback_price = apt.get("best_price")
     if fallback_price is not None and req_fuel in ("all", "100LL") and req_service == "any":
         try:
             pnum = round(float(fallback_price), 2)
             if pnum > 0:
-                return pnum, apt.get("primary_fuel") or "100LL", apt.get("source") or "AirNav Cache"
+                prim = apt.get("primary_fuel") or "100LL"
+                age_days, freshness, stale_pen = _compute_price_freshness(apt, None, None, ts_now)
+                return {
+                    "price": pnum,
+                    "fuel_type": prim,
+                    "label": prim,
+                    "service": "Self-Serve",
+                    "self_serve": True,
+                    "source": apt.get("source") or "Local Cache",
+                    "fbo_name": "",
+                    "age_days": age_days,
+                    "freshness": freshness,
+                    "stale_penalty": stale_pen,
+                    "is_100ll": prim.upper() == "100LL",
+                }
         except (TypeError, ValueError):
             pass
 
-    return None, None, None
+    return {
+        "price": None,
+        "fuel_type": None,
+        "label": None,
+        "service": None,
+        "self_serve": False,
+        "source": None,
+        "fbo_name": "",
+        "age_days": None,
+        "freshness": "unknown",
+        "stale_penalty": 0.0,
+        "is_100ll": False,
+    }
 
 
-def _dijkstra_path(
-    nodes: List[Dict[str, Any]],
-    dist_matrix: List[List[float]],
-    dist_to_dest: List[float],
-    range_nm: float,
-    speed_kts: float,
-    gph: float,
-    eff_prices: List[float],
-    node_penalties: List[float],
-    mode: str = "cost",
-) -> Optional[List[int]]:
+def _best_matching_fuel_price(
+    apt: Dict[str, Any],
+    fuel_type: str = "all",
+    service_type: str = "any",
+) -> Tuple[Optional[float], Optional[str], Optional[str]]:
     """
-    Find optimal node index path from 0 (origin) to len(nodes)-1 (dest).
-    mode='cost' optimizes total fuel cost; mode='distance' minimizes distance + stop penalty.
+    Backwards-compatible helper returning (price, fuel_label, source_label).
     """
-    n = len(nodes)
-    dest_idx = n - 1
-    inf = float("inf")
-    best_cost = [inf] * n
-    prev = [-1] * n
-    best_cost[0] = 0.0
-    pq: List[Tuple[float, int]] = [(0.0, 0)]
+    info = _best_matching_fuel_details(apt, fuel_type=fuel_type, service_type=service_type)
+    return info["price"], info["label"], info["source"]
 
-    while pq:
-        cur_w, u = heapq.heappop(pq)
-        if cur_w > best_cost[u]:
-            continue
-        if u == dest_idx:
+
+def _build_great_circle_frame(
+    o_vec: Tuple[float, float, float],
+    d_vec: Tuple[float, float, float],
+) -> Tuple[Tuple[float, float, float], Tuple[float, float, float], float]:
+    """
+    Compute orthonormal great-circle basis (normal n, start tangent t) and angular span delta_rad.
+    """
+    ox, oy, oz = o_vec
+    dx, dy, dz = d_vec
+    nx = oy * dz - oz * dy
+    ny = oz * dx - ox * dz
+    nz = ox * dy - oy * dx
+    n_len = math.sqrt(nx * nx + ny * ny + nz * nz)
+    if n_len < 1e-12:
+        # Degenerate (identical or antipodal): pick arbitrary perpendicular axis
+        if abs(ox) < 0.9:
+            nx, ny, nz = 0.0, -oz, oy
+        else:
+            nx, ny, nz = -oz, 0.0, ox
+        n_len = math.sqrt(nx * nx + ny * ny + nz * nz) or 1.0
+    nx /= n_len
+    ny /= n_len
+    nz /= n_len
+
+    # t = n x o (tangent at origin pointing toward destination)
+    tx = ny * oz - nz * oy
+    ty = nz * ox - nx * oz
+    tz = nx * oy - ny * ox
+    t_len = math.sqrt(tx * tx + ty * ty + tz * tz) or 1.0
+    tx /= t_len
+    ty /= t_len
+    tz /= t_len
+
+    delta_rad = _vec_dist_nm(ox, oy, oz, dx, dy, dz) / _EARTH_RADIUS_NM
+    return (nx, ny, nz), (tx, ty, tz), delta_rad
+
+
+def _project_onto_track(
+    p_vec: Tuple[float, float, float],
+    o_vec: Tuple[float, float, float],
+    n_vec: Tuple[float, float, float],
+    t_vec: Tuple[float, float, float],
+) -> Tuple[float, float]:
+    """Return exact spherical (along_track_nm, signed_cross_track_nm)."""
+    px, py, pz = p_vec
+    nx, ny, nz = n_vec
+    ox, oy, oz = o_vec
+    tx, ty, tz = t_vec
+
+    p_dot_n = px * nx + py * ny + pz * nz
+    cross_nm = math.asin(max(-1.0, min(1.0, p_dot_n))) * _EARTH_RADIUS_NM
+
+    # Project p onto great-circle plane
+    par_x = px - p_dot_n * nx
+    par_y = py - p_dot_n * ny
+    par_z = pz - p_dot_n * nz
+    along_nm = math.atan2(
+        par_x * tx + par_y * ty + par_z * tz,
+        par_x * ox + par_y * oy + par_z * oz,
+    ) * _EARTH_RADIUS_NM
+    return along_nm, cross_nm
+
+
+def _build_corridor_geometry(
+    o_vec: Tuple[float, float, float],
+    n_vec: Tuple[float, float, float],
+    t_vec: Tuple[float, float, float],
+    direct_nm: float,
+    corridor_nm: float,
+    safe_leg_nm: float,
+    leg0_max_nm: float,
+) -> Dict[str, Any]:
+    """Generate centerline, closed ribbon_polygon [[lat, lon], ...], and viable fuel windows."""
+    steps = max(12, min(40, int(direct_nm / 45.0) + 2))
+    delta_rad = direct_nm / _EARTH_RADIUS_NM
+    w_rad = min(0.45, corridor_nm / _EARTH_RADIUS_NM)
+    cos_w = math.cos(w_rad)
+    sin_w = math.sin(w_rad)
+
+    ox, oy, oz = o_vec
+    nx, ny, nz = n_vec
+    tx, ty, tz = t_vec
+
+    centerline: List[List[float]] = []
+    left_edge: List[List[float]] = []
+    right_edge: List[List[float]] = []
+
+    for i in range(steps + 1):
+        alpha = (i / steps) * delta_rad
+        ca = math.cos(alpha)
+        sa = math.sin(alpha)
+        cx = ca * ox + sa * tx
+        cy = ca * oy + sa * ty
+        cz = ca * oz + sa * tz
+
+        lat_c, lon_c = _ecef_to_latlon(cx, cy, cz)
+        centerline.append([lat_c, lon_c])
+
+        lx = cos_w * cx + sin_w * nx
+        ly = cos_w * cy + sin_w * ny
+        lz = cos_w * cz + sin_w * nz
+        lat_l, lon_l = _ecef_to_latlon(lx, ly, lz)
+        left_edge.append([lat_l, lon_l])
+
+        rx = cos_w * cx - sin_w * nx
+        ry = cos_w * cy - sin_w * ny
+        rz = cos_w * cz - sin_w * nz
+        lat_r, lon_r = _ecef_to_latlon(rx, ry, rz)
+        right_edge.append([lat_r, lon_r])
+
+    ribbon_polygon = left_edge + list(reversed(right_edge))
+    if ribbon_polygon:
+        ribbon_polygon.append(ribbon_polygon[0])
+
+    # Build viable fuel-stop windows along the track
+    fuel_windows: List[Dict[str, Any]] = []
+    if direct_nm > 25.0 and safe_leg_nm > 0.0:
+        cur_max = min(direct_nm, max(25.0, leg0_max_nm))
+        leg_idx = 0
+        while cur_max < direct_nm and leg_idx < 8:
+            win_min = max(0.0, round(cur_max - 0.55 * safe_leg_nm, 1))
+            win_max = round(min(direct_nm, cur_max), 1)
+            arc_pts: List[List[float]] = []
+            for k in range(9):
+                nm_pos = win_min + (win_max - win_min) * (k / 8.0)
+                ang = nm_pos / _EARTH_RADIUS_NM
+                ca, sa = math.cos(ang), math.sin(ang)
+                lat_p, lon_p = _ecef_to_latlon(ca * ox + sa * tx, ca * oy + sa * ty, ca * oz + sa * tz)
+                arc_pts.append([lat_p, lon_p])
+            fuel_windows.append({
+                "leg_idx": leg_idx,
+                "min_nm": int(round(win_min)),
+                "max_nm": int(round(win_max)),
+                "arc_points": arc_pts,
+            })
+            cur_max += safe_leg_nm * 0.85
+            leg_idx += 1
+
+        # If direct is reachable, still expose one convenient enroute window (middle 60%)
+        if not fuel_windows:
+            win_min = round(direct_nm * 0.25, 1)
+            win_max = round(direct_nm * 0.85, 1)
+            arc_pts = []
+            for k in range(9):
+                nm_pos = win_min + (win_max - win_min) * (k / 8.0)
+                ang = nm_pos / _EARTH_RADIUS_NM
+                ca, sa = math.cos(ang), math.sin(ang)
+                lat_p, lon_p = _ecef_to_latlon(ca * ox + sa * tx, ca * oy + sa * ty, ca * oz + sa * tz)
+                arc_pts.append([lat_p, lon_p])
+            fuel_windows.append({
+                "leg_idx": 0,
+                "min_nm": int(round(win_min)),
+                "max_nm": int(round(win_max)),
+                "arc_points": arc_pts,
+            })
+
+    return {
+        "centerline": centerline,
+        "ribbon_polygon": ribbon_polygon,
+        "corridor_nm": int(round(corridor_nm)),
+        "fuel_windows": fuel_windows,
+    }
+
+
+def _pareto_insert(
+    frontier: List[Tuple[int, float, float, float, int, int, float, int, int]],
+    b_new: int,
+    fuel_gal: float,
+    obj_cost: float,
+    real_cost: float,
+    stops_cnt: int,
+    prev_node: int,
+    buy_at_prev: float,
+    prev_state_id: int,
+    state_id: int,
+) -> bool:
+    """
+    Maintain a compact Pareto frontier sorted by descending fuel bucket b_idx:
+      (b_idx, fuel_gal, obj_cost, real_cost, stops_cnt, prev_node, buy_at_prev, prev_state_id, state_id)
+    A state (b1, c1) dominates (b2, c2) if b1 >= b2 and c1 <= c2 + eps.
+    """
+    eps = 1e-5
+    for st in frontier:
+        if st[0] >= b_new:
+            if st[2] <= obj_cost + eps:
+                return False
+        else:
             break
 
-        u_to_dest = dist_to_dest[u]
-        u_price = eff_prices[u] * node_penalties[u]
+    new_item = (b_new, fuel_gal, obj_cost, real_cost, stops_cnt, prev_node, buy_at_prev, prev_state_id, state_id)
+    new_list: List[Tuple[int, float, float, float, int, int, float, int, int]] = []
+    inserted = False
+    for st in frontier:
+        b_ex = st[0]
+        if b_ex <= b_new and st[2] >= obj_cost - eps:
+            continue
+        if not inserted and b_new > b_ex:
+            new_list.append(new_item)
+            inserted = True
+        new_list.append(st)
+    if not inserted:
+        new_list.append(new_item)
+    frontier[:] = new_list
+    return True
 
-        for v in range(1, n):
-            if v == u:
+
+def _solve_tankering_dag(
+    n_nodes: int,
+    adj: List[List[Tuple[int, float, float]]],
+    pump_prices: List[float],
+    solver_prices: List[float],
+    usable_gal: float,
+    reserve_gal: float,
+    start_gal: float,
+    can_fuel_at_origin: bool,
+    dest_fuel_mode: str,
+    stop_overhead_min: float,
+    time_value_per_hr: float,
+    gs_kts: float,
+    mode: str = "cost",
+    excluded_nodes: Optional[Set[int]] = None,
+    required_seq: Optional[List[int]] = None,
+) -> Optional[Dict[str, Any]]:
+    """
+    Exact Pareto Tankering DP on the forward corridor DAG (or along a fixed/pinned stop sequence).
+    adj[u] contains tuples (v, leg_nm, leg_burn_gal) for feasible forward legs.
+    Returns structured plan with path, per-stop buy/arrival/departure fuel, costs, and timing.
+    """
+    dest_idx = n_nodes - 1
+    excl = excluded_nodes or set()
+    stop_time_cost = (stop_overhead_min / 60.0) * time_value_per_hr
+    max_leg_fuel = usable_gal - reserve_gal
+    inv_bucket = 1.0 / max(1.0, round(max_leg_fuel / 32.0, 2))
+    is_fastest = (mode == "fastest")
+    is_top_off = (dest_fuel_mode == "top_off_at_dest")
+    has_time_val = time_value_per_hr > 0.0
+    time_cost_per_nm = (time_value_per_hr / gs_kts) if has_time_val else 0.0
+    b_reserve = int(reserve_gal * inv_bucket + 0.5)
+
+    # When evaluating a fixed sequence [0, s1, ..., dest_idx], build a tiny linear adjacency list
+    if required_seq is not None:
+        seq_edges: Optional[Dict[int, List[Tuple[int, float, float]]]] = {}
+        for idx in range(len(required_seq) - 1):
+            u = required_seq[idx]
+            v = required_seq[idx + 1]
+            found = None
+            for nb, d_nm, b_gal in adj[u]:
+                if nb == v:
+                    found = (v, d_nm, b_gal)
+                    break
+            if found is None:
+                return None
+            seq_edges[u] = [found]
+        iter_nodes = required_seq[:-1]
+    else:
+        seq_edges = None
+        iter_nodes = range(dest_idx)
+
+    # dp[u]: Pareto-sorted list of states; state_records[state_id] allows O(1) backtracking
+    dp: List[List[Tuple[int, float, float, float, int, int, float, int, int]]] = [[] for _ in range(n_nodes)]
+    # state_records[sid] = (node_u, fuel_gal, prev_node, buy_at_prev, prev_sid)
+    state_records: List[Tuple[int, float, int, float, int]] = []
+    init_fuel = min(usable_gal, max(0.0, start_gal))
+    init_b = int(init_fuel * inv_bucket + 0.5)
+    state_records.append((0, init_fuel, -1, 0.0, -1))
+    dp[0].append((init_b, init_fuel, 0.0, 0.0, 0, -1, 0.0, -1, 0))
+
+    p_solv_origin = solver_prices[0]
+    best_min_obj = [float("inf")] * n_nodes
+    best_min_obj[0] = 0.0
+
+    for u in iter_nodes:
+        states_u = dp[u]
+        if not states_u:
+            continue
+        if u != 0 and u in excl:
+            continue
+
+        edges_u = seq_edges.get(u, ()) if seq_edges is not None else adj[u]
+        if not edges_u:
+            continue
+
+        p_real_u = pump_prices[u]
+        p_solv_u = solver_prices[u]
+        is_origin = (u == 0)
+        can_buy_u = can_fuel_at_origin if is_origin else True
+        cheaper_than_origin = (not is_origin and p_solv_u < p_solv_origin - 1e-4)
+
+        # Precompute the single optimal state at u for TANKER-FULL (independent of v!)
+        best_full = None
+        if not is_fastest and can_buy_u:
+            best_full_obj = float("inf")
+            for _bu, f_arr, obj_u, real_u, stops_u, _pu, _bpu, _psid, sid_u in states_u:
+                buy_full = usable_gal - f_arr
+                if buy_full <= 0.5:
+                    continue
+                cand_obj = obj_u + buy_full * p_solv_u
+                if cand_obj < best_full_obj:
+                    best_full_obj = cand_obj
+                    best_full = (cand_obj, real_u + buy_full * p_real_u, stops_u, buy_full, sid_u)
+
+        for v, leg_nm, leg_burn in edges_u:
+            if v != dest_idx and v in excl:
                 continue
-            leg_nm = dist_matrix[u][v]
-            if leg_nm <= 0.0 or leg_nm > range_nm:
-                continue
-            if v != dest_idx and dist_to_dest[v] >= u_to_dest:
+            if leg_burn > max_leg_fuel + 1e-6:
                 continue
 
-            if mode == "distance":
-                edge_w = leg_nm + (12.0 if v != dest_idx else 0.0)
-            else:
-                leg_gal = (leg_nm / speed_kts) * gph
-                stop_overhead_gal = 1.5 if u != 0 else 0.0
-                edge_w = (leg_gal + stop_overhead_gal) * u_price
+            min_dep_fuel = leg_burn + reserve_gal
+            is_dest_v = (v == dest_idx)
+            inc_stop = 0 if is_dest_v else 1
+            extra_cost = (leg_nm * time_cost_per_nm if has_time_val else 0.0) + (0.0 if is_dest_v else stop_time_cost)
+            fastest_base = (inc_stop * 100000.0 + leg_nm * 10.0) if is_fastest else 0.0
+            dp_v = dp[v]
 
-            cand_w = cur_w + edge_w
-            if cand_w < best_cost[v]:
-                best_cost[v] = cand_w
-                prev[v] = u
-                heapq.heappush(pq, (cand_w, v))
+            # Candidate 1a: MIN-BUY arriving at v with reserve_gal (pick best single state at u with f_arr <= min_dep_fuel)
+            if can_buy_u and min_dep_fuel <= usable_gal + 1e-6:
+                best_mb_obj = best_min_obj[v]
+                best_mb = None
+                for _bu, f_arr, obj_u, real_u, stops_u, _pu, _bpu, _psid, sid_u in states_u:
+                    if f_arr > min_dep_fuel:
+                        continue
+                    buy_1 = min_dep_fuel - f_arr
+                    if is_fastest:
+                        cand_obj = obj_u + fastest_base + buy_1 * p_solv_u * 0.05
+                    else:
+                        cand_obj = obj_u + buy_1 * p_solv_u + extra_cost
+                    if cand_obj < best_mb_obj - 1e-5:
+                        best_mb_obj = cand_obj
+                        best_mb = (cand_obj, real_u + buy_1 * p_real_u, stops_u + inc_stop, buy_1, sid_u)
+                if best_mb is not None:
+                    c_obj, c_real, c_stops, c_buy, c_sid = best_mb
+                    new_sid = len(state_records)
+                    if _pareto_insert(
+                        dp_v, b_reserve, reserve_gal, c_obj, c_real,
+                        c_stops, u, c_buy, c_sid, new_sid,
+                    ):
+                        state_records.append((v, reserve_gal, u, c_buy, c_sid))
+                        if c_obj < best_min_obj[v]:
+                            best_min_obj[v] = c_obj
 
-    if prev[dest_idx] == -1:
+            # Candidate 1b: ZERO-BUY fly-through from states with f_arr > min_dep_fuel
+            for _bu, f_arr, obj_u, real_u, stops_u, _pu, _bpu, _psid, sid_u in states_u:
+                if f_arr < min_dep_fuel - 1e-6:
+                    break  # states_u is sorted by descending fuel
+                f_arr_v = f_arr - leg_burn
+                if f_arr_v < reserve_gal:
+                    f_arr_v = reserve_gal
+                cand_obj = obj_u + (fastest_base if is_fastest else extra_cost)
+                b_v = int(f_arr_v * inv_bucket + 0.5)
+                new_sid = len(state_records)
+                if _pareto_insert(
+                    dp_v, b_v, f_arr_v, cand_obj, real_u,
+                    stops_u + inc_stop, u, 0.0, sid_u, new_sid,
+                ):
+                    state_records.append((v, f_arr_v, u, 0.0, sid_u))
+                    if cand_obj < best_min_obj[v]:
+                        best_min_obj[v] = cand_obj
+
+            # Candidate 2: TANKER-FULL (O(1) per edge using precomputed best_full!)
+            if (
+                best_full is not None
+                and usable_gal > min_dep_fuel + 0.5
+                and (
+                    p_solv_u < solver_prices[v] - 1e-4
+                    or (is_dest_v and is_top_off)
+                    or cheaper_than_origin
+                )
+            ):
+                f_arr_v2 = usable_gal - leg_burn
+                if f_arr_v2 >= reserve_gal - 1e-5:
+                    if f_arr_v2 < reserve_gal:
+                        f_arr_v2 = reserve_gal
+                    bf_obj, bf_real, bf_stops, bf_buy, bf_sid = best_full
+                    cand_obj2 = bf_obj + extra_cost
+                    b_v2 = int(f_arr_v2 * inv_bucket + 0.5)
+                    new_sid = len(state_records)
+                    if _pareto_insert(
+                        dp_v, b_v2, f_arr_v2, cand_obj2, bf_real,
+                        bf_stops + inc_stop, u, bf_buy, bf_sid, new_sid,
+                    ):
+                        state_records.append((v, f_arr_v2, u, bf_buy, bf_sid))
+                        if cand_obj2 < best_min_obj[v]:
+                            best_min_obj[v] = cand_obj2
+
+    if not dp[dest_idx]:
         return None
 
-    path = []
-    cur = dest_idx
-    while cur != -1:
-        path.append(cur)
-        cur = prev[cur]
-    path.reverse()
-    return path
+    # Evaluate terminal fuel accounting at destination
+    p_real_dest = pump_prices[dest_idx]
+    p_solv_dest = solver_prices[dest_idx]
+    p_real_orig = pump_prices[0]
 
+    best_final = None
+    best_final_obj = float("inf")
 
-def _score_path(
-    path: List[int],
-    dist_matrix: List[List[float]],
-    speed_kts: float,
-    gph: float,
-    eff_prices: List[float],
-) -> Dict[str, Any]:
+    for _bd, f_arr_d, obj_d, real_d, stops_d, prev_d, buy_prev_d, prev_sid_d, sid_d in dp[dest_idx]:
+        if is_top_off:
+            dest_buy = max(0.0, usable_gal - f_arr_d)
+            term_real = dest_buy * p_real_dest
+            term_solv = dest_buy * p_solv_dest
+        else:
+            dest_buy = 0.0
+            net_start_depletion = max(0.0, init_fuel - f_arr_d)
+            term_real = net_start_depletion * p_real_orig
+            term_solv = net_start_depletion * p_solv_origin
+
+        final_obj = obj_d + (term_solv * 0.05 if is_fastest else term_solv)
+        if final_obj < best_final_obj:
+            best_final_obj = final_obj
+            best_final = (f_arr_d, real_d + term_real, dest_buy, prev_d, buy_prev_d, prev_sid_d)
+
+    if best_final is None:
+        return None
+
+    # Backtrack path and exact fuel actions via O(1) state_records lookup
+    f_arr_d, total_fuel_cost, dest_buy, prev_u, buy_at_prev, prev_sid = best_final
+    rev_nodes = [dest_idx]
+    rev_arr_fuel = [f_arr_d]
+    rev_buy = [dest_buy]
+
+    cur_sid = prev_sid
+    pending_buy = buy_at_prev
+    while cur_sid != -1:
+        u_node, u_fuel, u_prev, u_prev_buy, u_prev_sid = state_records[cur_sid]
+        rev_nodes.append(u_node)
+        rev_arr_fuel.append(u_fuel)
+        rev_buy.append(pending_buy)
+        pending_buy = u_prev_buy
+        cur_sid = u_prev_sid
+
+    path = list(reversed(rev_nodes))
+    arr_fuels = list(reversed(rev_arr_fuel))
+    buy_gals = list(reversed(rev_buy))
+
+    # Build leg metrics
     total_nm = 0.0
     max_leg_nm = 0.0
-    est_fuel_cost = 0.0
-    est_fuel_gal = 0.0
+    total_burn_gal = 0.0
+    leg_nms: List[float] = []
+    leg_burns: List[float] = []
 
-    for idx in range(len(path) - 1):
-        u = path[idx]
-        v = path[idx + 1]
-        leg_nm = dist_matrix[u][v]
-        total_nm += leg_nm
-        if leg_nm > max_leg_nm:
-            max_leg_nm = leg_nm
+    for i in range(len(path) - 1):
+        u, v = path[i], path[i + 1]
+        d_nm = b_gal = 0.0
+        for nb, d_val, b_val in adj[u]:
+            if nb == v:
+                d_nm, b_gal = d_val, b_val
+                break
+        total_nm += d_nm
+        if d_nm > max_leg_nm:
+            max_leg_nm = d_nm
+        total_burn_gal += b_gal
+        leg_nms.append(d_nm)
+        leg_burns.append(b_gal)
 
-        leg_gal = (leg_nm / speed_kts) * gph
-        stop_overhead_gal = 1.5 if u != 0 else 0.0
-        est_fuel_gal += leg_gal + stop_overhead_gal
-        est_fuel_cost += (leg_gal + stop_overhead_gal) * eff_prices[u]
+    stops_count = max(0, len(path) - 2)
+    flight_time_min = int(round((total_nm / gs_kts) * 60.0))
+    stop_time_min = int(round(stops_count * stop_overhead_min))
+    total_time_min = flight_time_min + stop_time_min
+    total_bought_gal = sum(buy_gals)
+    pump_cash_cost = sum(buy_gals[i] * pump_prices[path[i]] for i in range(len(path)))
+    eff_denom = total_bought_gal if is_top_off and total_bought_gal > 0.1 else max(0.1, total_burn_gal)
 
     return {
         "path": path,
+        "arr_fuels": arr_fuels,
+        "buy_gals": buy_gals,
+        "leg_nms": leg_nms,
+        "leg_burns": leg_burns,
+        "stops_count": stops_count,
         "total_nm": total_nm,
         "max_leg_nm": max_leg_nm,
-        "est_fuel_cost": round(est_fuel_cost, 2),
-        "est_fuel_gal": round(est_fuel_gal, 1),
+        "flight_time_min": flight_time_min,
+        "stop_time_min": stop_time_min,
+        "total_time_min": total_time_min,
+        "total_burn_gal": round(total_burn_gal, 1),
+        "total_fuel_bought_gal": round(total_bought_gal, 1),
+        "total_fuel_cost": round(total_fuel_cost, 2),
+        "pump_cash_cost": round(pump_cash_cost, 2),
+        "effective_price_per_gal": round(total_fuel_cost / eff_denom, 2),
     }
+
+
+def _solve_pinned_sequence(
+    pin_node_indices: List[int],
+    n_nodes: int,
+    adj: List[List[Tuple[int, float, float]]],
+    pump_prices: List[float],
+    solver_prices: List[float],
+    usable_gal: float,
+    reserve_gal: float,
+    start_gal: float,
+    can_fuel_at_origin: bool,
+    dest_fuel_mode: str,
+    stop_overhead_min: float,
+    time_value_per_hr: float,
+    gs_kts: float,
+    mode: str = "cost",
+    excluded_nodes: Optional[Set[int]] = None,
+) -> Optional[Dict[str, Any]]:
+    """
+    Solve optimal tankering while forcing passage through ordered pinned node indices.
+    Partitions the forward DAG into segments [0 -> p1 -> p2 -> ... -> dest], passing
+    exact fuel-feasible paths across each pin cleanly.
+    """
+    dest_idx = n_nodes - 1
+    if not pin_node_indices:
+        return _solve_tankering_dag(
+            n_nodes, adj, pump_prices, solver_prices, usable_gal, reserve_gal,
+            start_gal, can_fuel_at_origin, dest_fuel_mode, stop_overhead_min,
+            time_value_per_hr, gs_kts, mode=mode, excluded_nodes=excluded_nodes,
+        )
+
+    # Filter adjacency so edges cannot skip past a pinned node in along-track order
+    ordered_pins = sorted(set(p for p in pin_node_indices if 0 < p < dest_idx))
+    if not ordered_pins:
+        return _solve_tankering_dag(
+            n_nodes, adj, pump_prices, solver_prices, usable_gal, reserve_gal,
+            start_gal, can_fuel_at_origin, dest_fuel_mode, stop_overhead_min,
+            time_value_per_hr, gs_kts, mode=mode, excluded_nodes=excluded_nodes,
+        )
+
+    # Restrict edges so each segment u in [seg_start, seg_end) only transitions to v <= seg_end
+    boundaries = [0] + ordered_pins + [dest_idx]
+    seg_end_for_node = [dest_idx] * n_nodes
+    for bi in range(len(boundaries) - 1):
+        lo = boundaries[bi]
+        hi = boundaries[bi + 1]
+        for node_i in range(lo, hi):
+            seg_end_for_node[node_i] = hi
+
+    pin_adj: List[List[Tuple[int, float, float]]] = [[] for _ in range(n_nodes)]
+    for u in range(dest_idx):
+        hi = seg_end_for_node[u]
+        for v, d_nm, b_gal in adj[u]:
+            if v <= hi:
+                pin_adj[u].append((v, d_nm, b_gal))
+
+    return _solve_tankering_dag(
+        n_nodes, pin_adj, pump_prices, solver_prices, usable_gal, reserve_gal,
+        start_gal, can_fuel_at_origin, dest_fuel_mode, stop_overhead_min,
+        time_value_per_hr, gs_kts, mode=mode, excluded_nodes=excluded_nodes,
+    )
 
 
 def compute_local_route(
     origin_apt: Dict[str, Any],
     dest_apt: Dict[str, Any],
     catalog_airports: List[Dict[str, Any]],
-    range_nm: float = 400.0,
-    speed_kts: float = 135.0,
-    gph: float = 8.0,
+    range_nm: Optional[float] = None,
+    speed_kts: Optional[float] = None,
+    gph: float = 9.0,
     fuel_type: str = "all",
     service_type: str = "any",
     min_runway_ft: int = 0,
     selected_route: int = 0,
     max_routes: int = 5,
+    # v2 aircraft & mission parameters
+    usable_gal: Optional[float] = None,
+    reserve_min: float = 45.0,
+    start_gal: Optional[float] = None,
+    can_fuel_at_origin: bool = True,
+    dest_fuel_mode: str = "top_off_at_dest",
+    tas_kts: Optional[float] = None,
+    headwind_kts: float = 0.0,
+    taxi_climb_gal: Optional[float] = None,
+    stop_overhead_min: float = 20.0,
+    time_value_per_hr: float = 0.0,
+    paved_only: bool = True,
+    lighted_only: bool = False,
+    exclude_military_seaplane: bool = True,
+    max_price_age_days: Optional[int] = None,
+    corridor_nm: Optional[float] = None,
+    pin_stops: Optional[Sequence[str]] = None,
+    avoid_stops: Optional[Sequence[str]] = None,
 ) -> Dict[str, Any]:
     """
-    Compute optimal and alternative fuel routes purely from local catalog & cached data.
+    Compute optimal multi-stop fuel & tankering routes purely from local catalog & cached data.
     """
+    now_ts = time.time()
     origin_icao = (origin_apt.get("icao") or "").upper().strip()
     dest_icao = (dest_apt.get("icao") or "").upper().strip()
-    range_nm = max(50.0, min(float(range_nm or 400.0), 3000.0))
-    speed_kts = max(40.0, min(float(speed_kts or 135.0), 400.0))
-    gph = max(2.0, min(float(gph or 8.0), 100.0))
-    min_runway_ft = max(0, int(min_runway_ft or 0))
-    req_fuel = _normalize_fuel_filter(fuel_type)
-    req_service = _normalize_service_filter(service_type)
 
     if origin_icao == dest_icao:
         return {
             "success": False,
             "error": "Origin and destination airports must be different.",
-            "engine": "local",
+            "engine": "local_v2",
             "routes": [],
             "stops": [],
             "route_string": "",
@@ -313,233 +1101,811 @@ def compute_local_route(
         return {
             "success": False,
             "error": "Origin or destination airport is missing coordinates.",
-            "engine": "local",
+            "engine": "local_v2",
             "routes": [],
             "stops": [],
             "route_string": "",
         }
 
-    direct_nm = _haversine_nm(float(o_lat), float(o_lon), float(d_lat), float(d_lon))
-    corridor_limit = max(direct_nm * 1.32, direct_nm + 90.0)
+    o_lat_f, o_lon_f = float(o_lat), float(o_lon)
+    d_lat_f, d_lon_f = float(d_lat), float(d_lon)
 
-    candidates: List[Tuple[float, float, float, Dict[str, Any], float, Optional[str], Optional[str], bool]] = []
-    for apt in catalog_airports:
-        icao = (apt.get("icao") or "").upper().strip()
-        if not icao or icao in (origin_icao, dest_icao):
+    # Normalize mission physics
+    eff_tas = max(40.0, min(float(tas_kts if tas_kts is not None else (speed_kts if speed_kts is not None else 155.0)), 450.0))
+    eff_gph = max(2.0, min(float(gph or 9.0), 120.0))
+    eff_hw = max(-150.0, min(float(headwind_kts or 0.0), 150.0))
+    gs_kts = max(30.0, eff_tas - eff_hw)
+    eff_res_min = max(15.0, min(float(reserve_min if reserve_min is not None else 45.0), 180.0))
+    reserve_gal = round((eff_res_min / 60.0) * eff_gph, 2)
+    eff_taxi_climb = round(
+        max(0.0, min(float(taxi_climb_gal), 30.0))
+        if taxi_climb_gal is not None
+        else max(1.0, 0.20 * eff_gph),
+        2,
+    )
+    eff_stop_min = max(0.0, min(float(stop_overhead_min if stop_overhead_min is not None else 20.0), 120.0))
+    eff_time_val = max(0.0, min(float(time_value_per_hr or 0.0), 500.0))
+
+    if usable_gal is not None:
+        eff_usable = max(reserve_gal + eff_taxi_climb + 2.0, min(float(usable_gal), 500.0))
+        safe_leg_fuel = eff_usable - reserve_gal
+        safe_leg_nm = max(25.0, ((safe_leg_fuel - eff_taxi_climb) / eff_gph) * gs_kts)
+    elif range_nm is not None:
+        safe_leg_nm = max(25.0, min(float(range_nm), 3000.0))
+        eff_usable = round((safe_leg_nm / gs_kts) * eff_gph + eff_taxi_climb + reserve_gal, 2)
+        safe_leg_fuel = eff_usable - reserve_gal
+    else:
+        eff_usable = 42.0
+        safe_leg_fuel = max(2.0, eff_usable - reserve_gal)
+        safe_leg_nm = max(25.0, ((safe_leg_fuel - eff_taxi_climb) / eff_gph) * gs_kts)
+
+    if start_gal is not None:
+        eff_start_gal = max(0.0, min(float(start_gal), eff_usable))
+    else:
+        eff_start_gal = eff_usable
+
+    eff_dest_mode = "min_reserve" if str(dest_fuel_mode or "").strip().lower() == "min_reserve" else "top_off_at_dest"
+    eff_min_rwy = max(0, int(min_runway_ft or 0))
+    req_fuel = _normalize_fuel_filter(fuel_type)
+    req_service = _normalize_service_filter(service_type)
+    eff_max_age: Optional[int] = None
+    if max_price_age_days is not None and str(max_price_age_days).strip() != "":
+        try:
+            parsed_age = int(max_price_age_days)
+            if parsed_age > 0:
+                eff_max_age = parsed_age
+        except (TypeError, ValueError):
+            eff_max_age = None
+
+    pin_set: Set[str] = {
+        str(c).strip().upper()
+        for c in (pin_stops or [])
+        if str(c).strip() and str(c).strip().upper() not in (origin_icao, dest_icao)
+    }
+    avoid_set: Set[str] = {
+        str(c).strip().upper()
+        for c in (avoid_stops or [])
+        if str(c).strip() and str(c).strip().upper() not in (origin_icao, dest_icao) and str(c).strip().upper() not in pin_set
+    }
+
+    # Build great-circle geometry
+    o_vec = _latlon_to_ecef(o_lat_f, o_lon_f)
+    d_vec = _latlon_to_ecef(d_lat_f, d_lon_f)
+    direct_nm = _vec_dist_nm(*o_vec, *d_vec)
+    n_vec, t_vec, _delta_rad = _build_great_circle_frame(o_vec, d_vec)
+
+    eff_corridor_nm = (
+        max(15.0, min(float(corridor_nm), 250.0))
+        if corridor_nm is not None
+        else max(35.0, min(direct_nm * 0.12, 110.0))
+    )
+
+    # Fast lat/lon bounding box pre-filter (generous padding to handle curvature + corridor)
+    pad_deg = (eff_corridor_nm / 60.0) + max(2.5, (direct_nm / 60.0) * 0.16)
+    min_lat_bb = min(o_lat_f, d_lat_f) - pad_deg
+    max_lat_bb = max(o_lat_f, d_lat_f) + pad_deg
+    cos_mid = max(0.15, math.cos(math.radians(0.5 * (o_lat_f + d_lat_f))))
+    lon_pad = pad_deg / cos_mid
+    min_lon_bb = min(o_lon_f, d_lon_f) - lon_pad
+    max_lon_bb = max(o_lon_f, d_lon_f) + lon_pad
+    crosses_dateline = abs(o_lon_f - d_lon_f) > 180.0
+
+    spatial_items = _get_spatial_index(catalog_airports)
+
+    # Collect priced corridor candidates + unpriced fuel-capable bridge candidates + pinned stops
+    priced_candidates: List[Dict[str, Any]] = []
+    bridge_candidates: List[Dict[str, Any]] = []
+    pinned_records: List[Dict[str, Any]] = []
+    seen_icaos: Set[str] = {origin_icao, dest_icao}
+
+    for (
+        apt, icao, f_lat, f_lon, ax, ay, az, is_public_land,
+        max_any_ft, max_paved_ft, max_l_any_ft, max_l_paved_ft,
+        has_paved, has_lighted,
+    ) in spatial_items:
+        if icao in seen_icaos:
             continue
-        lat, lon = apt.get("lat"), apt.get("lon")
-        if lat is None or lon is None:
+        is_pinned = icao in pin_set or ((apt.get("faa") or "").upper().strip() in pin_set)
+        if not is_pinned:
+            if icao in avoid_set or ((apt.get("faa") or "").upper().strip() in avoid_set):
+                continue
+            if exclude_military_seaplane and not is_public_land:
+                continue
+            if not crosses_dateline:
+                if f_lat < min_lat_bb or f_lat > max_lat_bb or f_lon < min_lon_bb or f_lon > max_lon_bb:
+                    continue
+
+            # Runway surface / lighting / length checks
+            if paved_only and lighted_only:
+                qual_rwy = max_l_paved_ft
+                if not has_paved or not has_lighted or (eff_min_rwy > 0 and qual_rwy < eff_min_rwy):
+                    continue
+            elif paved_only:
+                qual_rwy = max_paved_ft
+                if not has_paved or (eff_min_rwy > 0 and qual_rwy < eff_min_rwy):
+                    continue
+            elif lighted_only:
+                qual_rwy = max_l_any_ft
+                if not has_lighted or (eff_min_rwy > 0 and qual_rwy < eff_min_rwy):
+                    continue
+            else:
+                qual_rwy = max_any_ft
+                if eff_min_rwy > 0 and qual_rwy < eff_min_rwy:
+                    continue
+        else:
+            qual_rwy = max_paved_ft if paved_only else max_any_ft
+
+        along_nm, cross_nm = _project_onto_track((ax, ay, az), o_vec, n_vec, t_vec)
+        abs_cross = abs(cross_nm)
+        if not is_pinned:
+            if abs_cross > eff_corridor_nm:
+                continue
+            if along_nm < -15.0 or along_nm > direct_nm + 15.0:
+                continue
+            # Avoid micro-hops right next to origin or destination
+            d_o = _vec_dist_nm(*o_vec, ax, ay, az)
+            d_d = _vec_dist_nm(ax, ay, az, *d_vec)
+            if d_o <= 8.0 or d_d <= 8.0:
+                continue
+
+        finfo = _best_matching_fuel_details(apt, fuel_type=req_fuel, service_type=req_service, now_ts=now_ts)
+        rec = {
+            "apt": apt,
+            "icao": icao,
+            "lat": f_lat,
+            "lon": f_lon,
+            "vec": (ax, ay, az),
+            "along_nm": along_nm,
+            "cross_nm": cross_nm,
+            "abs_cross": abs_cross,
+            "longest_runway_ft": max_any_ft,
+            "qual_rwy_ft": qual_rwy,
+            "paved": has_paved,
+            "lighted": has_lighted,
+            "fuel": finfo,
+            "is_pinned": is_pinned,
+            "price_estimated": False,
+        }
+
+        if is_pinned:
+            seen_icaos.add(icao)
+            pinned_records.append(rec)
             continue
-        if min_runway_ft > 0 and _longest_runway_ft(apt) < min_runway_ft:
-            continue
 
-        price, flabel, fsource = _best_matching_fuel_price(apt, fuel_type=req_fuel, service_type=req_service)
-        if price is None:
-            continue
+        if finfo["price"] is not None:
+            if eff_max_age is not None:
+                if finfo["age_days"] is None or finfo["age_days"] > eff_max_age:
+                    continue
+            seen_icaos.add(icao)
+            priced_candidates.append(rec)
+        elif apt.get("faa_reports_fuel") and not apt.get("no_fuel_reported") and abs_cross <= min(eff_corridor_nm, 45.0):
+            rec["price_estimated"] = True
+            bridge_candidates.append(rec)
 
-        d_orig = _haversine_nm(float(o_lat), float(o_lon), float(lat), float(lon))
-        d_dest = _haversine_nm(float(lat), float(lon), float(d_lat), float(d_lon))
-        if d_orig <= 10.0 or d_dest <= 10.0:
-            continue
-        if (d_orig + d_dest) > corridor_limit:
-            continue
+    # Compute origin / destination fuel details & corridor baseline price
+    origin_finfo = _best_matching_fuel_details(origin_apt, fuel_type=req_fuel, service_type=req_service, now_ts=now_ts)
+    dest_finfo = _best_matching_fuel_details(dest_apt, fuel_type=req_fuel, service_type=req_service, now_ts=now_ts)
 
-        is_100ll = bool(flabel and flabel.upper().startswith("100LL"))
-        candidates.append((price, d_orig, d_dest, apt, price, flabel, fsource, is_100ll))
-
-    # Spatially bucket candidates if large corridor so cross-country trips remain <30ms
-    if len(candidates) > 180:
-        buckets: Dict[int, List[Tuple[float, float, float, Dict[str, Any], float, Optional[str], Optional[str], bool]]] = {}
-        for item in candidates:
-            slice_idx = int(item[1] // 55.0)
-            buckets.setdefault(slice_idx, []).append(item)
-        pruned = []
-        slice_sort_key = (lambda x: (0 if x[7] else 1, x[0], x[1] + x[2])) if req_fuel == "all" else (lambda x: (x[0], x[1] + x[2]))
-        for slice_idx in sorted(buckets.keys()):
-            slice_items = sorted(buckets[slice_idx], key=slice_sort_key)
-            pruned.extend(slice_items[:18])
-        if len(pruned) > 200:
-            pruned.sort(key=(lambda x: (0 if x[7] else 1, x[0])) if req_fuel == "all" else (lambda x: x[0]))
-            pruned = pruned[:200]
-        candidates = pruned
-
-    origin_price, origin_label, origin_source = _best_matching_fuel_price(origin_apt, fuel_type=req_fuel, service_type=req_service)
-    dest_price, dest_label, dest_source = _best_matching_fuel_price(dest_apt, fuel_type=req_fuel, service_type=req_service)
-
-    known_prices = [c[4] for c in candidates]
-    if origin_price is not None:
-        known_prices.append(origin_price)
-    if dest_price is not None:
-        known_prices.append(dest_price)
+    known_prices = [c["fuel"]["price"] for c in priced_candidates if c["fuel"]["price"] is not None]
+    if origin_finfo["price"] is not None:
+        known_prices.append(origin_finfo["price"])
+    if dest_finfo["price"] is not None:
+        known_prices.append(dest_finfo["price"])
     baseline_price = round(statistics.median(known_prices), 2) if known_prices else 6.50
 
-    nodes: List[Dict[str, Any]] = [origin_apt] + [c[3] for c in candidates] + [dest_apt]
-    node_prices: List[Optional[float]] = [origin_price] + [c[4] for c in candidates] + [dest_price]
-    node_sources: List[Optional[str]] = [origin_source] + [c[6] for c in candidates] + [dest_source]
-    node_is_100ll: List[bool] = [False] + [c[7] for c in candidates] + [False]
-    eff_prices: List[float] = [p if p is not None else baseline_price for p in node_prices]
+    # Along-track stratified pruning: NEVER truncate globally by price!
+    bin_nm = max(35.0, min(75.0, safe_leg_nm / 4.0))
+    num_bins = max(1, int(math.ceil(max(1.0, direct_nm) / bin_nm)))
+    per_bin_cap = max(4, min(10, 155 // num_bins))
 
-    n = len(nodes)
-    dist_matrix: List[List[float]] = [[0.0] * n for _ in range(n)]
-    for i in range(n):
-        lat_i, lon_i = float(nodes[i]["lat"]), float(nodes[i]["lon"])
-        for j in range(i + 1, n):
-            d = _haversine_nm(lat_i, lon_i, float(nodes[j]["lat"]), float(nodes[j]["lon"]))
-            dist_matrix[i][j] = d
-            dist_matrix[j][i] = d
+    bins: Dict[int, List[Dict[str, Any]]] = {}
+    for rec in priced_candidates:
+        b_idx = int(max(0.0, min(direct_nm, rec["along_nm"])) // bin_nm)
+        bins.setdefault(b_idx, []).append(rec)
 
-    dest_idx = n - 1
-    dist_to_dest = [dist_matrix[i][dest_idx] for i in range(n)]
+    selected_candidates: List[Dict[str, Any]] = []
+    selected_icaos: Set[str] = set()
 
-    raw_paths: Dict[Tuple[str, ...], Dict[str, Any]] = {}
+    def _eff_rank_price(r: Dict[str, Any]) -> float:
+        p = float(r["fuel"]["price"])
+        pen = float(r["fuel"]["stale_penalty"])
+        # In default "all" mode, prioritize 100LL ahead of unleaded-only stops
+        ul_pen = 3.0 if (req_fuel == "all" and not r["fuel"]["is_100ll"]) else 0.0
+        return p + pen + ul_pen
 
-    def _register(path: Optional[List[int]]) -> None:
-        if not path or len(path) < 2:
+    for b_idx in range(num_bins + 1):
+        b_items = bins.get(b_idx)
+        if not b_items:
+            continue
+        picked: List[Dict[str, Any]] = []
+        picked_ids: Set[str] = set()
+
+        def _take(items_sorted: List[Dict[str, Any]], quota: int) -> None:
+            for it in items_sorted:
+                if len(picked) >= per_bin_cap or quota <= 0:
+                    break
+                if it["icao"] not in picked_ids:
+                    picked.append(it)
+                    picked_ids.add(it["icao"])
+                    quota -= 1
+
+        by_price = sorted(b_items, key=lambda r: (_eff_rank_price(r), r["abs_cross"]))
+        by_center = sorted(b_items, key=lambda r: (r["abs_cross"], _eff_rank_price(r)))
+        by_verified = sorted(
+            b_items,
+            key=lambda r: (
+                0 if r["fuel"]["self_serve"] else 1,
+                0 if (r["fuel"]["age_days"] is not None and r["fuel"]["age_days"] <= 30) else 1,
+                _eff_rank_price(r),
+            ),
+        )
+
+        cheap_quota = max(2, int(math.ceil(per_bin_cap * 0.5)))
+        _take(by_price, cheap_quota)
+        _take(by_center, 2)
+        _take(by_verified, per_bin_cap)
+        _take(by_price, per_bin_cap)
+
+        for it in picked:
+            selected_candidates.append(it)
+            selected_icaos.add(it["icao"])
+
+    # Add pinned records
+    for pr in pinned_records:
+        if pr["icao"] not in selected_icaos:
+            selected_candidates.append(pr)
+            selected_icaos.add(pr["icao"])
+
+    # Unpriced bridge fallback ONLY if an along-track gap exceeds safe_leg_nm * 0.88
+    def _inject_bridges_for_gaps() -> None:
+        if not bridge_candidates:
             return
-        key = tuple((nodes[idx].get("icao") or "").upper() for idx in path)
-        if key not in raw_paths:
-            raw_paths[key] = _score_path(path, dist_matrix, speed_kts, gph, eff_prices)
+        all_along = sorted([0.0, direct_nm] + [c["along_nm"] for c in selected_candidates])
+        gap_spans: List[Tuple[float, float]] = []
+        for gi in range(len(all_along) - 1):
+            if all_along[gi + 1] - all_along[gi] > safe_leg_nm * 0.88:
+                gap_spans.append((all_along[gi], all_along[gi + 1]))
+        if not gap_spans:
+            return
+        for lo_s, hi_s in gap_spans:
+            in_gap = [
+                b for b in bridge_candidates
+                if lo_s + 10.0 <= b["along_nm"] <= hi_s - 10.0 and b["icao"] not in selected_icaos
+            ]
+            if not in_gap:
+                continue
+            # Pick evenly spaced centerline bridges across the gap
+            gap_bins: Dict[int, List[Dict[str, Any]]] = {}
+            step_g = max(40.0, safe_leg_nm * 0.45)
+            for b in in_gap:
+                gb = int((b["along_nm"] - lo_s) // step_g)
+                gap_bins.setdefault(gb, []).append(b)
+            for gb in sorted(gap_bins.keys()):
+                best_b = min(gap_bins[gb], key=lambda r: r["abs_cross"])
+                selected_candidates.append(best_b)
+                selected_icaos.add(best_b["icao"])
 
-    # 1. Optimal fuel-cost path (penalizing UL-only stops in default 'all' mode so 100LL wins unless unreachable)
-    base_penalties = [1.0] * n
-    if req_fuel == "all":
-        for idx in range(1, n - 1):
-            if not node_is_100ll[idx]:
-                base_penalties[idx] = 3.0
-    penalties = list(base_penalties)
-    p_cost = _dijkstra_path(nodes, dist_matrix, dist_to_dest, range_nm, speed_kts, gph, eff_prices, penalties, mode="cost")
-    _register(p_cost)
+    _inject_bridges_for_gaps()
 
-    # 2. Direct path if within aircraft range
-    if direct_nm <= range_nm:
-        _register([0, dest_idx])
+    # Sort intermediate candidates strictly by along-track position so nodes[0..N-1] form a DAG
+    selected_candidates.sort(key=lambda r: (r["along_nm"], r["abs_cross"], r["icao"]))
 
-    # 3. Shortest-distance path
-    p_dist = _dijkstra_path(nodes, dist_matrix, dist_to_dest, range_nm, speed_kts, gph, eff_prices, penalties, mode="distance")
-    _register(p_dist)
+    origin_rwy = _extract_runway_summary(origin_apt)
+    dest_rwy = _extract_runway_summary(dest_apt)
+    origin_node = {
+        "apt": origin_apt,
+        "icao": origin_icao,
+        "lat": o_lat_f,
+        "lon": o_lon_f,
+        "vec": o_vec,
+        "along_nm": 0.0,
+        "cross_nm": 0.0,
+        "abs_cross": 0.0,
+        "longest_runway_ft": origin_rwy[0],
+        "paved": origin_rwy[4],
+        "lighted": origin_rwy[5],
+        "fuel": origin_finfo,
+        "is_pinned": False,
+        "price_estimated": origin_finfo["price"] is None,
+    }
+    dest_node = {
+        "apt": dest_apt,
+        "icao": dest_icao,
+        "lat": d_lat_f,
+        "lon": d_lon_f,
+        "vec": d_vec,
+        "along_nm": direct_nm,
+        "cross_nm": 0.0,
+        "abs_cross": 0.0,
+        "longest_runway_ft": dest_rwy[0],
+        "paved": dest_rwy[4],
+        "lighted": dest_rwy[5],
+        "fuel": dest_finfo,
+        "is_pinned": False,
+        "price_estimated": dest_finfo["price"] is None,
+    }
 
-    # 4. Diverse alternative cheap paths by penalizing previously selected intermediate stops
-    attempts = 0
-    while len(raw_paths) < max_routes and attempts < max_routes * 3:
-        attempts += 1
-        changed = False
-        for scored in list(raw_paths.values()):
-            for mid_idx in scored["path"][1:-1]:
-                if penalties[mid_idx] < 2.5:
-                    penalties[mid_idx] *= 1.22
-                    changed = True
-        if not changed:
+    nodes = [origin_node] + selected_candidates + [dest_node]
+    n_nodes = len(nodes)
+    dest_idx = n_nodes - 1
+
+    # Real pump prices vs solver prices (includes soft staleness penalty & 100LL preference)
+    pump_prices: List[float] = []
+    solver_prices: List[float] = []
+    pin_indices: List[int] = []
+
+    for idx, nd in enumerate(nodes):
+        if nd["is_pinned"]:
+            pin_indices.append(idx)
+        raw_p = nd["fuel"]["price"]
+        if raw_p is not None:
+            p_real = float(raw_p)
+            p_solv = p_real + float(nd["fuel"]["stale_penalty"])
+            if req_fuel == "all" and 0 < idx < dest_idx and not nd["fuel"]["is_100ll"] and not nd["is_pinned"]:
+                # Strong preference for 100LL in "all" mode unless unreachable
+                p_solv += 8.0
+        else:
+            p_real = baseline_price
+            # Unpriced bridge stops carry an uncertainty premium so priced stops win when reachable
+            p_solv = baseline_price + (0.75 if 0 < idx < dest_idx else 0.0)
+        pump_prices.append(round(p_real, 2))
+        solver_prices.append(round(p_solv, 3))
+
+    # Build sparse forward DAG adjacency list (only pairs with forward progress & within safe_leg_nm)
+    adj: List[List[Tuple[int, float, float]]] = [[] for _ in range(n_nodes)]
+    vecs = [nd["vec"] for nd in nodes]
+    alongs = [nd["along_nm"] for nd in nodes]
+    burn_per_nm = eff_gph / gs_kts
+
+    for i in range(dest_idx):
+        xi, yi, zi = vecs[i]
+        ai = alongs[i]
+        adj_i = adj[i]
+        for j in range(i + 1, n_nodes):
+            # Fast along-track filter before vector distance
+            da = alongs[j] - ai
+            if da > safe_leg_nm + 15.0:
+                break
+            if j != dest_idx and da < 5.0 and not (nodes[i]["is_pinned"] or nodes[j]["is_pinned"]):
+                continue
+            d_nm = _vec_dist_nm(xi, yi, zi, *vecs[j])
+            if d_nm <= 0.5:
+                continue
+            leg_burn = d_nm * burn_per_nm + eff_taxi_climb
+            if leg_burn <= safe_leg_fuel + 1e-5:
+                adj_i.append((j, d_nm, leg_burn))
+
+    # Solve semantic route options
+    solutions: List[Tuple[str, str, Dict[str, Any]]] = []
+    seen_paths: Set[Tuple[int, ...]] = set()
+
+    def _add_solution(tag: str, label: str, sol: Optional[Dict[str, Any]]) -> None:
+        if not sol:
+            return
+        pkey = tuple(sol["path"])
+        if pkey in seen_paths:
+            return
+        seen_paths.add(pkey)
+        sol["tag"] = tag
+        sol["label"] = label
+        solutions.append((tag, label, sol))
+
+    # 1. Optimal Total Cost (Cheapest Total with exact tankering)
+    sol_opt = _solve_pinned_sequence(
+        pin_indices, n_nodes, adj, pump_prices, solver_prices,
+        eff_usable, reserve_gal, eff_start_gal, can_fuel_at_origin,
+        eff_dest_mode, eff_stop_min, eff_time_val, gs_kts, mode="cost",
+    )
+    _add_solution("optimal_cost", "Cheapest Total", sol_opt)
+
+    # 2. Direct Nonstop (ALWAYS compute & include when feasible and no pins force a stop!)
+    sol_direct: Optional[Dict[str, Any]] = None
+    direct_burn = direct_nm * burn_per_nm + eff_taxi_climb
+    if not pin_indices and direct_burn <= safe_leg_fuel + 1e-5:
+        sol_direct = _solve_tankering_dag(
+            n_nodes, adj, pump_prices, solver_prices,
+            eff_usable, reserve_gal, eff_start_gal, can_fuel_at_origin,
+            eff_dest_mode, eff_stop_min, eff_time_val, gs_kts,
+            mode="cost", required_seq=[0, dest_idx],
+        )
+        _add_solution("direct", "Direct — Nonstop", sol_direct)
+
+    # 3. Fastest / Fewest Stops
+    sol_fastest = _solve_pinned_sequence(
+        pin_indices, n_nodes, adj, pump_prices, solver_prices,
+        eff_usable, reserve_gal, eff_start_gal, can_fuel_at_origin,
+        eff_dest_mode, eff_stop_min, eff_time_val, gs_kts, mode="fastest",
+    )
+    _add_solution("fastest", "Fastest / Shortest", sol_fastest)
+
+    # If optimal was direct (no intermediate stops), explicitly find best 1-stop / fuel-stop option!
+    if sol_opt and len(sol_opt["path"]) == 2 and not pin_indices:
+        best_stop_sol = None
+        for mid in range(1, dest_idx):
+            cand_sol = _solve_tankering_dag(
+                n_nodes, adj, pump_prices, solver_prices,
+                eff_usable, reserve_gal, eff_start_gal, can_fuel_at_origin,
+                eff_dest_mode, eff_stop_min, eff_time_val, gs_kts,
+                mode="cost", required_seq=[0, mid, dest_idx],
+            )
+            if cand_sol and cand_sol["total_nm"] <= direct_nm * 1.18 + 20.0:
+                if best_stop_sol is None or cand_sol["total_fuel_cost"] < best_stop_sol["total_fuel_cost"]:
+                    best_stop_sol = cand_sol
+        _add_solution("fuel_stop", "Best Fuel Stop", best_stop_sol)
+
+    # 4. 2–3 Distinct Corridor Alternatives via single-stop exclusion (<= +15% detour NM)
+    max_alt_nm = max(direct_nm * 1.15 + 25.0, (sol_opt["total_nm"] * 1.15) if sol_opt else direct_nm * 1.2)
+    base_mids = [m for m in (sol_opt["path"][1:-1] if sol_opt else []) if m not in pin_indices]
+    alt_idx = 1
+    excl_accum: Set[int] = set()
+    for mid_to_skip in base_mids:
+        if len(solutions) >= max_routes:
             break
-        alt_path = _dijkstra_path(nodes, dist_matrix, dist_to_dest, range_nm, speed_kts, gph, eff_prices, penalties, mode="cost")
-        before = len(raw_paths)
-        _register(alt_path)
-        if len(raw_paths) == before:
-            # Penalize all intermediate nodes in last attempt a bit more aggressively
-            if alt_path:
-                for mid_idx in alt_path[1:-1]:
-                    penalties[mid_idx] *= 1.35
+        alt_sol = _solve_pinned_sequence(
+            pin_indices, n_nodes, adj, pump_prices, solver_prices,
+            eff_usable, reserve_gal, eff_start_gal, can_fuel_at_origin,
+            eff_dest_mode, eff_stop_min, eff_time_val, gs_kts,
+            mode="cost", excluded_nodes={mid_to_skip},
+        )
+        if alt_sol and alt_sol["total_nm"] <= max_alt_nm:
+            _add_solution(f"alt_{alt_idx}", f"Alt Corridor #{alt_idx}", alt_sol)
+            alt_idx += 1
+        excl_accum.add(mid_to_skip)
 
-    if not raw_paths:
+    # Try excluding all optimal stops together for a completely disjoint corridor option
+    if len(solutions) < max_routes and excl_accum:
+        alt_sol = _solve_pinned_sequence(
+            pin_indices, n_nodes, adj, pump_prices, solver_prices,
+            eff_usable, reserve_gal, eff_start_gal, can_fuel_at_origin,
+            eff_dest_mode, eff_stop_min, eff_time_val, gs_kts,
+            mode="cost", excluded_nodes=excl_accum,
+        )
+        if alt_sol and alt_sol["total_nm"] <= max_alt_nm:
+            _add_solution(f"alt_{alt_idx}", f"Alt Corridor #{alt_idx}", alt_sol)
+            alt_idx += 1
+
+    # If still < max_routes and direct was optimal, add top distinct 1-stop options
+    if len(solutions) < max_routes and sol_opt and len(sol_opt["path"]) == 2 and not pin_indices:
+        one_stops: List[Dict[str, Any]] = []
+        for mid in range(1, dest_idx):
+            if (0, mid, dest_idx) in seen_paths:
+                continue
+            cand_sol = _solve_tankering_dag(
+                n_nodes, adj, pump_prices, solver_prices,
+                eff_usable, reserve_gal, eff_start_gal, can_fuel_at_origin,
+                eff_dest_mode, eff_stop_min, eff_time_val, gs_kts,
+                mode="cost", required_seq=[0, mid, dest_idx],
+            )
+            if cand_sol and cand_sol["total_nm"] <= max_alt_nm:
+                one_stops.append(cand_sol)
+        one_stops.sort(key=lambda s: (s["total_fuel_cost"], s["total_nm"]))
+        for os_sol in one_stops:
+            if len(solutions) >= max_routes:
+                break
+            _add_solution(f"alt_{alt_idx}", f"Fuel Stop Alt #{alt_idx}", os_sol)
+            alt_idx += 1
+
+    if not solutions:
         return {
             "success": False,
-            "error": f"No reachable fuel route found within {int(round(range_nm))} nm range with current filters.",
-            "engine": "local",
+            "error": f"No reachable fuel route found within {int(round(safe_leg_nm))} nm safe leg range with current filters.",
+            "engine": "local_v2",
             "routes": [],
             "stops": [],
             "route_string": "",
         }
 
-    def _route_sort_key(r: Dict[str, Any]) -> Tuple[int, float, float]:
-        if req_fuel == "all":
-            non_100ll_mids = sum(1 for mid_idx in r["path"][1:-1] if not node_is_100ll[mid_idx])
-            return (non_100ll_mids, r["est_fuel_cost"], r["total_nm"])
-        return (0, r["est_fuel_cost"], r["total_nm"])
+    # Sort returned routes: Cheapest Total first (with 100LL priority in "all" mode), then cost, then NM
+    def _route_sort_key(item: Tuple[str, str, Dict[str, Any]]) -> Tuple[int, int, float, float]:
+        tag, _lbl, sol = item
+        non_100ll = (
+            sum(1 for m in sol["path"][1:-1] if not nodes[m]["fuel"]["is_100ll"] and not nodes[m]["is_pinned"])
+            if req_fuel == "all"
+            else 0
+        )
+        # Keep optimal_cost at idx 0
+        prio = 0 if tag == "optimal_cost" else 1
+        return (non_100ll, prio, sol["total_fuel_cost"], sol["total_nm"])
 
-    sorted_routes = sorted(raw_paths.values(), key=_route_sort_key)[:max_routes]
+    solutions.sort(key=_route_sort_key)
+    solutions = solutions[:max_routes]
 
-    if len(sorted_routes) > 1:
-        baseline_cost = max(r["est_fuel_cost"] for r in sorted_routes)
-    else:
-        baseline_cost = ((direct_nm / speed_kts) * gph) * max(baseline_price, origin_price or 0.0)
+    # Honest reference baselines for savings
+    fastest_cost = sol_fastest["total_fuel_cost"] if sol_fastest else solutions[0][2]["total_fuel_cost"]
+    direct_cost = sol_direct["total_fuel_cost"] if sol_direct else None
+    origin_ref_cost = round((direct_nm * burn_per_nm + eff_taxi_climb) * pump_prices[0], 2)
 
-    formatted_routes = []
-    for idx, r in enumerate(sorted_routes):
-        codes = [(nodes[nid].get("icao") or "").upper() for nid in r["path"]]
-        savings = max(0.0, round(baseline_cost - r["est_fuel_cost"], 2))
-        r["savings"] = savings
+    formatted_routes: List[Dict[str, Any]] = []
+    for idx, (tag, label, sol) in enumerate(solutions):
+        codes = [nodes[nid]["icao"] for nid in sol["path"]]
+        detour_nm = max(0.0, sol["total_nm"] - direct_nm)
+        detour_pct = round((detour_nm / direct_nm) * 100.0, 1) if direct_nm > 0.1 else 0.0
+        sav_fastest = round(fastest_cost - sol["total_fuel_cost"], 2)
+        sav_direct = round(direct_cost - sol["total_fuel_cost"], 2) if direct_cost is not None else None
+        sav_origin = round(origin_ref_cost - sol["total_fuel_cost"], 2)
+        stale_cnt = sum(
+            1 for nid in sol["path"][1:-1]
+            if nodes[nid]["fuel"]["freshness"] in ("aging", "stale") or nodes[nid]["price_estimated"]
+        )
+        # Legacy `savings` field: honest positive savings vs fastest/direct
+        legacy_savings = max(0.0, sav_direct if sav_direct is not None else sav_fastest)
+
         formatted_routes.append({
             "idx": idx,
+            "tag": tag,
+            "label": label,
             "url": None,
             "route": " ".join(codes),
-            "distance": f"{int(round(r['total_nm']))} nm",
-            "longest_leg": f"{int(round(r['max_leg_nm']))} nm",
-            "savings": savings,
-            "est_fuel_cost": r["est_fuel_cost"],
-            "est_fuel_gal": r["est_fuel_gal"],
+            "stops_count": sol["stops_count"],
+            "total_nm": int(round(sol["total_nm"])),
+            "detour_nm": int(round(detour_nm)),
+            "detour_pct": detour_pct,
+            "longest_leg_nm": int(round(sol["max_leg_nm"])),
+            "flight_time_min": sol["flight_time_min"],
+            "stop_time_min": sol["stop_time_min"],
+            "total_time_min": sol["total_time_min"],
+            "total_burn_gal": sol["total_burn_gal"],
+            "total_fuel_bought_gal": sol["total_fuel_bought_gal"],
+            "total_fuel_cost": sol["total_fuel_cost"],
+            "pump_cash_cost": sol["pump_cash_cost"],
+            "effective_price_per_gal": sol["effective_price_per_gal"],
+            "savings_vs_fastest": sav_fastest,
+            "savings_vs_direct": sav_direct,
+            "savings_vs_origin_price": sav_origin,
+            "stale_stop_count": stale_cnt,
+            # Legacy fields for backward compatibility
+            "distance": f"{int(round(sol['total_nm']))} nm",
+            "longest_leg": f"{int(round(sol['max_leg_nm']))} nm",
+            "savings": round(legacy_savings, 2),
+            "est_fuel_cost": sol["total_fuel_cost"],
+            "est_fuel_gal": sol["total_burn_gal"],
         })
 
-    sel_idx = max(0, min(int(selected_route or 0), len(sorted_routes) - 1))
-    chosen = sorted_routes[sel_idx]
+    sel_idx = max(0, min(int(selected_route or 0), len(solutions) - 1))
+    _sel_tag, _sel_lbl, chosen = solutions[sel_idx]
     chosen_meta = formatted_routes[sel_idx]
-
-    stops = []
     chosen_path = chosen["path"]
+
+    # Build rich stop breakdown
+    stops_out: List[Dict[str, Any]] = []
     for stop_i, nid in enumerate(chosen_path):
-        apt = nodes[nid]
-        icao = (apt.get("icao") or "").upper()
-        p_val = node_prices[nid]
-        price_str = f"${p_val:.2f}" if p_val is not None else ""
+        nd = nodes[nid]
+        apt = nd["apt"]
+        icao = nd["icao"]
+        finfo = nd["fuel"]
+        p_val = finfo["price"]
+        p_used = pump_prices[nid]
+        price_str = f"${p_val:.2f}" if p_val is not None else (f"~${p_used:.2f}" if nd["price_estimated"] else "")
         city = apt.get("city") or ""
         state = apt.get("state") or ""
         location = f"{city}, {state}".strip(", ")
 
-        dist_next = None
-        heading_next = None
-        if stop_i + 1 < len(chosen_path):
-            next_nid = chosen_path[stop_i + 1]
-            leg_nm = dist_matrix[nid][next_nid]
-            deg = _initial_bearing_deg(
-                float(apt["lat"]), float(apt["lon"]),
-                float(nodes[next_nid]["lat"]), float(nodes[next_nid]["lon"]),
-            )
-            dist_next = f"{int(round(leg_nm))} nm"
-            heading_next = f"{deg:03d}° {_cardinal_dir(deg)}"
+        arr_f = round(chosen["arr_fuels"][stop_i], 1)
+        buy_g = round(chosen["buy_gals"][stop_i], 1)
+        dep_f = round(min(eff_usable, arr_f + buy_g), 1)
+        stop_cost = round(buy_g * p_used, 2)
 
-        stops.append({
+        is_first = (stop_i == 0)
+        is_last = (stop_i == len(chosen_path) - 1)
+        if is_last:
+            fuel_action = "top_off" if (eff_dest_mode == "top_off_at_dest" and buy_g > 0.1) else "arrive"
+        elif is_first:
+            if buy_g <= 0.1:
+                fuel_action = "depart_existing"
+            elif dep_f >= eff_usable - 0.3:
+                fuel_action = "tanker_full"
+            else:
+                fuel_action = "min_buy"
+        else:
+            if buy_g <= 0.1:
+                fuel_action = "no_buy"
+            elif dep_f >= eff_usable - 0.3:
+                fuel_action = "tanker_full"
+            else:
+                fuel_action = "min_buy"
+
+        dist_next_nm: Optional[int] = None
+        dist_next_str: Optional[str] = None
+        heading_next: Optional[str] = None
+        leg_time_min: Optional[int] = None
+        leg_burn_gal: Optional[float] = None
+        if not is_last:
+            next_nd = nodes[chosen_path[stop_i + 1]]
+            leg_nm_f = chosen["leg_nms"][stop_i]
+            leg_burn_f = chosen["leg_burns"][stop_i]
+            deg = _initial_bearing_deg(nd["lat"], nd["lon"], next_nd["lat"], next_nd["lon"])
+            dist_next_nm = int(round(leg_nm_f))
+            dist_next_str = f"{dist_next_nm} nm"
+            heading_next = f"{deg:03d}° {_cardinal_dir(deg)}"
+            leg_time_min = int(round((leg_nm_f / gs_kts) * 60.0))
+            leg_burn_gal = round(leg_burn_f, 1)
+
+        # Compute detour break-even gallons for intermediate stops
+        detour_be_gal: Optional[float] = None
+        if not is_first and not is_last:
+            prev_nd = nodes[chosen_path[stop_i - 1]]
+            next_nd = nodes[chosen_path[stop_i + 1]]
+            skip_nm = _vec_dist_nm(*prev_nd["vec"], *next_nd["vec"])
+            via_nm = chosen["leg_nms"][stop_i - 1] + chosen["leg_nms"][stop_i]
+            det_nm = max(0.0, via_nm - skip_nm)
+            extra_burn = det_nm * burn_per_nm + eff_taxi_climb
+            extra_cost = extra_burn * p_used + (eff_stop_min / 60.0) * eff_time_val
+            ref_p = max(pump_prices[0], pump_prices[dest_idx], pump_prices[chosen_path[stop_i + 1]])
+            if ref_p > p_used + 0.01:
+                detour_be_gal = round(extra_cost / (ref_p - p_used), 1)
+
+        stops_out.append({
             "stop_index": stop_i,
             "airport_code": icao,
-            "airport_url": f"https://www.airnav.com/airport/{icao}",
+            "airport_name": apt.get("name") or f"{icao} Airport",
+            "location": location,
+            "lat": nd["lat"],
+            "lon": nd["lon"],
             "price": price_str,
             "price_num": p_val,
-            "location": location,
-            "airport_name": apt.get("name") or f"{icao} Airport",
-            "distance_to_next": dist_next,
+            "price_estimated": bool(nd["price_estimated"]),
+            "fuel_label": finfo["label"] or (req_fuel if req_fuel != "all" else "100LL"),
+            "service": finfo["service"] or "Self-Serve",
+            "self_serve": bool(finfo["self_serve"]),
+            "fbo_name": finfo["fbo_name"],
+            "fuel_source": finfo["source"] or "Local Cache",
+            "price_age_days": finfo["age_days"],
+            "price_freshness": finfo["freshness"],
+            "confirm_count": int(apt.get("confirm_count") or 0),
+            "longest_runway_ft": nd["longest_runway_ft"],
+            "paved": bool(nd["paved"]),
+            "lighted": bool(nd["lighted"]),
+            "is_pinned": bool(nd["is_pinned"]),
+            "arrival_fuel_gal": arr_f,
+            "buy_gal": buy_g,
+            "departure_fuel_gal": dep_f,
+            "fuel_action": fuel_action,
+            "stop_cost_usd": stop_cost,
+            "distance_to_next_nm": dist_next_nm,
+            "distance_to_next": dist_next_str,
             "heading_to_next": heading_next,
-            "lat": apt.get("lat"),
-            "lon": apt.get("lon"),
-            "fuel_source": node_sources[nid] or "AirNav Cache",
-            "longest_runway_ft": _longest_runway_ft(apt),
+            "leg_time_min": leg_time_min,
+            "leg_burn_gal": leg_burn_gal,
+            "detour_breakeven_gal": detour_be_gal,
         })
 
+    # Score top ~25 corridor alternate stops with exact 1D tankering swap deltas
+    chosen_set = set(chosen_path)
+    corridor_cands_out: List[Dict[str, Any]] = []
+    cand_pool = [
+        nid for nid in range(1, dest_idx)
+        if nid not in chosen_set and nodes[nid]["fuel"]["price"] is not None
+    ]
+
+    # Spread candidate evaluation evenly across the corridor (cap at 50 evaluations for <4ms speed)
+    if len(cand_pool) > 50:
+        cand_pool.sort(key=lambda nid: (solver_prices[nid], nodes[nid]["abs_cross"]))
+        cand_pool = cand_pool[:50]
+
+    for nid in cand_pool:
+        nd = nodes[nid]
+        if len(chosen_path) > 2:
+            # Find intermediate stop slot closest along track
+            best_slot = min(
+                range(1, len(chosen_path) - 1),
+                key=lambda s_idx: abs(nd["along_nm"] - nodes[chosen_path[s_idx]]["along_nm"]),
+            )
+            swapped_seq = list(chosen_path)
+            swapped_seq[best_slot] = nid
+            swap_slot_idx = best_slot
+        else:
+            # Direct route: evaluate inserting as Stop #1
+            swapped_seq = [0, nid, dest_idx]
+            swap_slot_idx = 1
+
+        # Verify leg feasibility for swapped_seq using direct vector distances
+        feasible = True
+        temp_adj_ok = True
+        seq_dist = 0.0
+        local_adj: List[List[Tuple[int, float, float]]] = [[] for _ in range(n_nodes)]
+        for si in range(len(swapped_seq) - 1):
+            u, v = swapped_seq[si], swapped_seq[si + 1]
+            d_uv = _vec_dist_nm(*vecs[u], *vecs[v])
+            b_uv = d_uv * burn_per_nm + eff_taxi_climb
+            if b_uv > safe_leg_fuel + 1e-5:
+                feasible = False
+                break
+            seq_dist += d_uv
+            local_adj[u].append((v, d_uv, b_uv))
+        if not feasible or not temp_adj_ok:
+            continue
+
+        swap_sol = _solve_tankering_dag(
+            n_nodes, local_adj, pump_prices, solver_prices,
+            eff_usable, reserve_gal, eff_start_gal, can_fuel_at_origin,
+            eff_dest_mode, eff_stop_min, eff_time_val, gs_kts,
+            mode="cost", required_seq=swapped_seq,
+        )
+        if not swap_sol:
+            continue
+
+        detour_delta_nm = round(swap_sol["total_nm"] - chosen["total_nm"], 1)
+        extra_min = int(swap_sol["total_time_min"] - chosen["total_time_min"])
+        delta_cost = round(swap_sol["total_fuel_cost"] - chosen["total_fuel_cost"], 2)
+
+        corridor_cands_out.append({
+            "icao": nd["icao"],
+            "name": nd["apt"].get("name") or f"{nd['icao']} Airport",
+            "lat": nd["lat"],
+            "lon": nd["lon"],
+            "price_num": nd["fuel"]["price"],
+            "age_days": nd["fuel"]["age_days"],
+            "price_freshness": nd["fuel"]["freshness"],
+            "along_nm": int(round(nd["along_nm"])),
+            "cross_nm": int(round(nd["abs_cross"])),
+            "detour_nm": int(round(detour_delta_nm)),
+            "extra_min": extra_min,
+            "swap_stop_idx": swap_slot_idx,
+            "delta_cost_usd": delta_cost,
+            "paved": bool(nd["paved"]),
+            "lighted": bool(nd["lighted"]),
+            "longest_runway_ft": nd["longest_runway_ft"],
+            "self_serve": bool(nd["fuel"]["self_serve"]),
+        })
+
+    corridor_cands_out.sort(key=lambda c: (c["delta_cost_usd"], abs(c["detour_nm"])))
+    corridor_cands_out = corridor_cands_out[:24]
+
+    leg0_avail_fuel = eff_usable if can_fuel_at_origin else eff_start_gal
+    leg0_max_nm = max(25.0, ((max(0.0, leg0_avail_fuel - reserve_gal - eff_taxi_climb)) / eff_gph) * gs_kts)
+    corridor_geometry = _build_corridor_geometry(
+        o_vec, n_vec, t_vec, direct_nm, eff_corridor_nm, safe_leg_nm, leg0_max_nm,
+    )
+
+    mission_out = {
+        "direct_nm": round(direct_nm, 1),
+        "safe_leg_nm": int(round(safe_leg_nm)),
+        "usable_gal": round(eff_usable, 1),
+        "start_gal": round(eff_start_gal, 1),
+        "reserve_gal": round(reserve_gal, 1),
+        "reserve_min": int(round(eff_res_min)),
+        "tas_kts": int(round(eff_tas)),
+        "gs_kts": int(round(gs_kts)),
+        "gph": round(eff_gph, 1),
+        "headwind_kts": int(round(eff_hw)),
+        "taxi_climb_gal": round(eff_taxi_climb, 1),
+        "stop_overhead_min": int(round(eff_stop_min)),
+        "time_value_per_hr": round(eff_time_val, 2),
+        "can_fuel_at_origin": bool(can_fuel_at_origin),
+        "dest_fuel_mode": eff_dest_mode,
+        "paved_only": bool(paved_only),
+        "lighted_only": bool(lighted_only),
+        "min_runway_ft": eff_min_rwy,
+        "max_price_age_days": eff_max_age,
+        "corridor_nm": int(round(eff_corridor_nm)),
+        "pin_stops": sorted(pin_set),
+        "avoid_stops": sorted(avoid_set),
+    }
+
     return {
+        "status": "ok",
         "success": True,
-        "engine": "local",
+        "engine": "local_v2",
         "from_cache": True,
         "origin": origin_icao,
         "destination": dest_icao,
-        "range_nm": int(round(range_nm)),
-        "speed_kts": int(round(speed_kts)),
-        "gph": round(gph, 1),
+        "mission": mission_out,
+        "selected_route_idx": sel_idx,
+        "routes": formatted_routes,
+        "stops": stops_out,
+        "corridor_geometry": corridor_geometry,
+        "corridor_candidates": corridor_cands_out,
+        # Legacy top-level fields preserved for compatibility
+        "range_nm": int(round(safe_leg_nm)),
+        "speed_kts": int(round(gs_kts)),
+        "gph": round(eff_gph, 1),
         "fuel_type": req_fuel,
         "service_type": service_type,
-        "min_runway_ft": min_runway_ft,
-        "selected_route_idx": sel_idx,
+        "min_runway_ft": eff_min_rwy,
         "route_string": chosen_meta["route"],
         "total_distance": chosen_meta["distance"],
         "longest_leg": chosen_meta["longest_leg"],
         "savings": chosen_meta["savings"],
         "est_fuel_cost": chosen_meta["est_fuel_cost"],
         "est_fuel_gal": chosen_meta["est_fuel_gal"],
-        "routes": formatted_routes,
-        "stops": stops,
     }

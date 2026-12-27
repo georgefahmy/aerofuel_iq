@@ -44,20 +44,24 @@ class TestAeroFuelStandalone:
             data = json.loads(response.data.decode("utf-8"))
             assert data["status"] == "ok"
             assert data["service"] == "AeroFuel IQ"
+            assert data["version"] == "4.0.0"
             assert data["total_airports"] > 4000
             assert data["cached_airports"] >= 3000
 
     def test_root_dashboard_route(self, app, client):
-        """Verify / returns 200, renders standalone dashboard without tracker links."""
+        """Verify / returns 200, renders standalone v4.0.0 dashboard without tracker links."""
         with app.app_context():
             response = client.get("/")
             assert response.status_code == 200
             html = response.data.decode("utf-8")
             assert "AeroFuel IQ" in html
             assert "viewport-fit=cover" in html
-            assert "/static/css/style.css" in html
-            assert "/static/js/app.js" in html
-            assert "/static/js/duo_layout.js" in html
+            assert "/static/css/style.css?v=4.0.0" in html
+            assert "/static/js/duo_init.js?v=4.0.0" in html
+            assert "/static/js/app.js?v=4.0.0" in html
+            assert "/static/js/duo_layout.js?v=4.0.0" in html
+            assert 'id="task-rail"' in html
+            assert 'id="airport-inspector"' in html
             assert "N890GF Tracker" not in html
             assert "tools_nav_bar" not in html
 
@@ -275,76 +279,81 @@ class TestAeroFuelStandalone:
             assert not any("/api/admin/" in ln and "| 200" in ln for ln in log_lines)
 
     def test_route_airports_remain_when_radar_disabled_in_app_js(self, app, client):
-        """Verify app.js contains logic ensuring route airports remain displayed when radar is turned off."""
+        """Verify app.js renders active route stops independently of the optional Scan Ring."""
         with app.app_context():
             response = client.get("/static/js/app.js")
             assert response.status_code == 200
             content = response.data.decode("utf-8")
-            assert "Persistent markers (Origin, Destination, and active Route Stops)" in content
-            assert "STATE.activeRoute && STATE.activeRoute.stops" in content
-            assert "isRouteWaypoint" in content
-            assert "!isOrigin && !isDest && !isPopupOpen && !isRouteWaypoint" in content
+            assert "function getRouteStopMap()" in content
+            assert "STATE.activeRoute && Array.isArray(STATE.activeRoute.stops)" in content
+            assert "function updateVisiblePillMarkers()" in content
+            assert "function redrawAirportCanvas()" in content
             assert "fleet_summary.json" not in content
 
     def test_radar_power_hotkey_and_tooltip_in_app_js(self, app, client):
-        """Verify app.js contains keyboard shortcut (R) to toggle radar and updates tooltips."""
+        """Verify app.js contains keyboard shortcut (R) to toggle optional Scan Ring."""
         with app.app_context():
             response = client.get("/static/js/app.js")
             assert response.status_code == 200
             content = response.data.decode("utf-8")
-            assert "KeyR" in content
-            assert "setRadarEnabled(!STATE.radarEnabled)" in content
-            assert "Turn Radar OFF (Shortcut: R)" in content
-            assert "Turn Radar ON (Shortcut: R)" in content
+            assert "else if (k === 'r')" in content
+            assert "document.getElementById('btn-ring-toggle')?.click();" in content
+            assert "function updateRingVisuals()" in content
+            assert "STATE.ringEnabled" in content
 
     def test_radar_power_button_tooltip_in_template(self, app, client):
-        """Verify index.html renders radar button with shortcut R in title attribute."""
+        """Verify index.html renders optional Scan Ring toggle button with shortcut R in title attribute."""
         with app.app_context():
             response = client.get("/")
             assert response.status_code == 200
             html = response.data.decode("utf-8")
-            assert 'id="btn-radar-power"' in html
-            assert "Toggle Search Radius Radar (Shortcut: R)" in html
+            assert 'id="btn-ring-toggle"' in html
+            assert "Toggle Optional Range / Scan Ring (R)" in html
 
     def test_hover_power_button_in_template_and_app_js(self, app, client):
-        """Verify index.html renders hover toggle button and app.js exports hover functions."""
+        """Verify index.html and app.js provide lightweight non-intrusive hover tooltip instead of hijacking panels."""
         with app.app_context():
             res_html = client.get("/")
             assert res_html.status_code == 200
             html = res_html.data.decode("utf-8")
-            assert 'id="btn-hover-power"' in html
-            assert "Toggle Dynamic Airport Hover in Info Panel (Shortcut: H)" in html
+            assert 'id="map-hover-tooltip"' in html
+            assert 'class="map-hover-tooltip"' in html
 
             res_js = client.get("/static/js/app.js")
             assert res_js.status_code == 200
             js = res_js.data.decode("utf-8")
-            assert "setHoverInfoEnabled" in js
-            assert "hoverInfoEnabled" in js
-            assert "KeyH" in js
-            assert "btn-hover-power" in js
+            assert "function showHoverTooltipForAirport(" in js
+            assert "function hideHoverTooltip(" in js
+            assert "map-hover-tooltip" in js
 
     def test_radar_off_collapses_sidebar_in_app_js(self, app, client):
-        """Verify app.js automatically collapses radar airports sidebar when radar is turned off."""
+        """Verify app.js supports collapsing and expanding the unified left task rail."""
         with app.app_context():
+            res_html = client.get("/")
+            assert res_html.status_code == 200
+            html = res_html.data.decode("utf-8")
+            assert 'id="task-rail"' in html
+            assert 'id="btn-rail-collapse"' in html
+            assert 'id="btn-rail-expand"' in html
+
             response = client.get("/static/js/app.js")
             assert response.status_code == 200
             content = response.data.decode("utf-8")
-            assert "function setRadarSidebarCollapsed(collapsed)" in content
-            assert "setRadarSidebarCollapsed: setRadarSidebarCollapsed" in content
-            assert "setRadarSidebarCollapsed(true)" in content
+            assert "function setRailCollapsed(collapsed)" in content
+            assert "setRailCollapsed(!STATE.railCollapsed)" in content
 
     def test_collapsed_sidebar_zoom_controls_not_overlapping_in_css(self, app, client):
-        """Verify style.css sets top: 72px for zoom/layer controls when sidebar is collapsed to avoid overlap."""
+        """Verify style.css shifts top-right and bottom-right map controls cleanly when Airport Inspector is open."""
         with app.app_context():
             response = client.get("/static/css/style.css")
             assert response.status_code == 200
             css = response.data.decode("utf-8")
-            assert "body.sidebar-minimized .leaflet-top.leaflet-right" in css
-            assert "top: 72px !important;" in css
-            assert "right: 16px !important;" in css
+            assert "body.inspector-open .leaflet-top.leaflet-right" in css
+            assert "body.inspector-open .leaflet-bottom.leaflet-right" in css
+            assert "right: 414px !important;" in css
 
     def test_legend_secondary_descriptors_removed_and_styles(self, app, client):
-        """Verify secondary descriptors are removed from fuel price tiers and styles prevent cutoff."""
+        """Verify secondary descriptors are removed from fuel price tiers and compact 3-tier legend is styled."""
         with app.app_context():
             res_html = client.get("/")
             assert res_html.status_code == 200
@@ -352,11 +361,13 @@ class TestAeroFuelStandalone:
             for descriptor in ["Best Value", "Above Avg", "On-Demand"]:
                 assert descriptor not in html
             assert 'class="legend-tier-sub"' not in html
+            assert 'id="fuel-legend-hud"' in html
+            assert 'class="legend-inline-dots"' in html
 
             res_css = client.get("/static/css/style.css")
             assert res_css.status_code == 200
             css = res_css.data.decode("utf-8")
-            assert "width: 288px;" in css
+            assert "#fuel-legend-hud" in css
             assert "flex-shrink: 0;" in css
 
     def test_radar_zoom_vector_renderer_and_prefer_canvas_in_app_js(self, app, client):
@@ -380,33 +391,33 @@ class TestAeroFuelStandalone:
             assert "syncCircleToCursor" not in content
 
     def test_radar_zoom_renderer_update_and_scope_in_app_js(self, app, client):
-        """Verify radiusCircle._renderer._update() is invoked on zoomend/moveend and centerLat is properly scoped."""
+        """Verify Scan Ring visuals, 60 FPS render cache, and viewport pill collision updates in app.js."""
         with app.app_context():
             response = client.get("/static/js/app.js")
             assert response.status_code == 200
             content = response.data.decode("utf-8")
             assert "radiusCircle._renderer._update()" in content
-            func_idx = content.find("function recalculateRadiusAirports()")
-            assert func_idx != -1
-            body_snippet = content[func_idx:func_idx + 350]
-            assert "const centerLat = STATE.circleCenter.lat;" in body_snippet
-            assert "const centerLon = STATE.circleCenter.lng;" in body_snippet
+            assert "function rebuildRenderCache()" in content
+            assert "function updateRingVisuals()" in content
+            assert "STATE.circleCenter.lat" in content
+            assert "STATE.circleCenter.lng" in content
 
     def test_mobile_fuel_map_interface_elements(self, app, client):
-        """Verify mobile navigation bar, drawer architecture, and backdrop are present in templates, CSS, and JS."""
+        """Verify v4.0.0 mobile navigation dock, bottom sheets, Duo side-rail, and backdrop in templates, CSS, and JS."""
         with app.app_context():
             res_html = client.get("/")
             assert res_html.status_code == 200
             html = res_html.data.decode("utf-8")
             assert 'id="mobile-action-bar"' in html
-            assert 'id="mobile-btn-radar"' in html
-            assert 'id="mobile-btn-controls"' in html
+            assert 'id="mobile-btn-nearby"' in html
+            assert 'id="mobile-btn-route"' in html
             assert 'id="mobile-btn-filters"' in html
-            assert 'id="mobile-btn-airports"' in html
+            assert 'id="mobile-btn-ring"' in html
             assert 'id="mobile-btn-legend"' in html
             assert 'id="mobile-drawer-backdrop"' in html
             assert 'class="mobile-sheet-header"' in html
-            assert "syncNavControlsPlacement" in html or "mobile-drawer" in html
+            assert 'id="task-rail"' in html
+            assert 'id="airport-inspector"' in html
 
             res_css = client.get("/static/css/style.css")
             assert res_css.status_code == 200
@@ -421,16 +432,17 @@ class TestAeroFuelStandalone:
             assert "duo-side-rail-right" in css
             assert "duo-side-rail-left" in css
             assert "html.duo-side-rail-right .modal-backdrop" in css
-            assert "html.duo-side-rail-right #radar-sidebar" in css
+            assert "html.duo-side-rail-right #task-rail" in css
+            assert "html.duo-side-rail-right #airport-inspector" in css
 
             res_js = client.get("/static/js/app.js")
             assert res_js.status_code == 200
             js = res_js.data.decode("utf-8")
             assert "setupMobileInterface" in js
             assert "closeAllDrawers" in js
-            assert "toggleDrawer" in js
+            assert "openDrawer" in js
             assert "mobile-airports-badge" in js
-            assert "syncNavControlsPlacement" in js
+            assert "syncNavPlacement" in js
 
     def test_mobile_scale_toggle_and_collapsible_scale(self, app, client):
         """Verify the scale is collapsible, has toggle control button, and starts collapsed on mobile."""
@@ -439,10 +451,9 @@ class TestAeroFuelStandalone:
             assert res_js.status_code == 200
             js = res_js.data.decode("utf-8")
             assert "AeroScaleControl" in js
-            assert "ScaleToggleControl" in js
+            assert "ScaleToggle" in js
             assert "leaflet-control-scale-toggle" in js
             assert "leaflet-control-scale-btn" in js
-            assert "isCollapsed" in js
             assert "aeroScaleControl.collapse()" in js
 
             res_css = client.get("/static/css/style.css")
@@ -451,43 +462,41 @@ class TestAeroFuelStandalone:
             assert ".leaflet-control-scale-toggle" in css
             assert ".scale-collapsed" in css
             assert ".aero-scale-close-btn" in css
-            assert "has-active-airport-hud" in css
 
     def test_mobile_map_controls_positioning(self, app, client):
-        """Verify map controls on mobile are indented from left edge and desktop offsets are scoped."""
+        """Verify map controls have desktop Inspector clearance and responsive mobile breakpoints."""
         with app.app_context():
             res_css = client.get("/static/css/style.css")
             assert res_css.status_code == 200
             css = res_css.data.decode("utf-8")
             assert "@media (min-width: 861px)" in css
-            assert "right: 368px !important;" in css
-            assert "left: 16px !important;" in css
-            assert "right: auto !important;" in css
+            assert "@media (max-width: 860px)" in css
+            assert "body.inspector-open .leaflet-top.leaflet-right" in css
+            assert "right: 414px !important;" in css
 
     def test_selected_airport_hud_when_radar_off(self, app, client):
-        """Verify airport selection HUD works when radar is off and shows airport specs and rates."""
+        """Verify v4.0.0 single right slide-over Airport Inspector works independently of Scan Ring state."""
         with app.app_context():
+            res_html = client.get("/")
+            assert res_html.status_code == 200
+            html = res_html.data.decode("utf-8")
+            assert 'id="airport-inspector"' in html
+            assert 'id="inspector-content"' in html
+
             res_js = client.get("/static/js/app.js")
             assert res_js.status_code == 200
             js = res_js.data.decode("utf-8")
-            assert "showSelectedAirportHUD" in js
+            assert "function inspectAirport(" in js
+            assert "function renderInspector(" in js
+            assert "function closeInspector(" in js
             assert "STATE.selectedAirport" in js
-            assert "btn-fly-selected" in js
-            assert "btn-details-selected" in js
-            assert "btn-close-selected" in js
-            assert "has-active-airport-hud" in js
-            assert "showSelectedAirportHUD(STATE.selectedAirport)" in js
-            assert "showSelectedAirportHUD(hoveredApt)" in js
-            assert "scheduleRadarOffHoverFade" in js
-            assert "cancelRadarOffHoverFade" in js
-            assert "5000" in js
-            assert "fade-out" in js
+            assert "inspector-open" in js
 
             res_css = client.get("/static/css/style.css")
             assert res_css.status_code == 200
             css = res_css.data.decode("utf-8")
-            assert "#best-deal-hud.fade-out" in css
-            assert "transition: opacity 0.5s ease" in css
+            assert "#airport-inspector" in css
+            assert "#airport-inspector.open" in css
 
     def test_js_syntax_validation(self):
         """Verify static/js/app.js and static/js/duo_layout.js pass node -c syntax checks."""
@@ -499,85 +508,77 @@ class TestAeroFuelStandalone:
                 assert res.returncode == 0, f"JavaScript syntax error in {rel_path}: {res.stderr}"
 
     def test_mobile_airport_hud_and_popup_centered(self, app, client):
-        """Verify the airport HUD and popup cards are horizontally centered on mobile."""
+        """Verify Airport Inspector and Task Rail render as clean bottom sheets on mobile."""
         with app.app_context():
             res_css = client.get("/static/css/style.css")
             assert res_css.status_code == 200
             css = res_css.data.decode("utf-8")
-            assert "left: 50% !important;" in css
-            assert "transform: translateX(-50%) !important;" in css
-            assert "max-width: calc(100vw - 24px) !important;" in css
+            assert "#airport-inspector.open" in css
+            assert "#task-rail.mobile-open" in css
+            assert "border-radius: 20px 20px 0 0;" in css
+            assert "#fuel-legend-hud.mobile-open" in css
 
     def test_fuel_checker_trip_burn_and_cost_logic(self, app, client):
-        """Verify fuel map contains starting airport flight parameters, cost sorting, and burn logic."""
+        """Verify unified aircraft profile, round-trip fuel burn math, effective $/gal, and net savings."""
         with app.app_context():
             res_html = client.get("/")
             assert res_html.status_code == 200
             html = res_html.data.decode("utf-8")
-            assert "input-gallons" in html
-            assert "input-fuel-flow" in html
-            assert "input-speed" in html
-            assert "chk-sort-by-total-cost" in html
-            assert "Starting Airport" in html
+            assert 'id="ac-gallons"' in html
+            assert 'id="ac-gph"' in html
+            assert 'id="ac-tas"' in html
+            assert 'id="ac-usable"' in html
+            assert 'id="ac-reserve"' in html
+            assert 'id="ac-op-cost"' in html
+            assert 'id="nearby-sort-select"' in html
+            assert 'id="btn-map-eff-toggle"' in html
+            assert "Home Base / Origin" in html
 
             res_js = client.get("/static/js/app.js")
             assert res_js.status_code == 200
             js = res_js.data.decode("utf-8")
-            assert "calculateTripFuelCost" in js
-            assert "flightGallons" in js
-            assert "flightGph" in js
-            assert "flightSpeed" in js
-            assert "sortByTripCost" in js
-            assert "FLIGHT_PARAMS_STORAGE_KEY" in js
+            assert "function calculateTripFuelCost(" in js
+            assert "AEROFUEL_AIRCRAFT_V4" in js
+            assert "rtBurnGal" in js
             assert "usedToReturnGal" in js
-            assert "card-trip-cost" in js
-            assert "shouldSortByTripCost" in js
-            assert "inRadiusList.find(a => a.hasFuel)" in js
-            assert "Best Deal" in js
-            assert "Lowest" in js
-            assert "activateHudTickers" in js
-            assert "badge-origin-extension" in js
+            assert "effPricePerGal" in js
+            assert "netSavings" in js
+            assert "computeSafeLegNm" in js
 
             res_css = client.get("/static/css/style.css")
             assert res_css.status_code == 200
             css = res_css.data.decode("utf-8")
-            assert ".origin-flight-params" in css
-            assert ".flight-params-grid" in css
-            assert ".card-trip-cost" in css
-            assert ".card-burn-detail" in css
-            assert ".hud-ticker" in css
-            assert ".badge-origin-extension" in css
+            assert ".aircraft-popover" in css
+            assert ".aircraft-params-grid" in css
 
     def test_map_drag_stability_and_hud_glitch_prevention(self, app, client):
-        """Verify map drag handlers prevent radar crosshairs and detail HUD glitching during pan."""
+        """Verify map drag handlers suppress hover tooltips during pan/zoom/drag."""
         with app.app_context():
             res_js = client.get("/static/js/app.js")
             assert res_js.status_code == 200
             js = res_js.data.decode("utf-8")
             assert "isMapDragging" in js
-            assert "map.on('dragstart'" in js
-            assert "map.on('dragend'" in js
-            assert "window.addEventListener('mouseup'" in js
-            assert "if (isMapDragging || (e.buttons !== undefined && e.buttons > 0))" in js
-            assert "if (isMapDragging) return;" in js
+            assert "map.on('dragstart movestart zoomstart'" in js
+            assert "map.on('dragend moveend zoomend'" in js
+            assert "hideHoverTooltip()" in js
+            assert "isMapDragging || isHandleDragging" in js
 
     def test_origin_extension_button_hitbox_and_stacking(self, app, client):
-        """Verify origin button is not blocked by sibling marker elements or container pseudo-elements."""
+        """Verify Home Base / Origin selection and map controls prevent click propagation cleanly."""
         with app.app_context():
-            res_css = client.get("/static/css/style.css")
-            assert res_css.status_code == 200
-            css = res_css.data.decode("utf-8")
-            assert ".badge-origin-extension *" in css
-            assert "pointer-events: none !important;" in css
-            assert "z-index: 100 !important;" in css
+            res_html = client.get("/")
+            assert res_html.status_code == 200
+            html = res_html.data.decode("utf-8")
+            assert 'id="origin-airport-input"' in html
+            assert 'id="btn-clear-origin"' in html
 
             res_js = client.get("/static/js/app.js")
             assert res_js.status_code == 200
             js = res_js.data.decode("utf-8")
-            assert "bindOriginExtensionBtn" in js
-            assert "getBoundingClientRect" in js
-            assert "disableClickPropagation" in js
-            assert "_lastRenderedHtml" in js
+            assert "function setOriginAirport(" in js
+            assert "function clearOriginAirport(" in js
+            assert "function updateOriginVectorLine(" in js
+            assert "L.DomEvent.disableClickPropagation" in js
 
     def test_quote_date_validation_rejects_runways_and_hours(self):
         """Verify AirNavClient._is_valid_date_str correctly rejects runways, operating hours, and fuels."""
@@ -635,21 +636,22 @@ class TestAeroFuelStandalone:
             assert "isValidQuoteDate(quoteDate)" in js
 
     def test_map_origin_touch_and_hud_toggle(self, app, client):
-        """Verify origin selection/clearing supports direct touch taps and bottom HUD toggles."""
+        """Verify touch-friendly hit radius, Airport Inspector, and Home Base toggling."""
         with app.app_context():
             res_js = client.get("/static/js/app.js")
             assert res_js.status_code == 200
             js = res_js.data.decode("utf-8")
-            assert "function toggleOriginForAirport(apt)" in js
-            assert "btn-origin-selected" in js
-            assert "btn-origin-lowest" in js
-            assert "touchend" in js
+            assert "isTouchDevice()" in js
+            assert "inspectAirport(clickedApt)" in js
+            assert "function setOriginAirport(" in js
+            assert "function clearOriginAirport(" in js
+            assert "isAirportCurrentOrigin(" in js
 
             res_css = client.get("/static/css/style.css")
             assert res_css.status_code == 200
             css = res_css.data.decode("utf-8")
-            assert ".airport-marker-container.is-selected .badge-origin-extension" in css
-            assert ".btn-hud-origin" in css
+            assert "#airport-inspector" in css
+            assert ".inspector-content" in css
 
 
 class _FakeResponse:
@@ -1069,89 +1071,54 @@ class TestAirNavAntiSpamGuardrails:
         assert all(r["best_price"] == 5.55 for r in results)
 
     def test_route_caching_validation_and_no_coord_scraping(self, app, client, tmp_path, monkeypatch):
-        """Route planning validates airports, caches fuelplan/details, and never scrapes coords."""
+        """AirNav route scraper is deleted; route planning runs 100% locally with 0 outbound HTTP calls and returns 410 on source=airnav."""
+        import importlib
         import urllib.request
-        from aerofuel.airnav_route import resolve_airport_coords
 
         self._make_isolated_airnav(tmp_path, monkeypatch, min_request_delay=0.0)
         calls = []
 
-        plan_html = b"""
-        <html><body><pre>
-ROUTE                          DIST      LONGEST LEG   SAVINGS
-----------------------------------------------------------------
-<a href="fuelplan?r=route0">KSQL KMOD KDEN</a>  920 nm [0%]  350 nm        $12.50
-<a href="fuelplan?r=route1">KSQL KRNO KDEN</a>  940 nm [+2%] 380 nm        $8.10
-        </pre></body></html>
-        """
-        detail0_html = b"""
-        <html><body><center><table>
-          <tr><th>Stop</th><th>Info</th></tr>
-          <tr><td><a href="/airport/KSQL">KSQL</a>|$6.50</td><td>San Carlos, CA|San Carlos</td></tr>
-          <tr><td>350 nm</td><td>060 deg</td></tr>
-          <tr><td><a href="/airport/KDEN">KDEN</a>|$6.10</td><td>Denver, CO|Denver</td></tr>
-        </table></center></body></html>
-        """
-        detail1_html = b"""
-        <html><body><center><table>
-          <tr><th>Stop</th><th>Info</th></tr>
-          <tr><td><a href="/airport/KSQL">KSQL</a>|$6.50</td><td>San Carlos, CA|San Carlos</td></tr>
-          <tr><td>380 nm</td><td>055 deg</td></tr>
-          <tr><td><a href="/airport/KRNO">KRNO</a>|$5.95</td><td>Reno, NV|Reno</td></tr>
-        </table></center></body></html>
-        """
+        def fail_urlopen(*a, **kw):
+            calls.append(a)
+            raise AssertionError("Route planning must not make outbound HTTP calls")
 
-        def fake_urlopen(req, *a, **kw):
-            calls.append(req.full_url)
-            if "r=route0" in req.full_url:
-                return _FakeResponse(detail0_html)
-            if "r=route1" in req.full_url:
-                return _FakeResponse(detail1_html)
-            return _FakeResponse(plan_html)
-
-        monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+        monkeypatch.setattr(urllib.request, "urlopen", fail_urlopen)
         monkeypatch.setenv("PORTAL_PROXY_SECRET", "route-admin-secret")
         admin_hdrs = {"X-Auth-Proxy-Secret": "route-admin-secret", "X-Auth-User-Role": "admin"}
 
+        # Deleted scraper module must not exist
+        with pytest.raises(ModuleNotFoundError):
+            importlib.import_module("aerofuel.airnav_route")
+
         with app.app_context():
-            # Unknown airport rejected with 0 upstream calls
+            # Unknown airport rejected with 404 and 0 upstream calls
             assert client.get("/api/airnav/route?origin=FAKE1&destination=KDEN").status_code == 404
+            assert client.get("/api/route/plan?origin=FAKE1&destination=KDEN").status_code == 404
             assert len(calls) == 0
 
-            # resolve_airport_coords never calls urlopen even for unknown code
-            assert resolve_airport_coords("ZZZZ9") == (None, None)
-            assert len(calls) == 0
-
-            # Unauthenticated source=airnav is rejected with 403 and 0 upstream calls
-            r_unauth = client.get("/api/airnav/route?origin=KSQL&destination=KDEN&range=400&selected=0&source=airnav")
-            assert r_unauth.status_code == 403
-            assert len(calls) == 0
-
-            # First AirNav proxy route request (admin): 1 fuelplan POST + 1 detail GET = 2 calls
-            r0 = client.get(
-                "/api/airnav/route?origin=KSQL&destination=KDEN&range=400&selected=0&source=airnav",
+            # source=airnav returns 410 Gone for both public and admin callers on both endpoints
+            r_unauth = client.get("/api/airnav/route?origin=KSQL&destination=KDEN&range=400&source=airnav")
+            assert r_unauth.status_code == 410
+            r_admin = client.get(
+                "/api/airnav/route?origin=KSQL&destination=KDEN&range=400&source=airnav",
                 headers=admin_hdrs,
             )
+            assert r_admin.status_code == 410
+            r_post = client.post(
+                "/api/route/plan",
+                json={"origin": "KSQL", "destination": "KDEN", "source": "airnav"},
+                headers=admin_hdrs,
+            )
+            assert r_post.status_code == 410
+            assert len(calls) == 0
+
+            # Standard local route planning succeeds with local_v2 and 0 upstream calls
+            r0 = client.get("/api/route/plan?origin=KSQL&destination=KDEN&range=400&selected=0")
             assert r0.status_code == 200
-            assert r0.get_json()["from_cache"] is False
-            assert len(calls) == 2
-
-            # Repeat same route: 0 upstream calls
-            r0_again = client.get(
-                "/api/airnav/route?origin=KSQL&destination=KDEN&range=400&selected=0&source=airnav",
-                headers=admin_hdrs,
-            )
-            assert r0_again.status_code == 200
-            assert r0_again.get_json()["from_cache"] is True
-            assert len(calls) == 2
-
-            # Switch to selected=1: reuses cached fuelplan, fetches only detail1 = +1 call (total 3)
-            r1 = client.get(
-                "/api/airnav/route?origin=KSQL&destination=KDEN&range=400&selected=1&source=airnav",
-                headers=admin_hdrs,
-            )
-            assert r1.status_code == 200
-            assert len(calls) == 3
+            d0 = r0.get_json()
+            assert d0["engine"] == "local_v2"
+            assert d0["from_cache"] is True
+            assert len(calls) == 0
 
     def test_sync_clamps_delay_and_batch_size(self, app, client, tmp_path, monkeypatch):
         """POST /api/airnav/sync enforces minimum delay >= 1.5s and batch limit <= 25."""
@@ -1285,7 +1252,7 @@ class TestLocalRouterPilotReportsAndWarmer:
             assert r0.status_code == 200
             d0 = r0.get_json()
             assert d0["status"] == "ok"
-            assert d0["engine"] == "local"
+            assert d0["engine"] == "local_v2"
             assert d0["from_cache"] is True
             assert len(d0["stops"]) >= 3
             assert d0["stops"][0]["airport_code"] == "KSQL"
@@ -1304,7 +1271,7 @@ class TestLocalRouterPilotReportsAndWarmer:
             # Short direct trip KSQL -> KMOD
             r_short = client.get("/api/airnav/route?origin=KSQL&destination=KMOD&range=400")
             assert r_short.status_code == 200
-            assert r_short.get_json()["engine"] == "local"
+            assert r_short.get_json()["engine"] == "local_v2"
 
             # Filter constraints: min_runway=5000 & service=self
             r_filt = client.get("/api/airnav/route?origin=KSQL&destination=KDEN&range=400&service=self&min_runway=5000")
@@ -1320,7 +1287,7 @@ class TestLocalRouterPilotReportsAndWarmer:
             # Unreachable ultra-short range (50nm over ocean/Sierra gap) returns 404 cleanly
             r_unreach = client.get("/api/airnav/route?origin=KSQL&destination=KDEN&range=50")
             assert r_unreach.status_code == 404
-            assert r_unreach.get_json()["engine"] == "local"
+            assert r_unreach.get_json()["engine"] == "local_v2"
 
             assert len(calls) == 0
 
@@ -1516,10 +1483,13 @@ class TestLocalRouterPilotReportsAndWarmer:
             assert health["warmer"]["grid_hubs_count"] > 50
 
     def test_frontend_contains_local_route_and_pilot_report_ui(self, app, client):
-        """Verify template, JS, and CSS expose min-runway selector, route alt chips, and pilot report form."""
+        """Verify template, JS, and CSS expose global min-runway selector, route planner controls, and pilot report form."""
         with app.app_context():
             html = client.get("/").data.decode("utf-8")
-            assert "route-min-runway-select" in html
+            assert 'id="min-runway-select"' in html
+            assert 'id="route-dest-mode"' in html
+            assert 'id="route-headwind-kts"' in html
+            assert 'id="btn-plan-route"' in html
 
             js = client.get("/static/js/app.js").data.decode("utf-8")
             assert "btn-toggle-report-price" in js
@@ -1527,12 +1497,13 @@ class TestLocalRouterPilotReportsAndWarmer:
             assert "/report-price" in js
             assert "pilot-reported-badge" in js
             assert "route-alt-chip" in js
-            assert "route-min-runway-select" in js
+            assert "min-runway-select" in js
+            assert "/api/route/plan" in js
 
             css = client.get("/static/css/style.css").data.decode("utf-8")
             assert ".pilot-reported-badge" in css
             assert ".pilot-report-panel" in css
-            assert ".route-alt-chip" in css
+            assert ".route-alt" in css
 
     def test_sqlite_migration_and_single_db_storage(self, tmp_path):
         """Legacy .airnav_cache JSONs migrate cleanly into unified aerofuel.db without creating JSONs."""
@@ -1992,13 +1963,12 @@ class TestLocalRouterPilotReportsAndWarmer:
         assert stats2["skipped"] is True
 
     def test_frontend_anchored_radar_recenter_on_airport_select(self, app, client):
-        """Anchored radar automatically recenters on newly selected airports without inventing defaults."""
+        """Airport clicks inspect without teleporting Scan Ring; explicit snap-to-Home recenters; facility badges present."""
         js_path = os.path.join(PROJECT_ROOT, "static", "js", "app.js")
         with open(js_path, "r", encoding="utf-8") as f:
             js_src = f.read()
-        assert "function recenterAnchoredRadarOnAirport(apt)" in js_src
-        assert "recenterAnchoredRadarOnAirport(targetApt);" in js_src
-        assert "recenterAnchoredRadarOnAirport(lowest);" in js_src
+        assert "function inspectAirport(" in js_src
+        assert "btn-snap-origin" in js_src
         assert "facility-badge is-military" in js_src
         assert "facility-badge is-seaplane" in js_src
 
@@ -2050,24 +2020,24 @@ class TestLocalRouterPilotReportsAndWarmer:
         assert 235.775 not in mer_freqs  # UHF filtered out
 
     def test_frontend_stale_quote_visual_indicator(self, app, client):
-        """Outdated (>30d) quotes drop tier color coding, render hollow rings/dashed pills, and appear in legend."""
+        """Outdated (>30d) quotes drop tier color coding, render dashed indicators, expose Fresh <=30d filter, and appear in legend."""
         with app.app_context():
             html = client.get("/").data.decode("utf-8")
             assert 'id="legend-count-stale"' in html
             assert "legend-dot-stale" in html
-            assert 'value="stale"' in html
+            assert 'data-tier="stale"' in html
+            assert 'id="btn-fresh-toggle"' in html
+            assert 'id="route-fresh-only"' in html
 
             css = client.get("/static/css/style.css").data.decode("utf-8")
-            assert ".tier-stale .fuel-price-badge" in css
-            assert ".radar-airport-card.tier-stale .card-price" in css
+            assert ".tier-stale" in css
+            assert ".radar-airport-card.tier-stale" in css
             assert ".legend-color-dot.legend-dot-stale" in css
 
             js = client.get("/static/js/app.js").data.decode("utf-8")
             assert "const STALE_QUOTE_DAYS = 30;" in js
             assert "function isAirportQuoteStale(" in js
-            assert "return 'tier-stale';" in js
-            assert "freshPricedInRadius" in js
-            assert "badge-stale-icon" in js
+            assert "isStale" in js
 
     def test_faa_nasr_complete_public_airport_map(self):
         """All operational FAA public airports & seaplanes are included and closed/private strips are pruned."""
@@ -2313,7 +2283,7 @@ class TestLocalRouterPilotReportsAndWarmer:
             assert removed_token not in js_src
 
         assert "FAA 28-Day NASR Directory" in js_src
-        assert "Automated Fuel Prices & Pilot Reports" in js_src
+        assert "Automated Fuel Feed &amp; Pilot Reports" in js_src
         assert "btn-export-csv" in js_src
         assert "btn-export-json" in js_src
 
@@ -3062,9 +3032,8 @@ class TestAirNavConcurrencyAndHardening:
             assert r_reload_admin.headers.get("Cache-Control") == "no-store"
 
             js = client.get("/static/js/app.js").data.decode("utf-8")
-            assert "queued_refresh" in js
-            assert "background refresh queued" in js
-            assert "High demand" in js
+            assert "cooldown_active" in js
+            assert "res.status === 429" in js
 
         with open(os.path.join(PROJECT_ROOT, "Dockerfile"), "r", encoding="utf-8") as df:
             dockerfile_src = df.read()
@@ -3072,19 +3041,16 @@ class TestAirNavConcurrencyAndHardening:
         assert "-w 2" in dockerfile_src
 
     def test_popup_centering_helpers_and_scroll_cap(self, app, client):
-        """Popup centering helpers and .popup-fuels-container scroll cap prevent top navbar clipping."""
+        """Single right slide-over Airport Inspector replaces Leaflet popups with scrollable content."""
         with app.app_context():
             js = client.get("/static/js/app.js").data.decode("utf-8")
-            assert "flyToAirportForPopup" in js
-            assert "getPopupCenteredLatLng" in js
-            assert "centerActivePopupInView" in js
+            assert "function inspectAirport(" in js
+            assert "function renderInspector(" in js
+            assert "function closeInspector(" in js
 
             css = client.get("/static/css/style.css").data.decode("utf-8")
-            idx = css.find("\n.popup-fuels-container {")
-            assert idx != -1
-            snippet = css[idx : idx + 350]
-            assert "overflow-y: auto" in snippet
-            assert "max-height:" in snippet
+            assert ".inspector-content" in css
+            assert "overflow-y: auto" in css
 
     def test_no_user_visible_airnav_mentions_except_link(self, app, client):
         """UI templates and user-visible JS strings omit 'AirNav' except for the external airport link pill."""
@@ -3834,7 +3800,7 @@ class TestConfirmedPublishedDatePriority:
         assert "function formatShortDate(dateOrIso)" in js
         assert "function formatFboNotesForDisplay(fbo, dateInfo)" in js
         assert "usedConfirmation" in js
-        assert "Fallback quote:" in js
+        assert "Confirmed: ${dateInfo.dateStr}" in js
 
 
 class TestUserPriorityFuelPreference:
@@ -3939,24 +3905,22 @@ class TestHoverGuardAndAirportsOptimization:
     """Tests for strict Dynamic Airport Hover disabling and /api/airports gzip/ETag/lean payload."""
 
     def test_hover_disabled_guards_and_css_present(self):
-        """app.js and style.css block all JS/CSS hover popups when hoverInfoEnabled is false."""
+        """app.js and style.css guard hover tooltips on touch/drag and never hijack panels on hover."""
         root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         js = open(os.path.join(root_dir, "static", "js", "app.js"), "r", encoding="utf-8").read()
         css = open(os.path.join(root_dir, "static", "css", "style.css"), "r", encoding="utf-8").read()
 
-        # handleRadarOffHover exits early when hover is disabled
-        radar_off_block = js.split("function handleRadarOffHover(latlng) {", 1)[1].split("if (!latlng)", 1)[0]
-        assert "if (!STATE.hoverInfoEnabled)" in radar_off_block
+        # Hover tooltip exits early on touch or active drag/handle drag
+        hover_block = js.split("function showHoverTooltipForAirport(apt) {", 1)[1].split("const tip =", 1)[0]
+        assert "isTouchDevice() || isMapDragging || isHandleDragging" in hover_block
 
-        # Marker mouseenter unconditionally checks !STATE.hoverInfoEnabled (not gated by STATE.radarEnabled &&)
-        mouseenter_block = js.split("el.addEventListener('mouseenter', function () {", 1)[1].split("const markerObj", 1)[0]
-        assert "if (!STATE.hoverInfoEnabled) return;" in mouseenter_block
-        assert "if (STATE.radarEnabled && !STATE.hoverInfoEnabled)" not in js
+        # Drag/zoom/inspect immediately hide the hover tooltip
+        assert "hideHoverTooltip();" in js
 
-        # Body class toggled on init/toggle and enforced in CSS
-        assert "document.body.classList.toggle('hover-info-disabled', !STATE.hoverInfoEnabled);" in js
-        assert "body.hover-info-disabled .airport-marker-container:not(.in-radius):not(.is-selected):hover .fuel-price-badge" in css
-        assert "body.hover-info-disabled .airport-marker-container:not(.is-selected):hover .badge-origin-extension" in css
+        # Tooltip never intercepts pointer events
+        tip_idx = css.find(".map-hover-tooltip {")
+        assert tip_idx != -1
+        assert "pointer-events: none;" in css[tip_idx : tip_idx + 250]
 
     def test_api_airports_lean_payload_gzip_and_etag_304(self, app, client, tmp_path, monkeypatch):
         """GET /api/airports serves lean JSON without detail bloat, pre-gzipped bytes, and 304 on ETag match."""
@@ -4098,64 +4062,37 @@ class TestHoverGuardAndAirportsOptimization:
 
 
 class TestUnifiedUIHotkeys:
-    """Tests ensuring every desktop UI button renders matching <kbd> badges and keyboard shortcuts."""
+    """Tests ensuring v4.0.0 preserves keyboard shortcuts via clean '?' Shortcuts Modal without inline kbd clutter."""
 
     def test_all_ui_buttons_have_hotkeys_and_kbd_badges(self):
-        """templates/index.html, app.js, and style.css define matching keycaps and keydown handlers."""
+        """templates/index.html, app.js, and style.css expose '?' Shortcuts Modal and core keydown handlers."""
         root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         html = open(os.path.join(root_dir, "templates", "index.html"), "r", encoding="utf-8").read()
         js = open(os.path.join(root_dir, "static", "js", "app.js"), "r", encoding="utf-8").read()
         css = open(os.path.join(root_dir, "static", "css", "style.css"), "r", encoding="utf-8").read()
 
-        # CSS styling for unified badges and mobile hiding
-        assert ".ui-kbd" in css
-        assert ".map-ctrl-kbd" in css
-        assert ".chip-kbd" in css
+        # Inline <kbd class="ui-kbd"> clutter removed from top nav in v4.0.0; shortcuts live in '?' modal
+        assert '<kbd class="ui-kbd">' not in html
+        assert 'id="btn-shortcuts-help"' in html
+        assert 'id="shortcuts-modal-backdrop"' in html
+        assert ".shortcuts-grid" in css
 
-        # Static UI keycap badges in templates/index.html (Account & Settings intentionally excluded)
-        assert '<kbd class="ui-kbd">A</kbd>' not in html
-        assert '<kbd class="ui-kbd">G</kbd>' not in html
-        for token in (
-            '<kbd class="ui-kbd search-kbd"',
-            '<kbd class="power-kbd">R</kbd>',
-            '<kbd class="power-kbd">H</kbd>',
-            '<kbd class="ui-kbd unit-kbd"',
-            '<kbd class="ui-kbd">P</kbd>',
-            '<kbd class="ui-kbd">X</kbd>',
-            '<kbd class="ui-kbd chip-kbd">1</kbd>',
-            '<kbd class="ui-kbd chip-kbd">5</kbd>',
-            '<kbd class="ui-kbd">Space</kbd>',
-            '<kbd class="ui-kbd">B</kbd>',
-            '<kbd class="ui-kbd" title="Shortcut: L">L</kbd>',
-            '<kbd class="ui-kbd" title="Shortcut: T">T</kbd>',
-        ):
-            assert token in html, f"Missing keycap in index.html: {token}"
-
-        # Dynamic keycap badges and global keydown handlers in static/js/app.js
-        assert '<kbd class="ui-kbd">A</kbd>' not in js
-        assert "e.code === 'KeyA'" not in js
-        assert "e.code === 'KeyG'" not in js
+        # Global keydown handlers in static/js/app.js
+        assert "function openShortcutsModal()" in js
         for js_token in (
-            '<kbd class="map-ctrl-kbd">M</kbd>',
-            '<kbd class="map-ctrl-kbd">W</kbd>',
-            '<kbd class="ui-kbd">C</kbd>',
-            '<kbd class="ui-kbd">S</kbd>',
-            '<kbd class="ui-kbd">O</kbd>',
-            '<kbd class="ui-kbd">Esc</kbd>',
             "e.key === '/'",
-            "e.code === 'KeyU'",
-            "e.code === 'KeyP'",
-            "e.code === 'KeyX'",
-            "e.code === 'KeyB'",
-            "e.code === 'KeyL'",
-            "e.code === 'KeyT'",
-            "e.code === 'KeyM'",
-            "e.code === 'KeyW'",
-            "e.code === 'KeyC'",
-            "e.code === 'KeyS'",
-            "e.code === 'KeyO'",
+            "e.key === '?'",
+            "k === 'r'",
+            "k === 'u'",
+            "k === 'l'",
+            "k === 't'",
+            "k === 'w'",
+            "k === 'm'",
+            "k === 'b'",
+            "k === 'p'",
+            "k === 'x'",
         ):
-            assert js_token in js, f"Missing JS hotkey/badge: {js_token}"
+            assert js_token in js, f"Missing JS hotkey: {js_token}"
 
 
 

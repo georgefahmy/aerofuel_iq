@@ -4,13 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#0f172a">
-  <title>AeroFuel IQ — US Airport Fuel Price Radar</title>
+  <title>AeroFuel IQ — US Aviation Fuel &amp; Optimal Route Planner</title>
 
   <!-- Leaflet Map CSS -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
 
   <!-- Application CSS -->
-  <link rel="stylesheet" href="/static/css/style.css?v=3.7.0">
+  <link rel="stylesheet" href="/static/css/style.css?v=4.0.0">
 
   <!-- Favicon -->
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>✈️</text></svg>">
@@ -19,71 +19,53 @@
 
   <div id="app-container">
 
-    <!-- Top Navigation HUD -->
-    <header id="top-nav" style="overflow: visible;">
+    <!-- Top Navigation Bar -->
+    <header id="top-nav">
       <!-- Brand Section -->
       <div class="brand-section">
-        <span class="brand-logo">✈️</span>
+        <span class="brand-logo" aria-hidden="true">✈️</span>
         <div class="brand-text">
           <h1>AeroFuel IQ</h1>
         </div>
       </div>
 
       <!-- Header Stat Badge: Fuel Reported -->
-      <div class="header-fuel-stat-badge" id="header-fuel-stat" title="Total airports with commercial fuel reported">
-        <span class="header-fuel-icon">⛽</span>
+      <div class="header-fuel-stat-badge" id="header-fuel-stat" title="Total US airports with reported commercial fuel prices">
+        <span class="header-fuel-icon" aria-hidden="true">⛽</span>
         <span class="header-fuel-val" id="header-fuel-count">--</span>
       </div>
 
       <!-- Quick Search Bar with Autocomplete -->
       <div class="search-container">
         <div class="search-input-wrapper">
-          <span class="search-icon">🔍</span>
-          <input type="text" id="airport-search" placeholder="Search Airport (e.g. KOSH, SQL, Sedona)..." autocomplete="off" />
-          <kbd class="ui-kbd search-kbd" title="Focus Airport Search (Shortcut: /)">/</kbd>
+          <span class="search-icon" aria-hidden="true">🔍</span>
+          <input type="text" id="airport-search" placeholder="Search airport (KSQL, E16, Sedona)..." autocomplete="off" spellcheck="false" aria-label="Search airport" />
         </div>
         <div id="search-dropdown" class="search-results-dropdown"></div>
       </div>
 
-      <!-- Filters & Actions -->
+      <!-- Filters, Aircraft Profile & Utility Actions (Moves to bottom sheet on mobile) -->
       <div class="nav-controls" id="nav-controls">
         <div class="mobile-sheet-header">
           <div class="mobile-sheet-handle"></div>
           <div class="mobile-sheet-title-row">
-            <span class="mobile-sheet-title">⛽ Fuel & Price Filters</span>
+            <span class="mobile-sheet-title">🎛️ Filters, Aircraft &amp; Account</span>
             <button type="button" class="mobile-sheet-close" id="btn-close-mobile-filters" aria-label="Close Filters">&times;</button>
           </div>
         </div>
 
-        <!-- Fuel Type Selector -->
+        <!-- Fuel Grade Selector -->
         <div class="filter-group">
           <div class="select-wrapper">
-            <select id="fuel-type-select" class="hud-select" title="Filter Fuel Type">
+            <select id="fuel-type-select" class="hud-select" title="Filter Fuel Grade" aria-label="Fuel Grade">
               <option value="all">⛽ All Avgas (100LL Priority)</option>
-              <option value="100LL">100LL (Low Lead Avgas)</option>
-              <option value="94UL">94UL / UL94 (Unleaded)</option>
-              <option value="100UL">100UL (G100UL Unleaded)</option>
-              <option value="100R">100R (Swift Avgas)</option>
+              <option value="100LL">100LL (Low Lead)</option>
+              <option value="94UL">94UL / UL94</option>
+              <option value="100UL">100UL (G100UL)</option>
+              <option value="100R">100R (Swift)</option>
               <option value="Mogas">Mogas (Ethanol-Free)</option>
-              <option value="Jet-A">Jet-A (Turbine / Diesel)</option>
-              <option value="SAF">SAF (Sustainable Aviation Fuel)</option>
-            </select>
-          </div>
-        </div>
-
-        <!-- Price Tier / Quantile Selector -->
-        <div class="filter-group">
-          <div class="select-wrapper">
-            <select id="price-tier-select" class="hud-select" title="Filter by Price Quantile">
-              <option value="all">🏷️ All Price Tiers</option>
-              <option value="ultra-cheap" class="tier-opt-ultra-cheap">🟢 Lowest 20% (Ultra-Cheap)</option>
-              <option value="budget" class="tier-opt-budget">🔵 20%–40% (Budget)</option>
-              <option value="avg" class="tier-opt-avg">🔷 40%–60% (Moderate)</option>
-              <option value="high" class="tier-opt-high">🟠 60%–80% (High)</option>
-              <option value="exp" class="tier-opt-exp">🔴 Top 20% (Expensive)</option>
-              <option value="stale">🕒 Outdated (&gt;30d)</option>
-              <option value="priced-only">⛽ All Priced Only</option>
-              <option value="unpriced">⚪ Unsearched / No Price</option>
+              <option value="Jet-A">Jet-A (Turbine)</option>
+              <option value="SAF">SAF (Sustainable)</option>
             </select>
           </div>
         </div>
@@ -91,331 +73,415 @@
         <!-- Service Mode Selector -->
         <div class="filter-group">
           <div class="select-wrapper">
-            <select id="service-type-select" class="hud-select" title="Filter Service Type">
+            <select id="service-type-select" class="hud-select" title="Filter Fuel Service Type" aria-label="Service Type">
               <option value="any">Any Service</option>
-              <option value="self">Self-Serve ($)</option>
-              <option value="full">Full-Serve ($$)</option>
+              <option value="self">Self-Serve (SS)</option>
+              <option value="full">Full-Serve (FS)</option>
             </select>
           </div>
         </div>
 
-        <!-- Quote Freshness / Staleness Filter -->
+        <!-- Global Min Runway Filter -->
         <div class="filter-group">
           <div class="select-wrapper">
-            <select id="freshness-select" class="hud-select" title="Filter by Fuel Quote Freshness / Age">
-              <option value="0">⏱️ Any Quote Age</option>
-              <option value="7">🟢 Fresh ≤ 7d</option>
-              <option value="14">🟢 Recent ≤ 14d</option>
-              <option value="30">🔵 Within 30d</option>
-              <option value="60">🟠 Within 60d</option>
+            <select id="min-runway-select" class="hud-select" title="Minimum Runway Length &amp; Surface" aria-label="Minimum Runway">
+              <option value="0">Any Runway</option>
+              <option value="paved">Paved Only</option>
+              <option value="2500">2,500'+ Paved</option>
+              <option value="3000">3,000'+ Paved</option>
+              <option value="4000">4,000'+ Paved</option>
+              <option value="5000">5,000'+ Paved</option>
             </select>
           </div>
         </div>
 
-        <!-- Pilot Email Account / Sign In Button -->
-        <button id="btn-auth-account" class="btn-hud" title="Sign in with your email to update fuel prices">
+        <!-- Fresh <=30d Quick Toggle -->
+        <button type="button" id="btn-fresh-toggle" class="btn-hud btn-filter-pill" aria-pressed="false" title="Show only quotes updated within 30 days">
+          <span>⏱️ Fresh ≤30d</span>
+        </button>
+
+        <!-- Unified Aircraft Profile Chip + Popover -->
+        <div class="aircraft-chip-wrapper">
+          <button type="button" id="btn-aircraft-profile" class="btn-hud btn-aircraft-chip" aria-expanded="false" aria-controls="aircraft-profile-popover" title="Configure aircraft speed, burn, usable fuel, reserve, and operating cost">
+            <span class="aircraft-chip-icon" aria-hidden="true">✈️</span>
+            <span id="aircraft-chip-summary">155kt • 9.0gph • 42gal • 45m</span>
+            <span class="aircraft-chip-caret" aria-hidden="true">▾</span>
+          </button>
+
+          <div id="aircraft-profile-popover" class="aircraft-popover" role="dialog" aria-label="Aircraft Performance Profile">
+            <div class="aircraft-popover-header">
+              <span class="aircraft-popover-title">✈️ Aircraft Profile</span>
+              <span id="ac-derived-range" class="aircraft-range-badge" title="Computed safe leg range after reserve &amp; taxi/climb">~560 NM safe leg</span>
+            </div>
+            <div class="aircraft-params-grid">
+              <div class="ac-field">
+                <label for="ac-tas">Cruise TAS</label>
+                <div class="param-input-group">
+                  <input type="number" id="ac-tas" class="hud-number-input" value="155" min="40" max="450" step="1" />
+                  <span class="param-unit-tag">kts</span>
+                </div>
+              </div>
+              <div class="ac-field">
+                <label for="ac-gph">Fuel Burn</label>
+                <div class="param-input-group">
+                  <input type="number" id="ac-gph" class="hud-number-input" value="9.0" min="2" max="120" step="0.1" />
+                  <span class="param-unit-tag">gph</span>
+                </div>
+              </div>
+              <div class="ac-field">
+                <label for="ac-usable">Usable Fuel</label>
+                <div class="param-input-group">
+                  <input type="number" id="ac-usable" class="hud-number-input" value="42" min="8" max="600" step="1" />
+                  <span class="param-unit-tag">gal</span>
+                </div>
+              </div>
+              <div class="ac-field">
+                <label for="ac-reserve">Reserve</label>
+                <div class="param-input-group">
+                  <input type="number" id="ac-reserve" class="hud-number-input" value="45" min="15" max="180" step="5" />
+                  <span class="param-unit-tag">min</span>
+                </div>
+              </div>
+              <div class="ac-field">
+                <label for="ac-gallons" title="Target gallons to buy on a local fuel run">Fuel Run Buy</label>
+                <div class="param-input-group">
+                  <input type="number" id="ac-gallons" class="hud-number-input" value="30" min="1" max="300" step="1" />
+                  <span class="param-unit-tag">gal</span>
+                </div>
+              </div>
+              <div class="ac-field">
+                <label for="ac-op-cost" title="Optional variable aircraft operating/Hobbs cost per hour ($0 for fuel-only)">Operating $/hr</label>
+                <div class="param-input-group">
+                  <span class="param-unit-prefix">$</span>
+                  <input type="number" id="ac-op-cost" class="hud-number-input" value="0" min="0" max="1000" step="5" />
+                  <span class="param-unit-tag">/hr</span>
+                </div>
+              </div>
+            </div>
+            <div class="aircraft-popover-checks">
+              <label class="hud-check-label">
+                <input type="checkbox" id="ac-paved-only" class="hud-checkbox" checked />
+                <span>Paved runways only for route stops</span>
+              </label>
+            </div>
+            <div class="aircraft-popover-footer">
+              <button type="button" id="btn-ac-reset" class="btn-hud btn-hud-subtle">Reset Defaults</button>
+              <button type="button" id="btn-ac-done" class="btn-hud btn-hud-primary">Done</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Pilot Account / Sign In Button -->
+        <button type="button" id="btn-auth-account" class="btn-hud" title="Sign in with your email to update fuel prices">
           <span class="auth-btn-label">👤 Sign In</span>
         </button>
 
         <!-- Settings & Data Status Button -->
-        <button id="btn-load-prices" class="btn-hud" title="Settings & Data Status">
-          <span>⛭</span>
+        <button type="button" id="btn-load-prices" class="btn-hud btn-icon-only" title="Settings, Data Status &amp; Export" aria-label="Settings and Data Status">
+          <span aria-hidden="true">⛭</span>
+        </button>
+
+        <!-- Keyboard Shortcuts Help Button -->
+        <button type="button" id="btn-shortcuts-help" class="btn-hud btn-icon-only" title="Keyboard Shortcuts (?)" aria-label="Keyboard Shortcuts">
+          <span>?</span>
         </button>
       </div>
     </header>
 
-    <!-- Interactive Map Canvas & Floating HUD Overlay Layer -->
+    <!-- Interactive Map Canvas & Unified 2-Surface Cockpit -->
     <div id="map-wrapper">
-      <div id="map" class="crosshair-cursor"></div>
+      <div id="map"></div>
 
-      <!-- Floating Search Radius HUD (Top Left) -->
-      <aside id="radius-control-hud">
+      <!-- Lightweight 1-Line Desktop Hover Tooltip (Never Hijacks Panels) -->
+      <div id="map-hover-tooltip" class="map-hover-tooltip" role="status" aria-hidden="true"></div>
+
+      <!-- SURFACE 1: Single Unified Left Task Rail (Nearby Deals | Route A→B) -->
+      <aside id="task-rail" class="task-rail" aria-label="Fuel Deals and Route Planner">
         <div class="mobile-sheet-header">
           <div class="mobile-sheet-handle"></div>
           <div class="mobile-sheet-title-row">
-            <span class="mobile-sheet-title">📡 Radar & Route Controls</span>
-            <button type="button" class="mobile-sheet-close" id="btn-close-mobile-radius" aria-label="Close Controls">&times;</button>
+            <span class="mobile-sheet-title" id="mobile-rail-title">⛽ Nearby Deals</span>
+            <button type="button" class="mobile-sheet-close" id="btn-close-mobile-rail" aria-label="Close Panel">&times;</button>
           </div>
         </div>
 
-        <div class="hud-header">
-          <div class="hud-header-left">
-            <span class="hud-title">📡 Search Radar</span>
+        <!-- Rail Mode Tabs + Collapse Control -->
+        <div class="rail-tabs-bar">
+          <div class="rail-tabs" role="tablist">
+            <button type="button" id="tab-btn-nearby" class="rail-tab-btn active" data-rail-tab="nearby" role="tab" aria-selected="true">
+              <span>⛽ Nearby Deals</span>
+              <span id="rail-nearby-count" class="rail-tab-badge">0</span>
+            </button>
+            <button type="button" id="tab-btn-route" class="rail-tab-btn" data-rail-tab="route" role="tab" aria-selected="false">
+              <span>✈️ Route A→B</span>
+            </button>
           </div>
-          <div class="hud-header-actions">
-            <!-- Radar Power Toggle Button -->
-            <button id="btn-radar-power" class="btn-radar-power active" aria-pressed="true" title="Toggle Search Radius Radar (Shortcut: R)">
-              <span class="power-dot"></span>
-              <span class="power-label">Radar</span>
-              <kbd class="power-kbd">R</kbd>
-            </button>
-            <!-- Dynamic Airport Hover Toggle Button -->
-            <button id="btn-hover-power" class="btn-radar-power active" aria-pressed="true" title="Toggle Dynamic Airport Hover in Info Panel (Shortcut: H)">
-              <span class="power-dot"></span>
-              <span class="power-label">Hover</span>
-              <kbd class="power-kbd">H</kbd>
-            </button>
-            <div class="unit-toggle-group" title="Distance Units (Cycle Shortcut: U)">
-              <button class="unit-btn active" data-unit="mi" title="Statute Miles (Shortcut: U)">mi</button>
-              <button class="unit-btn" data-unit="NM" title="Nautical Miles (Shortcut: U)">NM</button>
-              <button class="unit-btn" data-unit="km" title="Kilometers (Shortcut: U)">km</button>
-              <kbd class="ui-kbd unit-kbd" title="Cycle Distance Units (Shortcut: U)">U</kbd>
+          <button type="button" id="btn-rail-collapse" class="rail-collapse-btn" title="Collapse / Expand Panel (L)" aria-label="Collapse panel">◀</button>
+        </div>
+
+        <!-- TAB 1: NEARBY DEALS & FUEL RUN -->
+        <div id="tab-pane-nearby" class="rail-tab-pane active" role="tabpanel">
+          <!-- Home Base Selector -->
+          <div class="rail-section home-base-section">
+            <div class="field-label-row">
+              <label for="origin-airport-input" class="field-label">🛫 Home Base / Origin</label>
+              <span id="origin-home-price-tag" class="home-price-tag" style="display: none;"></span>
+            </div>
+            <div class="origin-input-wrapper">
+              <span class="origin-icon" aria-hidden="true">🛫</span>
+              <input type="text" id="origin-airport-input" placeholder="Set Home Base (e.g. KSQL, E16)..." autocomplete="off" spellcheck="false" />
+              <button type="button" id="btn-clear-origin" class="btn-clear-origin" title="Clear Home Base" style="display: none;">&times;</button>
+            </div>
+            <div id="origin-search-dropdown" class="search-results-dropdown origin-dropdown" style="display: none;"></div>
+            <div id="origin-vector-readout" class="origin-vector-readout" style="display: none;"></div>
+          </div>
+
+          <!-- Optional Range / Scan Ring Controls -->
+          <div class="rail-section ring-controls-section" id="ring-controls-section">
+            <div class="ring-header-row">
+              <button type="button" id="btn-ring-toggle" class="btn-ring-toggle active" aria-pressed="true" title="Toggle Optional Range / Scan Ring (R)">
+                <span class="power-dot"></span>
+                <span>📡 Scan Ring</span>
+              </button>
+              <div class="ring-header-right">
+                <div class="unit-toggle-group" title="Distance Units (U)">
+                  <button type="button" class="unit-btn active" data-unit="NM">NM</button>
+                  <button type="button" class="unit-btn" data-unit="mi">mi</button>
+                </div>
+                <button type="button" id="btn-snap-origin" class="btn-mini-action" title="Center scan ring on Home Base (B)" style="display: none;">🎯 Home</button>
+              </div>
+            </div>
+
+            <div class="ring-slider-body" id="ring-slider-body">
+              <div class="radius-inline-row">
+                <div class="radius-readout">
+                  <span id="radius-display-num" class="radius-num">50</span>
+                  <span id="radius-display-unit" class="radius-unit-label">NM</span>
+                </div>
+                <div class="radius-preset-chips">
+                  <button type="button" class="chip-btn" data-val="25">25</button>
+                  <button type="button" class="chip-btn active" data-val="50">50</button>
+                  <button type="button" class="chip-btn" data-val="100">100</button>
+                  <button type="button" class="chip-btn" data-val="250">250</button>
+                </div>
+              </div>
+              <input type="range" id="radius-slider" class="hud-slider" min="10" max="500" step="5" value="50" aria-label="Scan Ring Radius" />
             </div>
           </div>
+
+          <!-- Sort & Map Display Bar -->
+          <div class="nearby-toolbar">
+            <div class="select-wrapper sort-select-wrap">
+              <select id="nearby-sort-select" class="hud-select compact-select" title="Sort Nearby Airports" aria-label="Sort Nearby Airports">
+                <option value="eff_price">Sort: Effective $/gal</option>
+                <option value="net_savings">Sort: Net Savings</option>
+                <option value="pump_price">Sort: Pump Price</option>
+                <option value="distance">Sort: Distance</option>
+              </select>
+            </div>
+            <button type="button" id="btn-map-eff-toggle" class="btn-hud btn-mini-pill" aria-pressed="false" title="Show effective round-trip $/gal directly on map pills (requires Home Base)">
+              <span>Eff $/gal Map</span>
+            </button>
+          </div>
+
+          <!-- Summary Stats Strip -->
+          <div class="sidebar-stats-grid">
+            <div class="stat-box">
+              <div class="stat-label" id="stat-scope-label">In Ring</div>
+              <div id="stat-airports-count" class="stat-val">0</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-label">Lowest</div>
+              <div id="stat-min-price" class="stat-val highlight">--</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-label">Average</div>
+              <div id="stat-avg-price" class="stat-val">--</div>
+            </div>
+          </div>
+
+          <!-- Starred / Watchlist Airports -->
+          <div id="favorites-watchlist-panel" class="favorites-watchlist-panel" style="display: none;"></div>
+
+          <!-- Scrollable Ranked Airport List -->
+          <div id="radar-airports-list" class="sidebar-list-container"></div>
         </div>
 
-        <!-- Origin Airport Selector & Fuel Checker Parameters -->
-        <div class="origin-airport-container">
-          <label for="origin-airport-input" class="origin-label">
-            <span>🛫 Starting Airport</span>
-          </label>
-          <div class="origin-input-wrapper">
-            <span class="origin-icon">🛫</span>
-            <input type="text" id="origin-airport-input" placeholder="Set Starting Airport (e.g. E16, KSQL)..." autocomplete="off" spellcheck="false" />
-            <button id="btn-clear-origin" class="btn-clear-origin" title="Clear Starting Airport" style="display: none;">&times;</button>
-          </div>
-          <div id="origin-search-dropdown" class="search-results-dropdown origin-dropdown" style="display: none;"></div>
-          <div id="origin-vector-readout" class="origin-vector-readout" style="display: none;"></div>
+        <!-- TAB 2: OPTIMAL FUEL ROUTE A→B -->
+        <div id="tab-pane-route" class="rail-tab-pane" role="tabpanel">
+          <div class="rail-section route-inputs-section">
+            <div class="route-endpoint-field">
+              <label for="route-origin-input" class="field-label">🛫 Origin Airport</label>
+              <div class="origin-input-wrapper">
+                <span class="origin-icon" aria-hidden="true">🛫</span>
+                <input type="text" id="route-origin-input" placeholder="Departure (e.g. KSQL)..." autocomplete="off" spellcheck="false" />
+                <button type="button" id="btn-clear-route-origin" class="btn-clear-origin" title="Clear Origin" style="display: none;">&times;</button>
+              </div>
+              <div id="route-origin-dropdown" class="search-results-dropdown origin-dropdown" style="display: none;"></div>
+            </div>
 
-          <!-- Trip Fuel Burn & Cost Calculator Parameters -->
-          <div class="origin-flight-params" id="origin-flight-params">
-            <div class="flight-params-grid">
-              <div class="flight-param-col">
-                <label for="input-gallons" class="flight-param-label" title="Gallons to purchase at destination airport">
-                  <span>⛽ Gallons</span>
-                </label>
+            <div class="route-endpoint-field">
+              <label for="destination-airport-input" class="field-label">🛬 Destination Airport</label>
+              <div class="origin-input-wrapper">
+                <span class="origin-icon" aria-hidden="true">🛬</span>
+                <input type="text" id="destination-airport-input" placeholder="Destination (e.g. KDEN, KBOS)..." autocomplete="off" spellcheck="false" />
+                <button type="button" id="btn-clear-destination" class="btn-clear-origin" title="Clear Destination" style="display: none;">&times;</button>
+              </div>
+              <div id="destination-search-dropdown" class="search-results-dropdown origin-dropdown" style="display: none;"></div>
+            </div>
+
+            <!-- Mission Options -->
+            <div class="route-mission-grid">
+              <div class="ac-field">
+                <label for="route-start-gal" title="Fuel on board at takeoff">Start Fuel</label>
                 <div class="param-input-group">
-                  <input type="number" id="input-gallons" class="hud-number-input" value="30" min="1" max="150" step="1" title="Gallons to purchase" />
+                  <input type="number" id="route-start-gal" class="hud-number-input" value="42" min="5" max="600" step="1" />
                   <span class="param-unit-tag">gal</span>
                 </div>
               </div>
-              <div class="flight-param-col">
-                <label for="input-fuel-flow" class="flight-param-label" title="Average fuel flow rate in Gallons Per Hour">
-                  <span>🔥 Fuel Flow</span>
-                </label>
+              <div class="ac-field">
+                <label for="route-headwind-kts" title="Positive = headwind, negative = tailwind">Headwind</label>
                 <div class="param-input-group">
-                  <input type="number" id="input-fuel-flow" class="hud-number-input" value="8.0" min="2" max="30" step="0.1" title="Average fuel burn rate (GPH)" />
-                  <span class="param-unit-tag">gph</span>
+                  <input type="number" id="route-headwind-kts" class="hud-number-input" value="0" min="-100" max="100" step="5" />
+                  <span class="param-unit-tag">kt</span>
                 </div>
               </div>
-              <div class="flight-param-col">
-                <label for="input-speed" class="flight-param-label" title="Average cruise airspeed in Knots / Ground Speed">
-                  <span>💨 Avg Speed</span>
-                </label>
+              <div class="ac-field">
+                <label for="route-dest-mode" title="Whether to top off at destination or land with minimum reserve">Dest Fuel</label>
+                <div class="select-wrapper">
+                  <select id="route-dest-mode" class="hud-select compact-select">
+                    <option value="top_off_at_dest">Top-Off</option>
+                    <option value="min_reserve">Min Reserve</option>
+                  </select>
+                </div>
+              </div>
+              <div class="ac-field">
+                <label for="route-time-value" title="Value of pilot time per hour for detour trade-offs">Time $/hr</label>
                 <div class="param-input-group">
-                  <input type="number" id="input-speed" class="hud-number-input" value="135" min="40" max="350" step="1" title="Average cruise speed (kts)" />
-                  <span class="param-unit-tag">kts</span>
+                  <span class="param-unit-prefix">$</span>
+                  <input type="number" id="route-time-value" class="hud-number-input" value="0" min="0" max="500" step="10" />
                 </div>
               </div>
             </div>
-            <div class="cost-sort-toggle-row">
-              <label class="cost-sort-label" title="Sort ranked airport list by Total Trip Cost (including round-trip burn back to starting airport)">
-                <input type="checkbox" id="chk-sort-by-total-cost" class="hud-checkbox" checked />
-                <span>Sort by Total Cost (incl. round-trip burn)</span>
+
+            <div class="route-toggles-row">
+              <label class="hud-check-label">
+                <input type="checkbox" id="route-fresh-only" class="hud-checkbox" />
+                <span>Fresh ≤30d</span>
+              </label>
+              <label class="hud-check-label">
+                <input type="checkbox" id="route-lighted-only" class="hud-checkbox" />
+                <span>Lighted Rwy</span>
               </label>
             </div>
-          </div>
-        </div>
 
-        <!-- Destination Airport Selector -->
-        <div class="destination-airport-container">
-          <label for="destination-airport-input" class="origin-label">
-            <span>🛬 Destination Airport</span>
-          </label>
-          <div class="origin-input-wrapper">
-            <span class="origin-icon">🛬</span>
-            <input type="text" id="destination-airport-input" placeholder="Set Destination (e.g. KDEN, APA)..." autocomplete="off" spellcheck="false" />
-            <button id="btn-clear-destination" class="btn-clear-origin" title="Clear Destination Airport" style="display: none;">&times;</button>
-          </div>
-          <div id="destination-search-dropdown" class="search-results-dropdown origin-dropdown" style="display: none;"></div>
-        </div>
-
-        <!-- Route Planner Action & Aircraft Range -->
-        <div class="route-planner-controls" id="route-planner-controls">
-          <div class="route-range-row">
-            <span class="route-range-label">Range:</span>
-            <div class="range-input-group">
-              <input type="number" id="route-range-input" class="hud-number-input" value="400" min="50" max="3000" step="25" title="Aircraft Fuel Range in Nautical Miles" />
-              <span class="range-unit-tag">NM</span>
+            <div class="route-action-buttons">
+              <button type="button" id="btn-plan-route" class="btn-hud btn-hud-primary btn-plan-route" title="Compute optimal fuel stops &amp; tankering split (P)">
+                <span>✈️ Plan Optimal Route</span>
+              </button>
+              <button type="button" id="btn-copy-route" class="btn-hud btn-route-util" title="Copy route string for EFB/ForeFlight" style="display: none;">
+                <span>📋 Copy</span>
+              </button>
+              <button type="button" id="btn-clear-route" class="btn-hud btn-clear-route" title="Clear active route (X)" style="display: none;">
+                <span>✕</span>
+              </button>
             </div>
-            <button id="btn-plan-route" class="btn-hud btn-hud-primary btn-plan-route" title="Calculate multi-stop fuel route using local routing engine (Shortcut: P)">
-              <span>✈️ Plan Route</span>
-              <kbd class="ui-kbd">P</kbd>
-            </button>
-          </div>
-          <div class="route-options-row">
-            <label for="route-min-runway-select" class="route-range-label">Min Rwy:</label>
-            <select id="route-min-runway-select" class="hud-select route-min-runway-select" title="Minimum Runway Length for Fuel Stops">
-              <option value="0">Any Length</option>
-              <option value="2500">2,500+ ft</option>
-              <option value="3000">3,000+ ft</option>
-              <option value="4000">4,000+ ft</option>
-              <option value="5000">5,000+ ft</option>
-            </select>
-          </div>
-          <button id="btn-clear-route" class="btn-hud btn-clear-route" title="Clear Flight Route (Shortcut: X)" style="display: none;">
-            <span>✕ Clear Route</span>
-            <kbd class="ui-kbd">X</kbd>
-          </button>
-        </div>
 
-        <!-- Route Itinerary Card (when active) -->
-        <div id="route-itinerary-hud" class="route-itinerary-hud" style="display: none;"></div>
+            <!-- Active Pin/Avoid Stop Constraints -->
+            <div id="route-constraints-bar" class="route-constraints-bar" style="display: none;"></div>
+          </div>
 
-        <!-- Search Radius Controls Section (Toggled by Radar Power) -->
-        <div class="radius-controls-section" id="radius-controls-section">
-          <div class="radius-value-display">
-            <div>
-              <span id="radius-display-num" class="radius-num">50</span>
-              <span id="radius-display-unit" class="radius-unit-label">mi</span>
+          <!-- Scrollable Route Results & Tankering Itinerary -->
+          <div id="route-itinerary-hud" class="route-itinerary-scroll">
+            <div class="route-empty-state">
+              <div class="route-empty-icon" aria-hidden="true">🗺️</div>
+              <div class="route-empty-title">Optimal Fuel &amp; Tankering Planner</div>
+              <p class="route-empty-copy">Enter Origin &amp; Destination to compute the lowest-total-cost fuel stops, tankering quantities, and clickable corridor alternates — 100% locally calculated using your aircraft profile.</p>
             </div>
-            <div id="lock-status-badge" class="lock-status-badge locked">
-              <span>📍 Anchored</span>
-            </div>
-          </div>
-
-          <!-- Variable Radius Slider (10 to 500) -->
-          <div class="slider-container">
-            <input type="range" id="radius-slider" class="hud-slider" min="10" max="500" step="5" value="50" />
-          </div>
-
-          <!-- Quick Preset Chips -->
-          <div class="radius-preset-chips">
-            <button class="chip-btn" data-val="25" title="Set radius to 25 (Shortcut: 1)">25<kbd class="ui-kbd chip-kbd">1</kbd></button>
-            <button class="chip-btn active" data-val="50" title="Set radius to 50 (Shortcut: 2)">50<kbd class="ui-kbd chip-kbd">2</kbd></button>
-            <button class="chip-btn" data-val="100" title="Set radius to 100 (Shortcut: 3)">100<kbd class="ui-kbd chip-kbd">3</kbd></button>
-            <button class="chip-btn" data-val="250" title="Set radius to 250 (Shortcut: 4)">250<kbd class="ui-kbd chip-kbd">4</kbd></button>
-            <button class="chip-btn" data-val="500" title="Set radius to 500 (Shortcut: 5)">500<kbd class="ui-kbd chip-kbd">5</kbd></button>
-          </div>
-
-          <!-- Lock/Unlock & Snap-to-Origin Row -->
-          <div class="lock-toggle-row">
-            <button id="btn-lock-toggle" class="btn-hud btn-lock active" title="Toggle Free Scan / Anchor Here (Shortcut: Space)">
-              <span>📡 Free Scan</span>
-              <kbd class="ui-kbd">Space</kbd>
-            </button>
-            <button id="btn-snap-origin" class="btn-hud btn-snap-origin" title="Snap radar center back to Starting Airport (Shortcut: B)" style="display: none;">
-              <span>🎯 Origin</span>
-              <kbd class="ui-kbd">B</kbd>
-            </button>
           </div>
         </div>
       </aside>
 
-      <!-- Floating "Best Deal in Radius" Banner (Bottom Center) -->
-      <div id="best-deal-hud" style="display: none;"></div>
+      <!-- Floating Re-Expand Rail Button (visible when rail is collapsed on desktop) -->
+      <button type="button" id="btn-rail-expand" class="rail-expand-pill" title="Expand Panel (L)" aria-label="Expand Fuel Panel" style="display: none;">
+        <span>⛽ Panel ▶</span>
+      </button>
 
-      <!-- Right Sidebar: Radius Inspector & Ranked List -->
-      <aside id="radar-sidebar">
+      <!-- SURFACE 2: Single Right Slide-Over Airport Inspector (Desktop) / Bottom Sheet (Mobile) -->
+      <aside id="airport-inspector" class="airport-inspector" aria-label="Airport Details Inspector" aria-hidden="true">
         <div class="mobile-sheet-header">
           <div class="mobile-sheet-handle"></div>
           <div class="mobile-sheet-title-row">
-            <span class="mobile-sheet-title">📊 Radar Airports</span>
-            <button type="button" class="mobile-sheet-close" id="btn-close-mobile-sidebar" aria-label="Close Airports">&times;</button>
+            <span class="mobile-sheet-title">✈️ Airport Inspector</span>
+            <button type="button" class="mobile-sheet-close" id="btn-close-mobile-inspector" aria-label="Close Inspector">&times;</button>
           </div>
         </div>
-
-        <div class="sidebar-header" id="sidebar-header-toggle" title="Click to Minimize / Expand Radar Sidebar (Shortcut: L)">
-          <div class="sidebar-header-left">
-            <span class="hud-title">📊 Radar Airports</span>
-            <span id="sidebar-header-badge" class="sidebar-header-badge">0</span>
-          </div>
-          <div class="header-toggle-actions">
-            <kbd class="ui-kbd" title="Shortcut: L">L</kbd>
-            <button id="sidebar-toggle-btn" class="sidebar-toggle-btn" title="Minimize / Expand Sidebar (Shortcut: L)" aria-label="Minimize / Expand Sidebar">▼</button>
-          </div>
-        </div>
-
-        <!-- Stats Summary -->
-        <div class="sidebar-stats-grid">
-          <div class="stat-box">
-            <div class="stat-label">Airports</div>
-            <div id="stat-airports-count" class="stat-val">0</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">Lowest</div>
-            <div id="stat-min-price" class="stat-val highlight">--</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">Average</div>
-            <div id="stat-avg-price" class="stat-val">--</div>
-          </div>
-        </div>
-
-        <!-- Starred / Favorite Airports Watchlist -->
-        <div id="favorites-watchlist-panel" class="favorites-watchlist-panel" style="display: none;"></div>
-
-        <!-- Scrollable Airport List -->
-        <div id="radar-airports-list" class="sidebar-list-container"></div>
+        <div id="inspector-content" class="inspector-content"></div>
       </aside>
 
-      <!-- Floating Fuel Price Color Legend HUD (Collapsible) -->
-      <aside id="fuel-legend-hud" class="hud-card" aria-label="Fuel Price Color Legend">
-        <div class="legend-header" id="legend-header-toggle" title="Click to Collapse / Expand Fuel Price Legend (Shortcut: T)">
+      <!-- Compact Bottom-Left 3-Tier Fuel Legend Pill (Collapsed by default) -->
+      <aside id="fuel-legend-hud" class="hud-card collapsed" aria-label="Fuel Price Tiers Legend">
+        <div class="legend-header" id="legend-header-toggle" title="Click to expand or filter by price tier (T)">
           <div class="legend-header-title">
-            <span class="legend-icon">🏷️</span>
-            <span class="hud-title">Fuel Price Tiers</span>
+            <span class="legend-icon" aria-hidden="true">🏷️</span>
+            <span class="hud-title">Tiers</span>
+            <span class="legend-inline-dots" aria-hidden="true">
+              <span class="inline-dot dot-cheap"></span>
+              <span class="inline-dot dot-mid"></span>
+              <span class="inline-dot dot-high"></span>
+            </span>
+            <span id="legend-active-filter-chip" class="legend-active-chip" style="display: none;"></span>
           </div>
-          <div class="header-toggle-actions">
-            <kbd class="ui-kbd" title="Shortcut: T">T</kbd>
-            <button id="legend-toggle-btn" class="legend-toggle-btn" title="Collapse / Expand Legend (Shortcut: T)" aria-label="Toggle Legend">▼</button>
-          </div>
+          <button type="button" id="legend-toggle-btn" class="legend-toggle-btn" title="Toggle Price Tiers Legend (T)" aria-label="Toggle Legend">▲</button>
         </div>
         <div id="legend-body" class="legend-body">
-          <div class="legend-tier-row tier-ultra-cheap" data-tier="ultra-cheap" title="Bottom 20% lowest prices in network">
-            <div class="legend-color-dot" style="background: #10b981; border-color: #34d399; box-shadow: 0 0 8px rgba(16, 185, 129, 0.7);"></div>
+          <div class="legend-tier-row tier-cheap" data-tier="cheap" title="Lowest 30% fuel prices in network">
+            <div class="legend-color-dot dot-cheap"></div>
             <div class="legend-tier-info">
-              <span class="legend-tier-name">Ultra-Cheap <span class="legend-tier-count" id="legend-count-ultra-cheap">(--)</span></span>
-              <span class="legend-tier-val" id="legend-range-ultra-cheap">≤ $5.20</span>
+              <span class="legend-tier-name">Cheap (0–30%) <span class="legend-tier-count" id="legend-count-cheap">(--)</span></span>
+              <span class="legend-tier-val" id="legend-range-cheap">≤ $5.45</span>
             </div>
           </div>
-          <div class="legend-tier-row tier-budget" data-tier="budget" title="20%–40% price range">
-            <div class="legend-color-dot" style="background: #06b6d4; border-color: #22d3ee; box-shadow: 0 0 8px rgba(6, 182, 212, 0.7);"></div>
+          <div class="legend-tier-row tier-mid" data-tier="mid" title="Middle 40% fuel prices in network">
+            <div class="legend-color-dot dot-mid"></div>
             <div class="legend-tier-info">
-              <span class="legend-tier-name">Budget <span class="legend-tier-count" id="legend-count-budget">(--)</span></span>
-              <span class="legend-tier-val" id="legend-range-budget">$5.21 – $5.80</span>
+              <span class="legend-tier-name">Average (30–70%) <span class="legend-tier-count" id="legend-count-mid">(--)</span></span>
+              <span class="legend-tier-val" id="legend-range-mid">$5.46–$6.40</span>
             </div>
           </div>
-          <div class="legend-tier-row tier-avg" data-tier="avg" title="40%–60% median price range">
-            <div class="legend-color-dot" style="background: #38bdf8; border-color: #7dd3fc; box-shadow: 0 0 8px rgba(56, 189, 248, 0.6);"></div>
+          <div class="legend-tier-row tier-high" data-tier="high" title="Top 30% fuel prices in network">
+            <div class="legend-color-dot dot-high"></div>
             <div class="legend-tier-info">
-              <span class="legend-tier-name">Moderate <span class="legend-tier-count" id="legend-count-avg">(--)</span></span>
-              <span class="legend-tier-val" id="legend-range-avg">$5.81 – $6.40</span>
+              <span class="legend-tier-name">Expensive (70–100%) <span class="legend-tier-count" id="legend-count-high">(--)</span></span>
+              <span class="legend-tier-val" id="legend-range-high">&gt; $6.40</span>
             </div>
           </div>
-          <div class="legend-tier-row tier-high" data-tier="high" title="60%–80% price range">
-            <div class="legend-color-dot" style="background: #f59e0b; border-color: #fbbf24; box-shadow: 0 0 8px rgba(245, 158, 11, 0.7);"></div>
-            <div class="legend-tier-info">
-              <span class="legend-tier-name">High <span class="legend-tier-count" id="legend-count-high">(--)</span></span>
-              <span class="legend-tier-val" id="legend-range-high">$6.41 – $7.00</span>
-            </div>
-          </div>
-          <div class="legend-tier-row tier-exp" data-tier="exp" title="Top 20% highest prices in network">
-            <div class="legend-color-dot" style="background: #ec4899; border-color: #f472b6; box-shadow: 0 0 8px rgba(236, 72, 153, 0.75);"></div>
-            <div class="legend-tier-info">
-              <span class="legend-tier-name">Expensive <span class="legend-tier-count" id="legend-count-exp">(--)</span></span>
-              <span class="legend-tier-val" id="legend-range-exp">> $7.00</span>
-            </div>
-          </div>
-          <div class="legend-tier-row tier-stale" data-tier="stale" title="Fuel prices older than 30 days — click airport to refresh">
+          <div class="legend-tier-row tier-stale" data-tier="stale" title="Quotes older than 30 days — click airport to refresh">
             <div class="legend-color-dot legend-dot-stale"></div>
             <div class="legend-tier-info">
               <span class="legend-tier-name">Outdated (&gt;30d) <span class="legend-tier-count" id="legend-count-stale">(--)</span></span>
-              <span class="legend-tier-val" style="color: #94a3b8; font-size: 0.62rem;">Click to refresh</span>
+              <span class="legend-tier-val muted-val">Dashed</span>
             </div>
           </div>
-          <div class="legend-tier-row tier-no-fuel" data-tier="no-fuel" title="Airports checked with no commercial fuel reported">
-            <div class="legend-color-dot" style="background: #475569; border-color: #f43f5e; box-shadow: 0 0 6px rgba(244, 63, 94, 0.6);"></div>
+          <div class="legend-tier-row tier-no-fuel" data-tier="no-fuel" title="Checked with no retail fuel reported">
+            <div class="legend-color-dot dot-nofuel"></div>
             <div class="legend-tier-info">
               <span class="legend-tier-name">No Fuel <span class="legend-tier-count" id="legend-count-no-fuel">(--)</span></span>
-              <span class="legend-tier-val" style="color: #f43f5e; font-size: 0.62rem;">No Avgas</span>
+              <span class="legend-tier-val danger-val">None</span>
             </div>
           </div>
-          <div class="legend-tier-row tier-unpriced" data-tier="unpriced" title="Airports not yet searched for live fuel prices">
-            <div class="legend-color-dot" style="background: #64748b; border-color: #94a3b8;"></div>
+          <div class="legend-tier-row tier-unpriced" data-tier="unpriced" title="Not yet fetched — click airport to look up">
+            <div class="legend-color-dot dot-unpriced"></div>
             <div class="legend-tier-info">
               <span class="legend-tier-name">Unsearched <span class="legend-tier-count" id="legend-count-unpriced">(--)</span></span>
-              <span class="legend-tier-val legend-unpriced-val">Click to fetch</span>
+              <span class="legend-tier-val muted-val">Click</span>
+            </div>
+          </div>
+          <div class="legend-tier-row tier-priced-only" data-tier="priced-only" title="Show only airports with reported fuel prices">
+            <div class="legend-color-dot dot-priced-only"></div>
+            <div class="legend-tier-info">
+              <span class="legend-tier-name">All Priced Only</span>
+              <span class="legend-tier-val cyan-val">Filter</span>
             </div>
           </div>
         </div>
@@ -423,26 +489,26 @@
 
       <!-- Mobile Floating Action Bar Dock -->
       <nav id="mobile-action-bar" class="mobile-only-bar" aria-label="Mobile Navigation Controls">
-        <button type="button" id="mobile-btn-radar" class="mobile-bar-btn active" title="Toggle Search Radar">
-          <span class="bar-icon">📡</span>
-          <span class="bar-label">Radar</span>
-        </button>
-        <button type="button" id="mobile-btn-controls" class="mobile-bar-btn" title="Radar & Route Controls">
-          <span class="bar-icon">🎛️</span>
-          <span class="bar-label">Controls</span>
-        </button>
-        <button type="button" id="mobile-btn-filters" class="mobile-bar-btn" title="Fuel & Price Filters">
-          <span class="bar-icon">⛽</span>
-          <span class="bar-label">Filters</span>
-        </button>
-        <button type="button" id="mobile-btn-airports" class="mobile-bar-btn" title="Radar Airports List">
-          <span class="bar-icon">📊</span>
-          <span class="bar-label">Airports</span>
+        <button type="button" id="mobile-btn-nearby" class="mobile-bar-btn" title="Nearby Deals">
+          <span class="bar-icon" aria-hidden="true">⛽</span>
+          <span class="bar-label">Nearby</span>
           <span id="mobile-airports-badge" class="mobile-pill-badge">0</span>
         </button>
+        <button type="button" id="mobile-btn-route" class="mobile-bar-btn" title="Optimal Route Planner">
+          <span class="bar-icon" aria-hidden="true">✈️</span>
+          <span class="bar-label">Route</span>
+        </button>
+        <button type="button" id="mobile-btn-filters" class="mobile-bar-btn" title="Filters &amp; Aircraft">
+          <span class="bar-icon" aria-hidden="true">🎛️</span>
+          <span class="bar-label">Filters</span>
+        </button>
+        <button type="button" id="mobile-btn-ring" class="mobile-bar-btn active" title="Toggle Scan Ring">
+          <span class="bar-icon" aria-hidden="true">📡</span>
+          <span class="bar-label">Ring</span>
+        </button>
         <button type="button" id="mobile-btn-legend" class="mobile-bar-btn" title="Price Tier Legend">
-          <span class="bar-icon">🏷️</span>
-          <span class="bar-label">Legend</span>
+          <span class="bar-icon" aria-hidden="true">🏷️</span>
+          <span class="bar-label">Tiers</span>
         </button>
       </nav>
 
@@ -450,14 +516,14 @@
       <div id="mobile-drawer-backdrop" class="mobile-drawer-backdrop"></div>
     </div>
 
-    <!-- Airport Details Modal Backdrop -->
-    <div id="airport-modal-backdrop" class="modal-backdrop"></div>
-
-    <!-- Data Source / Load Latest Fuel Prices Modal Backdrop -->
+    <!-- Settings & Data Status Modal Backdrop -->
     <div id="data-source-modal-backdrop" class="modal-backdrop"></div>
 
-    <!-- Pilot Email Verification / Sign In Modal Backdrop -->
+    <!-- Pilot Account / Sign In Modal Backdrop -->
     <div id="auth-modal-backdrop" class="modal-backdrop"></div>
+
+    <!-- Keyboard Shortcuts Help Modal Backdrop -->
+    <div id="shortcuts-modal-backdrop" class="modal-backdrop"></div>
 
     <!-- Toast Notifications Container -->
     <div id="toast-container"></div>
@@ -465,14 +531,14 @@
   </div>
 
   <!-- Immediate pre-render placement for mobile filter drawer to prevent layout flash -->
-  <script src="/static/js/duo_init.js?v=3.7.0"></script>
+  <script src="/static/js/duo_init.js?v=4.0.0"></script>
 
   <!-- Leaflet Map JS -->
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 
   <!-- Application JS -->
-  <script src="/static/js/app.js?v=3.7.0"></script>
-  <script src="/static/js/duo_layout.js?v=3.7.0"></script>
+  <script src="/static/js/app.js?v=4.0.0"></script>
+  <script src="/static/js/duo_layout.js?v=4.0.0"></script>
 
 </body>
 </html>

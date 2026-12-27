@@ -584,30 +584,40 @@ class TestConfirmPriceAndUpstreamRouteGates:
             assert r_ok.status_code == 201
             assert r_ok.get_json()["confirmation"]["confirm_count"] == 1
 
-    def test_route_source_airnav_requires_admin_and_local_route_rate_limits(self, app, client, tmp_path, monkeypatch):
-        """source=airnav returns 403 for non-admin with 0 upstream calls; local router enforces per-IP limit."""
+    def test_route_source_airnav_gone_and_local_route_rate_limits(self, app, client, tmp_path, monkeypatch):
+        """source=airnav returns 410 Gone (even for admins) with 0 upstream calls; local router enforces per-IP limit."""
         from aerofuel import routes
 
         _make_isolated_env(tmp_path, monkeypatch)
+        monkeypatch.setenv("AEROFUEL_ADMIN_TOKEN", "route-admin-secret")
         calls = []
         monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **kw: calls.append(a))
 
         with app.app_context():
+            # AirNav fuel routing is retired everywhere (410 Gone) for both public and admin callers
             r_unauth = client.get("/api/airnav/route?origin=KSQL&destination=KDEN&range=400&source=airnav")
-            assert r_unauth.status_code == 403
+            assert r_unauth.status_code == 410
+            r_plan_get = client.get("/api/route/plan?origin=KSQL&destination=KDEN&source=airnav")
+            assert r_plan_get.status_code == 410
+            r_plan_post = client.post(
+                "/api/route/plan",
+                json={"origin": "KSQL", "destination": "KDEN", "source": "airnav"},
+                headers={"X-Admin-Token": "route-admin-secret"},
+            )
+            assert r_plan_post.status_code == 410
             assert len(calls) == 0
 
-            # Local router sliding-window per-IP throttle
+            # Local router sliding-window per-IP throttle applies across /api/airnav/route and /api/route/plan
             routes._LOCAL_ROUTE_IP_BUCKETS.clear()
             monkeypatch.setattr(routes, "_LOCAL_ROUTE_IP_LIMIT", 2)
             monkeypatch.setattr(routes, "_LOCAL_ROUTE_WINDOW_SECONDS", 60)
             hdrs = {"CF-Connecting-IP": "198.51.100.200"}
             # First two attempts consume budget (regardless of 200/404 route result)
             r1 = client.get("/api/airnav/route?origin=KSQL&destination=KPAO&range=400", headers=hdrs)
-            r2 = client.get("/api/airnav/route?origin=KSQL&destination=KPAO&range=400", headers=hdrs)
+            r2 = client.post("/api/route/plan", json={"origin": "KSQL", "destination": "KPAO", "range": 400}, headers=hdrs)
             assert r1.status_code == 200
             assert r2.status_code == 200
-            r3 = client.get("/api/airnav/route?origin=KSQL&destination=KPAO&range=400", headers=hdrs)
+            r3 = client.get("/api/route/plan?origin=KSQL&destination=KPAO&range=400", headers=hdrs)
             assert r3.status_code == 429
             assert int(r3.headers.get("Retry-After", "0")) >= 1
             routes._LOCAL_ROUTE_IP_BUCKETS.clear()

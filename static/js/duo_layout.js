@@ -143,6 +143,9 @@
     document.addEventListener('keydown', function (e) {
         if (e && e.key === 'Escape') {
             closeAllSheets();
+            if (typeof window.closeAllMobileDrawers === 'function') {
+                window.closeAllMobileDrawers();
+            }
         }
     });
 

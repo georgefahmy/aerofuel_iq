@@ -256,7 +256,7 @@ def _extract_airports_from_request(path_qs: str) -> list[str]:
         candidate = path[len("/api/airports/"):].strip("/").upper()
         if candidate and candidate != "SEARCH" and _CODE_RE.match(candidate):
             codes.append(candidate)
-    elif path == "/api/airnav/route":
+    elif path in ("/api/route/plan", "/api/airnav/route"):
         for key in ("origin", "destination"):
             val = (query.get(key) or [""])[0].strip().upper()
             if _CODE_RE.match(val):
