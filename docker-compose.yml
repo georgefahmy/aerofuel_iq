@@ -12,6 +12,9 @@ services:
       - /tmp:size=64m,noexec,nosuid
     mem_limit: 512m
     pids_limit: 128
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
     ports:
       - "127.0.0.1:${AEROFUEL_PORT:-5009}:5009"
     env_file:
