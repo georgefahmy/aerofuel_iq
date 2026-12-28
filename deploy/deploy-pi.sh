@@ -78,7 +78,7 @@ fi
 
 rsync -avz --delete \
   --exclude '.git' \
-  --exclude 'data' \
+  --exclude '/data' \
   --exclude '__pycache__' \
   --exclude '.pytest_cache' \
   --exclude 'tests' \
