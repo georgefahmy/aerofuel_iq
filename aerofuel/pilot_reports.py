@@ -15,7 +15,8 @@ import sqlite3
 import threading
 import time
 from contextlib import contextmanager
-from typing import Any, Dict, List, Optional
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional, Tuple
 
 try:
     from .db import connect_db, get_db_lock
@@ -27,6 +28,12 @@ PILOT_REPORT_MIN_PRICE = float(os.environ.get("PILOT_REPORT_MIN_PRICE", "2.0"))
 PILOT_REPORT_MAX_PRICE = float(os.environ.get("PILOT_REPORT_MAX_PRICE", "20.0"))
 PILOT_REPORT_IP_HOURLY_LIMIT = int(os.environ.get("PILOT_REPORT_IP_HOURLY_LIMIT", "5"))
 PILOT_REPORT_DUP_COOLDOWN_SECONDS = int(os.environ.get("PILOT_REPORT_DUP_COOLDOWN_SECONDS", "1800"))
+PILOT_REPORT_QUARANTINE_FRESH_DAYS = int(os.environ.get("AEROFUEL_QUARANTINE_FRESH_DAYS", "14"))
+PILOT_REPORT_QUARANTINE_TOLERANCE = float(os.environ.get("AEROFUEL_QUARANTINE_PRICE_TOLERANCE", "0.05"))
+PILOT_REPORT_QUARANTINE_OUTLIER_DELTA = float(os.environ.get("AEROFUEL_QUARANTINE_OUTLIER_DELTA", "1.50"))
+PILOT_REPORT_QUARANTINE_MIN_CONFIRMATIONS = max(
+    1, int(os.environ.get("AEROFUEL_QUARANTINE_MIN_CONFIRMATIONS", "1"))
+)
 
 VALID_FUEL_TYPES = ("100LL", "94UL", "100UL", "100R", "Mogas", "Jet-A", "SAF")
 _FUEL_LOOKUP = {f.lower(): f for f in VALID_FUEL_TYPES}
@@ -81,6 +88,141 @@ def _canonical_fuel_key_and_label(fuel_type: str, service_type: str):
     return f"{fuel_type}_{svc_code}", f"{fuel_type} ({service_type})"
 
 
+def _parse_quote_timestamp(raw: Any, now_ts: Optional[float] = None) -> Optional[float]:
+    """Parse AirNav/catalog date strings ('23-Dec', '2026-12-23', 'Dec 23, 2026', ISO) into UTC epoch seconds."""
+    if not raw:
+        return None
+    s = str(raw).strip()
+    if not s:
+        return None
+    now_dt = datetime.fromtimestamp(now_ts if now_ts is not None else time.time(), tz=timezone.utc)
+
+    # ISO-8601 full timestamp or YYYY-MM-DD
+    m_iso = re.match(r"^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?", s)
+    if m_iso:
+        try:
+            dt = datetime(
+                int(m_iso.group(1)),
+                int(m_iso.group(2)),
+                int(m_iso.group(3)),
+                int(m_iso.group(4) or 12),
+                int(m_iso.group(5) or 0),
+                int(m_iso.group(6) or 0),
+                tzinfo=timezone.utc,
+            )
+            return dt.timestamp()
+        except ValueError:
+            return None
+
+    # 'Dec 23, 2026' or '23-Dec-2026'
+    for fmt in ("%b %d, %Y", "%d-%b-%Y", "%B %d, %Y", "%m/%d/%Y"):
+        try:
+            dt = datetime.strptime(s, fmt).replace(hour=12, tzinfo=timezone.utc)
+            return dt.timestamp()
+        except ValueError:
+            pass
+
+    # '23-Dec' (no year: infer current year, or previous year if > 7 days in the future)
+    m_dm = re.match(r"^(\d{1,2})-([A-Za-z]{3})$", s)
+    if m_dm:
+        try:
+            parsed = datetime.strptime(f"{m_dm.group(1)}-{m_dm.group(2)}-{now_dt.year}", "%d-%b-%Y").replace(
+                hour=12, tzinfo=timezone.utc
+            )
+            if (parsed - now_dt).total_seconds() > 7 * 86400:
+                parsed = parsed.replace(year=now_dt.year - 1)
+            return parsed.timestamp()
+        except ValueError:
+            return None
+
+    return None
+
+
+def evaluate_airnav_baseline(
+    apt_record: Optional[Dict[str, Any]],
+    fuel_type: str,
+    service_type: str,
+    now_ts: Optional[float] = None,
+) -> Optional[Dict[str, Any]]:
+    """
+    Extract the current non-pilot-reported (AirNav/feed) baseline price and quote age
+    for a given (fuel_type, service_type) on an airport record.
+    """
+    if not isinstance(apt_record, dict):
+        return None
+    norm_fuel = _normalize_fuel_grade(fuel_type)
+    if not norm_fuel:
+        return None
+    norm_service = _normalize_service(service_type)
+    now_val = time.time() if now_ts is None else float(now_ts)
+
+    matches: List[Tuple[float, Optional[float], str]] = []
+    for fbo in apt_record.get("fbos") or []:
+        if not isinstance(fbo, dict) or fbo.get("pilot_reported"):
+            continue
+        fbo_qdate = fbo.get("quote_date") or apt_record.get("last_updated") or apt_record.get("fetched_at") or ""
+        q_ts = _parse_quote_timestamp(fbo_qdate, now_ts=now_val)
+        for _fk, fobj in (fbo.get("fuels") or {}).items():
+            if not isinstance(fobj, dict) or fobj.get("pilot_reported"):
+                continue
+            ft = _normalize_fuel_grade(fobj.get("type") or "")
+            sv = _normalize_service(fobj.get("service") or "")
+            pval = fobj.get("price")
+            if ft == norm_fuel and sv == norm_service and pval is not None:
+                try:
+                    matches.append((round(float(pval), 2), q_ts, str(fbo_qdate or "")))
+                except (TypeError, ValueError):
+                    pass
+
+    if not matches:
+        return None
+
+    # Prefer the freshest quote; break ties by lowest price
+    matches.sort(key=lambda item: (-(item[1] if item[1] is not None else -1.0), item[0]))
+    best_price, best_ts, best_qdate = matches[0]
+    age_days = max(0.0, (now_val - best_ts) / 86400.0) if best_ts is not None else None
+    return {
+        "baseline_price": best_price,
+        "baseline_quote_date": best_qdate,
+        "baseline_quote_ts": best_ts,
+        "age_days": round(age_days, 2) if age_days is not None else None,
+    }
+
+
+def should_quarantine_price(
+    baseline: Optional[Dict[str, Any]],
+    reported_price: float,
+    is_admin: bool = False,
+) -> Tuple[bool, str]:
+    """
+    Decide whether a pilot-reported price should be quarantined pending peer confirmation
+    or feed update because the existing AirNav/feed baseline is recent/reliable and differs.
+    """
+    if is_admin or not baseline or baseline.get("baseline_price") is None:
+        return False, ""
+
+    base_price = float(baseline["baseline_price"])
+    diff = abs(float(reported_price) - base_price)
+    if diff <= PILOT_REPORT_QUARANTINE_TOLERANCE:
+        return False, ""
+
+    age_days = baseline.get("age_days")
+    if age_days is not None and age_days <= PILOT_REPORT_QUARANTINE_FRESH_DAYS:
+        age_label = "today" if age_days < 1 else f"{int(round(age_days))}d old"
+        return (
+            True,
+            f"Differs from recent feed quote (${base_price:.2f}, {age_label}); pending another pilot's confirmation or feed update.",
+        )
+
+    if age_days is not None and age_days <= 30 and diff >= PILOT_REPORT_QUARANTINE_OUTLIER_DELTA:
+        return (
+            True,
+            f"Large change vs feed quote (${base_price:.2f}, {int(round(age_days))}d old); pending another pilot's confirmation or feed update.",
+        )
+
+    return False, ""
+
+
 class PilotReportStore:
     """Thread- and multi-worker-safe SQLite store for pilot-submitted fuel reports."""
 
@@ -131,6 +273,30 @@ class PilotReportStore:
                     conn.execute("ALTER TABLE pilot_reports ADD COLUMN reporter_user_id INTEGER")
                 if "reporter_email" not in cols:
                     conn.execute("ALTER TABLE pilot_reports ADD COLUMN reporter_email TEXT NOT NULL DEFAULT ''")
+                if "baseline_price" not in cols:
+                    conn.execute("ALTER TABLE pilot_reports ADD COLUMN baseline_price REAL")
+                if "baseline_quote_date" not in cols:
+                    conn.execute("ALTER TABLE pilot_reports ADD COLUMN baseline_quote_date TEXT NOT NULL DEFAULT ''")
+                if "quarantine_reason" not in cols:
+                    conn.execute("ALTER TABLE pilot_reports ADD COLUMN quarantine_reason TEXT NOT NULL DEFAULT ''")
+                if "corroboration_count" not in cols:
+                    conn.execute("ALTER TABLE pilot_reports ADD COLUMN corroboration_count INTEGER NOT NULL DEFAULT 0")
+                if "promoted_at" not in cols:
+                    conn.execute("ALTER TABLE pilot_reports ADD COLUMN promoted_at REAL")
+
+                conn.execute(
+                    "CREATE TABLE IF NOT EXISTS pilot_report_corroborations ("
+                    "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                    "report_id INTEGER NOT NULL, "
+                    "confirmer_user_id INTEGER, "
+                    "confirmer_email TEXT NOT NULL DEFAULT '', "
+                    "confirmer_ip_hash TEXT NOT NULL, "
+                    "confirmed_at REAL NOT NULL)"
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_pr_corrob_report "
+                    "ON pilot_report_corroborations(report_id, confirmer_user_id)"
+                )
                 conn.execute(
                     "CREATE INDEX IF NOT EXISTS idx_pilot_reports_icao "
                     "ON pilot_reports(icao, status, reported_at)"
@@ -138,6 +304,10 @@ class PilotReportStore:
                 conn.execute(
                     "CREATE INDEX IF NOT EXISTS idx_pilot_reports_ip "
                     "ON pilot_reports(reporter_ip_hash, reported_at)"
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_pilot_reports_user_status "
+                    "ON pilot_reports(reporter_user_id, status, reported_at)"
                 )
             finally:
                 conn.close()
@@ -166,7 +336,7 @@ class PilotReportStore:
 
     @staticmethod
     def _row_to_dict(row) -> Dict[str, Any]:
-        return {
+        d = {
             "id": int(row[0]),
             "icao": row[1],
             "fbo_name": row[2],
@@ -178,6 +348,13 @@ class PilotReportStore:
             "reported_iso": row[8],
             "status": row[9],
         }
+        if len(row) > 10:
+            d["baseline_price"] = round(float(row[10]), 2) if row[10] is not None else None
+            d["baseline_quote_date"] = row[11] or ""
+            d["quarantine_reason"] = row[12] or ""
+            d["corroboration_count"] = int(row[13] or 0)
+            d["needed_confirmations"] = PILOT_REPORT_QUARANTINE_MIN_CONFIRMATIONS
+        return d
 
     def submit_report(
         self,
@@ -191,6 +368,7 @@ class PilotReportStore:
         is_admin: bool = False,
         user_id: Optional[int] = None,
         reporter_email: str = "",
+        baseline: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         clean_icao = re.sub(r"[^A-Z0-9]", "", (icao or "").upper().strip())
         if not clean_icao:
@@ -217,6 +395,12 @@ class PilotReportStore:
         ip_hash = self._hash_ip(ip)
         now = time.time()
         reported_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+        clean_reporter_email = str(reporter_email or "").strip().lower()[:254]
+        uid_int = int(user_id) if user_id is not None else None
+
+        quarantine, q_reason = should_quarantine_price(baseline, price_val, is_admin=is_admin)
+        base_price_val = round(float(baseline["baseline_price"]), 2) if (baseline and baseline.get("baseline_price") is not None) else None
+        base_qdate_val = str(baseline.get("baseline_quote_date") or "")[:40] if baseline else ""
 
         with self._write_tx() as conn:
             if not is_admin:
@@ -248,11 +432,88 @@ class PilotReportStore:
                             retry_after=retry_after,
                         )
 
-            clean_reporter_email = str(reporter_email or "").strip().lower()[:254]
+            # Check if a DIFFERENT pilot already has a matching quarantined report -> auto-corroborate & promote!
+            cutoff = now - self.ttl_seconds
+            q_matches = conn.execute(
+                "SELECT id, icao, fbo_name, fuel_type, service_type, price, notes, reported_at, reported_iso, "
+                "status, baseline_price, baseline_quote_date, quarantine_reason, corroboration_count, "
+                "reporter_user_id, reporter_email, reporter_ip_hash "
+                "FROM pilot_reports "
+                "WHERE icao = ? AND fuel_type = ? AND service_type = ? AND status = 'quarantined' AND reported_at >= ? "
+                "ORDER BY reported_at DESC",
+                (clean_icao, norm_fuel, norm_service, cutoff),
+            ).fetchall()
+
+            for qrow in q_matches:
+                q_price = float(qrow[5])
+                if abs(q_price - price_val) > PILOT_REPORT_QUARANTINE_TOLERANCE:
+                    continue
+                q_uid = qrow[14]
+                q_email = str(qrow[15] or "").strip().lower()
+                q_ip = str(qrow[16] or "")
+                same_person = (
+                    (uid_int is not None and q_uid is not None and int(q_uid) == uid_int)
+                    or (clean_reporter_email and q_email and clean_reporter_email == q_email)
+                    or (uid_int is None and q_ip == ip_hash)
+                )
+                if same_person:
+                    continue
+
+                q_id = int(qrow[0])
+                already = conn.execute(
+                    "SELECT 1 FROM pilot_report_corroborations WHERE report_id = ? AND "
+                    "((confirmer_user_id IS NOT NULL AND confirmer_user_id = ?) OR (confirmer_user_id IS NULL AND confirmer_ip_hash = ?))",
+                    (q_id, uid_int, ip_hash),
+                ).fetchone()
+                if not already:
+                    conn.execute(
+                        "INSERT INTO pilot_report_corroborations "
+                        "(report_id, confirmer_user_id, confirmer_email, confirmer_ip_hash, confirmed_at) "
+                        "VALUES (?, ?, ?, ?, ?)",
+                        (q_id, uid_int, clean_reporter_email, ip_hash, now),
+                    )
+                    new_corrob = int(qrow[13] or 0) + 1
+                    promote = is_admin or new_corrob >= PILOT_REPORT_QUARANTINE_MIN_CONFIRMATIONS
+                    new_status = "active" if promote else "quarantined"
+                    conn.execute(
+                        "UPDATE pilot_reports SET corroboration_count = ?, status = ?, promoted_at = ? WHERE id = ?",
+                        (new_corrob, new_status, now if promote else None, q_id),
+                    )
+                    if promote:
+                        self._clear_no_fuel_flags_tx(conn, clean_icao)
+                    return {
+                        "id": q_id,
+                        "icao": clean_icao,
+                        "fbo_name": qrow[2],
+                        "fuel_type": norm_fuel,
+                        "service_type": norm_service,
+                        "price": round(q_price, 2),
+                        "notes": qrow[6] or "",
+                        "reported_at": float(qrow[7]),
+                        "reported_iso": qrow[8],
+                        "status": new_status,
+                        "baseline_price": round(float(qrow[10]), 2) if qrow[10] is not None else None,
+                        "baseline_quote_date": qrow[11] or "",
+                        "quarantine_reason": "" if promote else (qrow[12] or ""),
+                        "corroboration_count": new_corrob,
+                        "needed_confirmations": PILOT_REPORT_QUARANTINE_MIN_CONFIRMATIONS,
+                        "promoted_by_consensus": promote,
+                    }
+
+            # Supersede any prior quarantined draft from this same user for the same (icao, fuel, service)
+            if uid_int is not None:
+                conn.execute(
+                    "UPDATE pilot_reports SET status = 'superseded' "
+                    "WHERE reporter_user_id = ? AND icao = ? AND fuel_type = ? AND service_type = ? AND status = 'quarantined'",
+                    (uid_int, clean_icao, norm_fuel, norm_service),
+                )
+
+            initial_status = "quarantined" if quarantine else "active"
             cur = conn.execute(
                 "INSERT INTO pilot_reports "
-                "(icao, fbo_name, fuel_type, service_type, price, notes, reporter_ip_hash, reporter_user_id, reporter_email, reported_at, reported_iso, status) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')",
+                "(icao, fbo_name, fuel_type, service_type, price, notes, reporter_ip_hash, reporter_user_id, reporter_email, "
+                "reported_at, reported_iso, status, baseline_price, baseline_quote_date, quarantine_reason, corroboration_count, promoted_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)",
                 (
                     clean_icao,
                     clean_fbo,
@@ -261,23 +522,20 @@ class PilotReportStore:
                     price_val,
                     clean_notes,
                     ip_hash,
-                    int(user_id) if user_id is not None else None,
+                    uid_int,
                     clean_reporter_email,
                     now,
                     reported_iso,
+                    initial_status,
+                    base_price_val,
+                    base_qdate_val,
+                    q_reason,
+                    now if initial_status == "active" else None,
                 ),
             )
             new_id = cur.lastrowid
-            # A human pilot reporting live fuel clears any automated no-fuel flag
-            clear_keys = list({k for k in (clean_icao, clean_icao[1:] if clean_icao.startswith("K") and len(clean_icao) == 4 else f"K{clean_icao}" if len(clean_icao) == 3 else "") if k})
-            try:
-                placeholders = ",".join("?" for _ in clear_keys)
-                conn.execute(
-                    f"DELETE FROM warmer_no_fuel_flags WHERE icao IN ({placeholders})",
-                    tuple(clear_keys),
-                )
-            except Exception:
-                pass
+            if initial_status == "active":
+                self._clear_no_fuel_flags_tx(conn, clean_icao)
 
         return {
             "id": int(new_id),
@@ -289,8 +547,260 @@ class PilotReportStore:
             "notes": clean_notes,
             "reported_at": now,
             "reported_iso": reported_iso,
-            "status": "active",
+            "status": initial_status,
+            "baseline_price": base_price_val,
+            "baseline_quote_date": base_qdate_val,
+            "quarantine_reason": q_reason,
+            "corroboration_count": 0,
+            "needed_confirmations": PILOT_REPORT_QUARANTINE_MIN_CONFIRMATIONS,
+            "promoted_by_consensus": False,
         }
+
+    @staticmethod
+    def _clear_no_fuel_flags_tx(conn: sqlite3.Connection, clean_icao: str) -> None:
+        clear_keys = list({
+            k
+            for k in (
+                clean_icao,
+                clean_icao[1:] if clean_icao.startswith("K") and len(clean_icao) == 4 else f"K{clean_icao}" if len(clean_icao) == 3 else "",
+            )
+            if k
+        })
+        try:
+            placeholders = ",".join("?" for _ in clear_keys)
+            conn.execute(
+                f"DELETE FROM warmer_no_fuel_flags WHERE icao IN ({placeholders})",
+                tuple(clear_keys),
+            )
+        except Exception:
+            pass
+
+    def corroborate_report(
+        self,
+        report_id: int,
+        confirmer_user_id: Optional[int],
+        confirmer_email: str = "",
+        ip: str = "unknown",
+        is_admin: bool = False,
+    ) -> Tuple[Dict[str, Any], bool]:
+        """Confirm/corroborate a quarantined pilot report and promote it when consensus is reached."""
+        now = time.time()
+        cutoff = now - self.ttl_seconds
+        ip_hash = self._hash_ip(ip)
+        clean_email = str(confirmer_email or "").strip().lower()[:254]
+        uid_int = int(confirmer_user_id) if confirmer_user_id is not None else None
+
+        with self._write_tx() as conn:
+            row = conn.execute(
+                "SELECT id, icao, fbo_name, fuel_type, service_type, price, notes, reported_at, reported_iso, "
+                "status, baseline_price, baseline_quote_date, quarantine_reason, corroboration_count, "
+                "reporter_user_id, reporter_email, reporter_ip_hash "
+                "FROM pilot_reports WHERE id = ?",
+                (int(report_id),),
+            ).fetchone()
+            if not row:
+                raise LookupError("Pending report not found.")
+            if row[9] != "quarantined":
+                raise ValueError(f"Report is no longer pending (status: {row[9]}).")
+            if float(row[7]) < cutoff:
+                conn.execute("UPDATE pilot_reports SET status = 'expired' WHERE id = ?", (int(report_id),))
+                raise ValueError("This pending report has expired.")
+
+            if not is_admin:
+                rep_uid = row[14]
+                rep_email = str(row[15] or "").strip().lower()
+                rep_ip = str(row[16] or "")
+                is_self = (
+                    (uid_int is not None and rep_uid is not None and int(rep_uid) == uid_int)
+                    or (clean_email and rep_email and clean_email == rep_email)
+                    or (uid_int is None and rep_ip == ip_hash)
+                )
+                if is_self:
+                    raise ValueError("You cannot confirm your own pending report — another pilot must confirm it.")
+
+                dup = conn.execute(
+                    "SELECT 1 FROM pilot_report_corroborations WHERE report_id = ? AND "
+                    "((confirmer_user_id IS NOT NULL AND confirmer_user_id = ?) OR (confirmer_user_id IS NULL AND confirmer_ip_hash = ?))",
+                    (int(report_id), uid_int, ip_hash),
+                ).fetchone()
+                if dup:
+                    raise ValueError("You have already confirmed this pending report.")
+
+            conn.execute(
+                "INSERT INTO pilot_report_corroborations "
+                "(report_id, confirmer_user_id, confirmer_email, confirmer_ip_hash, confirmed_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (int(report_id), uid_int, clean_email, ip_hash, now),
+            )
+            new_count = int(row[13] or 0) + 1
+            promoted = bool(is_admin or new_count >= PILOT_REPORT_QUARANTINE_MIN_CONFIRMATIONS)
+            new_status = "active" if promoted else "quarantined"
+            conn.execute(
+                "UPDATE pilot_reports SET corroboration_count = ?, status = ?, promoted_at = ? WHERE id = ?",
+                (new_count, new_status, now if promoted else None, int(report_id)),
+            )
+            if promoted:
+                self._clear_no_fuel_flags_tx(conn, row[1])
+
+        rep_dict = self._row_to_dict(row[:14])
+        rep_dict["corroboration_count"] = new_count
+        rep_dict["status"] = new_status
+        if promoted:
+            rep_dict["quarantine_reason"] = ""
+        return rep_dict, promoted
+
+    def get_quarantined_reports_for_icao(
+        self,
+        icao: str,
+        viewer_user_id: Optional[int] = None,
+        viewer_email: str = "",
+    ) -> List[Dict[str, Any]]:
+        """Return sanitized pending quarantined reports for an airport (never exposing reporter PII)."""
+        clean_icao = re.sub(r"[^A-Z0-9]", "", (icao or "").upper().strip())
+        if not clean_icao:
+            return []
+        cutoff = time.time() - self.ttl_seconds
+        v_uid = int(viewer_user_id) if viewer_user_id is not None else None
+        v_email = str(viewer_email or "").strip().lower()
+
+        conn = self._connect()
+        try:
+            rows = conn.execute(
+                "SELECT id, icao, fbo_name, fuel_type, service_type, price, notes, reported_at, reported_iso, "
+                "status, baseline_price, baseline_quote_date, quarantine_reason, corroboration_count, "
+                "reporter_user_id, reporter_email "
+                "FROM pilot_reports WHERE icao = ? AND status = 'quarantined' AND reported_at >= ? "
+                "ORDER BY reported_at DESC, id DESC",
+                (clean_icao, cutoff),
+            ).fetchall()
+            confirmed_ids = set()
+            if v_uid is not None and rows:
+                rids = [int(r[0]) for r in rows]
+                ph = ",".join("?" for _ in rids)
+                crows = conn.execute(
+                    f"SELECT report_id FROM pilot_report_corroborations WHERE confirmer_user_id = ? AND report_id IN ({ph})",
+                    (v_uid, *rids),
+                ).fetchall()
+                confirmed_ids = {int(cr[0]) for cr in crows}
+        finally:
+            conn.close()
+
+        out: List[Dict[str, Any]] = []
+        for row in rows:
+            rep = self._row_to_dict(row[:14])
+            rep_uid = row[14]
+            rep_email = str(row[15] or "").strip().lower()
+            is_mine = bool(
+                (v_uid is not None and rep_uid is not None and int(rep_uid) == v_uid)
+                or (v_email and rep_email and v_email == rep_email)
+            )
+            already_confirmed = rep["id"] in confirmed_ids
+            rep["is_mine"] = is_mine
+            rep["already_confirmed"] = already_confirmed
+            rep["can_confirm"] = bool(not is_mine and not already_confirmed)
+            out.append(rep)
+        return out
+
+    def get_user_quarantined_reports(
+        self,
+        user_id: Optional[int],
+        email: str = "",
+    ) -> List[Dict[str, Any]]:
+        """Return all unexpired quarantined reports authored by a specific signed-in user."""
+        if user_id is None and not email:
+            return []
+        cutoff = time.time() - self.ttl_seconds
+        clean_email = str(email or "").strip().lower()
+        conn = self._connect()
+        try:
+            if user_id is not None:
+                rows = conn.execute(
+                    "SELECT id, icao, fbo_name, fuel_type, service_type, price, notes, reported_at, reported_iso, "
+                    "status, baseline_price, baseline_quote_date, quarantine_reason, corroboration_count "
+                    "FROM pilot_reports "
+                    "WHERE (reporter_user_id = ? OR (reporter_email != '' AND reporter_email = ?)) "
+                    "AND status = 'quarantined' AND reported_at >= ? "
+                    "ORDER BY reported_at DESC, id DESC",
+                    (int(user_id), clean_email, cutoff),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT id, icao, fbo_name, fuel_type, service_type, price, notes, reported_at, reported_iso, "
+                    "status, baseline_price, baseline_quote_date, quarantine_reason, corroboration_count "
+                    "FROM pilot_reports "
+                    "WHERE reporter_email = ? AND status = 'quarantined' AND reported_at >= ? "
+                    "ORDER BY reported_at DESC, id DESC",
+                    (clean_email, cutoff),
+                ).fetchall()
+        finally:
+            conn.close()
+
+        seen = set()
+        results: List[Dict[str, Any]] = []
+        for row in rows:
+            rep = self._row_to_dict(row)
+            key = (rep["icao"], rep["fuel_type"], rep["service_type"])
+            if key not in seen:
+                seen.add(key)
+                results.append(rep)
+        return results
+
+    def reconcile_quarantined_with_feed(
+        self,
+        icao: str,
+        feed_apt: Dict[str, Any],
+    ) -> Dict[str, int]:
+        """
+        Reconcile quarantined pilot reports for an airport when the background warmer
+        fetches a fresh AirNav/feed record:
+          - If feed now matches the quarantined price (±$0.05) -> status='confirmed_by_feed'.
+          - If feed quote date advanced past both baseline_quote_date and reported_at -> status='superseded'.
+        """
+        clean_icao = re.sub(r"[^A-Z0-9]", "", (icao or "").upper().strip())
+        if not clean_icao or not isinstance(feed_apt, dict):
+            return {"confirmed_by_feed": 0, "superseded": 0}
+
+        now = time.time()
+        cutoff = now - self.ttl_seconds
+        confirmed_n = 0
+        superseded_n = 0
+
+        with self._write_tx() as conn:
+            rows = conn.execute(
+                "SELECT id, fuel_type, service_type, price, reported_at, baseline_quote_date "
+                "FROM pilot_reports WHERE icao = ? AND status = 'quarantined' AND reported_at >= ?",
+                (clean_icao, cutoff),
+            ).fetchall()
+            if not rows:
+                return {"confirmed_by_feed": 0, "superseded": 0}
+
+            for row in rows:
+                rid, ftype, stype, q_price, rep_at, base_qdate = row
+                new_base = evaluate_airnav_baseline(feed_apt, ftype, stype, now_ts=now)
+                if not new_base:
+                    continue
+                if abs(float(new_base["baseline_price"]) - float(q_price)) <= PILOT_REPORT_QUARANTINE_TOLERANCE:
+                    conn.execute(
+                        "UPDATE pilot_reports SET status = 'confirmed_by_feed', promoted_at = ? WHERE id = ?",
+                        (now, int(rid)),
+                    )
+                    confirmed_n += 1
+                    continue
+
+                new_ts = new_base.get("baseline_quote_ts")
+                old_ts = _parse_quote_timestamp(base_qdate, now_ts=now) if base_qdate else None
+                if (
+                    new_ts is not None
+                    and new_ts > float(rep_at) + 12 * 3600
+                    and (old_ts is None or new_ts > old_ts + 12 * 3600)
+                ):
+                    conn.execute(
+                        "UPDATE pilot_reports SET status = 'superseded' WHERE id = ?",
+                        (int(rid),),
+                    )
+                    superseded_n += 1
+
+        return {"confirmed_by_feed": confirmed_n, "superseded": superseded_n}
 
     def get_active_reports_for_icao(self, icao: str) -> List[Dict[str, Any]]:
         clean_icao = re.sub(r"[^A-Z0-9]", "", (icao or "").upper().strip())
@@ -368,12 +878,17 @@ class PilotReportStore:
                 "SELECT COUNT(*) FROM pilot_reports WHERE status = 'active' AND reported_at >= ?",
                 (now - 86400.0,),
             ).fetchone()[0]
+            quarantined_reports = conn.execute(
+                "SELECT COUNT(*) FROM pilot_reports WHERE status = 'quarantined' AND reported_at >= ?",
+                (cutoff,),
+            ).fetchone()[0]
             total_reports = conn.execute("SELECT COUNT(*) FROM pilot_reports").fetchone()[0]
         finally:
             conn.close()
 
         return {
             "active_reports": int(active_reports),
+            "quarantined_reports": int(quarantined_reports),
             "airports_with_reports": int(airports_with_reports),
             "reports_24h": int(reports_24h),
             "total_reports": int(total_reports),
@@ -381,27 +896,54 @@ class PilotReportStore:
         }
 
 
-def merge_pilot_reports_into_airport(apt: Dict[str, Any], reports: Optional[List[Dict[str, Any]]]) -> Dict[str, Any]:
+def merge_pilot_reports_into_airport(
+    apt: Dict[str, Any],
+    reports: Optional[List[Dict[str, Any]]],
+    personal_quarantined: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
     """
     Idempotently merge active pilot reports onto an airport dict without mutating
     the underlying AirNav FBO records.
+
+    When personal_quarantined is provided (ONLY for the reporting pilot's own response,
+    never stored in shared catalog/cache), overlays their pending quarantined prices so
+    they see their exact reported value even if higher or lower than AirNav.
     """
     merged = dict(apt)
-    base_fbos = [
-        dict(fbo)
-        for fbo in (merged.get("fbos") or [])
-        if isinstance(fbo, dict) and not fbo.get("pilot_reported")
-    ]
+    personal_list = personal_quarantined or []
+    personal_override_keys = {
+        (_normalize_fuel_grade(r.get("fuel_type") or ""), _normalize_service(r.get("service_type") or ""))
+        for r in personal_list
+    }
+
+    base_fbos = []
+    for fbo in merged.get("fbos") or []:
+        if not isinstance(fbo, dict) or fbo.get("pilot_reported"):
+            continue
+        fbo_copy = dict(fbo)
+        if personal_override_keys and isinstance(fbo_copy.get("fuels"), dict):
+            kept_fuels = {}
+            for fk, fobj in fbo_copy["fuels"].items():
+                if not isinstance(fobj, dict):
+                    continue
+                pair = (_normalize_fuel_grade(fobj.get("type") or ""), _normalize_service(fobj.get("service") or ""))
+                if pair in personal_override_keys:
+                    continue
+                kept_fuels[fk] = fobj
+            fbo_copy["fuels"] = kept_fuels
+        base_fbos.append(fbo_copy)
 
     active = reports or []
+    combined_input = list(personal_list) + list(active)
     pilot_fbos: List[Dict[str, Any]] = []
-    if active:
-        by_fbo: Dict[str, List[Dict[str, Any]]] = {}
-        for rep in active:
+    if combined_input:
+        by_fbo: Dict[Tuple[str, bool], List[Dict[str, Any]]] = {}
+        for rep in combined_input:
+            is_q = rep.get("status") == "quarantined"
             fname = rep.get("fbo_name") or "Pilot Reported Pump"
-            by_fbo.setdefault(fname, []).append(rep)
+            by_fbo.setdefault((fname, is_q), []).append(rep)
 
-        for fname, reps in by_fbo.items():
+        for (fname, is_q), reps in by_fbo.items():
             fuels_dict: Dict[str, Any] = {}
             newest_iso = ""
             extra_notes = []
@@ -413,6 +955,7 @@ def merge_pilot_reports_into_airport(apt: Dict[str, Any], reports: Optional[List
                     "service": rep["service_type"],
                     "label": flabel,
                     "pilot_reported": True,
+                    "quarantined": is_q,
                     "reported_at": rep["reported_iso"],
                 }
                 if rep["reported_iso"] > newest_iso:
@@ -420,7 +963,7 @@ def merge_pilot_reports_into_airport(apt: Dict[str, Any], reports: Optional[List
                 if rep.get("notes") and rep["notes"] not in extra_notes:
                     extra_notes.append(rep["notes"])
 
-            note_parts = ["Pilot Reported"]
+            note_parts = ["Your Pending Report (awaiting confirmation)" if is_q else "Pilot Reported"]
             if newest_iso:
                 note_parts.append(f"Reported: {newest_iso[:10]}")
             if extra_notes:
@@ -428,11 +971,12 @@ def merge_pilot_reports_into_airport(apt: Dict[str, Any], reports: Optional[List
 
             pilot_fbos.append({
                 "name": fname,
-                "brand": "Pilot Reported",
+                "brand": "Pending Confirmation" if is_q else "Pilot Reported",
                 "phone": "N/A",
                 "notes": " • ".join(note_parts),
                 "quote_date": newest_iso[:10] if newest_iso else None,
                 "pilot_reported": True,
+                "quarantined": is_q,
                 "fuels": fuels_dict,
             })
 
@@ -467,11 +1011,12 @@ def merge_pilot_reports_into_airport(apt: Dict[str, Any], reports: Optional[List
     else:
         merged["primary_fuel"] = "None"
 
-    if active:
+    if active or personal_list:
         merged["no_fuel_reported"] = False
-        merged["has_pilot_reports"] = True
+        merged["has_pilot_reports"] = bool(active)
         merged["pilot_report_count"] = len(active)
-        newest_rep_iso = max(r["reported_iso"] for r in active)
+        merged["has_personal_quarantined"] = bool(personal_list)
+        newest_rep_iso = max(r["reported_iso"] for r in combined_input)
         cur_fetched = merged.get("fetched_at") or ""
         if newest_rep_iso > cur_fetched:
             merged["fetched_at"] = newest_rep_iso
@@ -479,5 +1024,6 @@ def merge_pilot_reports_into_airport(apt: Dict[str, Any], reports: Optional[List
     else:
         merged["has_pilot_reports"] = False
         merged["pilot_report_count"] = 0
+        merged["has_personal_quarantined"] = False
 
     return merged

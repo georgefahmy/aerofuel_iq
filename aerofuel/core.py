@@ -854,6 +854,10 @@ def update_stored_fuel_data(
             clean_save_ident = target_apt.get("icao") or icao_code
             if clean_save_ident:
                 airnav.save_to_cache(clean_save_ident, target_apt)
+                try:
+                    pilot_reports.reconcile_quarantined_with_feed(clean_save_ident, target_apt)
+                except Exception:
+                    pass
                 if sync_fbo_directory:
                     try:
                         fbo_directory.sync_from_airport_record(clean_save_ident, target_apt, source="feed")

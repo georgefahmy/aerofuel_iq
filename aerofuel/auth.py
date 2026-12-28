@@ -1376,8 +1376,14 @@ class AuthStore:
                         ).fetchone()[0]
                         or 0
                     )
+                    has_corrob_col = "corroboration_count" in pr_cols
+                    select_cols = (
+                        "id, icao, fuel_type, service_type, price, fbo_name, notes, reported_iso, status, corroboration_count"
+                        if has_corrob_col
+                        else "id, icao, fuel_type, service_type, price, fbo_name, notes, reported_iso, status"
+                    )
                     pr_rows = conn.execute(
-                        "SELECT id, icao, fuel_type, service_type, price, fbo_name, notes, reported_iso "
+                        f"SELECT {select_cols} "
                         "FROM pilot_reports WHERE reporter_user_id = ? "
                         "ORDER BY reported_at DESC, id DESC LIMIT ?",
                         (uid, lim),
@@ -1395,6 +1401,8 @@ class AuthStore:
                             "fbo_name": r[5] or "",
                             "notes": r[6] or "",
                             "created_iso": r[7],
+                            "status": r[8] or "active",
+                            "corroboration_count": int(r[9] or 0) if has_corrob_col else 0,
                         })
 
             if "price_confirmations" in tables:

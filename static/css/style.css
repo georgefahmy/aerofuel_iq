@@ -2974,6 +2974,111 @@ body.basemap-light .airport-marker-container.is-lowest .fuel-price-badge {
   border-color: rgba(56, 189, 248, 0.4);
 }
 
+.fbo-card.is-quarantined {
+  border-color: rgba(245, 158, 11, 0.48);
+  background: rgba(245, 158, 11, 0.09);
+}
+
+.quarantine-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.64rem;
+  font-weight: 800;
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.22);
+  border: 1px solid rgba(251, 191, 36, 0.48);
+  border-radius: 999px;
+  padding: 1px 7px;
+  margin-left: 4px;
+  vertical-align: middle;
+}
+
+.pending-reports-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pending-report-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: rgba(245, 158, 11, 0.11);
+  border: 1px solid rgba(251, 191, 36, 0.38);
+}
+
+.pending-report-row.is-mine {
+  background: rgba(245, 158, 11, 0.14);
+  border-style: dashed;
+}
+
+.pending-report-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.pending-report-title {
+  font-size: 0.74rem;
+  color: #fef3c7;
+  line-height: 1.3;
+}
+
+.pending-report-sub {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+  line-height: 1.3;
+}
+
+.pending-report-cta {
+  flex-shrink: 0;
+}
+
+.btn-confirm-quarantined {
+  height: 28px;
+  font-size: 0.70rem;
+  padding: 0 9px;
+  white-space: nowrap;
+}
+
+.pending-confirmed-tag {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #34d399;
+}
+
+.activity-status-chip {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.60rem;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  margin-left: 5px;
+}
+
+.activity-status-chip.is-pending {
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.22);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+}
+
+.activity-status-chip.is-live {
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.18);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+}
+
+.activity-status-chip.is-muted {
+  color: #94a3b8;
+  background: rgba(148, 163, 184, 0.14);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+
 .fbo-header {
   display: flex;
   align-items: center;

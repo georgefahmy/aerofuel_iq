@@ -44,7 +44,7 @@ class TestAeroFuelStandalone:
             data = json.loads(response.data.decode("utf-8"))
             assert data["status"] == "ok"
             assert data["service"] == "AeroFuel IQ"
-            assert data["version"] == "4.0.3"
+            assert data["version"] == "4.1.0"
             assert data["total_airports"] > 4000
             assert data["cached_airports"] >= 3000
 
@@ -57,10 +57,10 @@ class TestAeroFuelStandalone:
             assert "AeroFuel IQ" in html
             assert "viewport-fit=cover" in html
             assert 'rel="preload" href="/api/airports" as="fetch" crossorigin="anonymous"' in html
-            assert "/static/css/style.css?v=4.0.3" in html
-            assert "/static/js/duo_init.js?v=4.0.3" in html
-            assert "/static/js/app.js?v=4.0.3" in html
-            assert "/static/js/duo_layout.js?v=4.0.3" in html
+            assert "/static/css/style.css?v=4.1.0" in html
+            assert "/static/js/duo_init.js?v=4.1.0" in html
+            assert "/static/js/app.js?v=4.1.0" in html
+            assert "/static/js/duo_layout.js?v=4.1.0" in html
             assert 'id="task-rail"' in html
             assert 'id="airport-inspector"' in html
             assert "N890GF Tracker" not in html
@@ -783,11 +783,11 @@ class TestAirNavAntiSpamGuardrails:
         monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
 
         with app.app_context():
+            # Public ?refresh=1 is disabled under the warmer-only AirNav policy (0 upstream calls)
             res_pub = client.get("/api/airnav?icao=KSQL&refresh=1")
-            assert res_pub.status_code == 200
+            assert res_pub.status_code == 403
             pub_data = res_pub.get_json()
-            assert pub_data["from_cache"] is True
-            assert pub_data["refresh_cooldown_seconds"] > 0
+            assert pub_data["live_refresh_disabled"] is True
             assert len(calls) == 0
 
             res_admin = client.get(
@@ -851,8 +851,18 @@ class TestAirNavAntiSpamGuardrails:
 
         monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
 
+        monkeypatch.setenv("PORTAL_PROXY_SECRET", "admin-secret")
+        admin_hdrs = {"X-Auth-Proxy-Secret": "admin-secret", "X-Auth-User-Role": "admin"}
+
         with app.app_context():
-            res = client.get("/api/airnav?icao=KPAO")
+            # Public uncached request never triggers live AirNav (warmer-only policy)
+            res_pub = client.get("/api/airnav?icao=KPAO")
+            assert res_pub.status_code == 200
+            assert res_pub.get_json()["from_cache"] is True
+            assert len(calls) == 0
+
+            # Admin uncached request fetches local.html once and caches it
+            res = client.get("/api/airnav?icao=KPAO", headers=admin_hdrs)
             assert res.status_code == 200
             data = res.get_json()
             assert data["from_cache"] is False
@@ -957,9 +967,12 @@ class TestAirNavAntiSpamGuardrails:
 
         monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen_429)
 
+        monkeypatch.setenv("PORTAL_PROXY_SECRET", "admin-secret")
+        admin_hdrs = {"X-Auth-Proxy-Secret": "admin-secret", "X-Auth-User-Role": "admin"}
+
         with app.app_context():
-            # Explicit refresh (?refresh=1) triggers live fetch -> 1 upstream call trips circuit & returns stale KSQL
-            res_stale = client.get("/api/airnav?icao=KSQL&refresh=1")
+            # Admin explicit refresh (?refresh=1) triggers live fetch -> 1 upstream call trips circuit & returns stale KSQL
+            res_stale = client.get("/api/airnav?icao=KSQL&refresh=1", headers=admin_hdrs)
             assert res_stale.status_code == 200
             stale_json = res_stale.get_json()
             assert stale_json["stale_fallback"] is True
@@ -971,8 +984,8 @@ class TestAirNavAntiSpamGuardrails:
             assert retry_after >= 120
             assert "429" in reason
 
-            # Subsequent uncached airport must fail fast with 503 + Retry-After and 0 upstream calls
-            res_uncached = client.get("/api/airnav?icao=KHAF")
+            # Subsequent admin uncached airport must fail fast with 503 + Retry-After and 0 upstream calls
+            res_uncached = client.get("/api/airnav?icao=KHAF", headers=admin_hdrs)
             assert res_uncached.status_code == 503
             assert int(res_uncached.headers.get("Retry-After", "0")) >= 1
             assert len(calls) == 1
@@ -1007,14 +1020,18 @@ class TestAirNavAntiSpamGuardrails:
 
         with app.app_context():
             headers = {"CF-Connecting-IP": "203.0.113.55"}
+            # Public uncached requests make 0 upstream calls under warmer-only policy
             assert client.get("/api/airnav?icao=KPAO", headers=headers).status_code == 200
-            assert client.get("/api/airnav?icao=KRHV", headers=headers).status_code == 200
-            # 3rd uncached airport from same IP hits per-IP rate limit (429)
-            res_blocked = client.get("/api/airnav?icao=KHAF", headers=headers)
-            assert res_blocked.status_code == 429
-            assert int(res_blocked.headers.get("Retry-After", "0")) >= 1
+            assert client.get("/api/airnav?icao=KPAO", headers=headers).get_json()["from_cache"] is True
 
-            # Cached airport still succeeds from cache even when IP live budget is exhausted
+            # Verify guard per-IP limit directly
+            ok1, _ = guard.check_and_consume_ip_budget("203.0.113.55", "airport")
+            ok2, _ = guard.check_and_consume_ip_budget("203.0.113.55", "airport")
+            ok3, retry_after = guard.check_and_consume_ip_budget("203.0.113.55", "airport")
+            assert ok1 is True and ok2 is True
+            assert ok3 is False and retry_after >= 1
+
+            # Cached airport still succeeds from cache
             res_cached = client.get("/api/airnav?icao=KSQL", headers=headers)
             assert res_cached.status_code == 200
             assert res_cached.get_json()["from_cache"] is True
@@ -1022,6 +1039,8 @@ class TestAirNavAntiSpamGuardrails:
             # Verify global per-minute budget directly
             guard_min_test = guard
             guard_min_test.global_max_per_minute = 2
+            guard_min_test.acquire_upstream_slot("airport", "KPAO")
+            guard_min_test.acquire_upstream_slot("airport", "KRHV")
             from aerofuel.airnav_guard import AirNavBudgetExceededError
             with pytest.raises(AirNavBudgetExceededError):
                 guard_min_test.acquire_upstream_slot("airport", "KTCY")
@@ -1301,6 +1320,7 @@ class TestLocalRouterPilotReportsAndWarmer:
         from aerofuel.pilot_reports import merge_pilot_reports_into_airport
 
         self._setup_isolated_env(tmp_path, monkeypatch, min_request_delay=0.0)
+        monkeypatch.setattr(routes, "evaluate_airnav_baseline", lambda *a, **k: None)
         captured_codes = []
         orig_create = routes.auth_store.create_verification_code
 

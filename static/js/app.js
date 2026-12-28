@@ -100,6 +100,7 @@
     markers: new Map(), // icao -> { marker, apt }
     corridorCandidateMap: new Map(), // icao -> candidate obj
     fetchedAirports: new Set(),
+    myQuarantinedReports: [],
     customPrices: {},
     favoriteIcaos: (function () {
       try {
@@ -2742,28 +2743,22 @@
     }
     document.body.classList.add('inspector-open');
 
-    // Decide whether live fetch is needed
-    const hasFuelData = hasFetchedPrice(canonical) || Boolean(canonical.no_fuel_reported);
-    let isFreshCache = false;
-    if (canonical.fetched_at) {
-      const ft = Date.parse(canonical.fetched_at);
-      if (!isNaN(ft) && (Date.now() - ft) < 72 * 3600 * 1000) isFreshCache = true;
-    }
-
-    const needsLiveFetch = forceRefresh || !(isFreshCache && hasFuelData);
-    renderInspector(canonical, needsLiveFetch);
+    // Warmer-only AirNav policy: never trigger live upstream AirNav calls on airport click.
+    // Only signed-in admins explicitly clicking Refresh trigger /api/airnav?refresh=1.
+    const allowAdminLiveRefresh = Boolean(forceRefresh && STATE.authUser && STATE.authUser.is_admin);
+    renderInspector(canonical, allowAdminLiveRefresh);
     updateVisiblePillMarkers();
     updateNearbyScopeAndList();
 
-    // Load full frequencies/runways if not yet loaded
-    ensureAirportDetails(canonical).then((updated) => {
+    // Load full local details, frequencies, runways, and any pending community reports
+    ensureAirportDetails(canonical, { forceFresh: true }).then((updated) => {
       if (STATE.selectedAirport && STATE.selectedAirport.icao === updated.icao) {
         renderInspector(updated, false);
       }
     });
 
-    if (needsLiveFetch) {
-      await fetchLiveFuelForAirport(canonical, forceRefresh);
+    if (allowAdminLiveRefresh) {
+      await fetchLiveFuelForAirport(canonical, true);
     }
   }
 
@@ -2932,12 +2927,17 @@
         </div>
       `;
     } else if (fuelInfo) {
-      const confBadge = (dateInfo && dateInfo.isConfirmed)
-        ? `<span class="confirm-badge">✓ Verified${dateInfo.confirmCount > 1 ? ' ×' + dateInfo.confirmCount : ''}</span>`
-        : '';
-      const dateMeta = dateInfo
-        ? `${dateInfo.prefix}${dateInfo.dateStr}${dateInfo.isStale ? ' (Stale >30d)' : ''}`
-        : 'Retail Fuel Quote';
+      const isPersonalPending = Boolean(fuelInfo.fbo?.quarantined || apt.has_personal_quarantined);
+      const confBadge = isPersonalPending
+        ? '<span class="quarantine-badge" title="Showing your reported price — awaiting peer confirmation or feed update">⏳ Your Pending Report</span>'
+        : ((dateInfo && dateInfo.isConfirmed)
+          ? `<span class="confirm-badge">✓ Verified${dateInfo.confirmCount > 1 ? ' ×' + dateInfo.confirmCount : ''}</span>`
+          : '');
+      const dateMeta = isPersonalPending
+        ? 'Visible to you while awaiting 1 peer confirmation or feed update'
+        : (dateInfo
+          ? `${dateInfo.prefix}${dateInfo.dateStr}${dateInfo.isStale ? ' (Stale >30d)' : ''}`
+          : 'Retail Fuel Quote');
       heroPriceHtml = `
         <div>
           <div class="hero-price-val">$${fuelInfo.price.toFixed(2)}<span style="font-size:0.78rem;font-weight:700;color:var(--text-muted);">/gal</span></div>
@@ -2945,20 +2945,53 @@
           <div class="hero-price-meta" style="color:var(--text-muted);">${escHtml(dateMeta)}</div>
         </div>
         <div class="hero-quick-btns">
-          <button type="button" class="btn-hud btn-confirm-price" id="btn-confirm-price">✓ Confirm</button>
+          ${isPersonalPending ? '' : '<button type="button" class="btn-hud btn-confirm-price" id="btn-confirm-price">✓ Confirm</button>'}
           <button type="button" class="btn-hud" id="btn-toggle-report-price">📝 Report</button>
         </div>
       `;
     } else {
       heroPriceHtml = `
         <div>
-          <div class="hero-price-val" style="font-size:1.15rem;color:var(--text-muted);">${r.isNoFuel ? 'No Fuel Reported' : 'Unsearched'}</div>
-          <div class="hero-price-meta">Click Refresh or submit a pilot pump report</div>
+          <div class="hero-price-val" style="font-size:1.15rem;color:var(--text-muted);">${r.isNoFuel ? 'No Fuel Reported' : 'No Quote Yet'}</div>
+          <div class="hero-price-meta">Updated automatically in the background, or submit a pilot report</div>
         </div>
         <div class="hero-quick-btns">
           <button type="button" class="btn-hud" id="btn-toggle-report-price">📝 Report</button>
         </div>
       `;
+    }
+
+    // Pending / Quarantined Community Reports Banner (peer confirmation or personal notice)
+    const pendingReports = Array.isArray(apt._pendingReports) ? apt._pendingReports : [];
+    let pendingReportsHtml = '';
+    if (pendingReports.length > 0) {
+      const itemsHtml = pendingReports.map(rep => {
+        const ageTxt = formatRelativeTime(rep.reported_iso);
+        const priceTxt = `$${Number(rep.price).toFixed(2)}/gal`;
+        if (rep.is_mine) {
+          return `
+            <div class="pending-report-row is-mine">
+              <div class="pending-report-info">
+                <div class="pending-report-title">⏳ Your report: <strong>${escHtml(priceTxt)}</strong> (${escHtml(rep.fuel_type)} ${escHtml(rep.service_type)})</div>
+                <div class="pending-report-sub">Shown for you now • Quarantined for others until another pilot confirms or feed updates (${escHtml(ageTxt)})</div>
+              </div>
+            </div>
+          `;
+        }
+        const btnHtml = rep.already_confirmed
+          ? '<span class="pending-confirmed-tag">✓ You confirmed</span>'
+          : `<button type="button" class="btn-hud btn-hud-primary btn-confirm-quarantined" data-report-id="${Number(rep.id)}" data-report-price="${Number(rep.price).toFixed(2)}">✓ Confirm ${escHtml(priceTxt)}</button>`;
+        return `
+          <div class="pending-report-row">
+            <div class="pending-report-info">
+              <div class="pending-report-title">⏳ Pending pilot report: <strong>${escHtml(priceTxt)}</strong> (${escHtml(rep.fuel_type)} ${escHtml(rep.service_type)})</div>
+              <div class="pending-report-sub">${escHtml(rep.fbo_name || 'Pump')} • Reported ${escHtml(ageTxt)}${rep.notes ? ' • ' + escHtml(rep.notes) : ''}</div>
+            </div>
+            <div class="pending-report-cta">${btnHtml}</div>
+          </div>
+        `;
+      }).join('');
+      pendingReportsHtml = `<div class="pending-reports-box">${itemsHtml}</div>`;
     }
 
     // Trip Economics Strip (when Home Base configured)
@@ -3035,10 +3068,13 @@
           </tr>
         `).join('');
         const notes = formatFboNotesForDisplay(fbo, dateInfo);
+        const badgeHtml = fbo.quarantined
+          ? '<span class="quarantine-badge">⏳ Pending (Your View)</span>'
+          : (fbo.pilot_reported ? '<span class="pilot-reported-badge">Pilot Report</span>' : '');
         fbosHtml += `
-          <div class="fbo-card${fbo.pilot_reported ? ' is-pilot-reported' : ''}">
+          <div class="fbo-card${fbo.quarantined ? ' is-quarantined' : (fbo.pilot_reported ? ' is-pilot-reported' : '')}">
             <div class="fbo-header">
-              <span class="fbo-name">🏢 ${escHtml(cleanFboDisplayName(fbo.name))}${fbo.pilot_reported ? '<span class="pilot-reported-badge">Pilot Report</span>' : ''}</span>
+              <span class="fbo-name">🏢 ${escHtml(cleanFboDisplayName(fbo.name))}${badgeHtml}</span>
               ${fbo.phone ? `<span class="fbo-phone">📞 ${escHtml(fbo.phone)}</span>` : ''}
             </div>
             ${notes ? `<p style="font-size:0.72rem;color:var(--text-muted);margin-bottom:5px;">${escHtml(notes)}</p>` : ''}
@@ -3081,6 +3117,7 @@
         </div>
 
         ${econStripHtml}
+        ${pendingReportsHtml}
         ${corridorCalloutHtml}
 
         <!-- Inline Pilot Report Form (hidden until toggled) -->
@@ -3161,9 +3198,7 @@
         <button type="button" class="btn-hud" id="btn-inspector-scan-here" title="Center Scan Ring on this airport">
           <span>📡 Scan</span>
         </button>
-        <button type="button" class="btn-hud btn-hud-primary" id="btn-inspector-refresh" ${isLoading ? 'disabled' : ''} title="Refresh live fuel quote">
-          <span>🔄 Refresh</span>
-        </button>
+        ${STATE.authUser?.is_admin ? `<button type="button" class="btn-hud btn-hud-primary" id="btn-inspector-refresh" ${isLoading ? 'disabled' : ''} title="Admin: Refresh live feed quote"><span>🔄 Refresh</span></button>` : ''}
       </div>
     `;
 
@@ -3190,10 +3225,64 @@
       updateNearbyScopeAndList();
       updateVisiblePillMarkers();
       setActiveRailTab('nearby');
+      panMapToAirport(apt);
       showToast(`📡 Scan Ring centered on ${apt.faa || apt.icao}`);
     });
     document.getElementById('btn-inspector-refresh')?.addEventListener('click', () => {
       inspectAirport(apt, true);
+    });
+
+    // Confirm a peer's pending quarantined pilot report
+    host.querySelectorAll('.btn-confirm-quarantined').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const repId = Number(btn.getAttribute('data-report-id'));
+        if (!repId) return;
+        if (!STATE.authUser) {
+          openAuthModal({
+            reason: 'Sign in with a verified email to confirm a pending community price report.',
+            onSuccess: () => inspectAirport(apt)
+          });
+          return;
+        }
+        btn.disabled = true;
+        btn.textContent = '⏳ Confirming...';
+        try {
+          const res = await fetch(`/api/airports/${encodeURIComponent(apt.icao)}/quarantined-reports/${repId}/confirm`, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            body: '{}'
+          });
+          const data = await res.json().catch(() => ({}));
+          if (res.status === 401 && data.auth_required) {
+            STATE.authUser = null;
+            updateAuthNavButton();
+            openAuthModal({ reason: data.message || 'Please sign in to confirm pending reports.' });
+            return;
+          }
+          if (!res.ok || data.status !== 'ok') {
+            showToast(`⚠️ ${data.message || 'Could not confirm pending report'}`);
+            btn.disabled = false;
+            btn.textContent = `✓ Confirm $${btn.getAttribute('data-report-price') || ''}`;
+            return;
+          }
+          if (data.airport) {
+            delete apt._publicSnapshot;
+            Object.assign(apt, data.airport);
+            apt._ops = extractOperationalMeta(apt);
+            STATE.fetchedAirports.add(apt.icao);
+          }
+          apt._pendingReports = Array.isArray(data.pending_reports) ? data.pending_reports : [];
+          STATE.myQuarantinedReports = (STATE.myQuarantinedReports || []).filter(r => r.id !== repId);
+          applyPersonalQuarantinedOverlay();
+          refreshAllViews();
+          renderInspector(apt, false);
+          showToast(data.promoted ? `🎉 ${data.message}` : `✓ ${data.message}`);
+        } catch (err) {
+          showToast(`⚠️ Failed to confirm report (${err.message})`);
+          btn.disabled = false;
+        }
+      });
     });
 
     // Corridor Pin / Avoid buttons
@@ -3276,14 +3365,38 @@
             showToast(`⚠️ ${data.message || 'Failed to save report'}`);
             return;
           }
+          if (data.quarantined && data.report) {
+            const rep = data.report;
+            STATE.myQuarantinedReports = (STATE.myQuarantinedReports || []).filter(
+              r => !(r.icao === rep.icao && r.fuel_type === rep.fuel_type && r.service_type === rep.service_type)
+            );
+            STATE.myQuarantinedReports.unshift(rep);
+          } else if (data.promoted_by_consensus && data.report) {
+            const rep = data.report;
+            STATE.myQuarantinedReports = (STATE.myQuarantinedReports || []).filter(r => r.id !== rep.id);
+            delete apt._publicSnapshot;
+          }
+          if (Array.isArray(data.pending_reports)) {
+            apt._pendingReports = data.pending_reports;
+          }
           if (data.airport) {
+            if (!data.quarantined) delete apt._publicSnapshot;
             Object.assign(apt, data.airport);
             apt._ops = extractOperationalMeta(apt);
             STATE.fetchedAirports.add(apt.icao);
-            refreshAllViews();
-            renderInspector(apt, false);
           }
-          showToast(`🧑‍✈️ Reported $${priceVal.toFixed(2)}/gal for ${apt.icao}`);
+          if (data.quarantined) {
+            applyPersonalQuarantinedOverlay();
+          }
+          refreshAllViews();
+          renderInspector(apt, false);
+          if (data.quarantined) {
+            showToast(`⏳ Saved $${priceVal.toFixed(2)}/gal for your view — awaiting another pilot's confirmation or feed update.`);
+          } else if (data.promoted_by_consensus) {
+            showToast(`🎉 Consensus reached! $${priceVal.toFixed(2)}/gal for ${apt.icao} is now live for everyone.`);
+          } else {
+            showToast(`🧑‍✈️ Reported $${priceVal.toFixed(2)}/gal for ${apt.icao}`);
+          }
         } catch (err) {
           showToast(`⚠️ Failed to submit report (${err.message})`);
         } finally {
@@ -3768,7 +3881,37 @@
     ) || null;
   }
 
-  function setOriginAirport(identOrApt, { silent = false, recenterRing = true } = {}) {
+  function panMapToAirport(apt, { minZoom = null, duration = 0.55 } = {}) {
+    if (!map || !apt || typeof apt.lat !== 'number' || typeof apt.lon !== 'number') return;
+    const currentZoom = map.getZoom();
+    const targetZoom = typeof minZoom === 'number' ? Math.max(currentZoom, minZoom) : currentZoom;
+
+    let leftInset = 0;
+    let rightInset = 0;
+    if (window.innerWidth > 860) {
+      const rail = document.getElementById('task-rail');
+      if (rail && !STATE.railCollapsed && !rail.classList.contains('is-collapsed')) {
+        const rr = rail.getBoundingClientRect();
+        if (rr.width > 0 && rr.right > 0) leftInset = rr.right;
+      }
+      const insp = document.getElementById('airport-inspector');
+      if (insp && insp.classList.contains('open')) {
+        const ir = insp.getBoundingClientRect();
+        if (ir.width > 0 && ir.left < window.innerWidth) rightInset = Math.max(0, window.innerWidth - ir.left);
+      }
+    }
+
+    const dx = (rightInset - leftInset) / 2;
+    if (Math.abs(dx) > 4) {
+      const pt = map.project([apt.lat, apt.lon], targetZoom);
+      const centeredLatLng = map.unproject(L.point(pt.x + dx, pt.y), targetZoom);
+      map.flyTo(centeredLatLng, targetZoom, { duration });
+    } else {
+      map.flyTo([apt.lat, apt.lon], targetZoom, { duration });
+    }
+  }
+
+  function setOriginAirport(identOrApt, { silent = false, recenterRing = true, panMap = true, minZoom = null } = {}) {
     const apt = resolveAirport(identOrApt);
     if (!apt) return;
     STATE.originAirport = {
@@ -3779,24 +3922,29 @@
     if (recenterRing) {
       STATE.circleCenter = { lat: apt.lat, lng: apt.lon };
     }
+    STATE.prevSidebarSignature = '';
     updateOriginInputsUI();
     rebuildRenderCache();
     updateRingVisuals();
     updateNearbyScopeAndList();
     updateVisiblePillMarkers();
+    if (STATE.selectedAirport) renderInspector(STATE.selectedAirport, false);
+    if (panMap && !silent) panMapToAirport(apt, { minZoom });
     if (!silent) showToast(`🛫 Home Base set to ${apt.faa || apt.icao}`);
   }
 
-  function clearOriginAirport() {
+  function clearOriginAirport({ silent = false } = {}) {
     STATE.originAirport = null;
     STATE.showEffPriceOnMap = false;
+    STATE.prevSidebarSignature = '';
     try { localStorage.removeItem(ORIGIN_STORAGE_KEY); } catch (_e) {}
     updateOriginInputsUI();
     rebuildRenderCache();
     updateRingVisuals();
     updateNearbyScopeAndList();
     updateVisiblePillMarkers();
-    showToast('🛫 Home Base cleared');
+    if (STATE.selectedAirport) renderInspector(STATE.selectedAirport, false);
+    if (!silent) showToast('🛫 Home Base cleared');
   }
 
   function updateOriginInputsUI() {
@@ -4348,21 +4496,126 @@
     renderFavoritesWatchlist();
   }
 
-  // --- Airport Details Lazy Fetch & Persistence ---
-  function ensureAirportDetails(apt) {
+  // --- Airport Details Lazy Fetch & Personal Quarantine Overlay ---
+  function applyPersonalQuarantinedOverlay() {
+    // 1. Restore any airports previously overlaid so sign-out or promotion cleanly reverts
+    for (let i = 0; i < STATE.airports.length; i++) {
+      const a = STATE.airports[i];
+      if (a._publicSnapshot) {
+        Object.assign(a, a._publicSnapshot);
+        delete a._publicSnapshot;
+        a.has_personal_quarantined = false;
+      }
+    }
+
+    const myQ = Array.isArray(STATE.myQuarantinedReports) ? STATE.myQuarantinedReports : [];
+    if (myQ.length === 0) return;
+
+    const byIcao = new Map();
+    for (const rep of myQ) {
+      const code = (rep.icao || '').toUpperCase().trim();
+      if (!code) continue;
+      if (!byIcao.has(code)) byIcao.set(code, []);
+      byIcao.get(code).push(rep);
+    }
+
+    for (const [code, reps] of byIcao.entries()) {
+      const apt = STATE.airportsMap.get(code);
+      if (!apt) continue;
+      apt._publicSnapshot = {
+        fbos: JSON.parse(JSON.stringify(apt.fbos || [])),
+        best_price: apt.best_price,
+        primary_fuel: apt.primary_fuel,
+        fuels_available: Array.isArray(apt.fuels_available) ? [...apt.fuels_available] : [],
+        last_updated: apt.last_updated,
+        fetched_at: apt.fetched_at,
+        no_fuel_reported: apt.no_fuel_reported,
+        has_pilot_reports: apt.has_pilot_reports,
+        pilot_report_count: apt.pilot_report_count
+      };
+
+      const overridePairs = new Set(
+        reps.map(r => `${(r.fuel_type || '').toLowerCase()}|${(r.service_type || 'Self-Serve').toLowerCase()}`)
+      );
+      const baseFbos = (apt.fbos || []).filter(f => f && !f.quarantined).map(f => {
+        const fc = { ...f, fuels: {} };
+        for (const [fk, fv] of Object.entries(f.fuels || {})) {
+          const pair = `${(fv.type || '').toLowerCase()}|${(fv.service || 'Self-Serve').toLowerCase()}`;
+          if (!overridePairs.has(pair)) fc.fuels[fk] = fv;
+        }
+        return fc;
+      });
+
+      const qFbos = reps.map(r => {
+        const svcCode = (r.service_type || '').toLowerCase().includes('full') ? 'FS' : 'SS';
+        const fkey = `${r.fuel_type}_${svcCode}`;
+        return {
+          name: r.fbo_name || 'Pilot Reported Pump',
+          brand: 'Pending Confirmation',
+          phone: 'N/A',
+          notes: `Your Pending Report (awaiting confirmation) • Reported: ${(r.reported_iso || '').slice(0, 10)}${r.notes ? ' • ' + r.notes : ''}`,
+          quote_date: (r.reported_iso || '').slice(0, 10) || null,
+          pilot_reported: true,
+          quarantined: true,
+          fuels: {
+            [fkey]: {
+              price: Number(r.price),
+              type: r.fuel_type,
+              service: r.service_type || 'Self-Serve',
+              label: `${r.fuel_type} (${r.service_type || 'Self-Serve'})`,
+              pilot_reported: true,
+              quarantined: true,
+              reported_at: r.reported_iso
+            }
+          }
+        };
+      });
+
+      apt.fbos = [...qFbos, ...baseFbos];
+      const llPrices = [];
+      const pistonPrices = [];
+      const avail = new Set();
+      for (const fbo of apt.fbos) {
+        for (const fobj of Object.values(fbo.fuels || {})) {
+          if (fobj && fobj.type && fobj.price != null) {
+            avail.add(fobj.type);
+            if (fobj.type !== 'Jet-A' && fobj.type !== 'SAF') {
+              pistonPrices.push(Number(fobj.price));
+              if (fobj.type === '100LL') llPrices.push(Number(fobj.price));
+            }
+          }
+        }
+      }
+      apt.fuels_available = Array.from(avail).sort();
+      const pool = llPrices.length ? llPrices : pistonPrices;
+      apt.best_price = pool.length ? Math.round(Math.min(...pool) * 100) / 100 : null;
+      apt.no_fuel_reported = false;
+      apt.has_personal_quarantined = true;
+      apt._ops = extractOperationalMeta(apt);
+      STATE.fetchedAirports.add(apt.icao);
+    }
+  }
+
+  function ensureAirportDetails(apt, opts = {}) {
     if (!apt) return Promise.resolve(apt);
     const clean = (apt.icao || '').toUpperCase().trim();
     const canonical = STATE.airportsMap.get(clean) || apt;
-    if (canonical._detailsLoaded || (canonical.runways?.length > 0 && canonical.frequencies?.length > 0)) {
+    const forceFresh = Boolean(opts.forceFresh);
+    if (!forceFresh && (canonical._detailsLoaded || (canonical.runways?.length > 0 && canonical.frequencies?.length > 0))) {
       canonical._detailsLoaded = true;
       return Promise.resolve(canonical);
     }
     if (canonical._detailsPromise) return canonical._detailsPromise;
-    canonical._detailsPromise = fetch(`/api/airport/${encodeURIComponent(clean)}`)
+    canonical._detailsPromise = fetch(`/api/airport/${encodeURIComponent(clean)}`, { credentials: 'same-origin' })
       .then(r => r.json())
       .then(data => {
         if (data && data.status === 'ok' && data.airport) {
+          const hadSnapshot = Boolean(canonical._publicSnapshot);
+          if (!data.airport.has_personal_quarantined && hadSnapshot) {
+            delete canonical._publicSnapshot;
+          }
           Object.assign(canonical, data.airport);
+          canonical._pendingReports = Array.isArray(data.pending_reports) ? data.pending_reports : [];
           canonical._ops = extractOperationalMeta(canonical);
           canonical._detailsLoaded = true;
         }
@@ -4450,11 +4703,18 @@
       const data = await res.json().catch(() => ({}));
       STATE.authUser = (res.ok && data.status === 'ok' && data.authenticated) ? (data.user || null) : null;
       STATE.smtpConfigured = Boolean(data.smtp_configured);
+      STATE.myQuarantinedReports = (STATE.authUser && Array.isArray(data.quarantined_reports)) ? data.quarantined_reports : [];
     } catch (_e) {
       STATE.authUser = null;
+      STATE.myQuarantinedReports = [];
     }
     updateAuthNavButton();
-    syncPriorityFuelFromAuthUser(STATE.airports.length > 0);
+    if (STATE.airports.length > 0) {
+      applyPersonalQuarantinedOverlay();
+      syncPriorityFuelFromAuthUser(true);
+    } else {
+      syncPriorityFuelFromAuthUser(false);
+    }
   }
 
   function closeAuthModal() {
@@ -4569,7 +4829,7 @@
     const finish = (user, msg) => {
       STATE.authUser = user;
       updateAuthNavButton();
-      syncPriorityFuelFromAuthUser(true);
+      loadAuthStatus();
       const cb = pendingAuthCallback;
       closeAuthModal();
       showToast(msg || `✅ Signed in as ${user.email}`);
@@ -4777,13 +5037,23 @@
           c.innerHTML = '<div class="profile-empty-note">No price reports yet. Click any airport on the map to report or confirm fuel rates.</div>';
           return;
         }
-        c.innerHTML = `<div class="profile-activity-list">${reps.slice(0, 15).map(item => `
+        c.innerHTML = `<div class="profile-activity-list">${reps.slice(0, 15).map(item => {
+          const st = item.status || 'active';
+          const statusChip = st === 'quarantined'
+            ? '<span class="activity-status-chip is-pending">⏳ Pending</span>'
+            : (st === 'confirmed_by_feed'
+              ? '<span class="activity-status-chip is-live">✓ Feed Matched</span>'
+              : (st === 'superseded'
+                ? '<span class="activity-status-chip is-muted">Superseded</span>'
+                : '<span class="activity-status-chip is-live">✓ Live</span>'));
+          return `
           <button type="button" class="profile-activity-row" data-jump-icao="${escHtml(item.icao)}">
             <span class="profile-activity-icao">${escHtml(item.icao)}</span>
-            <span class="profile-activity-meta"><span class="profile-activity-price">$${Number(item.price || 0).toFixed(2)}</span><span class="profile-activity-desc">${escHtml(item.fuel_type || '100LL')}</span></span>
+            <span class="profile-activity-meta"><span class="profile-activity-price">$${Number(item.price || 0).toFixed(2)}</span><span class="profile-activity-desc">${escHtml(item.fuel_type || '100LL')}</span>${statusChip}</span>
             <span class="profile-activity-time">${escHtml(formatRelativeTime(item.created_iso))}</span>
           </button>
-        `).join('')}</div>`;
+        `;
+        }).join('')}</div>`;
         c.querySelectorAll('[data-jump-icao]').forEach(b => {
           b.addEventListener('click', () => {
             const apt = resolveAirport(b.getAttribute('data-jump-icao'));
@@ -4836,6 +5106,8 @@
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.status !== 'ok') { setBanner(data.message || 'Delete failed.', 'error'); return; }
       STATE.authUser = null;
+      STATE.myQuarantinedReports = [];
+      applyPersonalQuarantinedOverlay();
       updateAuthNavButton();
       syncPriorityFuelFromAuthUser(true);
       closeAuthModal();
@@ -4845,8 +5117,11 @@
     document.getElementById('btn-auth-logout')?.addEventListener('click', async () => {
       await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } }).catch(() => {});
       STATE.authUser = null;
+      STATE.myQuarantinedReports = [];
+      applyPersonalQuarantinedOverlay();
       updateAuthNavButton();
       syncPriorityFuelFromAuthUser(true);
+      if (STATE.selectedAirport) inspectAirport(STATE.selectedAirport);
       closeAuthModal();
       showToast('Signed out.');
     });
@@ -5123,11 +5398,10 @@
       inspectAirport(apt);
     });
     bindAirportAutocomplete('origin-airport-input', 'origin-search-dropdown', (apt) => {
-      setOriginAirport(apt);
-      map.flyTo([apt.lat, apt.lon], Math.max(map.getZoom(), 9), { duration: 0.7 });
+      setOriginAirport(apt, { minZoom: 9 });
     });
     bindAirportAutocomplete('route-origin-input', 'route-origin-dropdown', (apt) => {
-      setOriginAirport(apt, { recenterRing: false });
+      setOriginAirport(apt, { recenterRing: false, panMap: true });
     });
     bindAirportAutocomplete('destination-airport-input', 'destination-search-dropdown', (apt, meta) => {
       setDestinationAirport(apt);
@@ -5137,9 +5411,18 @@
       }
     });
 
-    document.getElementById('btn-clear-origin')?.addEventListener('click', clearOriginAirport);
-    document.getElementById('btn-clear-route-origin')?.addEventListener('click', clearOriginAirport);
+    document.getElementById('btn-clear-origin')?.addEventListener('click', () => clearOriginAirport());
+    document.getElementById('btn-clear-route-origin')?.addEventListener('click', () => clearOriginAirport());
     document.getElementById('btn-clear-destination')?.addEventListener('click', clearDestinationAirport);
+
+    // If the user clears the Home Base text box manually via Backspace/Delete, immediately reset Origin & Inspector
+    ['origin-airport-input', 'route-origin-input'].forEach(inputId => {
+      document.getElementById(inputId)?.addEventListener('input', function () {
+        if (!this.value.trim() && STATE.originAirport) {
+          clearOriginAirport({ silent: true });
+        }
+      });
+    });
 
     // Rail Tabs & Collapse
     document.querySelectorAll('[data-rail-tab]').forEach(btn => {
@@ -5356,6 +5639,7 @@
     }
 
     applyPersistedLocalData();
+    applyPersonalQuarantinedOverlay();
   }
 
   async function init() {

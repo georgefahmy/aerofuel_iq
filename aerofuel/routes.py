@@ -61,7 +61,11 @@ from .auth import (
     validate_email_address,
 )
 from .local_router import compute_local_route
-from .pilot_reports import PilotReportRateLimitError, merge_pilot_reports_into_airport
+from .pilot_reports import (
+    PilotReportRateLimitError,
+    evaluate_airnav_baseline,
+    merge_pilot_reports_into_airport,
+)
 from .price_intelligence import PISTON_FUEL_GRADES, PriceConfirmationRateLimitError, _normalize_fuel_grade, _normalize_service
 
 aerofuel_bp = Blueprint("aerofuel", __name__)
@@ -428,6 +432,10 @@ def api_auth_status():
     }
     if user:
         payload["smtp_configured"] = is_smtp_configured()
+        payload["quarantined_reports"] = pilot_reports.get_user_quarantined_reports(
+            user["id"],
+            user.get("email", ""),
+        )
     return jsonify(payload)
 
 
@@ -870,11 +878,31 @@ def api_single_airport(target_code):
                 "last_updated": cached_fuel.get("last_updated", matched.get("last_updated")),
             }
         rep_list = pilot_reports.get_active_reports_for_icao(matched["icao"])
-        if rep_list:
-            matched = merge_pilot_reports_into_airport(matched, rep_list)
+        current_user = _get_current_user()
+        viewer_uid = current_user["id"] if current_user else None
+        viewer_email = current_user["email"] if current_user else ""
+        pending_reports = pilot_reports.get_quarantined_reports_for_icao(
+            matched["icao"],
+            viewer_user_id=viewer_uid,
+            viewer_email=viewer_email,
+        )
+        my_quarantined = [r for r in pending_reports if r.get("is_mine")] if current_user else []
+        if rep_list or my_quarantined:
+            matched = merge_pilot_reports_into_airport(
+                matched,
+                rep_list,
+                personal_quarantined=my_quarantined,
+            )
         conf_summary = price_intel.get_confirmation_summary(matched["icao"])
         apply_confirmation_fields_to_airport(matched, conf_summary)
-        return jsonify({"status": "ok", "airport": matched})
+        resp = jsonify({
+            "status": "ok",
+            "airport": matched,
+            "pending_reports": pending_reports,
+        })
+        if my_quarantined or pending_reports:
+            resp.headers["Cache-Control"] = "private, no-store"
+        return resp
     return jsonify({"status": "error", "message": f"Airport '{clean_code}' not found in catalog"}), 404
 
 
@@ -922,6 +950,23 @@ def api_submit_pilot_report(target_code):
     canon = matched["icao"]
     actor_email = current_user["email"] if current_user else "admin"
     actor_user_id = current_user["id"] if current_user else None
+
+    # Evaluate existing non-pilot AirNav/feed baseline to decide immediate publish vs quarantine
+    baseline_apt = dict(matched)
+    cached_feed = airnav.get_from_cache(canon, allow_expired=True)
+    if cached_feed and cached_feed.get("fbos"):
+        baseline_apt = {
+            **baseline_apt,
+            "fbos": cached_feed["fbos"],
+            "last_updated": cached_feed.get("last_updated", baseline_apt.get("last_updated")),
+            "fetched_at": cached_feed.get("fetched_at", baseline_apt.get("fetched_at")),
+        }
+    baseline = evaluate_airnav_baseline(
+        baseline_apt,
+        payload.get("fuel_type", ""),
+        payload.get("service_type", "Self-Serve"),
+    )
+
     try:
         report = pilot_reports.submit_report(
             icao=canon,
@@ -934,6 +979,7 @@ def api_submit_pilot_report(target_code):
             is_admin=is_admin,
             user_id=actor_user_id,
             reporter_email=actor_email,
+            baseline=baseline,
         )
     except PilotReportRateLimitError as rl_err:
         resp = jsonify({
@@ -948,36 +994,161 @@ def api_submit_pilot_report(target_code):
     except ValueError as val_err:
         return jsonify({"status": "error", "message": str(val_err)}), 400
 
+    is_quarantined = report.get("status") == "quarantined"
+    promoted_by_consensus = bool(report.get("promoted_by_consensus"))
     if current_user:
         auth_store.increment_report_count(current_user["id"], ip=ip)
+
+    event_name = "PRICE_REPORTED_QUARANTINED" if is_quarantined else (
+        "PRICE_PROMOTED_CONSENSUS" if promoted_by_consensus else "PRICE_REPORTED"
+    )
     auth_store.record_event(
-        "PRICE_REPORTED",
+        event_name,
         email=actor_email,
         user_id=actor_user_id,
         ip=ip,
-        detail=f"{canon} {report['fuel_type']} {report['service_type']} ${report['price']:.2f} ({report['fbo_name']})",
+        detail=f"{canon} {report['fuel_type']} {report['service_type']} ${report['price']:.2f} ({report['fbo_name']}) status={report['status']}",
     )
     _audit_log(
         "PRICE_UPDATE",
-        f"ip={ip} | user={actor_email} | icao={canon} | {report['fuel_type']} {report['service_type']} ${report['price']:.2f} | fbo={report['fbo_name']}",
+        f"ip={ip} | user={actor_email} | icao={canon} | {report['fuel_type']} {report['service_type']} ${report['price']:.2f} | status={report['status']} | fbo={report['fbo_name']}",
     )
 
-    try:
-        price_intel.record_point(
-            icao=canon,
-            fuel_type=report["fuel_type"],
-            service_type=report["service_type"],
-            price=report["price"],
-            source="pilot",
+    pending_reports = pilot_reports.get_quarantined_reports_for_icao(
+        canon,
+        viewer_user_id=actor_user_id,
+        viewer_email=actor_email if current_user else "",
+    )
+
+    if not is_quarantined:
+        try:
+            price_intel.record_point(
+                icao=canon,
+                fuel_type=report["fuel_type"],
+                service_type=report["service_type"],
+                price=report["price"],
+                source="pilot",
+            )
+        except Exception:
+            pass
+        updated_apt = apply_pilot_reports_to_catalog(canon, directory=DATA_DIR) or matched
+        msg = (
+            f"Consensus reached! ${report['price']:.2f}/gal for {canon} is now live for everyone."
+            if promoted_by_consensus
+            else f"Reported ${report['price']:.2f}/gal for {canon}."
         )
-    except Exception:
-        pass
-    updated_apt = apply_pilot_reports_to_catalog(canon, directory=DATA_DIR) or matched
+        return jsonify({
+            "status": "ok",
+            "quarantined": False,
+            "promoted_by_consensus": promoted_by_consensus,
+            "message": msg,
+            "report": report,
+            "airport": updated_apt,
+            "pending_reports": pending_reports,
+        }), 201
+
+    # Quarantined: do NOT alter public catalog or price_history; return personalized view for reporter
+    my_quarantined = [r for r in pending_reports if r.get("is_mine")] or [report]
+    active_reps = pilot_reports.get_active_reports_for_icao(canon)
+    viewer_apt = merge_pilot_reports_into_airport(
+        baseline_apt,
+        active_reps,
+        personal_quarantined=my_quarantined,
+    )
+    conf_summary = price_intel.get_confirmation_summary(canon)
+    apply_confirmation_fields_to_airport(viewer_apt, conf_summary)
     return jsonify({
         "status": "ok",
+        "quarantined": True,
+        "promoted_by_consensus": False,
+        "message": report.get("quarantine_reason") or "Saved for your view — awaiting confirmation by another pilot or a feed update.",
+        "report": report,
+        "airport": viewer_apt,
+        "pending_reports": pending_reports,
+    }), 201
+
+
+@aerofuel_bp.route("/api/airports/<target_code>/quarantined-reports/<int:report_id>/confirm", methods=["POST"])
+def api_confirm_quarantined_report(target_code, report_id):
+    """Allow another verified pilot (or admin) to confirm a quarantined price report and promote it live."""
+    clean_code = target_code.strip().upper()
+    matched = find_catalog_airport(clean_code, directory=DATA_DIR)
+    if not matched:
+        return jsonify({"status": "error", "message": f"Airport '{clean_code}' not found in catalog"}), 404
+
+    ip = _get_client_ip()
+    current_user = _get_current_user()
+    is_admin = _is_admin_request()
+    if not current_user and not is_admin:
+        return jsonify({
+            "status": "error",
+            "auth_required": True,
+            "message": "Please sign in with a verified email to confirm a pending price update.",
+        }), 401
+
+    canon = matched["icao"]
+    actor_email = current_user["email"] if current_user else "admin"
+    actor_user_id = current_user["id"] if current_user else None
+
+    try:
+        report, promoted = pilot_reports.corroborate_report(
+            report_id=report_id,
+            confirmer_user_id=actor_user_id,
+            confirmer_email=actor_email,
+            ip=ip,
+            is_admin=is_admin,
+        )
+    except LookupError as lk_err:
+        return jsonify({"status": "error", "message": str(lk_err)}), 404
+    except ValueError as val_err:
+        return jsonify({"status": "error", "message": str(val_err)}), 400
+
+    if report["icao"] != canon:
+        return jsonify({"status": "error", "message": "Report does not belong to this airport."}), 400
+
+    auth_store.record_event(
+        "QUARANTINE_PROMOTED" if promoted else "QUARANTINE_CORROBORATED",
+        email=actor_email,
+        user_id=actor_user_id,
+        ip=ip,
+        detail=f"report_id={report_id} {canon} {report['fuel_type']} ${report['price']:.2f} promoted={promoted}",
+    )
+    _audit_log(
+        "PRICE_CONFIRM",
+        f"ip={ip} | user={actor_email} | icao={canon} | quarantined_id={report_id} | promoted={promoted}",
+    )
+
+    updated_apt = matched
+    if promoted:
+        try:
+            price_intel.record_point(
+                icao=canon,
+                fuel_type=report["fuel_type"],
+                service_type=report["service_type"],
+                price=report["price"],
+                source="pilot",
+            )
+        except Exception:
+            pass
+        updated_apt = apply_pilot_reports_to_catalog(canon, directory=DATA_DIR) or matched
+
+    pending_reports = pilot_reports.get_quarantined_reports_for_icao(
+        canon,
+        viewer_user_id=actor_user_id,
+        viewer_email=actor_email if current_user else "",
+    )
+    return jsonify({
+        "status": "ok",
+        "promoted": promoted,
         "report": report,
         "airport": updated_apt,
-    }), 201
+        "pending_reports": pending_reports,
+        "message": (
+            f"Confirmed! ${report['price']:.2f}/gal for {canon} is now live for everyone."
+            if promoted
+            else "Confirmation recorded; awaiting additional confirmation."
+        ),
+    }), 200
 
 
 @aerofuel_bp.route("/api/airports/<target_code>/history", methods=["GET"])
@@ -1952,14 +2123,26 @@ def api_airnav(icao_param=None):
     is_admin = _is_admin_request()
     cache_entry = airnav.get_cache_entry(canonical_icao)
 
-    # 1. Public ?refresh=1 cooldown check
-    if force_refresh and not is_admin:
-        cooldown_rem = airnav.get_refresh_cooldown_remaining(canonical_icao)
-        if cooldown_rem > 0 and cache_entry:
-            airnav.guard.record_cooldown_skip()
+    # 1. Warmer-only AirNav policy: public visitors can NEVER trigger live upstream AirNav calls.
+    if not is_admin:
+        if force_refresh:
+            return jsonify({
+                "status": "error",
+                "icao": canonical_icao,
+                "live_refresh_disabled": True,
+                "message": "Upstream fuel updates run automatically in the background. You can confirm or report a price directly!",
+            }), 403
+
+        if cache_entry:
+            is_expired = bool(cache_entry.get("is_expired"))
+            if is_expired:
+                airnav.guard.record_stale_fallback()
+                cache_warmer.enqueue_demand(canonical_icao)
+            else:
+                airnav.guard.record_cache_hit()
             target_data = _merge_catalog_with_cached(matched_apt, cache_entry["data"])
             nearby = get_cached_nearby_airports(target_data, radius_miles=45.0, directory=DATA_DIR)
-            return jsonify({
+            payload = {
                 "status": "ok",
                 "success": True,
                 "icao": canonical_icao,
@@ -1971,11 +2154,37 @@ def api_airnav(icao_param=None):
                 "airports": nearby,
                 "fallback": False,
                 "from_cache": True,
-                "refresh_cooldown_seconds": cooldown_rem,
                 "updated_stored": False,
-            })
+            }
+            if is_expired:
+                payload["stale_fallback"] = True
+                payload["queued_refresh"] = True
+                payload["stale_reason"] = "Cached fuel data served; scheduled for background warmer refresh."
+            return jsonify(payload)
 
-    # 2. Fresh cache hit (0 AirNav requests)
+        # Never-searched airport: queue gently for scheduled background warmer (0 live AirNav calls!)
+        if matched_apt.get("faa_reports_fuel") is not False:
+            cache_warmer.enqueue_demand(canonical_icao)
+        target_data = dict(matched_apt)
+        nearby = get_cached_nearby_airports(target_data, radius_miles=45.0, directory=DATA_DIR)
+        return jsonify({
+            "status": "ok",
+            "success": True,
+            "icao": canonical_icao,
+            "source_airport": canonical_icao,
+            "radius_miles": 45,
+            "count": len(nearby),
+            "data": target_data,
+            "target": target_data,
+            "airports": nearby,
+            "fallback": False,
+            "from_cache": True,
+            "queued_refresh": matched_apt.get("faa_reports_fuel") is not False,
+            "live_refresh_disabled": True,
+            "updated_stored": False,
+        })
+
+    # 2. Admin fresh cache hit (when not ?refresh=1)
     if not force_refresh and cache_entry and not cache_entry["is_expired"]:
         airnav.guard.record_cache_hit()
         target_data = _merge_catalog_with_cached(matched_apt, cache_entry["data"])
@@ -1995,11 +2204,10 @@ def api_airnav(icao_param=None):
             "updated_stored": False,
         })
 
-    # 2b. Expired cache hit when not force_refresh -> Stale-While-Revalidate (0ms wait, background refresh)
+    # 2b. Admin expired cache hit when not force_refresh -> Stale-While-Revalidate
     if not force_refresh and cache_entry and cache_entry.get("is_expired"):
         airnav.guard.record_stale_fallback()
         cache_warmer.enqueue_demand(canonical_icao)
-        cache_warmer.trigger_demand_drain()
         target_data = _merge_catalog_with_cached(matched_apt, cache_entry["data"])
         nearby = get_cached_nearby_airports(target_data, radius_miles=45.0, directory=DATA_DIR)
         return jsonify({
