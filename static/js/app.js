@@ -3186,6 +3186,10 @@
           <a href="https://skyvector.com/?ll=${safeLat},${safeLon}&chart=301&zoom=2" target="_blank" rel="noopener noreferrer" class="link-pill">🗺️ SkyVector</a>
           <a href="https://flightaware.com/live/airport/${encodedIcaoUrl}" target="_blank" rel="noopener noreferrer" class="link-pill">📡 FlightAware</a>
         </div>
+
+        <div class="price-disclaimer-note">
+          ⓘ Fuel prices are feed- &amp; pilot-sourced and may change without notice. Always verify current rates and availability directly with the FBO before flight.
+        </div>
       </div>
 
       <div class="inspector-footer">
@@ -3827,6 +3831,9 @@
       </div>
       ${altTabsHtml}
       <div class="route-stops-list">${stopsHtml}</div>
+      <div class="price-disclaimer-note">
+        ⓘ For flight planning only — verify pump prices, FBO hours, runway conditions, and NOTAMs prior to departure.
+      </div>
     `;
 
     hud.querySelectorAll('.route-alt-chip').forEach(btn => {
@@ -5430,6 +5437,29 @@
     });
     document.getElementById('btn-rail-collapse')?.addEventListener('click', () => setRailCollapsed(true));
     document.getElementById('btn-rail-expand')?.addEventListener('click', () => setRailCollapsed(false));
+
+    // Map corner disclaimer pill popover (Option B)
+    const discHud = document.getElementById('map-disclaimer-hud');
+    const discBtn = document.getElementById('btn-disclaimer-toggle');
+    if (discHud && discBtn) {
+      discBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const openNow = discHud.classList.toggle('open');
+        discBtn.setAttribute('aria-expanded', openNow ? 'true' : 'false');
+      });
+      document.addEventListener('click', (e) => {
+        if (discHud.classList.contains('open') && !discHud.contains(e.target)) {
+          discHud.classList.remove('open');
+          discBtn.setAttribute('aria-expanded', 'false');
+        }
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && discHud.classList.contains('open')) {
+          discHud.classList.remove('open');
+          discBtn.setAttribute('aria-expanded', 'false');
+        }
+      });
+    }
 
     // Top Nav Filters
     document.getElementById('fuel-type-select')?.addEventListener('change', function () {

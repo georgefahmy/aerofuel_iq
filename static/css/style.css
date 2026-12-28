@@ -2629,6 +2629,10 @@ body.basemap-light .airport-marker-container.is-lowest .fuel-price-badge {
   width: auto;
 }
 
+#fuel-legend-hud:not(.collapsed) {
+  z-index: 960;
+}
+
 .legend-header {
   padding: 7px 10px;
   display: flex;
@@ -2703,6 +2707,87 @@ body.basemap-light .airport-marker-container.is-lowest .fuel-price-badge {
 
 #fuel-legend-hud.collapsed .legend-body {
   display: none;
+}
+
+/* Compact Bottom-Left Map Disclaimer Pill + Popover (flush-right under #task-rail, always clears #fuel-legend-hud) */
+#map-disclaimer-hud {
+  position: absolute;
+  bottom: 14px;
+  left: 270px;
+  z-index: 960;
+}
+
+.disclaimer-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 10px;
+  background: var(--panel-bg-solid);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-md);
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: 0.70rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  box-shadow: var(--shadow-hud);
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.disclaimer-pill-btn:hover,
+#map-disclaimer-hud.open .disclaimer-pill-btn {
+  color: var(--text-bright);
+  border-color: rgba(56, 189, 248, 0.45);
+}
+
+.disclaimer-popover {
+  display: none;
+  position: absolute;
+  bottom: 40px;
+  left: 0;
+  width: 276px;
+  padding: 10px 12px;
+  background: var(--panel-bg-solid);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-hud);
+}
+
+#map-disclaimer-hud.open .disclaimer-popover {
+  display: block;
+}
+
+.disclaimer-popover-title {
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--accent-gold);
+  margin-bottom: 4px;
+}
+
+.disclaimer-popover-text {
+  font-size: 0.72rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+/* Contextual 1-Line Disclaimer Inside Inspector & Route Itinerary */
+.price-disclaimer-note {
+  font-size: 0.68rem;
+  line-height: 1.4;
+  color: var(--text-dim);
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  background: rgba(15, 23, 42, 0.45);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  margin-top: 6px;
 }
 
 .legend-body {
@@ -4147,6 +4232,10 @@ body.basemap-light .airport-marker-container.is-lowest .fuel-price-badge {
 
   #fuel-legend-hud.mobile-open .legend-body {
     display: flex;
+  }
+
+  #map-disclaimer-hud {
+    display: none;
   }
 
   /* Floating Mobile Dock */

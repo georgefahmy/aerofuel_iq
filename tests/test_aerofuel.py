@@ -44,7 +44,7 @@ class TestAeroFuelStandalone:
             data = json.loads(response.data.decode("utf-8"))
             assert data["status"] == "ok"
             assert data["service"] == "AeroFuel IQ"
-            assert data["version"] == "4.1.0"
+            assert data["version"] == "4.1.1"
             assert data["total_airports"] > 4000
             assert data["cached_airports"] >= 3000
 
@@ -57,10 +57,10 @@ class TestAeroFuelStandalone:
             assert "AeroFuel IQ" in html
             assert "viewport-fit=cover" in html
             assert 'rel="preload" href="/api/airports" as="fetch" crossorigin="anonymous"' in html
-            assert "/static/css/style.css?v=4.1.0" in html
-            assert "/static/js/duo_init.js?v=4.1.0" in html
-            assert "/static/js/app.js?v=4.1.0" in html
-            assert "/static/js/duo_layout.js?v=4.1.0" in html
+            assert "/static/css/style.css?v=4.1.1" in html
+            assert "/static/js/duo_init.js?v=4.1.1" in html
+            assert "/static/js/app.js?v=4.1.1" in html
+            assert "/static/js/duo_layout.js?v=4.1.1" in html
             assert 'id="task-rail"' in html
             assert 'id="airport-inspector"' in html
             assert "N890GF Tracker" not in html
