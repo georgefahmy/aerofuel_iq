@@ -3711,6 +3711,68 @@ body.basemap-light .airport-marker-container.is-lowest .fuel-price-badge {
   border-color: var(--accent-cyan);
 }
 
+.auth-password-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.auth-password-field .auth-text-input {
+  padding-inline-end: 40px;
+}
+
+.auth-password-field .auth-text-input::-ms-reveal,
+.auth-password-field .auth-text-input::-ms-clear {
+  display: none;
+}
+
+.auth-password-toggle {
+  position: absolute;
+  inset-inline-end: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.auth-password-toggle:hover {
+  color: #e2e8f0;
+  background: rgba(148, 163, 184, 0.14);
+}
+
+.auth-password-toggle:focus-visible {
+  outline: 2px solid var(--accent-cyan);
+  outline-offset: 1px;
+  color: #ffffff;
+}
+
+.auth-password-toggle .pw-icon-hide {
+  display: none;
+}
+
+.auth-password-toggle.is-visible {
+  color: var(--accent-cyan);
+}
+
+.auth-password-toggle.is-visible .pw-icon-show {
+  display: none;
+}
+
+.auth-password-toggle.is-visible .pw-icon-hide {
+  display: block;
+}
+
 .auth-code-input {
   width: 100%;
   text-align: center;

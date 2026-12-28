@@ -44,7 +44,7 @@ class TestAeroFuelStandalone:
             data = json.loads(response.data.decode("utf-8"))
             assert data["status"] == "ok"
             assert data["service"] == "AeroFuel IQ"
-            assert data["version"] == "4.1.1"
+            assert data["version"] == "4.1.2"
             assert data["total_airports"] > 4000
             assert data["cached_airports"] >= 3000
 
@@ -57,10 +57,10 @@ class TestAeroFuelStandalone:
             assert "AeroFuel IQ" in html
             assert "viewport-fit=cover" in html
             assert 'rel="preload" href="/api/airports" as="fetch" crossorigin="anonymous"' in html
-            assert "/static/css/style.css?v=4.1.1" in html
-            assert "/static/js/duo_init.js?v=4.1.1" in html
-            assert "/static/js/app.js?v=4.1.1" in html
-            assert "/static/js/duo_layout.js?v=4.1.1" in html
+            assert "/static/css/style.css?v=4.1.2" in html
+            assert "/static/js/duo_init.js?v=4.1.2" in html
+            assert "/static/js/app.js?v=4.1.2" in html
+            assert "/static/js/duo_layout.js?v=4.1.2" in html
             assert 'id="task-rail"' in html
             assert 'id="airport-inspector"' in html
             assert "N890GF Tracker" not in html
@@ -72,6 +72,20 @@ class TestAeroFuelStandalone:
             response = client.get("/fuel_map")
             assert response.status_code == 302
             assert response.headers["Location"].endswith("/")
+
+    def test_static_us_state_borders_geojson(self, app, client):
+        """Verify local US interior state borders GeoJSON is served cleanly as JSON for zoomed-out map overlay."""
+        with app.app_context():
+            response = client.get("/static/data/us-state-borders.json")
+            assert response.status_code == 200
+            assert "json" in (response.headers.get("Content-Type") or "").lower()
+            data = json.loads(response.data.decode("utf-8"))
+            assert data["type"] == "Feature"
+            geom = data["geometry"]
+            assert geom["type"] == "MultiLineString"
+            coords = geom["coordinates"]
+            assert len(coords) >= 100
+            assert all(len(line) >= 2 for line in coords)
 
     def test_api_airports_summary(self, app, client):
         """Verify /api/airports returns valid summary JSON with airport records."""

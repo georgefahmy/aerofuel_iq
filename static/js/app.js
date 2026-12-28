@@ -119,7 +119,8 @@
     lastUpdated: null,
     dataSource: 'AeroFuel National GA Fuel Network / FAA Public Airfield Directory',
     prevSidebarSignature: '',
-    basemapIsLight: false
+    basemapIsLight: false,
+    activeBasemapName: 'Aero Midnight (Dark)'
   };
 
   const UNIT_TO_METERS = { NM: 1852.0, mi: 1609.344 };
@@ -127,6 +128,11 @@
 
   // Map & Layer References
   let map = null;
+  let stateBordersLayer = null;
+  let stateBordersRenderer = null;
+  let stateBordersLoaded = false;
+  let stateBordersLoading = false;
+  let stateBordersStyleKey = '';
   let radiusCircle = null;
   let centerReticleMarker = null;
   let radiusResizeMarker = null;
@@ -1315,6 +1321,12 @@
     });
     new CustomZoom().addTo(map);
 
+    // Dedicated pane for zoomed-out US interior state outlines (above base tiles, below NEXRAD/dots/pills)
+    const stateBordersPane = map.createPane('stateBordersPane');
+    stateBordersPane.style.zIndex = '260';
+    stateBordersPane.style.pointerEvents = 'none';
+    stateBordersRenderer = L.svg({ pane: 'stateBordersPane', padding: 0.5 });
+
     const baseMaps = {
       'Aero Midnight (Dark)': cartoMidnight,
       'FAA VFR Sectional': faaVfrSectional,
@@ -1327,9 +1339,11 @@
     L.control.layers(baseMaps, { '🌧️ NEXRAD Weather Radar': nexradLayer }, { position: 'topright' }).addTo(map);
 
     map.on('baselayerchange', (e) => {
+      STATE.activeBasemapName = (e && e.name) ? e.name : 'Aero Midnight (Dark)';
       STATE.basemapIsLight = Boolean(e && lightBasemaps.has(e.name));
       document.body.classList.toggle('basemap-light', STATE.basemapIsLight);
       redrawAirportCanvas();
+      syncStateBordersOverlay();
     });
 
     // Scale Control & Toggle
@@ -1506,6 +1520,96 @@
     initAirportCanvas();
     setupMapEvents();
     updateRingVisuals();
+    syncStateBordersOverlay();
+  }
+
+  // --- Seamless Zoomed-Out US State Borders Overlay ---
+  // CARTO Dark Matter & Voyager omit interior US state borders at tile zoom <= 6 and draw dashed
+  // borders starting at zoom 7+. This renders a lightweight local GeoJSON (interior borders only,
+  // zero duplicate edges) below NEXRAD/dots/pills and hands off cleanly at the zoom 6/7 boundary.
+  function getStateBordersConfig() {
+    if (!map) return { visible: false, key: 'hidden' };
+    const tileZoom = Math.round(map.getZoom());
+    const bm = STATE.activeBasemapName || 'Aero Midnight (Dark)';
+    if (bm === 'Aero Midnight (Dark)') {
+      if (tileZoom > 6) return { visible: false, key: 'hidden' };
+      const weight = tileZoom <= 4 ? 0.9 : 1.1;
+      const opacity = tileZoom <= 4 ? 0.48 : 0.58;
+      return {
+        visible: true,
+        key: `dark:${weight}:${opacity}`,
+        style: { color: '#64748b', weight, opacity, dashArray: '4 4', lineCap: 'butt', lineJoin: 'round', fill: false }
+      };
+    }
+    if (bm === 'Satellite Imagery') {
+      if (tileZoom > 7) return { visible: false, key: 'hidden' };
+      const weight = tileZoom <= 4 ? 0.9 : 1.1;
+      const opacity = tileZoom <= 4 ? 0.42 : 0.5;
+      return {
+        visible: true,
+        key: `sat:${weight}:${opacity}`,
+        style: { color: '#cbd5e1', weight, opacity, dashArray: '4 4', lineCap: 'butt', lineJoin: 'round', fill: false }
+      };
+    }
+    if (bm === 'Aviation VFR (Light)') {
+      if (tileZoom > 6) return { visible: false, key: 'hidden' };
+      const weight = tileZoom <= 4 ? 0.85 : 1.0;
+      const opacity = tileZoom <= 4 ? 0.32 : 0.4;
+      return {
+        visible: true,
+        key: `light:${weight}:${opacity}`,
+        style: { color: '#475569', weight, opacity, dashArray: '4 4', lineCap: 'butt', lineJoin: 'round', fill: false }
+      };
+    }
+    return { visible: false, key: 'hidden' };
+  }
+
+  function ensureStateBordersLoaded() {
+    if (stateBordersLoaded || stateBordersLoading) return;
+    stateBordersLoading = true;
+    fetch('/static/data/us-state-borders.json?v=4.1.2', { credentials: 'omit' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((geojson) => {
+        stateBordersLoading = false;
+        if (!geojson || !map) return;
+        const cfg = getStateBordersConfig();
+        stateBordersLayer = L.geoJSON(geojson, {
+          pane: 'stateBordersPane',
+          renderer: stateBordersRenderer,
+          interactive: false,
+          style: () => (cfg.style || { color: '#64748b', weight: 1.1, opacity: 0.55, dashArray: '4 4', fill: false })
+        });
+        stateBordersLoaded = true;
+        stateBordersStyleKey = '';
+        syncStateBordersOverlay();
+      })
+      .catch(() => {
+        stateBordersLoading = false;
+      });
+  }
+
+  function syncStateBordersOverlay() {
+    if (!map) return;
+    const cfg = getStateBordersConfig();
+    if (!cfg.visible) {
+      if (stateBordersLayer && map.hasLayer(stateBordersLayer)) {
+        map.removeLayer(stateBordersLayer);
+      }
+      stateBordersStyleKey = 'hidden';
+      return;
+    }
+    if (!stateBordersLoaded) {
+      ensureStateBordersLoaded();
+      return;
+    }
+    if (!stateBordersLayer) return;
+    if (!map.hasLayer(stateBordersLayer)) {
+      stateBordersLayer.addTo(map);
+    }
+    if (stateBordersStyleKey !== cfg.key) {
+      stateBordersLayer.setStyle(cfg.style);
+      stateBordersStyleKey = cfg.key;
+    }
   }
 
   // --- 60 FPS Cached Airport Dots Canvas ---
@@ -1536,11 +1640,15 @@
       const offset = map._latLngToNewLayerPoint(canvasBounds.getNorthWest(), e.zoom, e.center);
       L.DomUtil.setTransform(airportCanvasEl, offset, scale);
     });
+    map.on('zoom', () => {
+      if (!map._animatingZoom) syncStateBordersOverlay();
+    });
     map.on('moveend zoomend', () => {
       if (radiusCircle && radiusCircle._renderer && !map._animatingZoom) {
         if (typeof radiusCircle._renderer._reset === 'function') radiusCircle._renderer._reset();
         else if (typeof radiusCircle._renderer._update === 'function') radiusCircle._renderer._update();
       }
+      syncStateBordersOverlay();
       if (!STATE.ringEnabled) updateNearbyScopeAndList();
       updateVisiblePillMarkers();
       redrawAirportCanvas();
@@ -4729,6 +4837,48 @@
     pendingAuthCallback = null;
   }
 
+  function renderPasswordToggleInput(inputId, extraAttrs = '') {
+    return `<div class="auth-password-field">
+      <input type="password" id="${inputId}" class="auth-text-input" ${extraAttrs} />
+      <button type="button" class="auth-password-toggle" data-pw-toggle="${inputId}" aria-controls="${inputId}" aria-pressed="false" aria-label="Show password" title="Show password">
+        <svg class="pw-icon-show" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+        <svg class="pw-icon-hide" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/></svg>
+      </button>
+    </div>`;
+  }
+
+  function resetPasswordToggles(container) {
+    if (!container) return;
+    container.querySelectorAll('[data-pw-toggle]').forEach(btn => {
+      const targetId = btn.getAttribute('data-pw-toggle');
+      const input = targetId ? document.getElementById(targetId) : null;
+      if (input && input.type !== 'password') input.type = 'password';
+      btn.classList.remove('is-visible');
+      btn.setAttribute('aria-pressed', 'false');
+      btn.setAttribute('aria-label', 'Show password');
+      btn.setAttribute('title', 'Show password');
+    });
+  }
+
+  function bindPasswordToggles(container) {
+    if (!container) return;
+    container.querySelectorAll('[data-pw-toggle]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const targetId = btn.getAttribute('data-pw-toggle');
+        const input = targetId ? document.getElementById(targetId) : null;
+        if (!input) return;
+        const willShow = input.type === 'password';
+        input.type = willShow ? 'text' : 'password';
+        btn.classList.toggle('is-visible', willShow);
+        btn.setAttribute('aria-pressed', willShow ? 'true' : 'false');
+        const label = willShow ? 'Hide password' : 'Show password';
+        btn.setAttribute('aria-label', label);
+        btn.setAttribute('title', label);
+        input.focus({ preventScroll: true });
+      });
+    });
+  }
+
   function openAuthModal(options = {}) {
     const backdrop = document.getElementById('auth-modal-backdrop');
     if (!backdrop) return;
@@ -4758,9 +4908,9 @@
 
           <form id="auth-login-form" class="auth-step-form">
             <label class="pilot-report-label" for="auth-login-email">Email</label>
-            <input type="email" id="auth-login-email" class="auth-text-input" required maxlength="254" autocomplete="email" placeholder="pilot@example.com" />
+            <input type="email" id="auth-login-email" class="auth-text-input" required maxlength="254" autocomplete="username" spellcheck="false" placeholder="pilot@example.com" />
             <label class="pilot-report-label" for="auth-login-password">Password</label>
-            <input type="password" id="auth-login-password" class="auth-text-input" required maxlength="128" autocomplete="current-password" />
+            ${renderPasswordToggleInput('auth-login-password', 'required maxlength="128" autocomplete="current-password"')}
             <input type="text" id="auth-login-website" name="website" tabindex="-1" style="position:absolute;left:-9999px;" aria-hidden="true" />
             <button type="submit" class="btn-hud btn-hud-primary" id="btn-auth-login-submit" style="width:100%;">✈️ Sign In</button>
             <div class="auth-secondary-links">
@@ -4771,11 +4921,11 @@
 
           <form id="auth-register-form" class="auth-step-form" style="display:none;">
             <label class="pilot-report-label" for="auth-reg-email">Email</label>
-            <input type="email" id="auth-reg-email" class="auth-text-input" required maxlength="254" autocomplete="email" />
+            <input type="email" id="auth-reg-email" class="auth-text-input" required maxlength="254" autocomplete="username" spellcheck="false" />
             <label class="pilot-report-label" for="auth-reg-password">Password</label>
-            <input type="password" id="auth-reg-password" class="auth-text-input" required minlength="8" maxlength="128" autocomplete="new-password" />
+            ${renderPasswordToggleInput('auth-reg-password', 'required minlength="8" maxlength="128" autocomplete="new-password"')}
             <label class="pilot-report-label" for="auth-reg-password-confirm">Confirm Password</label>
-            <input type="password" id="auth-reg-password-confirm" class="auth-text-input" required minlength="8" maxlength="128" autocomplete="new-password" />
+            ${renderPasswordToggleInput('auth-reg-password-confirm', 'required minlength="8" maxlength="128" autocomplete="new-password"')}
             <input type="text" id="auth-reg-website" name="website" tabindex="-1" style="position:absolute;left:-9999px;" aria-hidden="true" />
             <button type="submit" class="btn-hud btn-hud-primary" id="btn-auth-reg-submit" style="width:100%;">✉️ Create Account &amp; Send Code</button>
           </form>
@@ -4800,9 +4950,9 @@
 
           <form id="auth-reset-form" class="auth-step-form" style="display:none;">
             <div class="auth-code-sent-to">Resetting password for <strong id="auth-reset-email-display"></strong></div>
-            <input type="text" id="auth-reset-code" class="auth-code-input" inputmode="numeric" maxlength="6" placeholder="000000" required />
-            <input type="password" id="auth-reset-password" class="auth-text-input" required minlength="8" placeholder="New password" />
-            <input type="password" id="auth-reset-password-confirm" class="auth-text-input" required minlength="8" placeholder="Confirm password" />
+            <input type="text" id="auth-reset-code" class="auth-code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" required />
+            ${renderPasswordToggleInput('auth-reset-password', 'required minlength="8" maxlength="128" autocomplete="new-password" placeholder="New password"')}
+            ${renderPasswordToggleInput('auth-reset-password-confirm', 'required minlength="8" maxlength="128" autocomplete="new-password" placeholder="Confirm password"')}
             <button type="submit" class="btn-hud btn-hud-primary" id="btn-auth-reset-submit" style="width:100%;">🔐 Reset Password</button>
             <button type="button" class="auth-link-btn" id="btn-auth-reset-back">Back to Sign In</button>
           </form>
@@ -4810,6 +4960,7 @@
       </div>
     `;
     backdrop.classList.add('open');
+    bindPasswordToggles(backdrop);
     document.getElementById('auth-modal-close-x')?.addEventListener('click', closeAuthModal);
     backdrop.onclick = (e) => { if (e.target === backdrop) closeAuthModal(); };
 
@@ -4824,6 +4975,7 @@
     };
     const showView = (v) => {
       setBanner('');
+      resetPasswordToggles(backdrop);
       ['login', 'register', 'code', 'forgot', 'reset'].forEach(k => {
         const el = document.getElementById(`auth-${k}-form`);
         if (el) el.style.display = k === v ? 'flex' : 'none';
@@ -4981,11 +5133,11 @@
           </form>
 
           <form id="profile-pane-password" class="auth-step-form" style="display:none;">
-            ${user.has_password ? '<label class="pilot-report-label" for="profile-pw-current">Current Password</label><input type="password" id="profile-pw-current" class="auth-text-input" required />' : ''}
+            ${user.has_password ? `<label class="pilot-report-label" for="profile-pw-current">Current Password</label>${renderPasswordToggleInput('profile-pw-current', 'required maxlength="128" autocomplete="current-password"')}` : ''}
             <label class="pilot-report-label" for="profile-pw-new">New Password</label>
-            <input type="password" id="profile-pw-new" class="auth-text-input" required minlength="8" />
+            ${renderPasswordToggleInput('profile-pw-new', 'required minlength="8" maxlength="128" autocomplete="new-password"')}
             <label class="pilot-report-label" for="profile-pw-confirm">Confirm Password</label>
-            <input type="password" id="profile-pw-confirm" class="auth-text-input" required minlength="8" />
+            ${renderPasswordToggleInput('profile-pw-confirm', 'required minlength="8" maxlength="128" autocomplete="new-password"')}
             <button type="submit" class="btn-hud btn-hud-primary" style="width:100%;">🔐 Update Password</button>
           </form>
 
@@ -4994,7 +5146,7 @@
               <div class="profile-danger-title">⚠️ Permanently Delete Account</div>
               <p class="profile-danger-copy">Removes your login and email. Past community fuel entries remain anonymized.</p>
             </div>
-            ${user.has_password ? '<input type="password" id="profile-delete-password" class="auth-text-input" placeholder="Current password" required />' : ''}
+            ${user.has_password ? renderPasswordToggleInput('profile-delete-password', 'placeholder="Current password" required maxlength="128" autocomplete="current-password"') : ''}
             <input type="text" id="profile-delete-confirm" class="auth-text-input" placeholder="Type DELETE to confirm" required />
             <button type="submit" class="btn-hud btn-hud-danger" style="width:100%;">🗑️ Delete Account</button>
           </form>
@@ -5006,6 +5158,7 @@
       </div>
     `;
     backdrop.classList.add('open');
+    bindPasswordToggles(backdrop);
     document.getElementById('auth-modal-close-x')?.addEventListener('click', closeAuthModal);
     document.getElementById('auth-modal-done')?.addEventListener('click', closeAuthModal);
     backdrop.onclick = (e) => { if (e.target === backdrop) closeAuthModal(); };
@@ -5022,6 +5175,7 @@
       btn.addEventListener('click', () => {
         const t = btn.getAttribute('data-profile-tab');
         setBanner('');
+        resetPasswordToggles(backdrop);
         backdrop.querySelectorAll('[data-profile-tab]').forEach(b => b.classList.toggle('active', b === btn));
         ['activity', 'preferences', 'password', 'delete'].forEach(k => {
           const p = document.getElementById(`profile-pane-${k}`);
