@@ -9,10 +9,13 @@ from __future__ import annotations
 import os
 import re
 import secrets
+import threading
+import time
+from collections import deque
 from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qsl, urlencode
 
-from flask import Flask, request
+from flask import Flask, Response, g, request, session
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 
@@ -45,8 +48,157 @@ from aerofuel.auth import get_rotating_file_logger
 from aerofuel.core import DATA_DIR, cache_warmer, prewarm_summary_catalog_async
 from aerofuel.routes import aerofuel_bp, get_client_ip
 
-APP_VERSION = "4.1.2"
+APP_VERSION = "4.1.3"
 _SENSITIVE_QS_KEYS = frozenset({"token", "code", "password", "secret", "key"})
+
+_SCANNER_EXACT_PATHS = frozenset({
+    "/openapi.json",
+    "/swagger.json",
+    "/swagger-ui.html",
+    "/v2/api-docs",
+    "/v3/api-docs",
+    "/api-docs",
+    "/config.json",
+    "/config.js",
+    "/firebase-config.json",
+    "/runtime-config.json",
+    "/runtime-config.js",
+    "/env.json",
+    "/env.js",
+    "/env-config.js",
+    "/settings.json",
+    "/package.json",
+    "/asset-manifest.json",
+    "/ngsw.json",
+    "/xmlrpc.php",
+    "/server-status",
+    "/llms.txt",
+    "/.well-known/openid-configuration",
+    "/.well-known/oauth-authorization-server",
+})
+_SCANNER_PREFIX_PATHS = (
+    "/.env",
+    "/.git",
+    "/.vite/",
+    "/wp-admin",
+    "/wp-login",
+    "/wp-content",
+    "/wp-includes",
+    "/phpmyadmin",
+    "/actuator",
+    "/swagger/",
+    "/cgi-bin/",
+)
+_SCANNER_SUFFIX_EXTS = (
+    ".php",
+    ".asp",
+    ".aspx",
+    ".jsp",
+    ".sql",
+    ".bak",
+    ".old",
+    ".swp",
+    ".yml",
+    ".yaml",
+    ".toml",
+    ".ini",
+)
+_LOOPBACK_IPS = frozenset({"127.0.0.1", "::1", "localhost"})
+
+
+def _is_scanner_probe_path(path: str) -> bool:
+    """Return True for unambiguous automated vulnerability/config recon probe paths."""
+    if not path or path.startswith("/static/"):
+        return False
+    low = path.lower()
+    if low in _SCANNER_EXACT_PATHS:
+        return True
+    if low.startswith(_SCANNER_PREFIX_PATHS):
+        return True
+    if low.endswith(_SCANNER_SUFFIX_EXTS):
+        return True
+    return False
+
+
+class _ScannerShield:
+    """Lightweight in-memory sliding-window ban shield against 404/recon scanners.
+
+    Suppresses repeat log flooding once a noisy external IP is temporarily banned.
+    """
+
+    def __init__(
+        self,
+        *,
+        window_seconds: float = 60.0,
+        ban_threshold: int = 12,
+        ban_seconds: float = 900.0,
+        max_tracked_ips: int = 4096,
+    ) -> None:
+        self.window_seconds = window_seconds
+        self.ban_threshold = ban_threshold
+        self.ban_seconds = ban_seconds
+        self.max_tracked_ips = max_tracked_ips
+        self._lock = threading.Lock()
+        self._strikes: dict[str, deque[tuple[float, int]]] = {}
+        self._banned_until: dict[str, float] = {}
+
+    def reset(self) -> None:
+        with self._lock:
+            self._strikes.clear()
+            self._banned_until.clear()
+
+    def _prune_if_needed(self, now: float) -> None:
+        if len(self._banned_until) > self.max_tracked_ips:
+            expired = [ip for ip, until in self._banned_until.items() if until <= now]
+            for ip in expired:
+                self._banned_until.pop(ip, None)
+            while len(self._banned_until) > self.max_tracked_ips:
+                self._banned_until.pop(next(iter(self._banned_until)), None)
+        if len(self._strikes) > self.max_tracked_ips:
+            cutoff = now - self.window_seconds
+            stale = [ip for ip, dq in self._strikes.items() if not dq or dq[-1][0] < cutoff]
+            for ip in stale:
+                self._strikes.pop(ip, None)
+            while len(self._strikes) > self.max_tracked_ips:
+                self._strikes.pop(next(iter(self._strikes)), None)
+
+    def get_ban_remaining(self, ip: str, now: float | None = None) -> int:
+        if not ip or ip in _LOOPBACK_IPS:
+            return 0
+        now_ts = time.monotonic() if now is None else now
+        with self._lock:
+            until = self._banned_until.get(ip, 0.0)
+            if until > now_ts:
+                return max(1, int(until - now_ts))
+            if until:
+                self._banned_until.pop(ip, None)
+            return 0
+
+    def record_strike(self, ip: str, weight: int = 1, now: float | None = None) -> tuple[bool, int, int]:
+        """Record a probe/404 strike. Returns (newly_banned, total_score, retry_after)."""
+        if not ip or ip in _LOOPBACK_IPS:
+            return (False, 0, 0)
+        now_ts = time.monotonic() if now is None else now
+        cutoff = now_ts - self.window_seconds
+        with self._lock:
+            self._prune_if_needed(now_ts)
+            dq = self._strikes.get(ip)
+            if dq is None:
+                dq = deque()
+                self._strikes[ip] = dq
+            while dq and dq[0][0] < cutoff:
+                dq.popleft()
+            dq.append((now_ts, int(weight)))
+            total = sum(w for _, w in dq)
+            if total >= self.ban_threshold:
+                already_banned = self._banned_until.get(ip, 0.0) > now_ts
+                self._banned_until[ip] = now_ts + self.ban_seconds
+                dq.clear()
+                return (not already_banned, total, int(self.ban_seconds))
+            return (False, total, 0)
+
+
+scanner_shield = _ScannerShield()
 _HTML_CSP = (
     "default-src 'self'; "
     "script-src 'self' https://unpkg.com; "
@@ -154,6 +306,59 @@ if (
     cache_warmer.start()
 
 
+def _write_app_log(line: str) -> None:
+    log_file = app.config.get("AEROFUEL_LOG_FILE")
+    if not log_file:
+        return
+    try:
+        logger = get_rotating_file_logger(log_file, max_bytes=5 * 1024 * 1024, backup_count=5)
+        logger.info(line)
+    except OSError:
+        pass
+
+
+@app.before_request
+def _shield_scanner_probes():
+    """Short-circuit known recon probes and temporarily block aggressive 404/probe scanners."""
+    path = request.path or ""
+    if path in ("/api/health", "/robots.txt", "/favicon.ico") or path.startswith("/static/"):
+        return None
+
+    remote_ip = get_client_ip()
+    if not remote_ip or remote_ip in _LOOPBACK_IPS:
+        return None
+    if session.get("user_id"):
+        return None
+
+    ban_rem = scanner_shield.get_ban_remaining(remote_ip)
+    if ban_rem > 0:
+        g._suppress_access_log = True
+        resp = Response("Too Many Requests\n", status=429, mimetype="text/plain; charset=utf-8")
+        resp.headers["Retry-After"] = str(ban_rem)
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    if _is_scanner_probe_path(path):
+        g._scanner_probe_counted = True
+        newly_banned, score, retry_after = scanner_shield.record_strike(remote_ip, weight=3)
+        if newly_banned:
+            g._suppress_access_log = True
+            ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+            _write_app_log(
+                f"{ts} | [SCANNER_BLOCK] | ip={_sanitize_log_field(remote_ip)} "
+                f"| banned={retry_after}s | trigger={_sanitize_log_field(request.method)} "
+                f"{_sanitize_log_field(path)} | strikes={score}"
+            )
+            resp = Response("Too Many Requests\n", status=429, mimetype="text/plain; charset=utf-8")
+            resp.headers["Retry-After"] = str(retry_after)
+            resp.headers["Cache-Control"] = "no-store"
+            return resp
+        resp = Response("Not Found\n", status=404, mimetype="text/plain; charset=utf-8")
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+    return None
+
+
 @app.route("/favicon.ico", methods=["GET"])
 def favicon_empty():
     """Return empty 204 so browser favicon probes do not generate 404 log noise."""
@@ -201,7 +406,25 @@ def _log_request(response):
         response.headers.setdefault("Content-Security-Policy", _HTML_CSP)
 
     if (
-        path == "/api/health"
+        response.status_code in (404, 405)
+        and not getattr(g, "_scanner_probe_counted", False)
+        and not getattr(g, "_suppress_access_log", False)
+        and not session.get("user_id")
+    ):
+        remote_ip = get_client_ip()
+        if remote_ip and remote_ip not in _LOOPBACK_IPS:
+            newly_banned, score, retry_after = scanner_shield.record_strike(remote_ip, weight=1)
+            if newly_banned:
+                ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+                _write_app_log(
+                    f"{ts} | [SCANNER_BLOCK] | ip={_sanitize_log_field(remote_ip)} "
+                    f"| banned={retry_after}s | trigger={_sanitize_log_field(request.method)} "
+                    f"{_sanitize_log_field(path)} | strikes={score}"
+                )
+
+    if (
+        getattr(g, "_suppress_access_log", False)
+        or path == "/api/health"
         or path == "/robots.txt"
         or path == "/favicon.ico"
         or path.startswith("/static/")
@@ -209,21 +432,13 @@ def _log_request(response):
     ):
         return response
 
-    log_file = app.config.get("AEROFUEL_LOG_FILE")
-    if not log_file:
-        return response
-
-    try:
-        ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-        remote_ip = _sanitize_log_field(get_client_ip()) or "-"
-        method = _sanitize_log_field(request.method)
-        clean_path = _sanitize_log_field(path)
-        qs = _sanitize_log_field(_redact_query_string(request.query_string))
-        line = f"{ts} | [ACCESS] | ip={remote_ip} | {method} {clean_path}{qs} | {response.status_code}"
-        logger = get_rotating_file_logger(log_file, max_bytes=5 * 1024 * 1024, backup_count=5)
-        logger.info(line)
-    except OSError:
-        pass
+    ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    remote_ip = _sanitize_log_field(get_client_ip()) or "-"
+    method = _sanitize_log_field(request.method)
+    clean_path = _sanitize_log_field(path)
+    qs = _sanitize_log_field(_redact_query_string(request.query_string))
+    line = f"{ts} | [ACCESS] | ip={remote_ip} | {method} {clean_path}{qs} | {response.status_code}"
+    _write_app_log(line)
     return response
 
 

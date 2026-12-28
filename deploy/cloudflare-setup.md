@@ -85,7 +85,7 @@ Create rate-limiting rules scoped to `http.host eq "fuel.n890gf.com"` (tracked p
 
 ### 3. WAF Custom Rule: Block Recon & Scanner Paths at the Edge
 
-Block common automated vulnerability scanners before they traverse the Cloudflare Tunnel or pollute `aerofuel.log` (**Security** → **WAF** → **Custom rules** → **Create rule**):
+Block common automated vulnerability and SPA/API config scanners before they traverse the Cloudflare Tunnel or pollute `aerofuel.log` (**Security** → **WAF** → **Custom rules** → **Create rule**):
 
 - **Rule name**: `Block AeroFuel Recon & Scanner Probes`
 - **Action**: **Block**
@@ -94,16 +94,37 @@ Block common automated vulnerability scanners before they traverse the Cloudflar
   (http.host eq "fuel.n890gf.com") and (
     starts_with(lower(http.request.uri.path), "/.env") or
     starts_with(lower(http.request.uri.path), "/.git") or
+    starts_with(lower(http.request.uri.path), "/.vite/") or
     starts_with(lower(http.request.uri.path), "/wp-admin") or
     starts_with(lower(http.request.uri.path), "/wp-login") or
+    starts_with(lower(http.request.uri.path), "/wp-content") or
     starts_with(lower(http.request.uri.path), "/phpmyadmin") or
     starts_with(lower(http.request.uri.path), "/actuator") or
     starts_with(lower(http.request.uri.path), "/config.") or
+    starts_with(lower(http.request.uri.path), "/swagger") or
     lower(http.request.uri.path) in {
       "/api/config.json"
       "/api/env.js"
-      "/env.js"
+      "/openapi.json"
+      "/swagger.json"
+      "/v2/api-docs"
+      "/v3/api-docs"
+      "/api-docs"
       "/config.json"
+      "/config.js"
+      "/firebase-config.json"
+      "/runtime-config.json"
+      "/runtime-config.js"
+      "/env.json"
+      "/env.js"
+      "/env-config.js"
+      "/settings.json"
+      "/package.json"
+      "/asset-manifest.json"
+      "/ngsw.json"
+      "/llms.txt"
+      "/.well-known/openid-configuration"
+      "/.well-known/oauth-authorization-server"
       "/xmlrpc.php"
       "/server-status"
     } or
@@ -118,7 +139,9 @@ Block common automated vulnerability scanners before they traverse the Cloudflar
 
 ### 4. Bot Protection, SSL/TLS & Security Headers
 
-- **Security** → **Bots**: Enable **Bot Fight Mode** (or **Super Bot Fight Mode** on Pro+) to curb automated scrapers.
+- **Security** → **Bots**:
+  - Enable **Bot Fight Mode** (or **Super Bot Fight Mode** on Pro+) to curb automated scrapers and headless cloud scanners.
+  - Enable **Block AI Bots / AI Scrapers and Crawlers** (available on Cloudflare Free) — Cloudflare blocks known AI training crawlers at the edge even if they ignore `/robots.txt`.
 - **SSL/TLS** → **Edge Certificates**:
   - Enable **Always Use HTTPS**.
   - Set **Minimum TLS Version** to **TLS 1.2** and enable **TLS 1.3**.

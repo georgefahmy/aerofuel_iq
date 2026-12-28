@@ -44,7 +44,7 @@ class TestAeroFuelStandalone:
             data = json.loads(response.data.decode("utf-8"))
             assert data["status"] == "ok"
             assert data["service"] == "AeroFuel IQ"
-            assert data["version"] == "4.1.2"
+            assert data["version"] == "4.1.3"
             assert data["total_airports"] > 4000
             assert data["cached_airports"] >= 3000
 

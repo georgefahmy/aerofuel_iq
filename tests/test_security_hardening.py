@@ -122,6 +122,9 @@ def _make_isolated_env(tmp_path, monkeypatch, *, airnav_seed=None, auth_kwargs=N
         encoding="utf-8",
     )
 
+    from app import scanner_shield
+    scanner_shield.reset()
+
     db_path = str(data_dir / "aerofuel.db")
     log_path = str(data_dir / "aerofuel.log")
 
@@ -1177,3 +1180,71 @@ class TestFrontendTemplateAndInfraHygiene:
 
         reqs = open(os.path.join(PROJECT_ROOT, "requirements.txt"), "r", encoding="utf-8").read()
         assert "pytest" not in reqs.lower()
+
+
+class TestRobotsAndScannerShield:
+    """Verify robots.txt policy and automated scanner probe throttling / log suppression."""
+
+    def test_robots_txt_blocks_ai_scrapers_and_internal_paths(self, app, client):
+        """GET /robots.txt disallows /api/, /admin/, /fbo/, blocks AI scrapers, and is cacheable."""
+        resp = client.get("/robots.txt")
+        assert resp.status_code == 200
+        assert "text/plain" in (resp.headers.get("Content-Type") or "")
+        assert "max-age=86400" in (resp.headers.get("Cache-Control") or "")
+        body = resp.data.decode("utf-8")
+        assert "User-agent: GPTBot" in body
+        assert "User-agent: ClaudeBot" in body
+        assert "User-agent: CCBot" in body
+        assert "Disallow: /api/" in body
+        assert "Disallow: /admin/" in body
+        assert "Disallow: /fbo/" in body
+        assert "Allow: /" in body
+
+    def test_scanner_shield_bans_recon_burst_and_suppresses_repeat_log_spam(self, app, client, tmp_path, monkeypatch):
+        """External IP probing recon paths gets banned with 429 on 4th hit and stops spamming aerofuel.log."""
+        env = _make_isolated_env(tmp_path, monkeypatch)
+        scanner_headers = {"CF-Connecting-IP": "34.40.36.121"}
+        probes = [
+            "/openapi.json",
+            "/firebase-config.json",
+            "/.vite/manifest.json",
+            "/env.json",
+            "/swagger.json",
+            "/package.json",
+            "/settings.json",
+        ]
+        statuses = [
+            client.get(p, headers=scanner_headers, environ_base={"REMOTE_ADDR": "127.0.0.1"}).status_code
+            for p in probes
+        ]
+        assert statuses[:3] == [404, 404, 404]
+        assert statuses[3:] == [429, 429, 429, 429]
+
+        # Banned IP is also blocked from normal endpoints with Retry-After until ban expires
+        r_blocked = client.get("/api/airports", headers=scanner_headers, environ_base={"REMOTE_ADDR": "127.0.0.1"})
+        assert r_blocked.status_code == 429
+        assert int(r_blocked.headers.get("Retry-After", "0")) > 0
+
+        # Another legitimate external IP is completely unaffected
+        r_other = client.get(
+            "/api/airports",
+            headers={"CF-Connecting-IP": "198.51.100.42"},
+            environ_base={"REMOTE_ADDR": "127.0.0.1"},
+        )
+        assert r_other.status_code == 200
+
+        # Log file contains exactly one [SCANNER_BLOCK] entry and does NOT log the suppressed post-ban requests
+        log_lines = open(env["log_path"], "r", encoding="utf-8").read().splitlines()
+        block_lines = [ln for ln in log_lines if "[SCANNER_BLOCK]" in ln and "ip=34.40.36.121" in ln]
+        assert len(block_lines) == 1
+        assert not any("/swagger.json" in ln for ln in log_lines)
+        assert not any("/package.json" in ln for ln in log_lines)
+        assert not any("/settings.json" in ln for ln in log_lines)
+
+    def test_scanner_shield_never_bans_loopback(self, app, client, tmp_path, monkeypatch):
+        """Loopback requests (127.0.0.1) are exempt from scanner bans so local tools/tests never self-lock."""
+        _make_isolated_env(tmp_path, monkeypatch)
+        for p in ("/openapi.json", "/firebase-config.json", "/env.json", "/swagger.json", "/package.json"):
+            r = client.get(p, environ_base={"REMOTE_ADDR": "127.0.0.1"})
+            assert r.status_code == 404
+        assert client.get("/api/airports", environ_base={"REMOTE_ADDR": "127.0.0.1"}).status_code == 200

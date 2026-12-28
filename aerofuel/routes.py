@@ -774,11 +774,35 @@ def index():
 
 @aerofuel_bp.route("/robots.txt", methods=["GET"])
 def robots_txt():
-    """Disallow search/AI crawlers from hitting live API endpoints."""
-    return Response(
-        "User-agent: *\nDisallow: /api/\nAllow: /\n",
-        mimetype="text/plain",
+    """Disallow search engines from internal endpoints and block aggressive AI/SEO scrapers."""
+    body = (
+        "# AeroFuel IQ robots policy\n"
+        "User-agent: GPTBot\n"
+        "User-agent: ChatGPT-User\n"
+        "User-agent: CCBot\n"
+        "User-agent: ClaudeBot\n"
+        "User-agent: anthropic-ai\n"
+        "User-agent: Bytespider\n"
+        "User-agent: Amazonbot\n"
+        "User-agent: PerplexityBot\n"
+        "User-agent: Google-Extended\n"
+        "User-agent: Meta-ExternalAgent\n"
+        "User-agent: Applebot-Extended\n"
+        "User-agent: PetalBot\n"
+        "User-agent: SemrushBot\n"
+        "User-agent: AhrefsBot\n"
+        "User-agent: MJ12bot\n"
+        "User-agent: DotBot\n"
+        "Disallow: /\n\n"
+        "User-agent: *\n"
+        "Disallow: /api/\n"
+        "Disallow: /admin/\n"
+        "Disallow: /fbo/\n"
+        "Allow: /\n"
     )
+    resp = Response(body, mimetype="text/plain; charset=utf-8")
+    resp.headers["Cache-Control"] = "public, max-age=86400"
+    return resp
 
 
 @aerofuel_bp.route("/fuel_map")
