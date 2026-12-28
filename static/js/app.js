@@ -1671,15 +1671,15 @@
     return m;
   }
 
-  function estimatePillBox(screenPt, mode, textLen, hasRibbon) {
+  function estimatePillBox(screenPt, mode, textLen, hasRibbon, extraPad = 0) {
     const charW = mode === 'compact' ? 6.4 : 6.8;
     const w = Math.max(46, Math.round(textLen * charW + 18));
     const h = (mode === 'compact' ? 21 : 25) + (hasRibbon ? 18 : 0);
     return {
-      x1: screenPt.x - w / 2 - 4,
-      x2: screenPt.x + w / 2 + 4,
-      y1: screenPt.y - h - 6,
-      y2: screenPt.y + 4
+      x1: screenPt.x - w / 2 - 4 - extraPad,
+      x2: screenPt.x + w / 2 + 4 + extraPad,
+      y1: screenPt.y - h - 6 - extraPad,
+      y2: screenPt.y + 4 + extraPad
     };
   }
 
@@ -1775,18 +1775,40 @@
     const originIcao = STATE.originAirport ? (STATE.originAirport.icao || '').toUpperCase().trim() : null;
     const destIcao = STATE.destinationAirport ? (STATE.destinationAirport.icao || '').toUpperCase().trim() : null;
 
-    // Determine zoom-adaptive pill mode and cap
+    // Determine zoom-adaptive pill mode, budget, and world-anchored geographic region cells
+    // Fixed lat/lon cells guarantee an even regional spread at low/mid zoom without pan-flicker
     let mode = 'standard';
-    let budget = 65;
-    if (zoom <= 5.2) { mode = 'compact'; budget = 16; }
-    else if (zoom <= 7.2) { mode = 'code-price'; budget = 40; }
-    else if (zoom <= 9.5) { mode = 'standard'; budget = 68; }
-    else { mode = 'full'; budget = 95; }
+    let budget = 72;
+    let cellLat = 0;
+    let cellLon = 0;
+    let extraPad = 0;
+    if (zoom <= 5.2) {
+      mode = 'compact';
+      budget = 80;
+      cellLat = 3.0;
+      cellLon = 4.2;
+      extraPad = 14;
+    } else if (zoom <= 7.2) {
+      mode = 'code-price';
+      budget = 70;
+      cellLat = 1.8;
+      cellLon = 2.4;
+      extraPad = 10;
+    } else if (zoom <= 9.2) {
+      mode = 'standard';
+      budget = 76;
+      cellLat = 0.65;
+      cellLon = 0.85;
+      extraPad = 4;
+    } else {
+      mode = 'full';
+      budget = 95;
+    }
 
     const placedBoxes = [];
     const accepted = new Map(); // icao -> { apt, opts, zIndex }
 
-    function tryPlace(apt, opts, force = false) {
+    function tryPlace(apt, opts, force = false, padOverride = null) {
       if (!apt || typeof apt.lat !== 'number' || typeof apt.lon !== 'number') return false;
       const key = apt.icao;
       if (accepted.has(key)) return false;
@@ -1795,7 +1817,8 @@
       const hasRibbon = Boolean(opts.routeInfo || opts.isOrigin || opts.isLowest);
       const identLen = (apt.faa || apt.icao || '').length;
       const textLen = opts.mode === 'compact' ? 6 : (opts.mode === 'code-price' ? identLen + 7 : identLen + 11);
-      const box = estimatePillBox(screenPt, opts.mode, textLen, hasRibbon);
+      const pad = padOverride !== null ? padOverride : (force ? 0 : extraPad);
+      const box = estimatePillBox(screenPt, opts.mode, textLen, hasRibbon, pad);
 
       if (!force) {
         for (let i = 0; i < placedBoxes.length; i++) {
@@ -1926,30 +1949,97 @@
       }
     }
 
-    const sortMetric = (a, b) => {
-      const ra = a._render;
-      const rb = b._render;
+    const sortMetricVal = (apt) => {
+      const r = apt._render;
       const useEff = STATE.showEffPriceOnMap && STATE.originAirport;
-      const va = (useEff && typeof ra.effPrice === 'number') ? ra.effPrice : (ra.price ?? Infinity);
-      const vb = (useEff && typeof rb.effPrice === 'number') ? rb.effPrice : (rb.price ?? Infinity);
-      return va - vb;
+      return (useEff && typeof r.effPrice === 'number') ? r.effPrice : (r.price ?? Infinity);
+    };
+
+    const sortMetric = (a, b) => {
+      const diff = sortMetricVal(a) - sortMetricVal(b);
+      if (Math.abs(diff) > 0.001) return diff;
+      // Tie-breaker: prefer pilot-confirmed quotes, then deterministic ICAO order
+      const ca = a._render?.isConfirmed ? 0 : 1;
+      const cb = b._render?.isConfirmed ? 0 : 1;
+      if (ca !== cb) return ca - cb;
+      return (a.icao || '').localeCompare(b.icao || '');
     };
 
     freshCands.sort(sortMetric);
     staleCands.sort(sortMetric);
 
-    // Extra spacing at low zoom so national view shows clean regional anchors
-    for (let i = 0; i < freshCands.length && accepted.size < budget; i++) {
-      const apt = freshCands[i];
-      tryPlace(apt, {
-        mode,
-        routeInfo: null,
-        corridorAlt: null,
-        isOrigin: false,
-        isLowest: false,
-        isSelected: false,
-        zIndex: 800
-      }, false);
+    function pickBestPerGeoCell(candidates, dLat, dLon) {
+      const cellBest = new Map();
+      const leftovers = [];
+      for (let i = 0; i < candidates.length; i++) {
+        const apt = candidates[i];
+        const ck = `${Math.floor(apt.lat / dLat)},${Math.floor(apt.lon / dLon)}`;
+        if (!cellBest.has(ck)) {
+          cellBest.set(ck, apt); // candidates are already sorted best-first
+        } else {
+          leftovers.push(apt);
+        }
+      }
+      return { champions: Array.from(cellBest.values()), leftovers };
+    }
+
+    if (cellLat > 0 && cellLon > 0) {
+      // Stage 1: Regional Champions — 1 cheapest fresh airport per geographic cell
+      // Ensures balanced coverage across every visible region (West, Mountain, Midwest, South, East)
+      const stage1 = pickBestPerGeoCell(freshCands, cellLat, cellLon);
+      for (let i = 0; i < stage1.champions.length && accepted.size < budget; i++) {
+        tryPlace(stage1.champions[i], {
+          mode,
+          routeInfo: null,
+          corridorAlt: null,
+          isOrigin: false,
+          isLowest: false,
+          isSelected: false,
+          zIndex: 850
+        }, false);
+      }
+
+      // Stage 2: At mid/basin zoom (> 5.2), evenly backfill open gaps via half-size sub-cells
+      if (zoom > 5.2 && accepted.size < budget && stage1.leftovers.length > 0) {
+        const stage2 = pickBestPerGeoCell(stage1.leftovers, cellLat * 0.5, cellLon * 0.5);
+        for (let i = 0; i < stage2.champions.length && accepted.size < budget; i++) {
+          tryPlace(stage2.champions[i], {
+            mode,
+            routeInfo: null,
+            corridorAlt: null,
+            isOrigin: false,
+            isLowest: false,
+            isSelected: false,
+            zIndex: 800
+          }, false);
+        }
+        if (zoom > 7.2 && accepted.size < budget) {
+          for (let i = 0; i < stage2.leftovers.length && accepted.size < budget; i++) {
+            tryPlace(stage2.leftovers[i], {
+              mode,
+              routeInfo: null,
+              corridorAlt: null,
+              isOrigin: false,
+              isLowest: false,
+              isSelected: false,
+              zIndex: 760
+            }, false);
+          }
+        }
+      }
+    } else {
+      // Zoom > 9.2 (local/terminal): fill all non-overlapping fresh airports cheapest-first
+      for (let i = 0; i < freshCands.length && accepted.size < budget; i++) {
+        tryPlace(freshCands[i], {
+          mode,
+          routeInfo: null,
+          corridorAlt: null,
+          isOrigin: false,
+          isLowest: false,
+          isSelected: false,
+          zIndex: 800
+        }, false);
+      }
     }
 
     for (let i = 0; i < staleCands.length && accepted.size < budget; i++) {
