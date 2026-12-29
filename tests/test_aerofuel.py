@@ -44,7 +44,7 @@ class TestAeroFuelStandalone:
             data = json.loads(response.data.decode("utf-8"))
             assert data["status"] == "ok"
             assert data["service"] == "AeroFuel IQ"
-            assert data["version"] == "4.1.3"
+            assert data["version"] == "4.1.4"
             assert data["total_airports"] > 4000
             assert data["cached_airports"] >= 3000
 
@@ -57,10 +57,12 @@ class TestAeroFuelStandalone:
             assert "AeroFuel IQ" in html
             assert "viewport-fit=cover" in html
             assert 'rel="preload" href="/api/airports" as="fetch" crossorigin="anonymous"' in html
-            assert "/static/css/style.css?v=4.1.2" in html
-            assert "/static/js/duo_init.js?v=4.1.2" in html
-            assert "/static/js/app.js?v=4.1.2" in html
-            assert "/static/js/duo_layout.js?v=4.1.2" in html
+            assert 'rel="manifest" href="/manifest.webmanifest?v=4.1.4"' in html
+            assert "/static/icons/apple-touch-icon.png?v=4.1.4" in html
+            assert "/static/css/style.css?v=4.1.4" in html
+            assert "/static/js/duo_init.js?v=4.1.4" in html
+            assert "/static/js/app.js?v=4.1.4" in html
+            assert "/static/js/duo_layout.js?v=4.1.4" in html
             assert 'id="task-rail"' in html
             assert 'id="airport-inspector"' in html
             assert "N890GF Tracker" not in html
@@ -72,6 +74,29 @@ class TestAeroFuelStandalone:
             response = client.get("/fuel_map")
             assert response.status_code == 302
             assert response.headers["Location"].endswith("/")
+
+    def test_web_app_manifest_and_icons(self, app, client):
+        """Verify /manifest.webmanifest and all declared Chrome/PWA PNG icons serve cleanly."""
+        with app.app_context():
+            resp = client.get("/manifest.webmanifest")
+            assert resp.status_code == 200
+            assert "manifest+json" in (resp.headers.get("Content-Type") or "").lower()
+            manifest = json.loads(resp.data.decode("utf-8"))
+            assert manifest["name"] == "AeroFuel IQ"
+            assert manifest["start_url"] == "/"
+            assert manifest["scope"] == "/"
+            assert manifest["display"] == "standalone"
+            icons = manifest.get("icons", [])
+            assert len(icons) >= 4
+            purposes = {ic.get("purpose") for ic in icons}
+            sizes = {ic.get("sizes") for ic in icons}
+            assert {"any", "maskable"}.issubset(purposes)
+            assert {"192x192", "512x512"}.issubset(sizes)
+            for ic in icons:
+                r_ic = client.get(ic["src"])
+                assert r_ic.status_code == 200
+                assert "image/png" in (r_ic.headers.get("Content-Type") or "").lower()
+                assert r_ic.data[:8] == b"\x89PNG\r\n\x1a\n"
 
     def test_static_us_state_borders_geojson(self, app, client):
         """Verify local US interior state borders GeoJSON is served cleanly as JSON for zoomed-out map overlay."""

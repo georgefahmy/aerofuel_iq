@@ -892,12 +892,20 @@ class TestHTTPSecurityHeadersAndLimits:
             r_hsts = client.get("/api/health")
             assert "max-age=31536000" in (r_hsts.headers.get("Strict-Transport-Security") or "")
 
-            # GET /favicon.ico returns empty 204 and does not pollute access log
+            # GET /favicon.ico serves our real icon without polluting access log
             r_fav = client.get("/favicon.ico")
-            assert r_fav.status_code == 204
-            assert r_fav.data == b""
+            assert r_fav.status_code == 200
+            assert "icon" in (r_fav.headers.get("Content-Type") or "").lower()
+            assert len(r_fav.data) > 100
             if os.path.exists(env["log_path"]):
                 assert "/favicon.ico" not in open(env["log_path"], "r", encoding="utf-8").read()
+
+            # GET /manifest.webmanifest serves cleanly without polluting access log
+            r_man = client.get("/manifest.webmanifest")
+            assert r_man.status_code == 200
+            assert "manifest+json" in (r_man.headers.get("Content-Type") or "").lower()
+            if os.path.exists(env["log_path"]):
+                assert "/manifest.webmanifest" not in open(env["log_path"], "r", encoding="utf-8").read()
 
     def test_max_content_length_returns_413(self, app, client, tmp_path, monkeypatch):
         """Request bodies exceeding MAX_CONTENT_LENGTH (256 KB) are rejected with 413."""

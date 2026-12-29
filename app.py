@@ -6,6 +6,7 @@ Standalone Flask application entrypoint for AeroFuel IQ.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import secrets
@@ -15,7 +16,7 @@ from collections import deque
 from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qsl, urlencode
 
-from flask import Flask, Response, g, request, session
+from flask import Flask, Response, g, request, send_from_directory, session
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 
@@ -48,7 +49,7 @@ from aerofuel.auth import get_rotating_file_logger
 from aerofuel.core import DATA_DIR, cache_warmer, prewarm_summary_catalog_async
 from aerofuel.routes import aerofuel_bp, get_client_ip
 
-APP_VERSION = "4.1.3"
+APP_VERSION = "4.1.4"
 _SENSITIVE_QS_KEYS = frozenset({"token", "code", "password", "secret", "key"})
 
 _SCANNER_EXACT_PATHS = frozenset({
@@ -321,7 +322,7 @@ def _write_app_log(line: str) -> None:
 def _shield_scanner_probes():
     """Short-circuit known recon probes and temporarily block aggressive 404/probe scanners."""
     path = request.path or ""
-    if path in ("/api/health", "/robots.txt", "/favicon.ico") or path.startswith("/static/"):
+    if path in ("/api/health", "/robots.txt", "/favicon.ico", "/manifest.webmanifest") or path.startswith("/static/"):
         return None
 
     remote_ip = get_client_ip()
@@ -360,9 +361,64 @@ def _shield_scanner_probes():
 
 
 @app.route("/favicon.ico", methods=["GET"])
-def favicon_empty():
-    """Return empty 204 so browser favicon probes do not generate 404 log noise."""
-    return ("", 204)
+def favicon_ico():
+    """Serve multi-resolution AeroFuel IQ favicon.ico without polluting access logs."""
+    resp = send_from_directory(
+        os.path.join(app.static_folder, "icons"),
+        "favicon.ico",
+        mimetype="image/x-icon",
+    )
+    resp.headers["Cache-Control"] = "public, max-age=86400"
+    return resp
+
+
+@app.route("/manifest.webmanifest", methods=["GET"])
+def web_app_manifest():
+    """Serve W3C Web App Manifest for Chrome App / PWA installation and home screen icons."""
+    ver = app.config.get("APP_VERSION", APP_VERSION)
+    manifest = {
+        "id": "/",
+        "name": "AeroFuel IQ",
+        "short_name": "AeroFuel IQ",
+        "description": "US General Aviation Fuel Prices & Optimal Route Planner",
+        "start_url": "/",
+        "scope": "/",
+        "display": "standalone",
+        "background_color": "#0c1421",
+        "theme_color": "#0f172a",
+        "icons": [
+            {
+                "src": f"/static/icons/icon-192.png?v={ver}",
+                "sizes": "192x192",
+                "type": "image/png",
+                "purpose": "any",
+            },
+            {
+                "src": f"/static/icons/icon-512.png?v={ver}",
+                "sizes": "512x512",
+                "type": "image/png",
+                "purpose": "any",
+            },
+            {
+                "src": f"/static/icons/icon-192-maskable.png?v={ver}",
+                "sizes": "192x192",
+                "type": "image/png",
+                "purpose": "maskable",
+            },
+            {
+                "src": f"/static/icons/icon-512-maskable.png?v={ver}",
+                "sizes": "512x512",
+                "type": "image/png",
+                "purpose": "maskable",
+            },
+        ],
+    }
+    resp = Response(
+        json.dumps(manifest, separators=(",", ":")),
+        mimetype="application/manifest+json; charset=utf-8",
+    )
+    resp.headers["Cache-Control"] = "public, max-age=86400"
+    return resp
 
 
 @app.after_request
@@ -427,6 +483,7 @@ def _log_request(response):
         or path == "/api/health"
         or path == "/robots.txt"
         or path == "/favicon.ico"
+        or path == "/manifest.webmanifest"
         or path.startswith("/static/")
         or (path.startswith("/api/admin/") and response.status_code < 400)
     ):

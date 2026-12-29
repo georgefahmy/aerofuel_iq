@@ -126,6 +126,15 @@ html, body {
   line-height: 1;
 }
 
+.brand-logo-img {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  display: block;
+  flex-shrink: 0;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(56, 189, 248, 0.28);
+}
+
 .brand-text h1 {
   font-size: 1.05rem;
   font-weight: 800;
