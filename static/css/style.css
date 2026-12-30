@@ -3296,19 +3296,119 @@ body.basemap-light .airport-marker-container.is-lowest .fuel-price-badge {
 }
 
 .sparkline-wrap {
+  position: relative;
   width: 100%;
-  height: 54px;
+  height: 56px;
   background: rgba(2, 6, 23, 0.45);
-  border: 1px solid rgba(148, 163, 184, 0.12);
+  border: 1px solid rgba(148, 163, 184, 0.14);
   border-radius: var(--radius-sm);
   padding: 4px 6px;
   margin-bottom: 6px;
+  cursor: crosshair;
+  touch-action: pan-y;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.sparkline-wrap:hover,
+.sparkline-wrap:focus-visible {
+  border-color: rgba(56, 189, 248, 0.5);
 }
 
 .sparkline-svg {
   width: 100%;
   height: 100%;
   display: block;
+  overflow: visible;
+}
+
+.sparkline-guide,
+.sparkline-active-ring,
+.sparkline-active-dot {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.1s ease;
+}
+
+.sparkline-wrap.is-scrubbing .sparkline-guide,
+.sparkline-wrap.is-scrubbing .sparkline-active-ring,
+.sparkline-wrap.is-scrubbing .sparkline-active-dot {
+  opacity: 1;
+}
+
+.sparkline-tooltip {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  z-index: 35;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(3px);
+  transition: opacity 0.12s ease, transform 0.12s ease;
+  background: rgba(11, 17, 32, 0.96);
+  border: 1px solid rgba(56, 189, 248, 0.48);
+  border-radius: 7px;
+  padding: 5px 8px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.6);
+  white-space: nowrap;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.sparkline-tooltip.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.sparkline-tooltip::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: var(--arrow-x, 50%);
+  transform: translateX(-50%);
+  border: 5px solid transparent;
+  border-top-color: rgba(56, 189, 248, 0.55);
+}
+
+.sparkline-tooltip-top {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.sparkline-tooltip-price {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.sparkline-tooltip-delta {
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  font-weight: 700;
+}
+
+.sparkline-tooltip-delta.is-down {
+  color: #34d399;
+}
+
+.sparkline-tooltip-delta.is-up {
+  color: #fb7185;
+}
+
+.sparkline-tooltip-sub {
+  margin-top: 1px;
+  font-size: 0.64rem;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.sparkline-tooltip-src {
+  color: #38bdf8;
+  font-weight: 600;
 }
 
 .price-history-stats {

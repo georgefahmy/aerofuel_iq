@@ -442,6 +442,22 @@ def _build_status_report() -> dict:
                         "value": f"{warmer_status['runs_total']:,} / {warmer_status['airports_refreshed_total']:,}",
                     },
                     {
+                        "label": "Unsearched Remaining",
+                        "value": (
+                            f"{warmer_status.get('unsearched_remaining', 0):,} "
+                            f"({warmer_status.get('unsearched_faa_fuel', 0):,} FAA-fuel / "
+                            f"{warmer_status.get('unsearched_faa_no_fuel', 0):,} FAA no-fuel)"
+                        ),
+                    },
+                    {
+                        "label": "No-Fuel Retired / Audit Progress",
+                        "value": (
+                            f"{warmer_status.get('flagged_no_fuel_count', 0):,} retired • "
+                            f"{warmer_status.get('unsearched_checked_total', 0):,} audited "
+                            f"({warmer_status.get('unsearched_found_fuel_total', 0):,} fuel found)"
+                        ),
+                    },
+                    {
                         "label": "Last Target / Status",
                         "value": f"{warmer_status['last_icao'] or 'None'} — {warmer_status['last_status']}",
                     },

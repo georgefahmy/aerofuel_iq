@@ -22,6 +22,7 @@ DEFAULT_WARMER_INTERVAL_SECONDS = int(os.environ.get("AIRNAV_WARMER_INTERVAL_SEC
 DEFAULT_WARMER_JITTER_RATIO = float(os.environ.get("AIRNAV_WARMER_JITTER_RATIO", "0.35"))
 DEFAULT_WARMER_STALE_THRESHOLD_SECONDS = int(os.environ.get("AIRNAV_WARMER_STALE_THRESHOLD_SECONDS", "216000"))  # 60h
 DEFAULT_WARMER_GRID_RADIUS_MILES = float(os.environ.get("AIRNAV_WARMER_GRID_RADIUS_MILES", "55.0"))
+DEFAULT_WARMER_UNSEARCHED_EVERY_N = int(os.environ.get("AIRNAV_WARMER_UNSEARCHED_EVERY_N", "2"))
 DEFAULT_DEMAND_DRAIN_COOLDOWN_SECONDS = float(os.environ.get("AIRNAV_DEMAND_DRAIN_COOLDOWN_SECONDS", "15.0"))
 try:
     from .faa_nasr import (
@@ -71,6 +72,7 @@ class AirNavCacheWarmer:
         home_airports: Optional[Tuple[str, ...]] = None,
         jitter_ratio: Optional[float] = None,
         faa_nasr_check_interval_seconds: Optional[int] = None,
+        unsearched_every_n: Optional[int] = None,
     ):
         self.airnav = airnav_client
         self.guard = airnav_client.guard
@@ -95,6 +97,11 @@ class AirNavCacheWarmer:
             DEFAULT_WARMER_GRID_RADIUS_MILES if grid_radius_miles is None else max(10.0, float(grid_radius_miles))
         )
         self.home_airports = DEFAULT_WARMER_HOME_AIRPORTS if home_airports is None else tuple(home_airports)
+        self.unsearched_every_n = (
+            max(0, DEFAULT_WARMER_UNSEARCHED_EVERY_N)
+            if unsearched_every_n is None
+            else max(0, int(unsearched_every_n))
+        )
 
         self._stop_event = threading.Event()
         self._thread: Optional[threading.Thread] = None
@@ -322,12 +329,78 @@ class AirNavCacheWarmer:
                         idx[alias] = val
         return idx
 
+    def _is_airport_unsearched(
+        self,
+        apt: Dict[str, Any],
+        cache_idx: Dict[str, Tuple[float, int]],
+        flagged: set,
+    ) -> bool:
+        """Return True if an airport has never been verified for fuel and has no known fuel/no-fuel state."""
+        icao = (apt.get("icao") or "").upper().strip()
+        if not icao or apt.get("lat") is None or apt.get("lon") is None:
+            return False
+        if apt.get("fbos") or apt.get("best_price") is not None or apt.get("no_fuel_reported"):
+            return False
+        faa = (apt.get("faa") or "").upper().strip()
+        keys = set(self._ident_aliases(icao))
+        if faa:
+            keys.update(self._ident_aliases(faa))
+        if any(k in flagged or k in cache_idx for k in keys):
+            return False
+        return True
+
+    def _collect_unsearched_buckets(
+        self,
+        airports: List[Dict[str, Any]],
+        cache_idx: Dict[str, Tuple[float, int]],
+        flagged: set,
+    ) -> Tuple[List[str], List[str], List[str]]:
+        """Partition unsearched airports into (faa_fuel, civilian_no_fuel, military_no_fuel)."""
+        faa_fuel: List[str] = []
+        civ_no_fuel: List[str] = []
+        mil_no_fuel: List[str] = []
+        for apt in airports or []:
+            if not self._is_airport_unsearched(apt, cache_idx, flagged):
+                continue
+            icao = (apt.get("icao") or "").upper().strip()
+            if apt.get("faa_reports_fuel"):
+                faa_fuel.append(icao)
+            elif apt.get("facility_type") == "military":
+                mil_no_fuel.append(icao)
+            else:
+                civ_no_fuel.append(icao)
+        return faa_fuel, civ_no_fuel, mil_no_fuel
+
+    def _pick_next_unsearched_target(
+        self,
+        airports: List[Dict[str, Any]],
+        cache_idx: Dict[str, Tuple[float, int]],
+        flagged: set,
+    ) -> Optional[str]:
+        """Pick one random unsearched airport, prioritizing FAA-fuel fields before no-fuel confirmations."""
+        faa_fuel, civ_no_fuel, mil_no_fuel = self._collect_unsearched_buckets(airports, cache_idx, flagged)
+        for bucket in (faa_fuel, civ_no_fuel, mil_no_fuel):
+            if bucket:
+                return random.choice(bucket)
+        return None
+
+    def _get_runs_total(self) -> int:
+        conn = self.guard._connect()
+        try:
+            return int(self.guard._get_kv(conn, "warmer_runs", "0") or 0)
+        except Exception:
+            return 0
+        finally:
+            conn.close()
+
     def pick_next_target(self) -> Tuple[Optional[str], str]:
         """
         Choose the next unflagged airport to refresh regionally:
           Tier 1: Oldest unflagged stale item in demand queue
           Tier 2: Random unflagged stale home airport
-          Tier 3: Nationwide spatial cell using best unflagged nearby airport
+          Tier 3 (interleaved): Unsearched airport verification audit (every Nth run)
+          Tier 4: Nationwide spatial cell using best unflagged nearby airport
+          Tier 5: Remaining unsearched airport audit when nationwide grid is fresh
         """
         flagged = self.get_flagged_no_fuel_icaos()
 
@@ -347,11 +420,23 @@ class AirNavCacheWarmer:
         if stale_homes:
             return random.choice(stale_homes), "home_region"
 
-        # Tier 3: Nationwide spatial cells (skips flagged airports, picks nearby alternative in cell)
+        # Load catalog + cache freshness once for both unsearched audit and nationwide spatial cells
         core = self._get_catalog_helpers()
         catalog = core.load_catalog(directory=self.data_dir, force_reload=False) or {}
-        cells = self._build_grid_cells(catalog.get("airports", []))
+        airports = catalog.get("airports", [])
         cache_idx = self._load_cache_freshness_index()
+
+        # Interleaved Unsearched Audit: steadily confirm unsearched fields (and refresh nearby fuel prices
+        # in the same local.html call) so confirmed no-fuel fields are permanently retired from the cycle.
+        if self.unsearched_every_n > 0:
+            runs_total = self._get_runs_total()
+            if runs_total > 0 and (runs_total % self.unsearched_every_n) == 0:
+                audit_icao = self._pick_next_unsearched_target(airports, cache_idx, flagged)
+                if audit_icao:
+                    return audit_icao, "unsearched_audit"
+
+        # Nationwide spatial cells (skips flagged airports, picks nearby alternative in cell)
+        cells = self._build_grid_cells(airports)
         now = time.time()
 
         stale_cells: List[Tuple[int, float, str]] = []
@@ -398,6 +483,12 @@ class AirNavCacheWarmer:
             _bkt, _picked_age, picked_hub = random.choice(bucket_cells[:top_k])
             return picked_hub, "nationwide_grid"
 
+        # Fallback: when every spatial cell is fresh, continue sweeping any remaining unsearched airports
+        if self.unsearched_every_n > 0:
+            audit_icao = self._pick_next_unsearched_target(airports, cache_idx, flagged)
+            if audit_icao:
+                return audit_icao, "unsearched_audit"
+
         return None, "all_fresh"
 
     def _compute_next_delay_seconds(self) -> float:
@@ -436,7 +527,18 @@ class AirNavCacheWarmer:
         """Fetch local AirNav fuel data for target_icao, update catalog & no-fuel flags, and clean queue."""
         core = self._get_catalog_helpers()
         try:
-            local_res = self.airnav.fetch_local_fuel_prices(target_icao, force_refresh=True, use_cache=True)
+            matched_cat = core.find_catalog_airport(target_icao, directory=self.data_dir)
+            faa_flag = (
+                bool(matched_cat.get("faa_reports_fuel"))
+                if isinstance(matched_cat, dict) and "faa_reports_fuel" in matched_cat
+                else None
+            )
+            local_res = self.airnav.fetch_local_fuel_prices(
+                target_icao,
+                force_refresh=True,
+                use_cache=True,
+                faa_reports_fuel=faa_flag,
+            )
             airports_list = (local_res or {}).get("airports") or []
             filtered = [
                 a
@@ -449,6 +551,7 @@ class AirNavCacheWarmer:
             if filtered and not is_stale_fb:
                 updated_icaos = core.update_stored_fuel_data(filtered, directory=self.data_dir)
 
+            target_has_fuel = False
             if not is_stale_fb:
                 target_has_fuel = any(
                     self.airnav._matches_ident(a, target_icao)
@@ -462,12 +565,33 @@ class AirNavCacheWarmer:
                 if target_has_fuel:
                     self.clear_no_fuel_flag(target_icao)
                 else:
+                    # Ensure target is persistently negative-cached and marked no_fuel_reported in catalog
+                    # even when upstream returned an empty response with no exception.
+                    if not any(self.airnav._matches_ident(a, target_icao) for a in filtered):
+                        neg_rec = self.airnav._build_negative_record(target_icao)
+                        self.airnav.save_to_cache(target_icao, neg_rec, negative=True)
+                        neg_updated = core.update_stored_fuel_data([neg_rec], directory=self.data_dir)
+                        if neg_updated:
+                            updated_icaos = list(dict.fromkeys(updated_icaos + neg_updated))
                     self.flag_no_fuel(target_icao, reason="no_fuel_reported")
+
+                if tier == "unsearched_audit":
+                    with self.guard._write_tx() as conn:
+                        self.guard._inc_kv(conn, "warmer_unsearched_checked", 1)
+                        if target_has_fuel:
+                            self.guard._inc_kv(conn, "warmer_unsearched_found_fuel", 1)
+                        else:
+                            self.guard._inc_kv(conn, "warmer_unsearched_no_fuel", 1)
 
             refreshed = sorted(set([target_icao] + [c for c in updated_icaos if c]))
             self._remove_from_queue(refreshed)
+            if tier == "unsearched_audit" and not is_stale_fb:
+                outcome = "fuel found" if target_has_fuel else "no fuel confirmed, retired"
+                status_msg = f"ok (unsearched_audit: {outcome}; {len(updated_icaos)} updated)"
+            else:
+                status_msg = f"ok ({tier}: {len(updated_icaos)} updated)"
             self._set_warmer_status(
-                f"ok ({tier}: {len(updated_icaos)} updated)",
+                status_msg,
                 target_icao=target_icao,
                 refreshed_count=max(1, len(updated_icaos)),
                 update_schedule=update_schedule,
@@ -476,6 +600,7 @@ class AirNavCacheWarmer:
                 "ran": True,
                 "tier": tier,
                 "target_icao": target_icao,
+                "target_has_fuel": target_has_fuel,
                 "updated_count": len(updated_icaos),
                 "updated_icaos": updated_icaos,
             }
@@ -704,13 +829,22 @@ class AirNavCacheWarmer:
         nasr_check_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(nasr_check_ts)) if nasr_check_ts > 0 else None
 
         hubs_count = len(self._grid_cells) if self._grid_cells is not None else 0
-        if hubs_count == 0:
-            try:
-                core = self._get_catalog_helpers()
-                catalog = core.load_catalog(directory=self.data_dir, force_reload=False) or {}
-                hubs_count = len(self._build_grid_cells(catalog.get("airports", [])))
-            except Exception:
-                hubs_count = 0
+        unsearched_faa_fuel = 0
+        unsearched_faa_no_fuel = 0
+        try:
+            core = self._get_catalog_helpers()
+            catalog = core.load_catalog(directory=self.data_dir, force_reload=False) or {}
+            airports = catalog.get("airports", [])
+            if hubs_count == 0:
+                hubs_count = len(self._build_grid_cells(airports))
+            cache_idx = self._load_cache_freshness_index()
+            flagged_set = self.get_flagged_no_fuel_icaos()
+            b_faa, b_civ, b_mil = self._collect_unsearched_buckets(airports, cache_idx, flagged_set)
+            unsearched_faa_fuel = len(b_faa)
+            unsearched_faa_no_fuel = len(b_civ) + len(b_mil)
+        except Exception:
+            pass
+        unsearched_remaining = unsearched_faa_fuel + unsearched_faa_no_fuel
 
         return {
             "enabled": self.enabled,
@@ -718,8 +852,15 @@ class AirNavCacheWarmer:
             "interval_seconds": self.interval_seconds,
             "jitter_ratio": self.jitter_ratio,
             "stale_threshold_seconds": self.stale_threshold_seconds,
+            "unsearched_every_n": self.unsearched_every_n,
             "queue_depth": int(queue_depth),
             "flagged_no_fuel_count": int(flagged_count),
+            "unsearched_remaining": int(unsearched_remaining),
+            "unsearched_faa_fuel": int(unsearched_faa_fuel),
+            "unsearched_faa_no_fuel": int(unsearched_faa_no_fuel),
+            "unsearched_checked_total": int(kv.get("warmer_unsearched_checked", "0") or 0),
+            "unsearched_confirmed_no_fuel_total": int(kv.get("warmer_unsearched_no_fuel", "0") or 0),
+            "unsearched_found_fuel_total": int(kv.get("warmer_unsearched_found_fuel", "0") or 0),
             "grid_cells_count": int(hubs_count),
             "grid_hubs_count": int(hubs_count),
             "runs_total": int(kv.get("warmer_runs", "0") or 0),

@@ -4391,8 +4391,17 @@
     });
   }
 
-  // --- 90-Day Price History Sparkline & 1-Click Confirm ---
-  function renderPriceHistorySparklineHtml(data, selectedFuel = null) {
+  // --- 90-Day Price History Sparkline & Interactive Hover Tooltip ---
+  function formatHistorySourceLabel(rawSource) {
+    const s = String(rawSource || '').toLowerCase().trim();
+    if (!s || s === 'airnav' || s === 'feed') return '';
+    if (s === 'pilot_report' || s === 'pilot') return 'Pilot report';
+    if (s === 'pilot_confirm' || s === 'confirm') return 'Confirmed';
+    if (s.includes('fbo')) return 'FBO update';
+    return '';
+  }
+
+  function buildPriceHistorySparkline(data, selectedFuel = null) {
     const available = Array.isArray(data?.available_fuels) ? data.available_fuels : [];
     const seriesMap = (data?.series && typeof data.series === 'object') ? data.series : {};
     const activeFuel = (selectedFuel && seriesMap[selectedFuel]) ? selectedFuel : (data?.fuel_type || available[0] || '100LL');
@@ -4405,14 +4414,17 @@
     ` : '';
 
     if (!s || !Array.isArray(s.points) || s.points.length === 0) {
-      return `
-        <div class="price-history-header">
-          <div class="section-heading" style="margin-bottom:0;">📈 90-Day Price Trend (${escHtml(activeFuel)})</div>
-          <span class="trend-pill is-flat">No History Yet</span>
-        </div>
-        ${tabsHtml}
-        <div style="font-size:0.72rem;color:var(--text-dim);">Confirm or report a pump price to begin tracking historical trends.</div>
-      `;
+      return {
+        html: `
+          <div class="price-history-header">
+            <div class="section-heading" style="margin-bottom:0;">📈 90-Day Price Trend (${escHtml(activeFuel)})</div>
+            <span class="trend-pill is-flat">No History Yet</span>
+          </div>
+          ${tabsHtml}
+          <div style="font-size:0.72rem;color:var(--text-dim);">Confirm or report a pump price to begin tracking historical trends.</div>
+        `,
+        meta: null
+      };
     }
 
     const pts = s.points;
@@ -4441,17 +4453,21 @@
     const poly = coords.length === 1 ? `${padX},${coords[0].y} ${w - padX},${coords[0].y}` : coords.map(c => `${c.x},${c.y}`).join(' ');
     const area = `${coords[0].x},${h - 2} ${poly} ${coords[coords.length - 1].x},${h - 2}`;
 
-    return `
+    const html = `
       <div class="price-history-header">
         <div class="section-heading" style="margin-bottom:0;">📈 90-Day Trend (${escHtml(activeFuel)})</div>
         ${badge}
       </div>
       ${tabsHtml}
-      <div class="sparkline-wrap">
+      <div class="sparkline-wrap" tabindex="0" role="img" aria-label="90-day ${escHtml(activeFuel)} price trend. Hover or use left and right arrow keys to inspect values.">
+        <div class="sparkline-tooltip" role="tooltip" aria-hidden="true"></div>
         <svg class="sparkline-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
           <polygon points="${area}" fill="${stroke}" fill-opacity="0.16"></polygon>
           <polyline points="${poly}" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round"></polyline>
-          ${coords.map((c, idx) => `<circle cx="${c.x}" cy="${c.y}" r="${idx === coords.length - 1 ? 3.2 : 2}" fill="${stroke}"><title>${escHtml(c.pt.date)}: $${Number(c.pt.price).toFixed(2)}</title></circle>`).join('')}
+          <line class="sparkline-guide" x1="0" y1="2" x2="0" y2="${h - 2}" stroke="rgba(148,163,184,0.55)" stroke-width="1" stroke-dasharray="2.5 2.5"></line>
+          ${coords.map((c, idx) => `<circle cx="${c.x}" cy="${c.y}" r="${idx === coords.length - 1 ? 3.2 : 2}" fill="${stroke}"></circle>`).join('')}
+          <circle class="sparkline-active-ring" cx="0" cy="0" r="6" fill="${stroke}" fill-opacity="0.24"></circle>
+          <circle class="sparkline-active-dot" cx="0" cy="0" r="3.4" fill="#ffffff" stroke="${stroke}" stroke-width="2"></circle>
         </svg>
       </div>
       <div class="price-history-stats">
@@ -4461,6 +4477,120 @@
         <div class="history-stat-cell"><div class="history-stat-label">90d High</div><div class="history-stat-val" style="color:#fbbf24;">$${maxP.toFixed(2)}</div></div>
       </div>
     `;
+    return { html, meta: { w, h, coords, activeFuel } };
+  }
+
+  function bindSparklineHover(container, meta) {
+    if (!container || !meta || !Array.isArray(meta.coords) || meta.coords.length === 0) return;
+    const wrap = container.querySelector('.sparkline-wrap');
+    const svg = wrap?.querySelector('.sparkline-svg');
+    const tip = wrap?.querySelector('.sparkline-tooltip');
+    const guide = wrap?.querySelector('.sparkline-guide');
+    const ring = wrap?.querySelector('.sparkline-active-ring');
+    const dot = wrap?.querySelector('.sparkline-active-dot');
+    if (!wrap || !svg || !tip || !guide || !ring || !dot) return;
+
+    const { w, coords } = meta;
+    let activeIdx = -1;
+
+    const showPoint = (idx) => {
+      if (idx < 0 || idx >= coords.length) return;
+      activeIdx = idx;
+      const c = coords[idx];
+      const pt = c.pt;
+      const priceVal = Number(pt.price);
+      const prevPrice = idx > 0 ? Number(coords[idx - 1].pt.price) : null;
+      const diff = (prevPrice !== null && !isNaN(prevPrice)) ? (priceVal - prevPrice) : 0;
+
+      let deltaHtml = '';
+      if (Math.abs(diff) >= 0.01) {
+        const cls = diff < 0 ? 'is-down' : 'is-up';
+        const arrow = diff < 0 ? '▼' : '▲';
+        deltaHtml = `<span class="sparkline-tooltip-delta ${cls}">${arrow} $${Math.abs(diff).toFixed(2)}</span>`;
+      }
+      const dateStr = formatShortDate(pt.date) || pt.date || '';
+      const srcLabel = formatHistorySourceLabel(pt.source);
+      const srcHtml = srcLabel ? `<span class="sparkline-tooltip-src">• ${escHtml(srcLabel)}</span>` : '';
+
+      tip.innerHTML = `
+        <div class="sparkline-tooltip-top">
+          <span class="sparkline-tooltip-price">$${priceVal.toFixed(2)}/gal</span>
+          ${deltaHtml}
+        </div>
+        <div class="sparkline-tooltip-sub">
+          <span>${escHtml(dateStr)}</span>
+          ${srcHtml}
+        </div>
+      `;
+
+      guide.setAttribute('x1', String(c.x));
+      guide.setAttribute('x2', String(c.x));
+      ring.setAttribute('cx', String(c.x));
+      ring.setAttribute('cy', String(c.y));
+      dot.setAttribute('cx', String(c.x));
+      dot.setAttribute('cy', String(c.y));
+
+      wrap.classList.add('is-scrubbing');
+      tip.classList.add('is-visible');
+      tip.setAttribute('aria-hidden', 'false');
+
+      const wrapRect = wrap.getBoundingClientRect();
+      const svgRect = svg.getBoundingClientRect();
+      if (wrapRect.width > 0 && svgRect.width > 0) {
+        const pointPx = (svgRect.left - wrapRect.left) + (c.x / w) * svgRect.width;
+        const tipW = tip.offsetWidth || 96;
+        const leftPx = Math.max(2, Math.min(wrapRect.width - tipW - 2, pointPx - tipW / 2));
+        const arrowPx = Math.max(10, Math.min(tipW - 10, pointPx - leftPx));
+        tip.style.left = `${leftPx.toFixed(1)}px`;
+        tip.style.setProperty('--arrow-x', `${arrowPx.toFixed(1)}px`);
+      }
+    };
+
+    const hidePoint = () => {
+      activeIdx = -1;
+      wrap.classList.remove('is-scrubbing');
+      tip.classList.remove('is-visible');
+      tip.setAttribute('aria-hidden', 'true');
+    };
+
+    const scrubFromClientX = (clientX) => {
+      const svgRect = svg.getBoundingClientRect();
+      if (!svgRect.width) return;
+      const svgX = Math.max(0, Math.min(w, ((clientX - svgRect.left) / svgRect.width) * w));
+      let bestIdx = 0;
+      let bestDist = Infinity;
+      for (let i = 0; i < coords.length; i++) {
+        const d = Math.abs(coords[i].x - svgX);
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = i;
+        }
+      }
+      if (bestIdx !== activeIdx) showPoint(bestIdx);
+    };
+
+    wrap.addEventListener('pointermove', (e) => scrubFromClientX(e.clientX));
+    wrap.addEventListener('pointerdown', (e) => scrubFromClientX(e.clientX));
+    wrap.addEventListener('pointerleave', hidePoint);
+    wrap.addEventListener('focus', () => showPoint(activeIdx >= 0 ? activeIdx : coords.length - 1));
+    wrap.addEventListener('blur', hidePoint);
+    wrap.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        hidePoint();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        showPoint(Math.max(0, (activeIdx < 0 ? coords.length - 1 : activeIdx) - 1));
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        showPoint(Math.min(coords.length - 1, (activeIdx < 0 ? 0 : activeIdx) + 1));
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        showPoint(0);
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        showPoint(coords.length - 1);
+      }
+    });
   }
 
   async function loadAndRenderPriceHistory(apt) {
@@ -4474,16 +4604,17 @@
       if (!box || !STATE.selectedAirport || STATE.selectedAirport.icao !== reqIcao) return;
       const pf = getActivePriorityFuel();
       const pref = STATE.selectedFuelType !== 'all' ? STATE.selectedFuelType : (pf !== 'none' ? pf : null);
-      const bindHistoryTabs = (el) => {
-        el.querySelectorAll('.history-fuel-tab').forEach(btn => {
+      const renderAndBind = (fuelChoice) => {
+        const built = buildPriceHistorySparkline(data, fuelChoice);
+        box.innerHTML = built.html;
+        bindSparklineHover(box, built.meta);
+        box.querySelectorAll('.history-fuel-tab').forEach(btn => {
           btn.addEventListener('click', () => {
-            el.innerHTML = renderPriceHistorySparklineHtml(data, btn.getAttribute('data-history-fuel'));
-            bindHistoryTabs(el);
+            renderAndBind(btn.getAttribute('data-history-fuel'));
           });
         });
       };
-      box.innerHTML = renderPriceHistorySparklineHtml(data, pref);
-      bindHistoryTabs(box);
+      renderAndBind(pref);
     } catch (_err) {
       const box = document.getElementById('modal-price-history-section');
       if (box) box.innerHTML = '<div style="font-size:0.72rem;color:var(--text-dim);">📈 Price trend unavailable</div>';
