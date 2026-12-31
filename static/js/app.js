@@ -5545,7 +5545,7 @@
               </div>
               <div class="prefs-field">
                 <label class="pilot-report-label" for="profile-default-radius">Scan Radius</label>
-                <input type="number" id="profile-default-radius" class="auth-text-input" min="10" max="500" step="5" value="${curRad}" />
+                <input type="number" id="profile-default-radius" class="auth-text-input" min="10" max="500" step="1" value="${curRad}" />
               </div>
               <div class="prefs-field">
                 <label class="pilot-report-label" for="profile-nearby-sort">Nearby Sort</label>
@@ -5573,7 +5573,7 @@
               </div>
               <div class="prefs-field">
                 <label class="pilot-report-label" for="profile-ac-gph">Burn (GPH)</label>
-                <input type="number" id="profile-ac-gph" class="auth-text-input" min="2" max="120" step="0.5" value="${Number(ac.gph ?? 9.0)}" />
+                <input type="number" id="profile-ac-gph" class="auth-text-input" min="2" max="120" step="0.1" value="${Number(ac.gph ?? 9.0)}" />
               </div>
               <div class="prefs-field">
                 <label class="pilot-report-label" for="profile-ac-usable">Usable (gal)</label>
@@ -5581,7 +5581,7 @@
               </div>
               <div class="prefs-field">
                 <label class="pilot-report-label" for="profile-ac-reserve">Reserve (min)</label>
-                <input type="number" id="profile-ac-reserve" class="auth-text-input" min="15" max="180" step="5" value="${Number(ac.reserveMin ?? 45)}" />
+                <input type="number" id="profile-ac-reserve" class="auth-text-input" min="15" max="180" step="1" value="${Number(ac.reserveMin ?? 45)}" />
               </div>
               <div class="prefs-field">
                 <label class="pilot-report-label" for="profile-ac-buy">Typical Fill (gal)</label>
@@ -5589,7 +5589,7 @@
               </div>
               <div class="prefs-field">
                 <label class="pilot-report-label" for="profile-ac-opcost">Op Cost ($/hr)</label>
-                <input type="number" id="profile-ac-opcost" class="auth-text-input" min="0" max="1000" step="5" value="${Number(ac.opCostPerHr ?? 0)}" />
+                <input type="number" id="profile-ac-opcost" class="auth-text-input" min="0" max="1000" step="1" value="${Number(ac.opCostPerHr ?? 0)}" />
               </div>
             </div>
 
