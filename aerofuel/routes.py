@@ -652,22 +652,51 @@ def api_account_profile():
 
 @aerofuel_bp.route("/api/account/preferences", methods=["PATCH", "POST"])
 def api_account_preferences():
-    """Save profile preferences (such as priority fuel) for the signed-in pilot."""
+    """Save profile preferences (priority fuel, home airport, runway/service/map/aircraft defaults)."""
     user = _get_current_user()
     if not user:
         return jsonify({"status": "error", "auth_required": True, "message": "Please sign in first."}), 401
 
     payload = request.get_json(silent=True) or {}
-    raw_pf = payload.get("priority_fuel")
-    if raw_pf is None:
-        raw_pf = payload.get("priorityFuel")
+    if not isinstance(payload, dict):
+        return jsonify({"status": "error", "message": "Invalid JSON body."}), 400
+
+    prefs_updates = dict(payload)
+    # Canonicalize home_airport against our US public airport catalog when provided
+    for home_key in ("home_airport", "homeAirport"):
+        if home_key in prefs_updates:
+            raw_home = str(prefs_updates[home_key] or "").strip().upper()
+            if raw_home:
+                matched_home = find_catalog_airport(raw_home, directory=DATA_DIR)
+                if not matched_home:
+                    return jsonify({
+                        "status": "error",
+                        "message": f"Home airport '{raw_home}' was not found in the US public airport catalog.",
+                    }), 400
+                prefs_updates["home_airport"] = (matched_home.get("icao") or raw_home).upper()
+            else:
+                prefs_updates["home_airport"] = ""
+            if home_key != "home_airport":
+                prefs_updates.pop(home_key, None)
 
     ip = _get_client_ip()
-    ok, msg, updated_user = auth_store.update_user_preferences(user["id"], raw_pf, ip=ip)
+    ok, msg, updated_user = auth_store.update_user_preferences(
+        user["id"],
+        ip=ip,
+        preferences=prefs_updates,
+    )
     if not ok or not updated_user:
         return jsonify({"status": "error", "message": msg}), 400
 
-    _audit_log("AUTH", f"PREFERENCES_UPDATED | ip={ip} | user={user['email']} | priority_fuel={updated_user['priority_fuel']}")
+    saved_prefs = updated_user.get("preferences") or {}
+    _audit_log(
+        "AUTH",
+        f"PREFERENCES_UPDATED | ip={ip} | user={user['email']} "
+        f"| priority_fuel={updated_user['priority_fuel']} "
+        f"| home={saved_prefs.get('home_airport') or '-'} "
+        f"| svc={saved_prefs.get('service_type') or 'any'} "
+        f"| rwy={saved_prefs.get('min_runway') or '0'}",
+    )
     return jsonify({
         "status": "ok",
         "message": msg,

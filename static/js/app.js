@@ -668,7 +668,154 @@
     return nextPf;
   }
 
+  function applyUserPreferences(prefs, { refreshUI = true, fromExplicitSave = false } = {}) {
+    if (!prefs || typeof prefs !== 'object') return;
+    let needsRefresh = false;
+
+    // 1. Priority fuel grade
+    if (prefs.priority_fuel) {
+      const nextPf = normalizePriorityFuel(prefs.priority_fuel);
+      if (STATE.priorityFuel !== nextPf) {
+        STATE.priorityFuel = nextPf;
+        needsRefresh = true;
+      }
+      updateFuelFilterAllOptionLabel();
+    }
+
+    // 2. Default service mode ('any' | 'self' | 'full')
+    if (prefs.service_type && ['any', 'self', 'full'].includes(prefs.service_type)) {
+      if (STATE.selectedService !== prefs.service_type) {
+        STATE.selectedService = prefs.service_type;
+        needsRefresh = true;
+      }
+      const svcSel = document.getElementById('service-type-select');
+      if (svcSel) svcSel.value = prefs.service_type;
+    }
+
+    // 3. Minimum runway filter
+    if (prefs.min_runway !== undefined && ['0', 'paved', '2500', '3000', '4000', '5000'].includes(String(prefs.min_runway))) {
+      const rwyVal = String(prefs.min_runway);
+      if (STATE.minRunwayFilter !== rwyVal) {
+        STATE.minRunwayFilter = rwyVal;
+        needsRefresh = true;
+      }
+      const rwySel = document.getElementById('min-runway-select');
+      if (rwySel) rwySel.value = rwyVal;
+    }
+
+    // 4. Distance unit ('NM' | 'mi' | 'km')
+    if (prefs.distance_unit && ['NM', 'mi', 'km'].includes(prefs.distance_unit)) {
+      if (STATE.radiusUnit !== prefs.distance_unit) {
+        STATE.radiusUnit = prefs.distance_unit;
+        needsRefresh = true;
+      }
+      document.querySelectorAll('.unit-btn').forEach((b) => {
+        b.classList.toggle('active', b.getAttribute('data-unit') === STATE.radiusUnit);
+      });
+    }
+
+    // 5. Default scan radius (respect per-browser saved map view on boot; always apply on explicit save)
+    if (Number.isFinite(Number(prefs.default_radius))) {
+      const rVal = Math.max(10, Math.min(500, Math.round(Number(prefs.default_radius))));
+      if (fromExplicitSave || !_initialSavedMapView) {
+        if (STATE.radiusValue !== rVal) {
+          STATE.radiusValue = rVal;
+          needsRefresh = true;
+        }
+        const slider = document.getElementById('radius-slider');
+        if (slider) slider.value = String(rVal);
+      }
+    }
+
+    // 6. Nearby sort order
+    if (prefs.nearby_sort && ['eff_price', 'net_savings', 'pump_price', 'distance'].includes(prefs.nearby_sort)) {
+      if (STATE.nearbySort !== prefs.nearby_sort) {
+        STATE.nearbySort = prefs.nearby_sort;
+        needsRefresh = true;
+      }
+      const sortSel = document.getElementById('nearby-sort-select');
+      if (sortSel) sortSel.value = prefs.nearby_sort;
+    }
+
+    // 7. Fresh quotes <=30d toggle
+    if (typeof prefs.fresh_only === 'boolean') {
+      if (STATE.freshOnly !== prefs.fresh_only) {
+        STATE.freshOnly = prefs.fresh_only;
+        needsRefresh = true;
+      }
+      const freshBtn = document.getElementById('btn-fresh-toggle');
+      if (freshBtn) {
+        freshBtn.classList.toggle('active', STATE.freshOnly);
+        freshBtn.setAttribute('aria-pressed', String(STATE.freshOnly));
+      }
+    }
+
+    // 8. Aircraft performance defaults
+    if (prefs.aircraft && typeof prefs.aircraft === 'object') {
+      const ac = prefs.aircraft;
+      let acChanged = false;
+      const numericKeys = ['tas', 'gph', 'usableGal', 'reserveMin', 'buyGal', 'opCostPerHr'];
+      numericKeys.forEach((k) => {
+        if (Number.isFinite(Number(ac[k])) && STATE.aircraft[k] !== Number(ac[k])) {
+          STATE.aircraft[k] = Number(ac[k]);
+          acChanged = true;
+        }
+      });
+      if (acChanged) {
+        saveAircraftProfile();
+        syncAircraftUI();
+        needsRefresh = true;
+      }
+    }
+
+    // 9. Home airport (wait until catalog loaded to resolve)
+    if (typeof prefs.home_airport === 'string' && STATE.airports.length > 0) {
+      const cleanHome = prefs.home_airport.trim().toUpperCase();
+      if (cleanHome) {
+        const curHome = (STATE.originAirport?.icao || '').toUpperCase();
+        if (curHome !== cleanHome) {
+          const homeApt = resolveAirport(cleanHome);
+          if (homeApt) {
+            setOriginAirport(homeApt, {
+              silent: true,
+              recenterRing: fromExplicitSave || !_initialSavedMapView,
+              panMap: fromExplicitSave
+            });
+            needsRefresh = false; // setOriginAirport already refreshed
+          }
+        }
+      } else if (fromExplicitSave && STATE.originAirport) {
+        clearOriginAirport({ silent: true });
+        needsRefresh = false;
+      }
+    }
+
+    // 10. Show effective $/gal on map pills (requires Home Base)
+    if (typeof prefs.show_eff_price_on_map === 'boolean') {
+      const wantEff = Boolean(prefs.show_eff_price_on_map && STATE.originAirport);
+      if (STATE.showEffPriceOnMap !== wantEff) {
+        STATE.showEffPriceOnMap = wantEff;
+        needsRefresh = true;
+      }
+      const effBtn = document.getElementById('btn-map-eff-toggle');
+      if (effBtn) {
+        effBtn.classList.toggle('active', STATE.showEffPriceOnMap);
+        effBtn.setAttribute('aria-pressed', String(STATE.showEffPriceOnMap));
+      }
+    }
+
+    if (refreshUI && needsRefresh && STATE.airports.length > 0) {
+      updateRingVisuals();
+      refreshAllViews();
+      if (STATE.selectedAirport) renderInspector(STATE.selectedAirport, false);
+    }
+  }
+
   function syncPriorityFuelFromAuthUser(refreshUI = true) {
+    if (STATE.authUser && STATE.authUser.preferences) {
+      applyUserPreferences(STATE.authUser.preferences, { refreshUI, fromExplicitSave: false });
+      return STATE.priorityFuel;
+    }
     const targetPf = (STATE.authUser && STATE.authUser.priority_fuel) ? STATE.authUser.priority_fuel : '100LL';
     return applyPriorityFuelSetting(targetPf, { refreshUI });
   }
@@ -5343,12 +5490,112 @@
             <div id="profile-activity-content" class="profile-activity-content"><div class="profile-empty-note">Loading activity...</div></div>
           </div>
 
-          <form id="profile-pane-preferences" class="auth-step-form" style="display:none;">
-            <label class="pilot-report-label" for="profile-priority-fuel">Priority Fuel Grade</label>
-            <select id="profile-priority-fuel" class="hud-select auth-text-input">
-              ${[['100LL', '100LL — Low Lead Avgas'], ['94UL', '94UL / UL94'], ['100UL', '100UL / G100UL'], ['100R', '100R Swift'], ['Mogas', 'Mogas'], ['Jet-A', 'Jet-A Turbine'], ['SAF', 'SAF'], ['none', 'Lowest Price (Any)']].map(([v, l]) => `<option value="${v}"${(user.priority_fuel || '100LL') === v ? ' selected' : ''}>${l}</option>`).join('')}
-            </select>
+          <form id="profile-pane-preferences" class="auth-step-form profile-prefs-form" style="display:none;">
+            ${(() => {
+              const p = user.preferences || {};
+              const ac = p.aircraft || STATE.aircraft || {};
+              const curPf = p.priority_fuel || user.priority_fuel || '100LL';
+              const curHome = p.home_airport || '';
+              const curSvc = p.service_type || 'any';
+              const curRwy = String(p.min_runway ?? '0');
+              const curUnit = p.distance_unit || 'NM';
+              const curRad = Number(p.default_radius || 50);
+              const curSort = p.nearby_sort || 'eff_price';
+              const curFresh = Boolean(p.fresh_only);
+              const curEffMap = Boolean(p.show_eff_price_on_map);
+              return `
+            <div class="prefs-sync-bar">
+              <span class="prefs-sync-note">☁️ Synced across devices when signed in</span>
+              <button type="button" class="auth-link-btn" id="btn-prefs-pull-current" title="Fill this form with your current map filters, Home Base, and aircraft">📥 Copy Current</button>
+            </div>
+
+            <div class="prefs-section-heading">🏠 Home &amp; Fuel</div>
+            <div class="prefs-grid-2">
+              <div class="prefs-field">
+                <label class="pilot-report-label" for="profile-home-airport">Home Airport</label>
+                <input type="text" id="profile-home-airport" class="auth-text-input" maxlength="5" spellcheck="false" autocomplete="off" placeholder="e.g. KSQL, E16" value="${escHtml(curHome)}" />
+              </div>
+              <div class="prefs-field">
+                <label class="pilot-report-label" for="profile-priority-fuel">Priority Fuel Grade</label>
+                <select id="profile-priority-fuel" class="hud-select auth-text-input">
+                  ${[['100LL', '100LL — Low Lead'], ['94UL', '94UL / UL94'], ['100UL', '100UL / G100UL'], ['100R', '100R Swift'], ['Mogas', 'Mogas'], ['Jet-A', 'Jet-A Turbine'], ['SAF', 'SAF'], ['none', 'Lowest (Any)']].map(([v, l]) => `<option value="${v}"${curPf === v ? ' selected' : ''}>${l}</option>`).join('')}
+                </select>
+              </div>
+              <div class="prefs-field">
+                <label class="pilot-report-label" for="profile-service-type">Service Mode</label>
+                <select id="profile-service-type" class="hud-select auth-text-input">
+                  ${[['any', 'Any Service'], ['self', 'Self-Serve (SS)'], ['full', 'Full-Serve (FS)']].map(([v, l]) => `<option value="${v}"${curSvc === v ? ' selected' : ''}>${l}</option>`).join('')}
+                </select>
+              </div>
+              <div class="prefs-field">
+                <label class="pilot-report-label" for="profile-min-runway">Minimum Runway</label>
+                <select id="profile-min-runway" class="hud-select auth-text-input">
+                  ${[['0', 'Any Runway'], ['paved', 'Paved Only'], ['2500', "2,500'+ Paved"], ['3000', "3,000'+ Paved"], ['4000', "4,000'+ Paved"], ['5000', "5,000'+ Paved"]].map(([v, l]) => `<option value="${v}"${curRwy === v ? ' selected' : ''}>${l}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+
+            <div class="prefs-section-heading">📡 Radar &amp; Display Defaults</div>
+            <div class="prefs-grid-3">
+              <div class="prefs-field">
+                <label class="pilot-report-label" for="profile-distance-unit">Units</label>
+                <select id="profile-distance-unit" class="hud-select auth-text-input">
+                  ${[['NM', 'NM'], ['mi', 'Miles'], ['km', 'km']].map(([v, l]) => `<option value="${v}"${curUnit === v ? ' selected' : ''}>${l}</option>`).join('')}
+                </select>
+              </div>
+              <div class="prefs-field">
+                <label class="pilot-report-label" for="profile-default-radius">Scan Radius</label>
+                <input type="number" id="profile-default-radius" class="auth-text-input" min="10" max="500" step="5" value="${curRad}" />
+              </div>
+              <div class="prefs-field">
+                <label class="pilot-report-label" for="profile-nearby-sort">Nearby Sort</label>
+                <select id="profile-nearby-sort" class="hud-select auth-text-input">
+                  ${[['eff_price', 'Effective $/gal'], ['net_savings', 'Net Savings'], ['pump_price', 'Pump Price'], ['distance', 'Distance']].map(([v, l]) => `<option value="${v}"${curSort === v ? ' selected' : ''}>${l}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+            <div class="prefs-toggles-row">
+              <label class="hud-check-label">
+                <input type="checkbox" id="profile-fresh-only" class="hud-checkbox"${curFresh ? ' checked' : ''} />
+                <span>⏱️ Fresh Quotes Only (≤30d)</span>
+              </label>
+              <label class="hud-check-label">
+                <input type="checkbox" id="profile-show-eff-map" class="hud-checkbox"${curEffMap ? ' checked' : ''} />
+                <span>💰 Effective $/gal on Map Pills</span>
+              </label>
+            </div>
+
+            <div class="prefs-section-heading">✈️ Default Aircraft</div>
+            <div class="prefs-grid-3">
+              <div class="prefs-field">
+                <label class="pilot-report-label" for="profile-ac-tas">Cruise (kt)</label>
+                <input type="number" id="profile-ac-tas" class="auth-text-input" min="40" max="450" step="1" value="${Number(ac.tas ?? 155)}" />
+              </div>
+              <div class="prefs-field">
+                <label class="pilot-report-label" for="profile-ac-gph">Burn (GPH)</label>
+                <input type="number" id="profile-ac-gph" class="auth-text-input" min="2" max="120" step="0.5" value="${Number(ac.gph ?? 9.0)}" />
+              </div>
+              <div class="prefs-field">
+                <label class="pilot-report-label" for="profile-ac-usable">Usable (gal)</label>
+                <input type="number" id="profile-ac-usable" class="auth-text-input" min="8" max="600" step="1" value="${Number(ac.usableGal ?? 42)}" />
+              </div>
+              <div class="prefs-field">
+                <label class="pilot-report-label" for="profile-ac-reserve">Reserve (min)</label>
+                <input type="number" id="profile-ac-reserve" class="auth-text-input" min="15" max="180" step="5" value="${Number(ac.reserveMin ?? 45)}" />
+              </div>
+              <div class="prefs-field">
+                <label class="pilot-report-label" for="profile-ac-buy">Typical Fill (gal)</label>
+                <input type="number" id="profile-ac-buy" class="auth-text-input" min="1" max="300" step="1" value="${Number(ac.buyGal ?? 30)}" />
+              </div>
+              <div class="prefs-field">
+                <label class="pilot-report-label" for="profile-ac-opcost">Op Cost ($/hr)</label>
+                <input type="number" id="profile-ac-opcost" class="auth-text-input" min="0" max="1000" step="5" value="${Number(ac.opCostPerHr ?? 0)}" />
+              </div>
+            </div>
+
             <button type="submit" class="btn-hud btn-hud-primary" style="width:100%;">💾 Save Preferences</button>
+              `;
+            })()}
           </form>
 
           <form id="profile-pane-password" class="auth-step-form" style="display:none;">
@@ -5446,19 +5693,65 @@
         });
       }).catch(() => {});
 
+    document.getElementById('btn-prefs-pull-current')?.addEventListener('click', () => {
+      const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = String(v); };
+      const setChk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = Boolean(v); };
+      setVal('profile-home-airport', STATE.originAirport?.icao || '');
+      setVal('profile-priority-fuel', getActivePriorityFuel());
+      setVal('profile-service-type', STATE.selectedService || 'any');
+      setVal('profile-min-runway', STATE.minRunwayFilter || '0');
+      setVal('profile-distance-unit', STATE.radiusUnit || 'NM');
+      setVal('profile-default-radius', STATE.radiusValue || 50);
+      setVal('profile-nearby-sort', STATE.nearbySort || 'eff_price');
+      setChk('profile-fresh-only', STATE.freshOnly);
+      setChk('profile-show-eff-map', STATE.showEffPriceOnMap);
+      setVal('profile-ac-tas', STATE.aircraft.tas);
+      setVal('profile-ac-gph', STATE.aircraft.gph);
+      setVal('profile-ac-usable', STATE.aircraft.usableGal);
+      setVal('profile-ac-reserve', STATE.aircraft.reserveMin);
+      setVal('profile-ac-buy', STATE.aircraft.buyGal);
+      setVal('profile-ac-opcost', STATE.aircraft.opCostPerHr);
+      setBanner('Copied current map & aircraft settings — click Save Preferences to store them.', 'info');
+    });
+
     document.getElementById('profile-pane-preferences')?.addEventListener('submit', async (ev) => {
       ev.preventDefault();
-      const pf = document.getElementById('profile-priority-fuel').value;
+      const payload = {
+        home_airport: (document.getElementById('profile-home-airport')?.value || '').trim().toUpperCase(),
+        priority_fuel: document.getElementById('profile-priority-fuel')?.value || '100LL',
+        service_type: document.getElementById('profile-service-type')?.value || 'any',
+        min_runway: document.getElementById('profile-min-runway')?.value || '0',
+        distance_unit: document.getElementById('profile-distance-unit')?.value || 'NM',
+        default_radius: Number(document.getElementById('profile-default-radius')?.value || 50),
+        nearby_sort: document.getElementById('profile-nearby-sort')?.value || 'eff_price',
+        fresh_only: Boolean(document.getElementById('profile-fresh-only')?.checked),
+        show_eff_price_on_map: Boolean(document.getElementById('profile-show-eff-map')?.checked),
+        aircraft: {
+          tas: Number(document.getElementById('profile-ac-tas')?.value || 155),
+          gph: Number(document.getElementById('profile-ac-gph')?.value || 9.0),
+          usableGal: Number(document.getElementById('profile-ac-usable')?.value || 42),
+          reserveMin: Number(document.getElementById('profile-ac-reserve')?.value || 45),
+          buyGal: Number(document.getElementById('profile-ac-buy')?.value || 30),
+          opCostPerHr: Number(document.getElementById('profile-ac-opcost')?.value || 0),
+        },
+      };
       const res = await fetch('/api/account/preferences', {
         method: 'PATCH', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-        body: JSON.stringify({ priority_fuel: pf })
+        body: JSON.stringify(payload)
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.status !== 'ok') { setBanner(data.message || 'Save failed', 'error'); return; }
-      if (data.user) STATE.authUser = data.user;
-      applyPriorityFuelSetting(pf, { refreshUI: true });
-      setBanner('Preferences saved!', 'success');
+      if (data.user) {
+        STATE.authUser = data.user;
+        const canonHome = data.user.preferences?.home_airport ?? '';
+        const homeEl = document.getElementById('profile-home-airport');
+        if (homeEl) homeEl.value = canonHome;
+        applyUserPreferences(data.user.preferences || payload, { refreshUI: true, fromExplicitSave: true });
+      } else {
+        applyUserPreferences(payload, { refreshUI: true, fromExplicitSave: true });
+      }
+      setBanner('Preferences saved & synced to your account!', 'success');
     });
 
     document.getElementById('profile-pane-password')?.addEventListener('submit', async (ev) => {
@@ -6597,6 +6890,9 @@
     loadAuthStatus();
     await catalogPromise;
     buildSpatialGridIndex();
+    if (STATE.authUser && STATE.authUser.preferences) {
+      applyUserPreferences(STATE.authUser.preferences, { refreshUI: false, fromExplicitSave: false });
+    }
     refreshAllViews();
 
     window.AeroFuelApp = {

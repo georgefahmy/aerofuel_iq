@@ -3063,6 +3063,79 @@ body.basemap-light .airport-marker-container.is-lowest .fuel-price-badge {
   gap: 10px;
 }
 
+/* Expanded Account Preferences Form */
+.profile-prefs-form {
+  gap: 10px !important;
+}
+
+.prefs-sync-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(56, 189, 248, 0.08);
+  border: 1px solid rgba(56, 189, 248, 0.22);
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.prefs-sync-note {
+  color: #94a3b8;
+  font-size: 11.5px;
+}
+
+.prefs-section-heading {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--accent-cyan);
+  margin-top: 4px;
+  padding-bottom: 3px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.prefs-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 10px;
+}
+
+.prefs-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 10px;
+}
+
+.prefs-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.prefs-field .auth-text-input {
+  width: 100%;
+  padding: 7px 9px;
+  font-size: 13px;
+}
+
+.prefs-toggles-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding: 4px 2px;
+}
+
+@media (max-width: 520px) {
+  .prefs-grid-2,
+  .prefs-grid-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .leaflet-control-layers-expanded {
   background: var(--panel-bg-solid) !important;
   color: var(--text-main) !important;

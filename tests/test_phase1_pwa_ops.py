@@ -47,7 +47,7 @@ class TestOpenGraphAndSitemap:
             assert '<link rel="canonical" href="https://avgas-map.com/">' in html
             assert 'property="og:title"' in html
             assert 'property="og:description"' in html
-            assert 'property="og:image" content="https://avgas-map.com/static/icons/og-card.png?v=4.2.1"' in html
+            assert 'property="og:image" content="https://avgas-map.com/static/icons/og-card.png?v=4.2.2"' in html
             assert 'property="og:url" content="https://avgas-map.com/"' in html
             assert 'property="og:type" content="website"' in html
             assert 'name="twitter:card" content="summary_large_image"' in html
@@ -79,7 +79,7 @@ class TestServiceWorkerAndLocateMe:
             assert r_sw.headers.get("Cache-Control") == "no-cache"
 
             sw_js = r_sw.get_data(as_text=True)
-            assert "4.2.1" in sw_js
+            assert "4.2.2" in sw_js
             assert "/api/airports" in sw_js
             for sensitive in ("/api/auth/", "/api/account", "/api/admin/", "/api/feedback"):
                 assert sensitive in sw_js
@@ -323,3 +323,103 @@ class TestProactiveHealthAlerts:
             assert guard._get_kv(conn, "faa_nasr_consecutive_failures", "") == "0"
         finally:
             conn.close()
+
+
+class TestExpandedAccountPreferences:
+    def test_expanded_preferences_save_partial_merge_and_validation(self, tmp_path, monkeypatch):
+        from aerofuel import core, routes
+        from aerofuel.auth import AuthStore
+
+        db_file = str(tmp_path / "prefs_test.db")
+        t_auth = AuthStore(db_file)
+        monkeypatch.setattr(core, "auth_store", t_auth)
+        monkeypatch.setattr(routes, "auth_store", t_auth)
+        monkeypatch.delenv("SMTP_USER", raising=False)
+        monkeypatch.delenv("SMTP_PASSWORD", raising=False)
+
+        headers = {"CF-Connecting-IP": "198.51.100.77", "X-Requested-With": "XMLHttpRequest"}
+        app.config["TESTING"] = True
+        with app.test_client() as client:
+            # Register & verify a pilot account
+            r_reg = client.post(
+                "/api/auth/register",
+                json={"email": "rv7prefs@flyer.org", "password": "StrongPassword123!"},
+                headers=headers,
+            )
+            assert r_reg.status_code in (200, 201)
+            issued = t_auth.create_verification_code("rv7prefs@flyer.org", ip="198.51.100.77", purpose="verify")
+            r_ver = client.post(
+                "/api/auth/verify-code",
+                json={"email": "rv7prefs@flyer.org", "code": issued["code"]},
+                headers=headers,
+            )
+            assert r_ver.status_code == 200
+
+            # 1. Save full expanded preferences (3-letter 'SQL' canonicalizes to 'KSQL')
+            r_save = client.patch(
+                "/api/account/preferences",
+                json={
+                    "home_airport": "sql",
+                    "priority_fuel": "94UL",
+                    "service_type": "self",
+                    "min_runway": "3000",
+                    "distance_unit": "mi",
+                    "default_radius": 75,
+                    "nearby_sort": "net_savings",
+                    "fresh_only": True,
+                    "show_eff_price_on_map": True,
+                    "aircraft": {
+                        "tas": 165,
+                        "gph": 8.5,
+                        "usableGal": 42,
+                        "reserveMin": 45,
+                        "buyGal": 28,
+                        "opCostPerHr": 40,
+                    },
+                },
+                headers=headers,
+            )
+            assert r_save.status_code == 200, r_save.get_json()
+            u = r_save.get_json()["user"]
+            assert u["priority_fuel"] == "94UL"
+            prefs = u["preferences"]
+            assert prefs["home_airport"] == "KSQL"
+            assert prefs["service_type"] == "self"
+            assert prefs["min_runway"] == "3000"
+            assert prefs["distance_unit"] == "mi"
+            assert prefs["default_radius"] == 75
+            assert prefs["nearby_sort"] == "net_savings"
+            assert prefs["fresh_only"] is True
+            assert prefs["show_eff_price_on_map"] is True
+            assert prefs["aircraft"]["tas"] == 165
+            assert prefs["aircraft"]["gph"] == 8.5
+            assert prefs["aircraft"]["buyGal"] == 28
+            assert prefs["aircraft"]["opCostPerHr"] == 40
+
+            # 2. Partial update (only priority_fuel) preserves all other stored preferences
+            r_part = client.patch(
+                "/api/account/preferences",
+                json={"priority_fuel": "100LL"},
+                headers=headers,
+            )
+            assert r_part.status_code == 200
+            p2 = r_part.get_json()["user"]["preferences"]
+            assert p2["priority_fuel"] == "100LL"
+            assert p2["home_airport"] == "KSQL"
+            assert p2["service_type"] == "self"
+            assert p2["min_runway"] == "3000"
+            assert p2["aircraft"]["tas"] == 165
+
+            # 3. GET /api/auth/me returns persisted preferences for cross-device sync
+            r_me = client.get("/api/auth/me")
+            assert r_me.status_code == 200
+            me_prefs = r_me.get_json()["user"]["preferences"]
+            assert me_prefs["home_airport"] == "KSQL"
+            assert me_prefs["min_runway"] == "3000"
+
+            # 4. Invalid inputs rejected with 400
+            assert client.patch("/api/account/preferences", json={"home_airport": "ZZZZ"}, headers=headers).status_code == 400
+            assert client.patch("/api/account/preferences", json={"service_type": "invalid"}, headers=headers).status_code == 400
+            assert client.patch("/api/account/preferences", json={"min_runway": "99999"}, headers=headers).status_code == 400
+            assert client.patch("/api/account/preferences", json={"aircraft": {"tas": 9999}}, headers=headers).status_code == 400
+

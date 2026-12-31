@@ -9,6 +9,7 @@ and grants a signed HTTP-only session cookie so verified pilots can manage fuel 
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -54,6 +55,20 @@ _LOG_ROTATION_LOCK = threading.Lock()
 _ROTATING_LOGGERS: Dict[str, logging.Logger] = {}
 DEFAULT_PRIORITY_FUEL = "100LL"
 VALID_PRIORITY_FUELS = ("100LL", "94UL", "100UL", "100R", "Mogas", "Jet-A", "SAF", "none")
+VALID_SERVICE_TYPES = ("any", "self", "full")
+VALID_MIN_RUNWAY_FILTERS = ("0", "paved", "2500", "3000", "4000", "5000")
+VALID_DISTANCE_UNITS = ("NM", "mi", "km")
+_DISTANCE_UNIT_LOOKUP = {"nm": "NM", "mi": "mi", "km": "km"}
+VALID_NEARBY_SORTS = ("eff_price", "net_savings", "pump_price", "distance")
+_HOME_AIRPORT_RE = re.compile(r"^[A-Z0-9]{3,5}$")
+DEFAULT_AIRCRAFT_PREFS = {
+    "tas": 155,
+    "gph": 9.0,
+    "usableGal": 42,
+    "reserveMin": 45,
+    "buyGal": 30,
+    "opCostPerHr": 0,
+}
 _PRIORITY_FUEL_LOOKUP = {f.lower(): f for f in VALID_PRIORITY_FUELS}
 _PRIORITY_FUEL_LOOKUP.update({
     "ul94": "94UL",
@@ -70,6 +85,205 @@ def normalize_priority_fuel(raw: Any) -> Optional[str]:
     if raw is None or not isinstance(raw, str):
         return None
     return _PRIORITY_FUEL_LOOKUP.get(raw.strip().lower())
+
+
+def default_user_preferences(priority_fuel: str = DEFAULT_PRIORITY_FUEL) -> Dict[str, Any]:
+    pf = normalize_priority_fuel(priority_fuel) or DEFAULT_PRIORITY_FUEL
+    return {
+        "priority_fuel": pf,
+        "home_airport": "",
+        "service_type": "any",
+        "min_runway": "0",
+        "distance_unit": "NM",
+        "default_radius": 50,
+        "nearby_sort": "eff_price",
+        "fresh_only": False,
+        "show_eff_price_on_map": False,
+        "aircraft": dict(DEFAULT_AIRCRAFT_PREFS),
+    }
+
+
+def parse_stored_preferences(raw_json: Any, priority_fuel: str = DEFAULT_PRIORITY_FUEL) -> Dict[str, Any]:
+    """Parse stored preferences_json into a normalized dict merged with defaults."""
+    base = default_user_preferences(priority_fuel)
+    if not raw_json:
+        return base
+    try:
+        parsed = json.loads(raw_json) if isinstance(raw_json, str) else raw_json
+    except Exception:
+        return base
+    if not isinstance(parsed, dict):
+        return base
+    ok, _msg, merged = validate_and_merge_preferences(base, parsed, lenient=True)
+    if ok and merged:
+        merged["priority_fuel"] = base["priority_fuel"]
+        return merged
+    return base
+
+
+def _parse_bool_pref(val: Any) -> Optional[bool]:
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, (int, float)) and val in (0, 1):
+        return bool(val)
+    if isinstance(val, str):
+        low = val.strip().lower()
+        if low in ("true", "1", "yes"):
+            return True
+        if low in ("false", "0", "no"):
+            return False
+    return None
+
+
+def validate_and_merge_preferences(
+    existing: Dict[str, Any],
+    updates: Dict[str, Any],
+    *,
+    lenient: bool = False,
+) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
+    """Validate incoming preference fields and merge into existing normalized preferences."""
+    if not isinstance(updates, dict):
+        return False, "Invalid preferences payload.", None
+
+    merged = default_user_preferences(existing.get("priority_fuel", DEFAULT_PRIORITY_FUEL))
+    for k in (
+        "home_airport",
+        "service_type",
+        "min_runway",
+        "distance_unit",
+        "default_radius",
+        "nearby_sort",
+        "fresh_only",
+        "show_eff_price_on_map",
+    ):
+        if k in existing:
+            merged[k] = existing[k]
+    if isinstance(existing.get("aircraft"), dict):
+        merged["aircraft"] = dict(DEFAULT_AIRCRAFT_PREFS)
+        merged["aircraft"].update(existing["aircraft"])
+
+    def _pick(*keys: str):
+        for k in keys:
+            if k in updates:
+                return True, updates[k]
+        return False, None
+
+    has_pf, raw_pf = _pick("priority_fuel", "priorityFuel")
+    if has_pf:
+        norm_pf = normalize_priority_fuel(raw_pf)
+        if not norm_pf:
+            if not lenient:
+                return False, f"Invalid priority fuel. Choose one of: {', '.join(VALID_PRIORITY_FUELS)}.", None
+        else:
+            merged["priority_fuel"] = norm_pf
+
+    has_home, raw_home = _pick("home_airport", "homeAirport")
+    if has_home:
+        clean_home = str(raw_home or "").strip().upper()
+        if clean_home and not _HOME_AIRPORT_RE.match(clean_home):
+            if not lenient:
+                return False, "Home airport must be a valid 3–5 character ICAO/FAA identifier (or blank).", None
+        else:
+            merged["home_airport"] = clean_home
+
+    has_svc, raw_svc = _pick("service_type", "serviceType")
+    if has_svc:
+        clean_svc = str(raw_svc or "").strip().lower()
+        if clean_svc not in VALID_SERVICE_TYPES:
+            if not lenient:
+                return False, f"Invalid service mode. Choose one of: {', '.join(VALID_SERVICE_TYPES)}.", None
+        else:
+            merged["service_type"] = clean_svc
+
+    has_rwy, raw_rwy = _pick("min_runway", "minRunway")
+    if has_rwy:
+        clean_rwy = str(raw_rwy if raw_rwy is not None else "").strip().lower()
+        if clean_rwy not in VALID_MIN_RUNWAY_FILTERS:
+            if not lenient:
+                return False, f"Invalid minimum runway filter. Choose one of: {', '.join(VALID_MIN_RUNWAY_FILTERS)}.", None
+        else:
+            merged["min_runway"] = clean_rwy
+
+    has_unit, raw_unit = _pick("distance_unit", "distanceUnit")
+    if has_unit:
+        clean_unit = _DISTANCE_UNIT_LOOKUP.get(str(raw_unit or "").strip().lower())
+        if not clean_unit:
+            if not lenient:
+                return False, f"Invalid distance unit. Choose one of: {', '.join(VALID_DISTANCE_UNITS)}.", None
+        else:
+            merged["distance_unit"] = clean_unit
+
+    has_rad, raw_rad = _pick("default_radius", "defaultRadius")
+    if has_rad:
+        try:
+            rad_val = int(round(float(raw_rad)))
+        except (TypeError, ValueError):
+            rad_val = -1
+        if not (10 <= rad_val <= 500):
+            if not lenient:
+                return False, "Default scan radius must be between 10 and 500.", None
+        else:
+            merged["default_radius"] = rad_val
+
+    has_sort, raw_sort = _pick("nearby_sort", "nearbySort")
+    if has_sort:
+        clean_sort = str(raw_sort or "").strip().lower()
+        if clean_sort not in VALID_NEARBY_SORTS:
+            if not lenient:
+                return False, f"Invalid default sort. Choose one of: {', '.join(VALID_NEARBY_SORTS)}.", None
+        else:
+            merged["nearby_sort"] = clean_sort
+
+    has_fresh, raw_fresh = _pick("fresh_only", "freshOnly")
+    if has_fresh:
+        parsed_b = _parse_bool_pref(raw_fresh)
+        if parsed_b is None:
+            if not lenient:
+                return False, "fresh_only must be a boolean.", None
+        else:
+            merged["fresh_only"] = parsed_b
+
+    has_eff, raw_eff = _pick("show_eff_price_on_map", "showEffPriceOnMap")
+    if has_eff:
+        parsed_b = _parse_bool_pref(raw_eff)
+        if parsed_b is None:
+            if not lenient:
+                return False, "show_eff_price_on_map must be a boolean.", None
+        else:
+            merged["show_eff_price_on_map"] = parsed_b
+
+    has_ac, raw_ac = _pick("aircraft")
+    if has_ac and raw_ac is not None:
+        if not isinstance(raw_ac, dict):
+            if not lenient:
+                return False, "aircraft must be an object.", None
+        else:
+            ac_bounds = (
+                ("tas", 40.0, 450.0, True),
+                ("gph", 2.0, 120.0, False),
+                ("usableGal", 8.0, 600.0, True),
+                ("reserveMin", 15.0, 180.0, True),
+                ("buyGal", 1.0, 300.0, True),
+                ("opCostPerHr", 0.0, 1000.0, True),
+            )
+            next_ac = dict(merged["aircraft"])
+            for field, lo, hi, as_int in ac_bounds:
+                if field not in raw_ac or raw_ac[field] is None or raw_ac[field] == "":
+                    continue
+                try:
+                    num = float(raw_ac[field])
+                except (TypeError, ValueError):
+                    if not lenient:
+                        return False, f"Invalid aircraft value for {field}.", None
+                    continue
+                if not (lo <= num <= hi):
+                    if not lenient:
+                        return False, f"Aircraft {field} must be between {int(lo)} and {int(hi)}.", None
+                    continue
+                next_ac[field] = int(round(num)) if as_int else round(num, 1)
+            merged["aircraft"] = next_ac
+
+    return True, "ok", merged
 
 
 def get_configured_admin_emails() -> frozenset[str]:
@@ -320,7 +534,8 @@ def append_audit_log(log_file: Optional[str], tag: str, detail: str) -> None:
 
 _USER_COLUMNS = (
     "id, email, email_verified, created_at, created_iso, verified_at, verified_iso, "
-    "last_login_at, last_login_iso, last_ip, report_count, status, password_hash, role, priority_fuel, session_version"
+    "last_login_at, last_login_iso, last_ip, report_count, status, password_hash, role, "
+    "priority_fuel, session_version, preferences_json"
 )
 
 
@@ -376,7 +591,8 @@ class AuthStore:
                     "password_hash TEXT NOT NULL DEFAULT '', "
                     "role TEXT NOT NULL DEFAULT 'user', "
                     "priority_fuel TEXT NOT NULL DEFAULT '100LL', "
-                    "session_version INTEGER NOT NULL DEFAULT 1)"
+                    "session_version INTEGER NOT NULL DEFAULT 1, "
+                    "preferences_json TEXT NOT NULL DEFAULT '{}')"
                 )
                 cols = {
                     row[1]
@@ -397,6 +613,10 @@ class AuthStore:
                 if "session_version" not in cols:
                     conn.execute(
                         "ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 1"
+                    )
+                if "preferences_json" not in cols:
+                    conn.execute(
+                        "ALTER TABLE users ADD COLUMN preferences_json TEXT NOT NULL DEFAULT '{}'"
                     )
                 admin_emails = sorted(get_configured_admin_emails())
                 if admin_emails:
@@ -493,6 +713,8 @@ class AuthStore:
         raw_pf = row[14] if len(row) > 14 else DEFAULT_PRIORITY_FUEL
         priority_fuel = normalize_priority_fuel(raw_pf) or DEFAULT_PRIORITY_FUEL
         session_version = int(row[15]) if (len(row) > 15 and row[15] is not None) else 1
+        raw_prefs_json = row[16] if len(row) > 16 else "{}"
+        preferences = parse_stored_preferences(raw_prefs_json, priority_fuel=priority_fuel)
         is_admin = bool(
             email_verified
             and status == "active"
@@ -516,11 +738,16 @@ class AuthStore:
             "role": "admin" if is_admin else "user",
             "is_admin": is_admin,
             "priority_fuel": priority_fuel,
+            "preferences": preferences,
             "session_version": session_version,
         }
 
     @staticmethod
     def _public_user_dict(user: Dict[str, Any]) -> Dict[str, Any]:
+        pf = user.get("priority_fuel") or DEFAULT_PRIORITY_FUEL
+        prefs = user.get("preferences")
+        if not isinstance(prefs, dict):
+            prefs = default_user_preferences(pf)
         return {
             "id": user["id"],
             "email": user["email"],
@@ -532,7 +759,8 @@ class AuthStore:
             "report_count": user["report_count"],
             "role": user.get("role", "user"),
             "is_admin": bool(user.get("is_admin", False)),
-            "priority_fuel": user.get("priority_fuel") or DEFAULT_PRIORITY_FUEL,
+            "priority_fuel": pf,
+            "preferences": prefs,
         }
 
     @staticmethod
@@ -1575,22 +1803,21 @@ class AuthStore:
     def update_user_preferences(
         self,
         user_id: Any,
-        priority_fuel: Any,
+        priority_fuel: Any = None,
         ip: str = "unknown",
+        preferences: Optional[Dict[str, Any]] = None,
     ) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
-        """Persist user preferences (such as priority fuel grade) for an active verified account."""
+        """Persist user preferences (priority fuel, home airport, runway/service/map/aircraft defaults)."""
         try:
             uid = int(user_id)
         except (TypeError, ValueError):
             return False, "Invalid account session.", None
 
-        norm_fuel = normalize_priority_fuel(priority_fuel)
-        if not norm_fuel:
-            return (
-                False,
-                f"Invalid priority fuel. Choose one of: {', '.join(VALID_PRIORITY_FUELS)}.",
-                None,
-            )
+        updates: Dict[str, Any] = dict(preferences) if isinstance(preferences, dict) else {}
+        if priority_fuel is not None:
+            updates["priority_fuel"] = priority_fuel
+        if not updates:
+            return False, "No preference fields provided.", None
 
         clean_ip = str(ip or "unknown").strip()[:64] or "unknown"
         now = time.time()
@@ -1604,17 +1831,29 @@ class AuthStore:
             if not user:
                 return False, "Account unavailable.", None
 
+            ok_v, err_v, merged_prefs = validate_and_merge_preferences(user["preferences"], updates)
+            if not ok_v or not merged_prefs:
+                return False, err_v, None
+
+            norm_fuel = merged_prefs["priority_fuel"]
+            prefs_json = json.dumps(merged_prefs, separators=(",", ":"))
             conn.execute(
-                "UPDATE users SET priority_fuel = ?, last_ip = ? WHERE id = ?",
-                (norm_fuel, clean_ip, uid),
+                "UPDATE users SET priority_fuel = ?, preferences_json = ?, last_ip = ? WHERE id = ?",
+                (norm_fuel, prefs_json, clean_ip, uid),
             )
+            detail_parts = [
+                f"priority_fuel={norm_fuel}",
+                f"home={merged_prefs.get('home_airport') or '-'}",
+                f"svc={merged_prefs.get('service_type')}",
+                f"rwy={merged_prefs.get('min_runway')}",
+            ]
             self._insert_event(
                 conn,
                 event_type="PREFERENCES_UPDATED",
                 email=user["email"],
                 user_id=uid,
                 ip=clean_ip,
-                detail=f"priority_fuel={norm_fuel}",
+                detail=" ".join(detail_parts),
                 now=now,
             )
             fresh_row = conn.execute(
