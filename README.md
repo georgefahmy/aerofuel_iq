@@ -216,7 +216,7 @@ Clicking an airport marker opens the full intelligence modal:
 ## 🏗️ Project Architecture
 
 ```
-aerofuel_iq/
+avgas_map/
 ├── app.py                        # Standalone Flask entrypoint (port 5009)
 ├── admin_insights.py             # Admin Insights v1 blueprint (/api/admin)
 ├── aerofuel/

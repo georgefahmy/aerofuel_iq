@@ -156,17 +156,17 @@ Block common automated vulnerability and SPA/API config scanners before they tra
 
 Before or after deploying to the Raspberry Pi:
 
-1. **Ensure strong secrets in `~/aerofuel_iq/.env`** (mode `600`):
+1. **Ensure strong secrets in `/media/georgefahmy/SSD1/apps/avgas_map/.env`** (mode `600`, stored on the mounted NVMe SSD rather than the SD card):
    - `AEROFUEL_SECRET_KEY` — 64-char random hex (`python3 -c "import secrets; print(secrets.token_hex(32))"`)
    - `AEROFUEL_COOKIE_SECURE=true`
    - `AEROFUEL_ADMIN_EMAILS=<owner-email>`
    - `AEROFUEL_PUBLIC_BASE_URL=https://avgas-map.com`
 2. **Verify `data/` ownership when migrating from an older root container**:
-   - The container now runs as UID `1000` (`appuser`). If an earlier deployment created root-owned files in `~/aerofuel_iq/data/`, run once on the Pi:
+   - The container now runs as UID `1000` (`appuser`). If an earlier deployment created root-owned files in `/media/georgefahmy/SSD1/apps/avgas_map/data/`, run once on the Pi:
      ```sh
-     sudo chown -R 1000:1000 ~/aerofuel_iq/data
-     chmod 750 ~/aerofuel_iq/data
-     chmod 600 ~/aerofuel_iq/.env ~/aerofuel_iq/data/aerofuel.db* ~/aerofuel_iq/data/aerofuel.log* ~/aerofuel_iq/data/.secret_key 2>/dev/null || true
+     sudo chown -R 1000:1000 /media/georgefahmy/SSD1/apps/avgas_map/data
+     chmod 750 /media/georgefahmy/SSD1/apps/avgas_map/data
+     chmod 600 /media/georgefahmy/SSD1/apps/avgas_map/.env /media/georgefahmy/SSD1/apps/avgas_map/data/aerofuel.db* /media/georgefahmy/SSD1/apps/avgas_map/data/aerofuel.log* /media/georgefahmy/SSD1/apps/avgas_map/data/.secret_key 2>/dev/null || true
      ```
 3. **Verify no direct origin exposure**:
    - Confirm `docker compose ps` shows `127.0.0.1:5009->5009/tcp` (never `0.0.0.0:5009`) and `sudo ufw status` does not allow port `5009` from LAN/WAN.

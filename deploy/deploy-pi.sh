@@ -4,7 +4,7 @@ set -euo pipefail
 LAN_SERVER="${AEROFUEL_LAN_SERVER:-georgefahmy@192.168.68.89}"
 TUNNEL_SERVER="${AEROFUEL_TUNNEL_SERVER:-pi}"
 HOST="${1:-${DEPLOY_SERVER:-}}"
-REMOTE_DIR="${REMOTE_DIR:-~/aerofuel_iq}"
+REMOTE_DIR="${REMOTE_DIR:-/media/georgefahmy/SSD1/apps/avgas_map}"
 PORT="${AEROFUEL_PORT:-5009}"
 CONTAINER_NAME="aerofuel-iq"
 
@@ -45,6 +45,12 @@ if [[ "${TARGET_DIR}" == "~/"* ]]; then
   TARGET_DIR="${HOME}/${TARGET_DIR#~/}"
 elif [[ "${TARGET_DIR}" == "~" ]]; then
   TARGET_DIR="${HOME}"
+fi
+if [[ "${TARGET_DIR}" == "/media/georgefahmy/SSD1/"* || "${TARGET_DIR}" == "/media/georgefahmy/SSD1" ]]; then
+  if ! mountpoint -q /media/georgefahmy/SSD1; then
+    echo "❌ Refusing to deploy: /media/georgefahmy/SSD1 is NOT mounted (would write to SD card!)." >&2
+    exit 1
+  fi
 fi
 mkdir -p "${TARGET_DIR}/data" "${TARGET_DIR}/deploy"
 NON_OWNER_COUNT="$(find "${TARGET_DIR}/data" -maxdepth 3 ! -user "$(id -u)" 2>/dev/null | wc -l | tr -d ' ')"
@@ -125,6 +131,12 @@ if [[ "${TARGET_DIR}" == "~/"* ]]; then
   TARGET_DIR="${HOME}/${TARGET_DIR#~/}"
 elif [[ "${TARGET_DIR}" == "~" ]]; then
   TARGET_DIR="${HOME}"
+fi
+if [[ "${TARGET_DIR}" == "/media/georgefahmy/SSD1/"* || "${TARGET_DIR}" == "/media/georgefahmy/SSD1" ]]; then
+  if ! mountpoint -q /media/georgefahmy/SSD1; then
+    echo "❌ Refusing to start container: /media/georgefahmy/SSD1 is NOT mounted." >&2
+    exit 1
+  fi
 fi
 
 cd "${TARGET_DIR}"

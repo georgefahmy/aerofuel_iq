@@ -1,4 +1,4 @@
-# Project Workflow Rules (`aerofuel_iq`)
+# Project Workflow Rules (`avgas_map`)
 
 Any code, template, or static asset change in this repository must follow a local-first test and verification workflow.
 
