@@ -3,7 +3,7 @@ set -euo pipefail
 
 HOST="${1:-pi}"
 
-echo "Registering AeroFuel IQ inside n890gf-home container on ${HOST}..."
+echo "Registering AvGas Map inside n890gf-home container on ${HOST}..."
 ssh "${HOST}" "docker exec -i n890gf-home python3 -" <<'PY'
 import json
 import os
@@ -12,7 +12,7 @@ import tempfile
 apps_path = "/data/apps.json"
 entry = {
     "id": "fuel",
-    "name": "AeroFuel IQ",
+    "name": "AvGas Map",
     "url": "https://avgas-map.com",
     "description": "US airport avgas fuel price radar, FBO lookup, and route fuel optimizer.",
     "icon": "compass",
@@ -46,9 +46,9 @@ except Exception:
         os.unlink(tmp_path)
     raise
 
-print(f"AeroFuel IQ {action} in {apps_path}.")
+print(f"AvGas Map {action} in {apps_path}.")
 PY
 
 echo "Verifying https://n890gf.com/api/public..."
 curl -fsS "https://n890gf.com/api/public" | grep -q '"id": *"fuel"'
-echo "Verified: AeroFuel IQ is live on https://n890gf.com!"
+echo "Verified: AvGas Map is live on https://n890gf.com!"

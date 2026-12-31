@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 cache_warmer.py
-Gentle, cross-worker-coordinated background cache warmer for AeroFuel IQ.
+Gentle, cross-worker-coordinated background cache warmer for AvGas Map.
 Uses AirNav's regional local.html query (~20-40 airports per call) on a slow
 interval to keep home airports, demand-queued airports, and a nationwide spatial
 grid fresh without triggering live AirNav spikes from public visitors.

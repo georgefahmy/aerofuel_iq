@@ -1,5 +1,5 @@
 """
-AeroFuel IQ standalone package.
+AvGas Map standalone package.
 Provides interactive aviation fuel radar, route fuel optimizer,
 and AirNav retail pricing proxy.
 """

@@ -2,7 +2,7 @@
 """
 fetch_fuel_data.py
 Manages, fetches, builds, validates, and exports the comprehensive aviation
-fuel and public-use airport dataset for AeroFuel IQ.
+fuel and public-use airport dataset for AvGas Map.
 Catalog ingests the authoritative OurAirports / FAA NASR dataset covering
 all US states and territories (airports, frequencies, and runways).
 """
@@ -749,7 +749,7 @@ def print_stats(data):
     states = set(a["state"] for a in data)
 
     print("=" * 65)
-    print("           AEROFUEL IQ COMPREHENSIVE US AIRPORT DATASET")
+    print("           AVGAS MAP COMPREHENSIVE US AIRPORT DATASET")
     print("=" * 65)
     print(f"Total Public-Use Airports Cataloged : {len(data):,}")
     print(f"Airports with Active Fuel Rates     : {len(priced):,}")
@@ -823,7 +823,7 @@ def sync_airnav_prices(
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
-        description="AeroFuel IQ Data Ingestion and AirNav Price Sync"
+        description="AvGas Map Data Ingestion and AirNav Price Sync"
     )
     parser.add_argument(
         "--source",

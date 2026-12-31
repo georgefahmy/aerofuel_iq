@@ -1,5 +1,5 @@
 """
-Comprehensive security regression test suite for AeroFuel IQ hardening.
+Comprehensive security regression test suite for AvGas Map hardening.
 Covers fail-closed admin gates, header/session admin auth, public payload minimization,
 CSRF protection, trusted proxy IP resolution & log sanitization, confirm-price validation,
 upstream route gating & local route rate limits, auth/OTP/session revocation hardening,

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 faa_nasr.py
-Authoritative FAA 28-Day NASR Subscription CSV ingester and overlay for AeroFuel IQ.
+Authoritative FAA 28-Day NASR Subscription CSV ingester and overlay for AvGas Map.
 Downloads and parses APT_BASE.csv, APT_RWY.csv, and FRQ.csv from nfdc.faa.gov
 so tower status (VFR Sectional ATCT), runways, elevations, facility classification,
 and civil VHF radio frequencies are sourced directly from the FAA active AIRAC cycle.
@@ -45,7 +45,7 @@ except ImportError:
 NASR_LANDING_URL = (
     "https://www.faa.gov/air_traffic/flight_info/aeronav/aero_data/NASR_Subscription/"
 )
-FAA_USER_AGENT = "AeroFuel-IQ/3.3"
+FAA_USER_AGENT = "AvGas-Map/3.3"
 ALLOWED_FAA_HOSTS = frozenset({"nfdc.faa.gov", "www.faa.gov"})
 MAX_NASR_HTML_BYTES = 10 * 1024 * 1024  # 10 MB
 MAX_NASR_DOWNLOAD_BYTES = 150 * 1024 * 1024  # 150 MB per ZIP

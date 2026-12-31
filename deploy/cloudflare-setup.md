@@ -1,4 +1,4 @@
-# Hosting & Hardening AeroFuel IQ at `avgas-map.com` Behind Cloudflare
+# Hosting & Hardening AvGas Map at `avgas-map.com` Behind Cloudflare
 
 ## Target Architecture
 

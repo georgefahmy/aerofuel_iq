@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 fbo_admin.py
-Standalone CLI for managing AeroFuel IQ's FBO Directory, sending outreach emails
+Standalone CLI for managing AvGas Map's FBO Directory, sending outreach emails
 to request current fuel pricing, and applying direct price updates to SQLite.
 """
 
@@ -39,7 +39,7 @@ def _load_local_env() -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="AeroFuel IQ — FBO Directory, Outreach & Direct Price Admin CLI"
+        description="AvGas Map — FBO Directory, Outreach & Direct Price Admin CLI"
     )
     parser.add_argument(
         "--data-dir",

@@ -1,4 +1,4 @@
-# AeroFuel IQ Production Dockerfile
+# AvGas Map Production Dockerfile
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1

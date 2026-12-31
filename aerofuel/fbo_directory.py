@@ -2,7 +2,7 @@
 """
 fbo_directory.py
 SQLite-backed FBO directory, contact management, outreach email engine,
-and tokenized self-service/admin direct fuel price updates for AeroFuel IQ.
+and tokenized self-service/admin direct fuel price updates for AvGas Map.
 """
 
 from __future__ import annotations
@@ -960,10 +960,10 @@ class FBODirectoryStore:
         )
         note_text = f"\nNote: {custom_note.strip()}\n" if custom_note and custom_note.strip() else ""
 
-        subject = sanitize_plain_text(f"{icao} Fuel Price Check — {name} (AeroFuel IQ)", max_len=200)
+        subject = sanitize_plain_text(f"{icao} Fuel Price Check — {name} (AvGas Map)", max_len=200)
         text_body = (
             f"{greeting}\n\n"
-            f"We maintain live general aviation fuel pricing for {icao} on AeroFuel IQ (https://avgas-map.com) "
+            f"We maintain live general aviation fuel pricing for {icao} on AvGas Map (https://avgas-map.com) "
             f"to help local and visiting pilots plan fuel stops.\n\n"
             f"Currently listed rates for {name}:\n"
             f"{current_block}\n"
@@ -971,7 +971,7 @@ class FBODirectoryStore:
             f"{note_text}\n"
             "If you prefer not to receive periodic fuel price check emails, reply with OPTOUT and we will disable outreach immediately.\n\n"
             "Blue skies,\n"
-            "AeroFuel IQ (avgas-map.com)\n"
+            "AvGas Map (avgas-map.com)\n"
         )
 
         current_html = (
@@ -998,10 +998,10 @@ class FBODirectoryStore:
         )
         html_body = f"""
         <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; background: #0f172a; color: #e2e8f0; border-radius: 12px; border: 1px solid #334155;">
-          <div style="font-size: 16px; font-weight: 700; color: #38bdf8; margin-bottom: 12px;">✈️ AeroFuel IQ — {escape(icao)} Fuel Price Update</div>
+          <div style="font-size: 16px; font-weight: 700; color: #38bdf8; margin-bottom: 12px;">✈️ AvGas Map — {escape(icao)} Fuel Price Update</div>
           <p style="font-size: 14px; line-height: 1.5; color: #cbd5e1;">{escape(greeting)}</p>
           <p style="font-size: 14px; line-height: 1.5; color: #cbd5e1;">
-            We list live aviation fuel pricing for <strong>{escape(name)}</strong> at <strong>{escape(icao)}</strong> on AeroFuel IQ (<a href="https://avgas-map.com" style="color:#38bdf8;">avgas-map.com</a>) to help visiting pilots plan fuel stops.
+            We list live aviation fuel pricing for <strong>{escape(name)}</strong> at <strong>{escape(icao)}</strong> on AvGas Map (<a href="https://avgas-map.com" style="color:#38bdf8;">avgas-map.com</a>) to help visiting pilots plan fuel stops.
           </p>
           <div style="background:#1e293b;border:1px solid #334155;border-radius:8px;padding:12px 16px;margin:14px 0;">
             <div style="font-size:12px;font-weight:700;color:#94a3b8;margin-bottom:6px;">CURRENTLY LISTED RATES</div>
@@ -1082,7 +1082,7 @@ class FBODirectoryStore:
             smtp_port = int(os.environ.get("SMTP_PORT", "587").strip() or "587")
         except ValueError:
             smtp_port = 587
-        smtp_from = os.environ.get("SMTP_FROM", "").strip() or f"AeroFuel IQ <{smtp_user}>"
+        smtp_from = os.environ.get("SMTP_FROM", "").strip() or f"AvGas Map <{smtp_user}>"
 
         msg = EmailMessage(policy=email_policy.SMTP)
         msg["From"] = _assert_no_header_crlf(smtp_from, "From")

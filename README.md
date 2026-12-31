@@ -1,13 +1,13 @@
-# 🛩️ AeroFuel IQ — Aviation Fuel Radar & Operations Dashboard
+# 🛩️ AvGas Map — Aviation Fuel Radar & Operations Dashboard
 
 [![Radar Version](https://img.shields.io/badge/Radar-v2.6.0-sky_blue.svg)](README.md)
 [![Python Version](https://img.shields.io/badge/Python-3.12%2B-blue.svg)](app.py)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-**AeroFuel IQ Radar** is a real-time aviation fuel intelligence, flight route planning, and operations dashboard built for pilots, fleet operators, and general aviation (GA) aircraft owners. It provides instantaneous nationwide fuel price radar coverage, dynamic 5-tier price quantile filtering, comprehensive FBO retail fuel grade breakdowns (100LL Self/Full, UL94, 100UL, 100R, Mogas, SAF, Jet-A), authoritative runway dimensions, harmonized communication frequencies (CTAF/UNICOM, Tower, AWOS/ATIS, Approach/Radar, Ground, Departure), and multi-unit distance vector tracking across statutory miles (`mi`), nautical miles (`NM`), and kilometers (`km`).
+**AvGas Map Radar** is a real-time aviation fuel intelligence, flight route planning, and operations dashboard built for pilots, fleet operators, and general aviation (GA) aircraft owners. It provides instantaneous nationwide fuel price radar coverage, dynamic 5-tier price quantile filtering, comprehensive FBO retail fuel grade breakdowns (100LL Self/Full, UL94, 100UL, 100R, Mogas, SAF, Jet-A), authoritative runway dimensions, harmonized communication frequencies (CTAF/UNICOM, Tower, AWOS/ATIS, Approach/Radar, Ground, Departure), and multi-unit distance vector tracking across statutory miles (`mi`), nautical miles (`NM`), and kilometers (`km`).
 
 <p align="center">
-  <img src="docs/images/dashboard_overview.png" alt="AeroFuel IQ Radar Dashboard Overview" width="100%" />
+  <img src="docs/images/dashboard_overview.png" alt="AvGas Map Radar Dashboard Overview" width="100%" />
 </p>
 
 ---
@@ -58,7 +58,7 @@
 The main dashboard integrates quick airport search, piston fuel type selection, the **Price Quantile** filter, service mode filters, search radius HUD, interactive GPU canvas map, and the ranked radar sidebar.
 
 <p align="center">
-  <img src="docs/images/dashboard_overview.png" alt="AeroFuel IQ Radar Dashboard Overview" width="100%" />
+  <img src="docs/images/dashboard_overview.png" alt="AvGas Map Radar Dashboard Overview" width="100%" />
 </p>
 
 ---

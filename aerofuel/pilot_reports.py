@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 pilot_reports.py
-SQLite-backed crowdsourced pilot fuel price reporting store for AeroFuel IQ.
+SQLite-backed crowdsourced pilot fuel price reporting store for AvGas Map.
 Allows pilots to submit verified pump price updates with sanity bounds,
 honeypot spam checks, per-IP rate limiting, and non-destructive FBO merging.
 """

@@ -23,7 +23,7 @@
     const strong = document.createElement('strong');
     strong.textContent = `${name} (${icao})`;
     p.appendChild(strong);
-    p.appendChild(document.createTextNode(' are now live on AeroFuel IQ.'));
+    p.appendChild(document.createTextNode(' are now live on AvGas Map.'));
 
     const okMsg = document.createElement('div');
     okMsg.className = 'msg ok';
@@ -32,7 +32,7 @@
     const backLink = document.createElement('a');
     backLink.className = 'back';
     backLink.href = '/';
-    backLink.textContent = 'View on AeroFuel IQ Map →';
+    backLink.textContent = 'View on AvGas Map →';
 
     card.appendChild(h1);
     card.appendChild(p);

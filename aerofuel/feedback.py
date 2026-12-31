@@ -2,7 +2,7 @@
 """
 feedback.py
 Lightweight SQLite-backed pilot feedback store and optional SMTP notification helper
-for AeroFuel IQ.
+for AvGas Map.
 """
 
 from __future__ import annotations
@@ -80,7 +80,7 @@ def send_feedback_notification_email(entry: Dict[str, Any]) -> Tuple[bool, str]:
         smtp_port = int(os.environ.get("SMTP_PORT", "587").strip() or "587")
     except ValueError:
         smtp_port = 587
-    smtp_from = os.environ.get("SMTP_FROM", "").strip() or f"AeroFuel IQ <{smtp_user}>"
+    smtp_from = os.environ.get("SMTP_FROM", "").strip() or f"AvGas Map <{smtp_user}>"
 
     cat_key = str(entry.get("category") or "general")
     cat_label = CATEGORY_LABELS.get(cat_key, "General Feedback")
@@ -90,13 +90,13 @@ def send_feedback_notification_email(entry: Dict[str, Any]) -> Tuple[bool, str]:
     fid = entry.get("id")
 
     subject_suffix = f" ({icao})" if icao else ""
-    subject = f"[AeroFuel IQ Feedback #{fid}] {cat_label}{subject_suffix}"
+    subject = f"[AvGas Map Feedback #{fid}] {cat_label}{subject_suffix}"
     for hdr_val in (smtp_from, recipient, subject, contact):
         if "\r" in str(hdr_val) or "\n" in str(hdr_val):
             return False, "Invalid characters in email header."
 
     lines = [
-        f"New AeroFuel IQ feedback (#{fid})",
+        f"New AvGas Map feedback (#{fid})",
         f"Category: {cat_label}",
         f"Airport: {icao or 'None specified'}",
         f"From: {contact or 'Anonymous'}",
@@ -108,7 +108,7 @@ def send_feedback_notification_email(entry: Dict[str, Any]) -> Tuple[bool, str]:
     text_body = "\n".join(lines) + "\n"
     html_body = f"""
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 20px; background: #0f172a; color: #e2e8f0; border-radius: 12px; border: 1px solid #334155;">
-      <div style="font-size: 16px; font-weight: 700; color: #38bdf8; margin-bottom: 10px;">💬 AeroFuel IQ Feedback #{escape(str(fid))}</div>
+      <div style="font-size: 16px; font-weight: 700; color: #38bdf8; margin-bottom: 10px;">💬 AvGas Map Feedback #{escape(str(fid))}</div>
       <div style="font-size: 13px; color: #94a3b8; margin-bottom: 14px;">
         <strong>Category:</strong> {escape(cat_label)}<br>
         <strong>Airport:</strong> {escape(icao or 'None specified')}<br>

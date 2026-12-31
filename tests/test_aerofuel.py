@@ -1,5 +1,5 @@
 """
-Automated test suite for standalone AeroFuel IQ service.
+Automated test suite for standalone AvGas Map service.
 Covers dashboard UI, REST APIs, Admin Insights v1, sync authorization,
 mobile/Duo responsive layout, JS syntax, and AirNav HTML parsing.
 """
@@ -33,7 +33,7 @@ def client(app):
 
 
 class TestAeroFuelStandalone:
-    """Tests for standalone AeroFuel IQ radar dashboard and API endpoints."""
+    """Tests for standalone AvGas Map radar dashboard and API endpoints."""
 
     def test_health_endpoint(self, app, client):
         """Verify /api/health returns 200 with service status, version, and airport counts."""
@@ -43,8 +43,8 @@ class TestAeroFuelStandalone:
             assert response.headers.get("Cache-Control") == "no-store"
             data = json.loads(response.data.decode("utf-8"))
             assert data["status"] == "ok"
-            assert data["service"] == "AeroFuel IQ"
-            assert data["version"] == "4.1.6"
+            assert data["service"] == "AvGas Map"
+            assert data["version"] == "4.1.7"
             assert data["total_airports"] > 4000
             assert data["cached_airports"] >= 3000
 
@@ -54,15 +54,15 @@ class TestAeroFuelStandalone:
             response = client.get("/")
             assert response.status_code == 200
             html = response.data.decode("utf-8")
-            assert "AeroFuel IQ" in html
+            assert "AvGas Map" in html
             assert "viewport-fit=cover" in html
             assert 'rel="preload" href="/api/airports" as="fetch" crossorigin="anonymous"' in html
-            assert 'rel="manifest" href="/manifest.webmanifest?v=4.1.6"' in html
-            assert "/static/icons/apple-touch-icon.png?v=4.1.6" in html
-            assert "/static/css/style.css?v=4.1.6" in html
-            assert "/static/js/duo_init.js?v=4.1.6" in html
-            assert "/static/js/app.js?v=4.1.6" in html
-            assert "/static/js/duo_layout.js?v=4.1.6" in html
+            assert 'rel="manifest" href="/manifest.webmanifest?v=4.1.7"' in html
+            assert "/static/icons/apple-touch-icon.png?v=4.1.7" in html
+            assert "/static/css/style.css?v=4.1.7" in html
+            assert "/static/js/duo_init.js?v=4.1.7" in html
+            assert "/static/js/app.js?v=4.1.7" in html
+            assert "/static/js/duo_layout.js?v=4.1.7" in html
             assert 'id="task-rail"' in html
             assert 'id="airport-inspector"' in html
             assert "N890GF Tracker" not in html
@@ -82,7 +82,7 @@ class TestAeroFuelStandalone:
             assert resp.status_code == 200
             assert "manifest+json" in (resp.headers.get("Content-Type") or "").lower()
             manifest = json.loads(resp.data.decode("utf-8"))
-            assert manifest["name"] == "AeroFuel IQ"
+            assert manifest["name"] == "AvGas Map"
             assert manifest["start_url"] == "/"
             assert manifest["scope"] == "/"
             assert manifest["display"] == "standalone"
@@ -241,7 +241,7 @@ class TestAeroFuelStandalone:
             assert admin_res.status_code == 200
             admin_data = json.loads(admin_res.data.decode("utf-8"))
             assert admin_data["status"] == "ok"
-            assert "AeroFuel AirNav Live Proxy" in admin_data["service"]
+            assert "AvGas Map Live Fuel Proxy" in admin_data["service"]
 
     def test_api_ourairports_status(self, app, client):
         """Verify /api/ourairports/status returns dataset metadata and timestamps."""
@@ -354,7 +354,7 @@ class TestAeroFuelStandalone:
             assert res_status.status_code == 200
             status_data = res_status.get_json()
             assert status_data["type"] == "report"
-            assert status_data["title"] == "AeroFuel IQ — Dataset & Cache"
+            assert status_data["title"] == "AvGas Map — Dataset & Cache"
             assert len(status_data["sections"]) >= 1
             assert status_data["sections"][0]["type"] == "kv"
 
@@ -2863,7 +2863,7 @@ class TestPilotEmailAuthenticationAndAudit:
         assert captured["port"] == 587
         assert captured["tls"] is True
         assert captured["login_user"] == "vans.rv7.pilot@gmail.com"
-        assert captured["from"] == "AeroFuel IQ <vans.rv7.pilot@gmail.com>"
+        assert captured["from"] == "AvGas Map <vans.rv7.pilot@gmail.com>"
         assert captured["to"] == "pilot@flyrv.org"
         assert "654321" in captured["subject"]
 

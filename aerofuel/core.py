@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 core.py
-Core data layer and master catalog management for AeroFuel IQ in N890GF Tracker.
+Core data layer and master catalog management for AvGas Map in N890GF Tracker.
 Provides in-memory caching, OurAirports CSV parsing, AirNav cache indexing,
 and lightweight pre-serialized JSON streaming.
 """

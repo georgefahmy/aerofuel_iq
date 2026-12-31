@@ -1,5 +1,5 @@
 /**
- * AeroFuel IQ v4.0 — US Aviation Fuel & Optimal Route Planner
+ * AvGas Map v4.0 — US Aviation Fuel & Optimal Route Planner
  * Viewport-first zoom-adaptive price pills, 60 FPS cached canvas renderer,
  * unified 2-surface cockpit (Left Task Rail + Right Slide-Over Inspector),
  * true round-trip fuel-run economics, and interactive local tankering corridor.
@@ -117,7 +117,7 @@
     authUser: null,
     smtpConfigured: false,
     lastUpdated: null,
-    dataSource: 'AeroFuel National GA Fuel Network / FAA Public Airfield Directory',
+    dataSource: 'AvGas Map National GA Fuel Network / FAA Public Airfield Directory',
     prevSidebarSignature: '',
     basemapIsLight: false,
     activeBasemapName: 'Aero Midnight (Dark)'

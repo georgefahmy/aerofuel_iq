@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Tests for AeroFuel IQ v4.1.0:
+Tests for AvGas Map v4.1.0:
   1. Warmer-only AirNav policy (zero user-triggered live AirNav calls)
   2. Pilot price-report quarantine against recent/reliable AirNav quotes
   3. Personal display overlay for the reporting user vs unchanged public baseline

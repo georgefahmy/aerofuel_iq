@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 build_airport_database.py
-Authoritative airport directory and frequencies database builder for AeroFuel IQ.
+Authoritative airport directory and frequencies database builder for AvGas Map.
 Parses OurAirports CSV files (`airports.csv` and `airport-frequencies.csv`) as the primary
 source of truth for public-use airport identifiers, locations, runway info, and radio frequencies.
 Preserves existing fuel price and FBO cache across rebuilds.

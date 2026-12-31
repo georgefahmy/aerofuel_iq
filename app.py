@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 app.py
-Standalone Flask application entrypoint for AeroFuel IQ.
+Standalone Flask application entrypoint for AvGas Map.
 """
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ from aerofuel.auth import get_rotating_file_logger
 from aerofuel.core import DATA_DIR, cache_warmer, prewarm_summary_catalog_async
 from aerofuel.routes import aerofuel_bp, get_client_ip
 
-APP_VERSION = "4.1.6"
+APP_VERSION = "4.1.7"
 _SENSITIVE_QS_KEYS = frozenset({"token", "code", "password", "secret", "key"})
 
 _SCANNER_EXACT_PATHS = frozenset({
@@ -362,7 +362,7 @@ def _shield_scanner_probes():
 
 @app.route("/favicon.ico", methods=["GET"])
 def favicon_ico():
-    """Serve multi-resolution AeroFuel IQ favicon.ico without polluting access logs."""
+    """Serve multi-resolution AvGas Map favicon.ico without polluting access logs."""
     resp = send_from_directory(
         os.path.join(app.static_folder, "icons"),
         "favicon.ico",
@@ -378,8 +378,8 @@ def web_app_manifest():
     ver = app.config.get("APP_VERSION", APP_VERSION)
     manifest = {
         "id": "/",
-        "name": "AeroFuel IQ",
-        "short_name": "AeroFuel IQ",
+        "name": "AvGas Map",
+        "short_name": "AvGas Map",
         "description": "US General Aviation Fuel Prices & Optimal Route Planner",
         "start_url": "/",
         "scope": "/",

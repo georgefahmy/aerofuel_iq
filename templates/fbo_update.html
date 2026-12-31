@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AeroFuel IQ — FBO Direct Price Update</title>
+  <title>AvGas Map — FBO Direct Price Update</title>
   <link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png?v=4.1.4">
   <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png?v=4.1.4">
   <style>
@@ -59,12 +59,12 @@
     {% if error %}
       <h1>⚠️ Link Unavailable</h1>
       <div class="msg err">{{ error }}</div>
-      <a class="back" href="/">← Open AeroFuel IQ Map</a>
+      <a class="back" href="/">← Open AvGas Map</a>
     {% elif submitted %}
       <h1>✅ Prices Published!</h1>
-      <p class="sub">Thank you — updated fuel prices for <strong>{{ fbo.name }} ({{ fbo.icao }})</strong> are now live on AeroFuel IQ.</p>
+      <p class="sub">Thank you — updated fuel prices for <strong>{{ fbo.name }} ({{ fbo.icao }})</strong> are now live on AvGas Map.</p>
       <div class="msg ok">Published directly to live pilot search &amp; radar.</div>
-      <a class="back" href="/">View on AeroFuel IQ Map →</a>
+      <a class="back" href="/">View on AvGas Map →</a>
     {% else %}
       <h1>✈️ Update Fuel Prices — {{ fbo.icao }}</h1>
       <p class="sub">Direct FBO update for <strong>{{ fbo.name }}</strong> (link expires {{ expires_iso[:10] }}).</p>

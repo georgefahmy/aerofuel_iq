@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 airnav_client.py
-Robust AirNav scraper, parser, and caching client for AeroFuel IQ.
+Robust AirNav scraper, parser, and caching client for AvGas Map.
 Parses retail FBO fuel pricing (100LL SS/FS, UL94, 100UL, 100R, Mogas, Jet-A)
 from AirNav (https://www.airnav.com/airport/{ICAO}).
 Provides caching with TTL and polite request throttling.
@@ -57,7 +57,7 @@ except ImportError:
 DEFAULT_USER_AGENT = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 "
-    "(AeroFuel-IQ/2.7; +https://avgas-map.com)"
+    "(AvGas-Map/2.7; +https://avgas-map.com)"
 )
 
 DEFAULT_REQUEST_DELAY = DEFAULT_MIN_REQUEST_DELAY  # 2.0s default polite delay
@@ -985,7 +985,7 @@ class AirNavClient:
     def parse_airport_fuel(self, html_content, icao=None):
         """
         Parse AirNav airport HTML content and extract all FBO fuel rates, contact info, and airport specs.
-        Returns a standardized dictionary ready for AeroFuel IQ.
+        Returns a standardized dictionary ready for AvGas Map.
         """
         if not html_content:
             return None
@@ -1822,7 +1822,7 @@ class AirNavClient:
         Parse AirNav local fuel page (https://www.airnav.com/fuel/local.html)
         and extract all airport listings within the radius, their FBOs, brand networks,
         quote update dates, and fuel rates.
-        Returns a standardized dictionary ready for AeroFuel IQ.
+        Returns a standardized dictionary ready for AvGas Map.
         """
         if not html_content:
             return None

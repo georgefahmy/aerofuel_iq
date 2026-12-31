@@ -1,5 +1,5 @@
 """
-Comprehensive test suite for AeroFuel IQ v4.0.0 Local Optimal Fuel & Tankering Router (local_v2).
+Comprehensive test suite for AvGas Map v4.0.0 Local Optimal Fuel & Tankering Router (local_v2).
 
 Covers:
 - Coast-to-coast routes on synthetic and real catalog fixtures (KSQL->KBOS, KSQL->KMIA,

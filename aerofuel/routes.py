@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 routes.py
-Flask Blueprint for AeroFuel IQ radar and API endpoints in N890GF Tracker.
+Flask Blueprint for AvGas Map radar and API endpoints in N890GF Tracker.
 """
 
 import hmac
@@ -770,7 +770,7 @@ def _count_cached_airports() -> int:
 
 @aerofuel_bp.route("/")
 def index():
-    """Renders the AeroFuel IQ interactive radar dashboard."""
+    """Renders the AvGas Map interactive radar dashboard."""
     return render_template("index.html")
 
 
@@ -778,7 +778,7 @@ def index():
 def robots_txt():
     """Disallow search engines from internal endpoints and block aggressive AI/SEO scrapers."""
     body = (
-        "# AeroFuel IQ robots policy\n"
+        "# AvGas Map robots policy\n"
         "User-agent: GPTBot\n"
         "User-agent: ChatGPT-User\n"
         "User-agent: CCBot\n"
@@ -819,7 +819,7 @@ def api_health():
     catalog = load_catalog(directory=DATA_DIR) or {}
     resp = jsonify({
         "status": "ok",
-        "service": "AeroFuel IQ",
+        "service": "AvGas Map",
         "version": current_app.config.get("APP_VERSION", "2.6.0"),
         "total_airports": len(catalog.get("airports", [])),
         "cached_airports": _count_cached_airports(),
@@ -1742,7 +1742,7 @@ def api_airnav_health():
         })
     return jsonify({
         "status": "ok",
-        "service": "AeroFuel AirNav Live Proxy",
+        "service": "AvGas Map Live Fuel Proxy",
         "airnav_source": "https://www.airnav.com",
         "cached_airports": cached_count,
         "cache_ttl_seconds": airnav.cache_ttl,

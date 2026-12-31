@@ -37,7 +37,7 @@ if command -v node >/dev/null 2>&1; then
   done
 fi
 
-echo "📦 [2/4] Syncing AeroFuel IQ code to ${HOST}:${REMOTE_DIR}..."
+echo "📦 [2/4] Syncing AvGas Map code to ${HOST}:${REMOTE_DIR}..."
 ssh "${HOST}" bash -s -- "${REMOTE_DIR}" <<'EOF'
 set -euo pipefail
 TARGET_DIR="${1}"
@@ -196,5 +196,5 @@ exit 1
 EOF
 
 echo ""
-echo "✅ AeroFuel IQ is running on ${HOST} port ${PORT}."
+echo "✅ AvGas Map is running on ${HOST} port ${PORT}."
 echo "   Live URL: https://avgas-map.com"

@@ -2,7 +2,7 @@
 """
 auth.py
 Email + password authentication, 6-digit email verification, password reset,
-profile activity tracking, and audit store for AeroFuel IQ.
+profile activity tracking, and audit store for AvGas Map.
 Verification uses a single-use 6-digit code sent via SMTP (or logged locally when SMTP is unset)
 and grants a signed HTTP-only session cookie so verified pilots can manage fuel price updates.
 """
@@ -232,30 +232,30 @@ def send_verification_email(
         smtp_port = int(os.environ.get("SMTP_PORT", "587").strip() or "587")
     except ValueError:
         smtp_port = 587
-    smtp_from = os.environ.get("SMTP_FROM", "").strip() or f"AeroFuel IQ <{smtp_user}>"
+    smtp_from = os.environ.get("SMTP_FROM", "").strip() or f"AvGas Map <{smtp_user}>"
 
     if not (smtp_user and smtp_pass):
         return False, "SMTP credentials not configured."
 
     clean_purpose = (purpose or "verify").strip().lower()
     if clean_purpose == "reset":
-        subject = f"AeroFuel IQ Password Reset Code: {code}"
-        headline = "AeroFuel IQ — Password Reset"
+        subject = f"AvGas Map Password Reset Code: {code}"
+        headline = "AvGas Map — Password Reset"
         lead_text = (
             f"Enter this 6-digit code to reset the password for <strong>{escape(recipient_email)}</strong>:"
         )
-        plain_action = "reset your AeroFuel IQ password"
+        plain_action = "reset your AvGas Map password"
     else:
-        subject = f"AeroFuel IQ Verification Code: {code}"
-        headline = "AeroFuel IQ — Pilot Verification"
+        subject = f"AvGas Map Verification Code: {code}"
+        headline = "AvGas Map — Pilot Verification"
         lead_text = (
             f"Enter this 6-digit code to verify <strong>{escape(recipient_email)}</strong> "
-            "and activate your AeroFuel IQ pilot account:"
+            "and activate your AvGas Map pilot account:"
         )
-        plain_action = "verify your email for AeroFuel IQ"
+        plain_action = "verify your email for AvGas Map"
 
     text_body = (
-        f"Your AeroFuel IQ verification code is: {code}\n\n"
+        f"Your AvGas Map verification code is: {code}\n\n"
         f"Use this code to {plain_action}. This code expires in {ttl_minutes} minutes and works once.\n"
         "If you did not request this code, you can safely ignore this email.\n"
     )

@@ -1,4 +1,4 @@
-"""Admin Insights v1 Blueprint for AeroFuel IQ."""
+"""Admin Insights v1 Blueprint for AvGas Map."""
 
 from __future__ import annotations
 
@@ -403,7 +403,7 @@ def _build_status_report() -> dict:
 
     return {
         "type": "report",
-        "title": "AeroFuel IQ — Dataset & Cache",
+        "title": "AvGas Map — Dataset & Cache",
         "sections": [
             {
                 "title": "Dataset & Cache Summary",

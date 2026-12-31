@@ -2,7 +2,7 @@
 """
 db.py
 Unified SQLite storage layer, connection/lock coordinator, and one-time legacy
-JSON/DB migrator for AeroFuel IQ (single-file persistence in data/aerofuel.db).
+JSON/DB migrator for AvGas Map (single-file persistence in data/aerofuel.db).
 """
 
 from __future__ import annotations
