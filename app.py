@@ -49,7 +49,7 @@ from aerofuel.auth import get_rotating_file_logger
 from aerofuel.core import DATA_DIR, cache_warmer, prewarm_summary_catalog_async
 from aerofuel.routes import aerofuel_bp, get_client_ip
 
-APP_VERSION = "4.2.4"
+APP_VERSION = "4.2.5"
 _SENSITIVE_QS_KEYS = frozenset({"token", "code", "password", "secret", "key"})
 
 _SCANNER_EXACT_PATHS = frozenset({

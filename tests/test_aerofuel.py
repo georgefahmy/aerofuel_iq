@@ -44,7 +44,7 @@ class TestAeroFuelStandalone:
             data = json.loads(response.data.decode("utf-8"))
             assert data["status"] == "ok"
             assert data["service"] == "AvGas Map"
-            assert data["version"] == "4.2.4"
+            assert data["version"] == "4.2.5"
             assert data["total_airports"] > 4000
             assert data["cached_airports"] >= 3000
 
@@ -57,12 +57,12 @@ class TestAeroFuelStandalone:
             assert "AvGas Map" in html
             assert "viewport-fit=cover" in html
             assert 'rel="preload" href="/api/airports" as="fetch" crossorigin="anonymous"' in html
-            assert 'rel="manifest" href="/manifest.webmanifest?v=4.2.4"' in html
-            assert "/static/icons/apple-touch-icon.png?v=4.2.4" in html
-            assert "/static/css/style.css?v=4.2.4" in html
-            assert "/static/js/duo_init.js?v=4.2.4" in html
-            assert "/static/js/app.js?v=4.2.4" in html
-            assert "/static/js/duo_layout.js?v=4.2.4" in html
+            assert 'rel="manifest" href="/manifest.webmanifest?v=4.2.5"' in html
+            assert "/static/icons/apple-touch-icon.png?v=4.2.5" in html
+            assert "/static/css/style.css?v=4.2.5" in html
+            assert "/static/js/duo_init.js?v=4.2.5" in html
+            assert "/static/js/app.js?v=4.2.5" in html
+            assert "/static/js/duo_layout.js?v=4.2.5" in html
             assert 'id="task-rail"' in html
             assert 'id="airport-inspector"' in html
             assert "N890GF Tracker" not in html
@@ -223,15 +223,14 @@ class TestAeroFuelStandalone:
             assert data["status"] == "error"
 
     def test_api_airnav_health(self, app, client, monkeypatch):
-        """Verify /api/airnav/health returns minimal public payload and full details for admins."""
+        """Verify /api/airnav/health is admin-only (403 for public) and returns full telemetry to admins."""
         monkeypatch.setenv("PORTAL_PROXY_SECRET", "health-admin-secret")
         with app.app_context():
             response = client.get("/api/airnav/health")
-            assert response.status_code == 200
+            assert response.status_code == 403
             data = json.loads(response.data.decode("utf-8"))
-            assert data["status"] == "ok"
-            assert "cached_airports" in data
-            assert "warmer" in data
+            assert data["status"] == "error"
+            assert "warmer" not in data
             assert "service" not in data
 
             admin_res = client.get(
@@ -268,10 +267,15 @@ class TestAeroFuelStandalone:
             assert "airports" in data
             assert data["total_airports"] > 0
 
-    def test_api_airnav_lookup_cached(self, app, client):
-        """Verify /api/airnav?icao=KSQL returns cached radar and FBO details."""
+    def test_api_airnav_lookup_cached(self, app, client, monkeypatch):
+        """Verify /api/airnav?icao=KSQL is admin-only (403 public, 200 admin with cached data)."""
+        monkeypatch.setenv("PORTAL_PROXY_SECRET", "admin-secret")
+        admin_hdrs = {"X-Auth-Proxy-Secret": "admin-secret", "X-Auth-User-Role": "admin"}
         with app.app_context():
-            response = client.get("/api/airnav?icao=KSQL")
+            pub_resp = client.get("/api/airnav?icao=KSQL")
+            assert pub_resp.status_code == 403
+
+            response = client.get("/api/airnav?icao=KSQL", headers=admin_hdrs)
             assert response.status_code == 200
             data = json.loads(response.data.decode("utf-8"))
             assert data["status"] == "ok"
@@ -279,10 +283,13 @@ class TestAeroFuelStandalone:
             assert "target" in data
             assert len(data["airports"]) > 0
 
-    def test_api_airnav_missing_icao(self, app, client):
-        """Verify /api/airnav without icao returns 400."""
+    def test_api_airnav_missing_icao(self, app, client, monkeypatch):
+        """Verify /api/airnav is 403 public and 400 for admin without icao."""
+        monkeypatch.setenv("PORTAL_PROXY_SECRET", "admin-secret")
+        admin_hdrs = {"X-Auth-Proxy-Secret": "admin-secret", "X-Auth-User-Role": "admin"}
         with app.app_context():
-            response = client.get("/api/airnav")
+            assert client.get("/api/airnav").status_code == 403
+            response = client.get("/api/airnav", headers=admin_hdrs)
             assert response.status_code == 400
 
     def test_api_airnav_route_missing_params(self, app, client):
@@ -836,9 +843,12 @@ class TestAirNavAntiSpamGuardrails:
 
         calls = []
         monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **kw: calls.append(a))
+        monkeypatch.setenv("PORTAL_PROXY_SECRET", "admin-secret")
+        admin_hdrs = {"X-Auth-Proxy-Secret": "admin-secret", "X-Auth-User-Role": "admin"}
 
         with app.app_context():
-            res = client.get("/api/airnav?icao=KSQL")
+            assert client.get("/api/airnav?icao=KSQL").status_code == 403
+            res = client.get("/api/airnav?icao=KSQL", headers=admin_hdrs)
             assert res.status_code == 200
             data = res.get_json()
             assert data["status"] == "ok"
@@ -848,17 +858,20 @@ class TestAirNavAntiSpamGuardrails:
             assert len(calls) == 0
 
     def test_unknown_airport_rejected_without_upstream_call(self, app, client, tmp_path, monkeypatch):
-        """Unknown or bogus airport codes must return 404 with 0 AirNav requests."""
+        """Unknown or bogus airport codes must return 404 (admin) / 403 (public) with 0 AirNav requests."""
         import urllib.request
 
         self._make_isolated_airnav(tmp_path, monkeypatch, min_request_delay=0.0)
         calls = []
         monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **kw: calls.append(a))
+        monkeypatch.setenv("PORTAL_PROXY_SECRET", "admin-secret")
+        admin_hdrs = {"X-Auth-Proxy-Secret": "admin-secret", "X-Auth-User-Role": "admin"}
 
         with app.app_context():
-            res = client.get("/api/airnav?icao=FAKE9")
+            assert client.get("/api/airnav?icao=FAKE9").status_code == 403
+            res = client.get("/api/airnav?icao=FAKE9", headers=admin_hdrs)
             assert res.status_code == 404
-            res_bad = client.get("/api/airnav?icao=../../etc")
+            res_bad = client.get("/api/airnav?icao=../../etc", headers=admin_hdrs)
             assert res_bad.status_code == 404
             assert len(calls) == 0
 
@@ -972,10 +985,9 @@ class TestAirNavAntiSpamGuardrails:
         admin_hdrs = {"X-Auth-Proxy-Secret": "admin-secret", "X-Auth-User-Role": "admin"}
 
         with app.app_context():
-            # Public uncached request never triggers live AirNav (warmer-only policy)
+            # Public callers are blocked from /api/airnav completely (0 upstream calls)
             res_pub = client.get("/api/airnav?icao=KPAO")
-            assert res_pub.status_code == 200
-            assert res_pub.get_json()["from_cache"] is True
+            assert res_pub.status_code == 403
             assert len(calls) == 0
 
             # Admin uncached request fetches local.html once and caches it
@@ -986,8 +998,8 @@ class TestAirNavAntiSpamGuardrails:
             assert data["target"]["best_price"] == 6.89
             assert len(calls) == 1
 
-            # Second call is served from cache with 0 upstream calls
-            res2 = client.get("/api/airnav?icao=KPAO")
+            # Second admin call is served from cache with 0 upstream calls
+            res2 = client.get("/api/airnav?icao=KPAO", headers=admin_hdrs)
             assert res2.status_code == 200
             assert res2.get_json()["from_cache"] is True
             assert len(calls) == 1
@@ -1135,11 +1147,13 @@ class TestAirNavAntiSpamGuardrails:
 
         monkeypatch.setattr(urllib.request, "urlopen", fake_local)
 
+        monkeypatch.setenv("PORTAL_PROXY_SECRET", "admin-secret")
+        admin_hdrs = {"X-Auth-Proxy-Secret": "admin-secret", "X-Auth-User-Role": "admin"}
+
         with app.app_context():
             headers = {"CF-Connecting-IP": "203.0.113.55"}
-            # Public uncached requests make 0 upstream calls under warmer-only policy
-            assert client.get("/api/airnav?icao=KPAO", headers=headers).status_code == 200
-            assert client.get("/api/airnav?icao=KPAO", headers=headers).get_json()["from_cache"] is True
+            # Public requests to /api/airnav are blocked with 403 (0 upstream calls)
+            assert client.get("/api/airnav?icao=KPAO", headers=headers).status_code == 403
 
             # Verify guard per-IP limit directly
             ok1, _ = guard.check_and_consume_ip_budget("203.0.113.55", "airport")
@@ -1148,10 +1162,11 @@ class TestAirNavAntiSpamGuardrails:
             assert ok1 is True and ok2 is True
             assert ok3 is False and retry_after >= 1
 
-            # Cached airport still succeeds from cache
-            res_cached = client.get("/api/airnav?icao=KSQL", headers=headers)
+            # Cached airport still succeeds from cache for admin (and public reads via /api/airport/KSQL)
+            res_cached = client.get("/api/airnav?icao=KSQL", headers={**headers, **admin_hdrs})
             assert res_cached.status_code == 200
             assert res_cached.get_json()["from_cache"] is True
+            assert client.get("/api/airport/KSQL", headers=headers).status_code == 200
 
             # Verify global per-minute budget directly
             guard_min_test = guard
@@ -1295,9 +1310,10 @@ class TestAirNavAntiSpamGuardrails:
             assert "Disallow: /api/" in robots_txt
 
             pub_health = client.get("/api/airnav/health")
-            assert pub_health.status_code == 200
+            assert pub_health.status_code == 403
             assert pub_health.headers.get("X-Robots-Tag") == "noindex, nofollow"
             assert "guard" not in pub_health.get_json()
+            assert "warmer" not in pub_health.get_json()
 
             health = client.get(
                 "/api/airnav/health",
@@ -3184,8 +3200,16 @@ class TestAirNavConcurrencyAndHardening:
 
         monkeypatch.setattr(urllib.request, "urlopen", fake_local)
 
+        monkeypatch.setenv("PORTAL_PROXY_SECRET", "admin-secret")
+        admin_hdrs = {"X-Auth-Proxy-Secret": "admin-secret", "X-Auth-User-Role": "admin"}
+
         with app.app_context():
-            res = client.get("/api/airnav?icao=KSQL")
+            # Public caller is rejected with 403 and does NOT enqueue into warmer_queue
+            assert client.get("/api/airnav?icao=KSQL").status_code == 403
+            assert warmer._pick_next_demand_target() is None
+
+            # Admin SWR lookup serves stale immediately and enqueues background refresh
+            res = client.get("/api/airnav?icao=KSQL", headers=admin_hdrs)
             assert res.status_code == 200
             data = res.get_json()
             assert data["status"] == "ok"
@@ -3193,7 +3217,7 @@ class TestAirNavConcurrencyAndHardening:
             assert data["stale_fallback"] is True
             assert data["queued_refresh"] is True
             assert data["target"]["best_price"] == 6.10
-            # Zero upstream HTTP requests during user-facing SWR response
+            # Zero upstream HTTP requests during SWR response
             assert len(calls) == 0
 
             # Demand queue recorded KSQL; demand drain refreshes it with 1 AirNav call and clears queue
@@ -3336,29 +3360,37 @@ class TestAirNavConcurrencyAndHardening:
             assert "overflow-y: auto" in css
 
     def test_no_user_visible_airnav_mentions_except_link(self, app, client):
-        """UI templates and user-visible JS strings omit 'AirNav' except for the external airport link pill."""
+        """HTML, SW, public APIs, and client JS omit all 'AirNav'/'warmer' mentions except the single external airport link."""
         with app.app_context():
             html = client.get("/").data.decode("utf-8")
             assert "airnav" not in html.lower()
+            assert "warmer" not in html.lower()
+
+            sw_js = client.get("/sw.js").data.decode("utf-8")
+            assert "airnav" not in sw_js.lower()
+            assert "warmer" not in sw_js.lower()
+
+            health_txt = client.get("/api/health").data.decode("utf-8")
+            assert "airnav" not in health_txt.lower()
+            assert "warmer" not in health_txt.lower()
+
+            apt_txt = client.get("/api/airport/KSQL").data.decode("utf-8")
+            assert "airnav" not in apt_txt.lower()
+            assert "warmer" not in apt_txt.lower()
+
+            hist_txt = client.get("/api/airports/KSQL/history").data.decode("utf-8")
+            assert "airnav" not in hist_txt.lower()
+            assert "warmer" not in hist_txt.lower()
 
             js = client.get("/static/js/app.js").data.decode("utf-8")
             assert 'href="https://www.airnav.com/airport/${encodedIcaoUrl}"' in js
             assert "🌐 AirNav</a>" in js
+            assert "warmer" not in js.lower()
 
             for lineno, line in enumerate(js.splitlines(), start=1):
-                stripped = line.strip()
-                if stripped.startswith("//") or stripped.startswith("*"):
-                    continue
-                # Strip inline trailing comments, API endpoint paths, DOM IDs/CSS classes, and the external link line
                 if "https://www.airnav.com/airport/" in line:
                     continue
-                if ".replace(" in line and "gi," in line:
-                    continue
-                cleaned = re.sub(r"//.*$", "", line)
-                cleaned = re.sub(r"/api/airnav[a-zA-Z0-9_/?=&-]*", "", cleaned)
-                cleaned = re.sub(r"===\s*'airnav'", "=== ''", cleaned)
-                cleaned = re.sub(r"\b(?:btn-hud-airnav|btn-fetch-live-airnav|btnAirNav|aerofuel_airnav_cache|\.airnav_cache)\b", "", cleaned)
-                assert "airnav" not in cleaned.lower(), f"Unexpected AirNav mention in app.js:{lineno}: {line}"
+                assert "airnav" not in line.lower(), f"Unexpected AirNav mention in app.js:{lineno}: {line}"
 
 
 class TestFBODirectoryOutreachAndDirectUpdates:
@@ -3845,6 +3877,15 @@ class TestAdminUserAccess:
         assert r_ref.get_json()["target"]["best_price"] == 6.10
         assert len(calls) == 1
 
+        # Neutral admin refresh endpoint also works for verified admin session
+        r_adm_ref = client.post(
+            "/api/admin/airports/KSQL/refresh",
+            headers={"X-Requested-With": "XMLHttpRequest"},
+        )
+        assert r_adm_ref.status_code == 200
+        assert r_adm_ref.get_json()["target"]["best_price"] == 6.10
+        assert len(calls) == 2
+
         # Logout and verify regular verified pilot is NOT an admin
         assert client.post("/api/auth/logout").status_code == 200
         assert client.post(
@@ -3865,6 +3906,11 @@ class TestAdminUserAccess:
         assert client.get("/admin/fbos").status_code == 403
         assert client.get("/api/admin/fbos").status_code == 403
         assert client.get("/api/admin/views").status_code == 403
+        assert client.get("/api/airnav?icao=KSQL").status_code == 403
+        assert client.post(
+            "/api/admin/airports/KSQL/refresh",
+            headers={"X-Requested-With": "XMLHttpRequest"},
+        ).status_code == 403
         rep2 = pilot_rep.submit_report(
             icao="KSQL", fuel_type="100LL", service_type="Self-Serve", price=6.30, ip="1.2.3.5", is_admin=True
         )
@@ -4043,7 +4089,10 @@ class TestConfirmedPublishedDatePriority:
             assert wmc_summary["last_confirmed_at"] is not None
             assert wmc_summary["confirm_count"] == 1
 
-            airnav_res = client.get("/api/airnav?icao=KWMC").get_json()
+            monkeypatch.setenv("PORTAL_PROXY_SECRET", "admin-secret")
+            admin_hdrs = {"X-Auth-Proxy-Secret": "admin-secret", "X-Auth-User-Role": "admin"}
+            assert client.get("/api/airnav?icao=KWMC").status_code == 403
+            airnav_res = client.get("/api/airnav?icao=KWMC", headers=admin_hdrs).get_json()
             assert airnav_res["target"]["last_updated"] == today_utc
             assert airnav_res["target"]["last_confirmed_at"] is not None
 

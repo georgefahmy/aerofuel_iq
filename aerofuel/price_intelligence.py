@@ -309,7 +309,11 @@ class PriceIntelligenceStore:
             windowed = [p for p in all_points if p["recorded_at"] >= cutoff_rel]
 
         points = [
-            {"date": p["date"], "price": p["price"], "source": p["source"]}
+            {
+                "date": p["date"],
+                "price": p["price"],
+                "source": ("feed" if str(p["source"] or "").strip().lower() == "airnav" else p["source"]),
+            }
             for p in windowed
         ]
 

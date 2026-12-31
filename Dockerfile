@@ -14,7 +14,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY --chown=appuser:appuser app.py admin_insights.py fbo_admin.py ./
+COPY --chown=appuser:appuser app.py admin_insights.py fbo_admin.py warmer_worker.py ./
 COPY --chown=appuser:appuser aerofuel ./aerofuel
 COPY --chown=appuser:appuser templates ./templates
 COPY --chown=appuser:appuser static ./static

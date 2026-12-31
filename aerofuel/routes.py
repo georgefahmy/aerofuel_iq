@@ -43,6 +43,7 @@ from .core import (
     merge_public_fbo_contacts,
     pilot_reports,
     price_intel,
+    sanitize_public_source,
     update_stored_fuel_data,
 )
 from .airnav_client import DEFAULT_USER_AGENT, _urlopen_with_ssl_fallback
@@ -1005,6 +1006,8 @@ def api_single_airport(target_code):
                 **matched,
                 "fbos": merge_public_fbo_contacts(matched["icao"], matched["fbos"], directory=DATA_DIR),
             }
+        if matched.get("source"):
+            matched = {**matched, "source": sanitize_public_source(matched["source"])}
         rep_list = pilot_reports.get_active_reports_for_icao(matched["icao"])
         current_user = _get_current_user()
         viewer_uid = current_user["id"] if current_user else None
@@ -1782,18 +1785,11 @@ def fbo_self_service_update(token: str):
 
 @aerofuel_bp.route("/api/airnav/health", methods=["GET"])
 def api_airnav_health():
-    """Health endpoint (minimal public summary; full guardrail telemetry for verified admins)."""
+    """Admin-only feed health and guardrail telemetry endpoint."""
+    if not _is_admin_request():
+        return jsonify({"status": "error", "message": "Admin access required."}), 403
     cached_count = _count_cached_airports()
     warmer_status = cache_warmer.get_status()
-    if not _is_admin_request():
-        return jsonify({
-            "status": "ok",
-            "cached_airports": cached_count,
-            "warmer": {
-                "enabled": bool(warmer_status.get("enabled", True)),
-                "interval_seconds": int(warmer_status.get("interval_seconds", 600)),
-            },
-        })
     return jsonify({
         "status": "ok",
         "service": "AvGas Map Live Fuel Proxy",
@@ -2068,7 +2064,7 @@ def api_route_plan():
         return jsonify({
             "status": "error",
             "success": False,
-            "message": "AirNav fuel routing has been retired; use the local optimal fuel planner.",
+            "message": "External fuel routing has been retired; use the local optimal fuel planner.",
         }), 410
 
     origin = str(_p("origin", default="") or "").strip().upper()
@@ -2206,6 +2202,8 @@ def _merge_catalog_with_cached(catalog_apt: dict, cached_data: dict) -> dict:
             if key in cached_data and cached_data[key] is not None:
                 merged[key] = cached_data[key]
     canon = (merged.get("icao") or "").upper().strip()
+    if merged.get("source"):
+        merged["source"] = sanitize_public_source(merged["source"])
     if canon:
         if merged.get("fbos"):
             merged["fbos"] = merge_public_fbo_contacts(canon, merged["fbos"], directory=DATA_DIR)
@@ -2217,19 +2215,33 @@ def _merge_catalog_with_cached(catalog_apt: dict, cached_data: dict) -> dict:
     return merged
 
 
+@aerofuel_bp.route("/api/admin/airports/<target_code>/refresh", methods=["POST"])
+def api_admin_refresh_airport(target_code):
+    """Admin-only live fuel refresh endpoint (neutral path used by the admin Inspector button)."""
+    if not _is_admin_request():
+        return jsonify({"status": "error", "message": "Admin access required."}), 403
+    return api_airnav(icao_param=target_code)
+
+
 @aerofuel_bp.route("/api/airnav", methods=["GET"])
 @aerofuel_bp.route("/api/airnav/<icao_param>", methods=["GET"])
 def api_airnav(icao_param=None):
     """
-    Looks up cached or live fuel pricing from AirNav for a validated public airport,
-    enforcing cache-first serving, public refresh cooldowns, per-IP rate limits,
-    and global AirNav guardrails.
+    Admin-only live/cached fuel lookup endpoint for a validated public airport.
+    Public visitors read strictly from local SQLite endpoints (/api/airports, /api/airport/<icao>).
     """
+    if not _is_admin_request():
+        return jsonify({
+            "status": "error",
+            "live_refresh_disabled": True,
+            "message": "Admin access required.",
+        }), 403
+
     icao = icao_param or request.args.get("icao") or request.args.get("ident")
     if not icao:
         return jsonify({
             "status": "error",
-            "message": "Missing 'icao' or 'ident' parameter (e.g. /api/airnav?icao=KSQL)",
+            "message": "Missing 'icao' or 'ident' parameter.",
         }), 400
 
     clean_icao = icao.strip().upper()
@@ -2249,72 +2261,13 @@ def api_airnav(icao_param=None):
         }), 404
 
     canonical_icao = matched_apt["icao"]
-    force_refresh = request.args.get("refresh", "false").lower() in ("1", "true", "yes")
-    is_admin = _is_admin_request()
+    force_refresh = (
+        request.method == "POST"
+        or request.args.get("refresh", "false").lower() in ("1", "true", "yes")
+    )
     cache_entry = airnav.get_cache_entry(canonical_icao)
 
-    # 1. Warmer-only AirNav policy: public visitors can NEVER trigger live upstream AirNav calls.
-    if not is_admin:
-        if force_refresh:
-            return jsonify({
-                "status": "error",
-                "icao": canonical_icao,
-                "live_refresh_disabled": True,
-                "message": "Upstream fuel updates run automatically in the background. You can confirm or report a price directly!",
-            }), 403
-
-        if cache_entry:
-            is_expired = bool(cache_entry.get("is_expired"))
-            if is_expired:
-                airnav.guard.record_stale_fallback()
-                cache_warmer.enqueue_demand(canonical_icao)
-            else:
-                airnav.guard.record_cache_hit()
-            target_data = _merge_catalog_with_cached(matched_apt, cache_entry["data"])
-            nearby = get_cached_nearby_airports(target_data, radius_miles=45.0, directory=DATA_DIR)
-            payload = {
-                "status": "ok",
-                "success": True,
-                "icao": canonical_icao,
-                "source_airport": canonical_icao,
-                "radius_miles": 45,
-                "count": len(nearby),
-                "data": target_data,
-                "target": target_data,
-                "airports": nearby,
-                "fallback": False,
-                "from_cache": True,
-                "updated_stored": False,
-            }
-            if is_expired:
-                payload["stale_fallback"] = True
-                payload["queued_refresh"] = True
-                payload["stale_reason"] = "Cached fuel data served; scheduled for background warmer refresh."
-            return jsonify(payload)
-
-        # Never-searched airport: queue gently for scheduled background warmer (0 live AirNav calls!)
-        if matched_apt.get("faa_reports_fuel") is not False:
-            cache_warmer.enqueue_demand(canonical_icao)
-        target_data = dict(matched_apt)
-        nearby = get_cached_nearby_airports(target_data, radius_miles=45.0, directory=DATA_DIR)
-        return jsonify({
-            "status": "ok",
-            "success": True,
-            "icao": canonical_icao,
-            "source_airport": canonical_icao,
-            "radius_miles": 45,
-            "count": len(nearby),
-            "data": target_data,
-            "target": target_data,
-            "airports": nearby,
-            "fallback": False,
-            "from_cache": True,
-            "queued_refresh": matched_apt.get("faa_reports_fuel") is not False,
-            "live_refresh_disabled": True,
-            "updated_stored": False,
-        })
-
-    # 2. Admin fresh cache hit (when not ?refresh=1)
+    # 1. Admin fresh cache hit (when not ?refresh=1 / POST refresh)
     if not force_refresh and cache_entry and not cache_entry["is_expired"]:
         airnav.guard.record_cache_hit()
         target_data = _merge_catalog_with_cached(matched_apt, cache_entry["data"])
@@ -2358,45 +2311,7 @@ def api_airnav(icao_param=None):
             "updated_stored": False,
         })
 
-    # 3. Synchronous live AirNav lookup (uncached airports or explicit ?refresh=1)
-    if not is_admin:
-        allowed, retry_after = airnav.guard.check_and_consume_ip_budget(_get_client_ip(), "airport")
-        if not allowed:
-            if cache_entry:
-                airnav.guard.record_stale_fallback()
-                target_data = _merge_catalog_with_cached(matched_apt, cache_entry["data"])
-                nearby = get_cached_nearby_airports(target_data, radius_miles=45.0, directory=DATA_DIR)
-                return jsonify({
-                    "status": "ok",
-                    "success": True,
-                    "icao": canonical_icao,
-                    "source_airport": canonical_icao,
-                    "radius_miles": 45,
-                    "count": len(nearby),
-                    "data": target_data,
-                    "target": target_data,
-                    "airports": nearby,
-                    "fallback": False,
-                    "from_cache": True,
-                    "stale_fallback": True,
-                    "queued": False,
-                    "rate_limited": True,
-                    "retry_after": retry_after,
-                    "message": "Rate limit reached; serving cached fuel prices.",
-                    "updated_stored": False,
-                })
-            resp = jsonify({
-                "status": "error",
-                "icao": canonical_icao,
-                "queued": False,
-                "rate_limited": True,
-                "retry_after": retry_after,
-                "message": f"Live fuel lookup rate limit reached. Please try again in {retry_after}s.",
-            })
-            resp.status_code = 429
-            resp.headers["Retry-After"] = str(retry_after)
-            return resp
-
+    # 3. Synchronous live AirNav lookup (admin-only: uncached airports or explicit ?refresh=1 / POST refresh)
     cache_warmer.enqueue_demand(canonical_icao)
 
     try:

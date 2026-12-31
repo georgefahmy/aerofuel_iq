@@ -1111,13 +1111,26 @@ class AirNavCacheWarmer:
                     )
                 return {"checked": True, "updated": False, "reason": "error", "error": str(exc)}
 
-    def _worker_loop(self) -> None:
-        # Initial randomized delay so startup traffic & readiness probes complete cleanly first
-        initial_delay = random.uniform(45.0, 120.0) if self.jitter_ratio > 0 else 60.0
-        if self._stop_event.wait(initial_delay):
-            return
+    def record_worker_heartbeat(self, mode: str = "in_process", now: Optional[float] = None) -> None:
+        """Persist a lightweight warmer worker liveness heartbeat in SQLite kv_state."""
+        ts_now = time.time() if now is None else float(now)
+        try:
+            with self.guard._write_tx() as conn:
+                self.guard._set_kv(conn, "warmer_worker_heartbeat_at", f"{ts_now:.3f}")
+                self.guard._set_kv(conn, "warmer_worker_mode", str(mode or "in_process")[:32])
+        except Exception:
+            pass
+
+    def _worker_loop(self, mode: str = "in_process", skip_initial_delay: bool = False) -> None:
+        self.record_worker_heartbeat(mode=mode)
+        if not skip_initial_delay:
+            # Initial randomized delay so startup traffic & readiness probes complete cleanly first
+            initial_delay = random.uniform(45.0, 120.0) if self.jitter_ratio > 0 else 60.0
+            if self._stop_event.wait(initial_delay):
+                return
         wake_base = min(60.0, float(self.interval_seconds))
         while not self._stop_event.is_set():
+            self.record_worker_heartbeat(mode=mode)
             try:
                 self.maybe_refresh_faa_nasr(force=False)
             except Exception:
@@ -1129,6 +1142,11 @@ class AirNavCacheWarmer:
             wait_secs = random.uniform(max(5.0, wake_base * 0.5), wake_base) if self.jitter_ratio > 0 else wake_base
             if self._stop_event.wait(wait_secs):
                 break
+
+    def run_forever(self, skip_initial_delay: bool = False) -> None:
+        """Run the background warmer loop in the foreground (used by the dedicated avgas-warmer worker)."""
+        self._stop_event.clear()
+        self._worker_loop(mode="dedicated_worker", skip_initial_delay=skip_initial_delay)
 
     def start(self) -> bool:
         """Start the background warmer daemon thread if enabled."""
@@ -1175,6 +1193,17 @@ class AirNavCacheWarmer:
             if last_alert_ts > 0
             else None
         )
+        hb_ts = float(kv.get("warmer_worker_heartbeat_at", "0") or 0)
+        hb_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(hb_ts)) if hb_ts > 0 else None
+        in_process_running = bool(self._thread is not None and self._thread.is_alive())
+        external_worker_alive = hb_ts > 0 and (time.time() - hb_ts) < 180.0
+        is_running = in_process_running or external_worker_alive
+        if in_process_running:
+            worker_mode = "in_process"
+        elif external_worker_alive:
+            worker_mode = kv.get("warmer_worker_mode") or "dedicated_worker"
+        else:
+            worker_mode = "stopped"
 
         nasr_meta = get_local_nasr_meta(self.data_dir)
         nasr_check_ts = float(nasr_kv.get("faa_nasr_last_check_at", "0") or nasr_meta.get("last_checked_at") or 0)
@@ -1206,8 +1235,10 @@ class AirNavCacheWarmer:
             pass
 
         return {
-            "enabled": self.enabled,
-            "running": bool(self._thread is not None and self._thread.is_alive()),
+            "enabled": bool(self.enabled or external_worker_alive),
+            "running": is_running,
+            "mode": worker_mode,
+            "worker_heartbeat_at": hb_at,
             "interval_seconds": self.interval_seconds,
             "jitter_ratio": self.jitter_ratio,
             "stale_threshold_seconds": self.stale_threshold_seconds,

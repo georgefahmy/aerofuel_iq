@@ -308,14 +308,16 @@ class TestPublicPayloadMinimization:
         admin_hdrs = {"X-Auth-Proxy-Secret": "telemetry-secret", "X-Auth-User-Role": "admin"}
 
         with app.app_context():
-            # /api/airnav/health public vs admin
+            # /api/airnav/health is admin-only (403 for anonymous visitors; full details for admins)
             pub_health = client.get("/api/airnav/health")
-            assert pub_health.status_code == 200
+            assert pub_health.status_code == 403
             pub_h = pub_health.get_json()
-            assert set(pub_h.keys()) == {"status", "cached_airports", "warmer"}
-            assert set(pub_h["warmer"].keys()) == {"enabled", "interval_seconds"}
-            for sensitive in ("service", "guard", "pilot_reports", "price_intelligence", "auth"):
+            for sensitive in ("warmer", "service", "guard", "pilot_reports", "price_intelligence", "auth"):
                 assert sensitive not in pub_h
+
+            # /api/admin/airports/<icao>/refresh is also admin-only
+            pub_ref = client.post("/api/admin/airports/KSQL/refresh", headers={"X-Requested-With": "XMLHttpRequest"})
+            assert pub_ref.status_code == 403
 
             adm_health = client.get("/api/airnav/health", headers=admin_hdrs)
             assert adm_health.status_code == 200

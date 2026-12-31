@@ -148,30 +148,40 @@ class TestWarmerOnlyAirNavPolicy:
         monkeypatch.setattr(isolated_env["warmer"], "trigger_demand_drain", lambda: drain_calls.append(1))
 
         with app.test_client() as client:
-            # 1. Explicit ?refresh=1 rejected with 403 for public callers
-            r_ref = client.get("/api/airnav?icao=KSQL&refresh=1", headers={"CF-Connecting-IP": "198.51.100.11"})
+            pub_hdrs = {"CF-Connecting-IP": "198.51.100.11"}
+
+            # 1. All /api/airnav* and admin refresh endpoints reject public callers with 403
+            r_ref = client.get("/api/airnav?icao=KSQL&refresh=1", headers=pub_hdrs)
             assert r_ref.status_code == 403
             assert r_ref.get_json()["live_refresh_disabled"] is True
 
-            # 2. Unsearched airport returns 200 cache/catalog + queues warmer, 0 AirNav calls
-            r_uncached = client.get("/api/airnav?icao=KSQL", headers={"CF-Connecting-IP": "198.51.100.11"})
-            assert r_uncached.status_code == 200
-            d_u = r_uncached.get_json()
-            assert d_u["from_cache"] is True
-            assert d_u["live_refresh_disabled"] is True
+            r_uncached = client.get("/api/airnav?icao=KSQL", headers=pub_hdrs)
+            assert r_uncached.status_code == 403
 
-            # 3. Expired cached airport returns stale data, queues warmer, does NOT trigger immediate drain
+            r_path = client.get("/api/airnav/KSQL", headers=pub_hdrs)
+            assert r_path.status_code == 403
+
+            r_health = client.get("/api/airnav/health", headers=pub_hdrs)
+            assert r_health.status_code == 403
+
+            r_adm_ref = client.post(
+                "/api/admin/airports/KSQL/refresh",
+                headers={**pub_hdrs, "X-Requested-With": "XMLHttpRequest"},
+            )
+            assert r_adm_ref.status_code == 403
+
+            # Public calls must NEVER enqueue into warmer_queue
+            assert isolated_env["warmer"]._pick_next_demand_target() is None
+
+            # 2. Public airport reads strictly serve local SQLite database with 0 AirNav calls
             today_iso = time.strftime("%Y-%m-%d", time.gmtime(time.time() - 5 * 86400))
             _seed_airnav_quote("KSQL", 7.10, today_iso, fetched_at_offset_sec=5 * 86400)
-            # Backdate cached_at in SQLite so is_expired is True
             isolated_env["airnav"].set_cache_timestamp("KSQL", time.time() - 5 * 86400)
 
-            r_exp = client.get("/api/airnav?icao=KSQL", headers={"CF-Connecting-IP": "198.51.100.11"})
-            assert r_exp.status_code == 200
-            d_e = r_exp.get_json()
-            assert d_e["from_cache"] is True
-            assert d_e["stale_fallback"] is True
-            assert d_e["queued_refresh"] is True
+            r_apt = client.get("/api/airport/KSQL", headers=pub_hdrs)
+            assert r_apt.status_code == 200
+            assert r_apt.get_json()["airport"]["best_price"] == 7.10
+            assert isolated_env["warmer"]._pick_next_demand_target() is None
 
         assert airnav_calls == []
         assert drain_calls == []

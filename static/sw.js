@@ -1,7 +1,7 @@
-/* AvGas Map Offline-Ready PWA Service Worker (v4.2.4) */
+/* AvGas Map Offline-Ready PWA Service Worker (v4.2.5) */
 'use strict';
 
-const CACHE_VERSION = '4.2.4';
+const CACHE_VERSION = '4.2.5';
 const SHELL_CACHE = `avgas-shell-v${CACHE_VERSION}`;
 const DATA_CACHE = `avgas-data-v${CACHE_VERSION}`;
 const EXPECTED_CACHES = [SHELL_CACHE, DATA_CACHE];
@@ -27,7 +27,6 @@ const NETWORK_ONLY_PREFIXES = [
   '/api/feedback',
   '/api/health',
   '/api/route/',
-  '/api/airnav',
   '/admin',
   '/fbo/',
 ];

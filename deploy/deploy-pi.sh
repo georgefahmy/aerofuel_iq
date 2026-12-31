@@ -70,6 +70,7 @@ RSYNC_ITEMS=(
   "${PROJECT_DIR}/app.py"
   "${PROJECT_DIR}/admin_insights.py"
   "${PROJECT_DIR}/fbo_admin.py"
+  "${PROJECT_DIR}/warmer_worker.py"
   "${PROJECT_DIR}/requirements.txt"
   "${PROJECT_DIR}/Dockerfile"
   "${PROJECT_DIR}/docker-compose.yml"

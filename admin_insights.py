@@ -461,8 +461,11 @@ def _build_status_report() -> dict:
                 "type": "kv",
                 "items": [
                     {
-                        "label": "Enabled / Running",
-                        "value": f"{'Yes' if warmer_status['enabled'] else 'No'} / {'Running' if warmer_status['running'] else 'Stopped'}",
+                        "label": "Mode / Running",
+                        "value": (
+                            f"{(warmer_status.get('mode') or ('in_process' if warmer_status['running'] else 'stopped')).replace('_', ' ').title()} / "
+                            f"{'Running' if warmer_status['running'] else 'Stopped'}"
+                        ),
                     },
                     {
                         "label": "Interval / Stale Threshold",

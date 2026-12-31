@@ -319,9 +319,6 @@
     if (!notes || typeof notes !== 'string') return '';
     return notes
       .replace(/(?:^|\s*•\s*)Quote:\s*([^\s•]+)/gi, (match, q) => isValidQuoteDate(q) ? match : '')
-      .replace(/\bAirNav Public Retail Fuel Feed\b/gi, 'Public Retail Fuel Feed')
-      .replace(/\bAirNav Local Fuel Feed\b/gi, 'Retail FBO Fuel Feed')
-      .replace(/\bAirNav\s+/gi, '')
       .replace(/^\s*•\s*/, '')
       .replace(/\s*•\s*$/, '')
       .replace(/\s*•\s*•\s*/g, ' • ')
@@ -330,10 +327,7 @@
 
   function cleanFboDisplayName(name) {
     if (!name || typeof name !== 'string') return 'Airport Fuel Island';
-    return name
-      .replace(/\bAirNav Reported Fuel Island\b/gi, 'Airport Fuel Island')
-      .replace(/\bAirNav\s+/gi, '')
-      .trim() || 'Airport Fuel Island';
+    return name.trim() || 'Airport Fuel Island';
   }
 
   function formatShortDate(dateOrIso) {
@@ -3084,8 +3078,7 @@
     }
     document.body.classList.add('inspector-open');
 
-    // Warmer-only AirNav policy: never trigger live upstream AirNav calls on airport click.
-    // Only signed-in admins explicitly clicking Refresh trigger /api/airnav?refresh=1.
+    // Public clicks serve local cached data; signed-in admins can trigger a manual live refresh.
     const allowAdminLiveRefresh = Boolean(forceRefresh && STATE.authUser && STATE.authUser.is_admin);
     renderInspector(canonical, allowAdminLiveRefresh);
     updateVisiblePillMarkers();
@@ -3110,9 +3103,12 @@
 
     const promise = (async () => {
       try {
-        let url = `/api/airnav?icao=${encodeURIComponent(cleanIcao)}`;
-        if (forceRefresh) url += '&refresh=1';
-        const res = await fetch(url);
+        const url = `/api/admin/airports/${encodeURIComponent(cleanIcao)}/refresh`;
+        const res = await fetch(url, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        });
         const data = await res.json().catch(() => null);
 
         if (res.ok && data && data.status === 'ok') {
@@ -4627,7 +4623,7 @@
   // --- 90-Day Price History Sparkline & Interactive Hover Tooltip ---
   function formatHistorySourceLabel(rawSource) {
     const s = String(rawSource || '').toLowerCase().trim();
-    if (!s || s === 'airnav' || s === 'feed') return '';
+    if (!s || s === 'feed') return '';
     if (s === 'pilot_report' || s === 'pilot') return 'Pilot report';
     if (s === 'pilot_confirm' || s === 'confirm') return 'Confirmed';
     if (s.includes('fbo')) return 'FBO update';
@@ -5911,7 +5907,7 @@
       }
     }).catch(() => {});
 
-    fetch('/api/airnav/health').then(r => r.json()).then(d => {
+    fetch('/api/health').then(r => r.json()).then(d => {
       const el = document.getElementById('fuel-feed-status-line');
       if (el && d?.status === 'ok') {
         el.textContent = `${Number(d.cached_airports || 0).toLocaleString()} cached airports • Local Optimal Fuel Router v2`;

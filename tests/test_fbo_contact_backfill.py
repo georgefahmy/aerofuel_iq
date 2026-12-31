@@ -308,8 +308,16 @@ class TestFBODirectoryContactBackfillAndPublicMerge:
                 assert "private-ops@" not in r_apt.get_data(as_text=True)
                 assert "cached-secret@" not in r_apt.get_data(as_text=True)
 
-                # Also verify /api/airnav never leaks email and includes merged phone
-                r_an = client.get("/api/airnav?icao=KPAO")
+                # Verify /api/airnav is admin-only (403 public) and admin response still strips email
+                r_an_pub = client.get("/api/airnav?icao=KPAO")
+                assert r_an_pub.status_code == 403
+                assert "private-ops@" not in r_an_pub.get_data(as_text=True)
+
+                monkeypatch.setenv("PORTAL_PROXY_SECRET", "fbo-test-admin")
+                r_an = client.get(
+                    "/api/airnav?icao=KPAO",
+                    headers={"X-Auth-Proxy-Secret": "fbo-test-admin", "X-Auth-User-Role": "admin"},
+                )
                 assert r_an.status_code == 200
                 an_text = r_an.get_data(as_text=True)
                 assert "private-ops@" not in an_text

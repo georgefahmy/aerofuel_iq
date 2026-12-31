@@ -47,7 +47,7 @@ class TestOpenGraphAndSitemap:
             assert '<link rel="canonical" href="https://avgas-map.com/">' in html
             assert 'property="og:title"' in html
             assert 'property="og:description"' in html
-            assert 'property="og:image" content="https://avgas-map.com/static/icons/og-card.png?v=4.2.4"' in html
+            assert 'property="og:image" content="https://avgas-map.com/static/icons/og-card.png?v=4.2.5"' in html
             assert "tanker" not in html.lower()
             assert 'property="og:url" content="https://avgas-map.com/"' in html
             assert 'property="og:type" content="website"' in html
@@ -80,7 +80,7 @@ class TestServiceWorkerAndLocateMe:
             assert r_sw.headers.get("Cache-Control") == "no-cache"
 
             sw_js = r_sw.get_data(as_text=True)
-            assert "4.2.4" in sw_js
+            assert "4.2.5" in sw_js
             assert "/api/airports" in sw_js
             for sensitive in ("/api/auth/", "/api/account", "/api/admin/", "/api/feedback"):
                 assert sensitive in sw_js
@@ -427,4 +427,152 @@ class TestExpandedAccountPreferences:
             assert client.patch("/api/account/preferences", json={"service_type": "invalid"}, headers=headers).status_code == 400
             assert client.patch("/api/account/preferences", json={"min_runway": "99999"}, headers=headers).status_code == 400
             assert client.patch("/api/account/preferences", json={"aircraft": {"tas": 9999}}, headers=headers).status_code == 400
+
+
+class TestDedicatedWarmerAndAdminLockdown:
+    def test_dedicated_worker_heartbeat_reported_when_web_warmer_disabled(self, tmp_path):
+        """When web container sets AIRNAV_WARMER_ENABLED=0, a fresh worker heartbeat reports running=True & mode=dedicated_worker."""
+        from aerofuel.airnav_client import AirNavClient
+        from aerofuel.airnav_guard import AirNavGuard
+        from aerofuel.cache_warmer import AirNavCacheWarmer
+
+        db_path = str(tmp_path / "heartbeat_test.db")
+        guard = AirNavGuard(db_path=db_path, min_request_delay=0.0, jitter_max=0.0)
+        an = AirNavClient(db_path=db_path, request_delay=0.0, guard=guard)
+
+        # Simulate web container (enabled=False) and separate avgas-warmer container (enabled=True)
+        web_warmer = AirNavCacheWarmer(airnav_client=an, data_dir=str(tmp_path), enabled=False)
+        worker_warmer = AirNavCacheWarmer(airnav_client=an, data_dir=str(tmp_path), enabled=True)
+
+        # Before worker starts -> stopped
+        st0 = web_warmer.get_status()
+        assert st0["running"] is False
+        assert st0["mode"] == "stopped"
+        assert st0["enabled"] is False
+
+        # Worker writes heartbeat -> web container sees dedicated_worker running
+        worker_warmer.record_worker_heartbeat("dedicated_worker")
+        st1 = web_warmer.get_status()
+        assert st1["running"] is True
+        assert st1["mode"] == "dedicated_worker"
+        assert st1["enabled"] is True
+        assert st1["worker_heartbeat_at"] is not None
+
+        # Backdate heartbeat past 180s stale threshold -> drops back to stopped
+        with guard._write_tx() as conn:
+            guard._set_kv(conn, "warmer_worker_heartbeat_at", str(time.time() - 600.0))
+        st2 = web_warmer.get_status()
+        assert st2["running"] is False
+        assert st2["mode"] == "stopped"
+
+    def test_cross_process_sqlite_update_refreshes_summary_bundle(self, tmp_path, monkeypatch):
+        """get_summary_catalog_bundle detects newer SQLite airnav_cache writes from avgas-warmer."""
+        import json
+        from aerofuel import core, fetch_fuel_data
+        from aerofuel.airnav_client import AirNavClient
+        from aerofuel.airnav_guard import AirNavGuard
+        from aerofuel.fbo_directory import FBODirectoryStore
+        from aerofuel.pilot_reports import PilotReportStore
+        from aerofuel.price_intelligence import PriceIntelligenceStore
+
+        data_dir = tmp_path / "data"
+        data_dir.mkdir(parents=True, exist_ok=True)
+        monkeypatch.setattr(
+            fetch_fuel_data,
+            "build_dataset",
+            lambda: [
+                {
+                    "icao": "KSQL",
+                    "faa": "SQL",
+                    "name": "San Carlos Airport",
+                    "city": "San Carlos",
+                    "state": "CA",
+                    "country": "US",
+                    "lat": 37.5119,
+                    "lon": -122.2495,
+                    "fbos": [],
+                }
+            ],
+        )
+        db_path = str(data_dir / "aerofuel.db")
+        guard = AirNavGuard(db_path=db_path, min_request_delay=0.0, jitter_max=0.0)
+        an = AirNavClient(db_path=db_path, request_delay=0.0, guard=guard)
+        an.save_to_cache("KSQL", {
+            "icao": "KSQL",
+            "faa": "SQL",
+            "best_price": 6.50,
+            "primary_fuel": "100LL",
+            "fbos": [{"name": "SC Fuel", "fuels": {"100LL_SS": {"type": "100LL", "service": "Self-Serve", "price": 6.50}}}],
+        })
+
+        orig_state = (
+            core._catalog_cache,
+            core._cached_directory,
+            core._catalog_ident_index,
+            core._summary_bytes_cache,
+            core._summary_gzip_cache,
+            core._summary_etag_cache,
+            core._summary_cached_dir,
+            core._summary_dirty,
+            core._summary_built_at_cache_ts,
+            core._summary_freshness_checked_at,
+        )
+        try:
+            monkeypatch.setattr(core, "DATA_DIR", str(data_dir))
+            monkeypatch.setattr(core, "airnav", an)
+            monkeypatch.setattr(core, "fbo_directory", FBODirectoryStore(db_path))
+            monkeypatch.setattr(core, "pilot_reports", PilotReportStore(db_path))
+            monkeypatch.setattr(core, "price_intel", PriceIntelligenceStore(db_path))
+            core._catalog_cache = None
+            core._cached_directory = None
+            core._catalog_ident_index = {}
+            core._summary_bytes_cache = None
+            core._summary_gzip_cache = None
+            core._summary_etag_cache = None
+            core._summary_cached_dir = None
+            core._summary_dirty = True
+
+            raw1, _, etag1 = core.get_summary_catalog_bundle(directory=str(data_dir), force_reload=False, allow_stale=False)
+            assert json.loads(raw1)["airports"][0]["best_price"] == 6.50
+
+            # Simulate separate avgas-warmer process writing a newer price to SQLite without calling invalidate_summary_cache
+            an.save_to_cache("KSQL", {
+                "icao": "KSQL",
+                "faa": "SQL",
+                "best_price": 6.25,
+                "primary_fuel": "100LL",
+                "fbos": [{"name": "SC Fuel", "fuels": {"100LL_SS": {"type": "100LL", "service": "Self-Serve", "price": 6.25}}}],
+            })
+            an.set_cache_timestamp("KSQL", core._summary_built_at_cache_ts + 60.0)
+            # Advance poll window so freshness check runs immediately
+            core._summary_freshness_checked_at = 0.0
+
+            raw2, _, etag2 = core.get_summary_catalog_bundle(directory=str(data_dir), force_reload=False, allow_stale=False)
+            assert etag2 != etag1
+            assert json.loads(raw2)["airports"][0]["best_price"] == 6.25
+        finally:
+            (
+                core._catalog_cache,
+                core._cached_directory,
+                core._catalog_ident_index,
+                core._summary_bytes_cache,
+                core._summary_gzip_cache,
+                core._summary_etag_cache,
+                core._summary_cached_dir,
+                core._summary_dirty,
+                core._summary_built_at_cache_ts,
+                core._summary_freshness_checked_at,
+            ) = orig_state
+
+    def test_docker_compose_isolates_portless_avgas_warmer(self):
+        """docker-compose.yml runs web container with AIRNAV_WARMER_ENABLED=0 and separate portless avgas-warmer."""
+        compose = open(os.path.join(PROJECT_ROOT, "docker-compose.yml"), "r", encoding="utf-8").read()
+        assert "AIRNAV_WARMER_ENABLED=0" in compose
+        assert "avgas-warmer:" in compose
+        assert "warmer_worker.py" in compose
+        # Ensure avgas-warmer has no ports block (only aerofuel-iq exposes a port)
+        warmer_section = compose.split("avgas-warmer:", 1)[1]
+        assert "ports:" not in warmer_section
+        assert "./data:/app/data" in warmer_section
+
 

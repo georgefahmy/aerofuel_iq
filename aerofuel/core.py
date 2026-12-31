@@ -12,6 +12,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -152,6 +153,30 @@ def _rebuild_ident_index(airports: List[Dict[str, Any]]) -> Dict[str, Dict[str, 
     return idx
 
 
+def sanitize_public_source(raw_source: Any) -> str:
+    """Normalize public airport/fuel source labels so internal upstream names never leak."""
+    if not raw_source or not isinstance(raw_source, str):
+        return ""
+    if "airnav" in raw_source.lower():
+        return "Live Fuel Feed"
+    return raw_source
+
+
+def _sanitize_public_fbo_strings(item: Dict[str, Any]) -> None:
+    """Strip any upstream feed labels from public FBO name/notes fields server-side."""
+    raw_name = item.get("name")
+    if isinstance(raw_name, str) and "airnav" in raw_name.lower():
+        cleaned = re.sub(r"\bAirNav Reported Fuel Island\b", "Airport Fuel Island", raw_name, flags=re.IGNORECASE)
+        cleaned = re.sub(r"\bAirNav\s+", "", cleaned, flags=re.IGNORECASE).strip()
+        item["name"] = cleaned or "Airport Fuel Island"
+    raw_notes = item.get("notes")
+    if isinstance(raw_notes, str) and "airnav" in raw_notes.lower():
+        cleaned = re.sub(r"\bAirNav Public Retail Fuel Feed\b", "Public Retail Fuel Feed", raw_notes, flags=re.IGNORECASE)
+        cleaned = re.sub(r"\bAirNav Local Fuel Feed\b", "Retail FBO Fuel Feed", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"\bAirNav\s+", "", cleaned, flags=re.IGNORECASE).strip()
+        item["notes"] = cleaned
+
+
 def merge_public_fbo_contacts(
     icao: str,
     fbos: Any,
@@ -177,6 +202,7 @@ def merge_public_fbo_contacts(
         if not isinstance(fbo, dict):
             continue
         item = {k: v for k, v in fbo.items() if k != "email"}
+        _sanitize_public_fbo_strings(item)
         if not item.get("pilot_reported") and contacts_map:
             fkey = normalize_fbo_key(item.get("name"))
             stored = contacts_map.get(fkey)
@@ -294,7 +320,7 @@ def load_catalog(directory: str = DATA_DIR, force_reload: bool = False) -> Dict[
                 if "no_fuel_reported" in cached_fuel:
                     apt["no_fuel_reported"] = bool(cached_fuel["no_fuel_reported"])
                 if cached_fuel.get("source"):
-                    apt["source"] = cached_fuel.get("source")
+                    apt["source"] = sanitize_public_source(cached_fuel.get("source"))
             if icao in active_reports_map:
                 airports_list[idx_apt] = merge_pilot_reports_into_airport(apt, active_reports_map[icao])
             conf_summary = confirmations_map.get(icao) or (confirmations_map.get(faa) if faa else None)
@@ -416,6 +442,9 @@ _summary_bytes_cache = None
 _summary_gzip_cache = None
 _summary_etag_cache = None
 _summary_cached_dir = None
+_summary_built_at_cache_ts = 0.0
+_summary_freshness_checked_at = 0.0
+_SUMMARY_CROSS_PROCESS_POLL_SECONDS = 30.0
 
 
 def _compact_summary_fbos(fbos: Any) -> List[Dict[str, Any]]:
@@ -457,15 +486,25 @@ def _store_summary_bundle(
     raw_bytes: bytes,
     directory: str,
     gzip_bytes: Optional[bytes] = None,
+    cache_ts: Optional[float] = None,
 ) -> Tuple[bytes, bytes, str]:
     """Compress (if not already compressed) and hash summary bytes once, caching in memory."""
     global _summary_bytes_cache, _summary_gzip_cache, _summary_etag_cache, _summary_cached_dir
+    global _summary_built_at_cache_ts, _summary_freshness_checked_at
     gz = gzip_bytes if gzip_bytes is not None else gzip.compress(raw_bytes, compresslevel=6)
     etag = f'"{hashlib.sha256(raw_bytes).hexdigest()[:16]}"'
     _summary_bytes_cache = raw_bytes
     _summary_gzip_cache = gz
     _summary_etag_cache = etag
     _summary_cached_dir = directory
+    if cache_ts is not None:
+        _summary_built_at_cache_ts = float(cache_ts)
+    elif directory == DATA_DIR:
+        try:
+            _summary_built_at_cache_ts = float(airnav.get_latest_cache_timestamp() or 0.0)
+        except Exception:
+            _summary_built_at_cache_ts = 0.0
+    _summary_freshness_checked_at = time.monotonic()
     return raw_bytes, gz, etag
 
 
@@ -650,6 +689,7 @@ def get_summary_catalog_bundle(
     background so visitors never hit a multi-second rebuild stall.
     """
     global _summary_bytes_cache, _summary_gzip_cache, _summary_etag_cache, _summary_cached_dir, _summary_dirty
+    global _summary_freshness_checked_at
     if (
         _summary_bytes_cache is not None
         and _summary_gzip_cache is not None
@@ -657,6 +697,23 @@ def get_summary_catalog_bundle(
         and _summary_cached_dir == directory
         and not force_reload
     ):
+        # Detect cross-process SQLite updates from the dedicated avgas-warmer worker
+        if directory == DATA_DIR and not _summary_dirty:
+            now_mono = time.monotonic()
+            if (now_mono - _summary_freshness_checked_at) >= _SUMMARY_CROSS_PROCESS_POLL_SECONDS:
+                _summary_freshness_checked_at = now_mono
+                try:
+                    latest_db_ts = float(airnav.get_latest_cache_timestamp() or 0.0)
+                    if latest_db_ts > _summary_built_at_cache_ts:
+                        if allow_stale:
+                            schedule_summary_rebuild(directory=directory, force_catalog_reload=True)
+                            return _summary_bytes_cache, _summary_gzip_cache, _summary_etag_cache
+                        return _build_and_persist_summary_bundle(
+                            directory=directory,
+                            force_catalog_reload=True,
+                        )
+                except Exception:
+                    pass
         if not _summary_dirty:
             return _summary_bytes_cache, _summary_gzip_cache, _summary_etag_cache
         if allow_stale:
@@ -907,7 +964,7 @@ def update_stored_fuel_data(
             target_apt["fetched_at"] = scraped.get("fetched_at") or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
             target_apt["last_updated"] = scraped.get("last_updated") or time.strftime("%Y-%m-%d")
             if scraped.get("source"):
-                target_apt["source"] = scraped["source"]
+                target_apt["source"] = sanitize_public_source(scraped["source"])
             if "no_fuel_reported" in scraped:
                 target_apt["no_fuel_reported"] = bool(scraped["no_fuel_reported"])
             elif target_apt.get("fbos") or target_apt.get("best_price") is not None:
@@ -995,7 +1052,7 @@ def update_stored_fuel_data(
                     "fetched_at": scraped.get(
                         "fetched_at", time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
                     ),
-                    "source": scraped.get("source", "AirNav Live Feed"),
+                    "source": sanitize_public_source(scraped.get("source", "Live Fuel Feed")) or "Live Fuel Feed",
                 }
                 airports.append(new_entry)
                 new_ident = new_entry["icao"]
