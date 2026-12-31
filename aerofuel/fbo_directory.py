@@ -963,7 +963,7 @@ class FBODirectoryStore:
         subject = sanitize_plain_text(f"{icao} Fuel Price Check — {name} (AeroFuel IQ)", max_len=200)
         text_body = (
             f"{greeting}\n\n"
-            f"We maintain live general aviation fuel pricing for {icao} on AeroFuel IQ (https://fuel.n890gf.com) "
+            f"We maintain live general aviation fuel pricing for {icao} on AeroFuel IQ (https://avgas-map.com) "
             f"to help local and visiting pilots plan fuel stops.\n\n"
             f"Currently listed rates for {name}:\n"
             f"{current_block}\n"
@@ -971,7 +971,7 @@ class FBODirectoryStore:
             f"{note_text}\n"
             "If you prefer not to receive periodic fuel price check emails, reply with OPTOUT and we will disable outreach immediately.\n\n"
             "Blue skies,\n"
-            "AeroFuel IQ (fuel.n890gf.com)\n"
+            "AeroFuel IQ (avgas-map.com)\n"
         )
 
         current_html = (
@@ -1001,7 +1001,7 @@ class FBODirectoryStore:
           <div style="font-size: 16px; font-weight: 700; color: #38bdf8; margin-bottom: 12px;">✈️ AeroFuel IQ — {escape(icao)} Fuel Price Update</div>
           <p style="font-size: 14px; line-height: 1.5; color: #cbd5e1;">{escape(greeting)}</p>
           <p style="font-size: 14px; line-height: 1.5; color: #cbd5e1;">
-            We list live aviation fuel pricing for <strong>{escape(name)}</strong> at <strong>{escape(icao)}</strong> on AeroFuel IQ (<a href="https://fuel.n890gf.com" style="color:#38bdf8;">fuel.n890gf.com</a>) to help visiting pilots plan fuel stops.
+            We list live aviation fuel pricing for <strong>{escape(name)}</strong> at <strong>{escape(icao)}</strong> on AeroFuel IQ (<a href="https://avgas-map.com" style="color:#38bdf8;">avgas-map.com</a>) to help visiting pilots plan fuel stops.
           </p>
           <div style="background:#1e293b;border:1px solid #334155;border-radius:8px;padding:12px 16px;margin:14px 0;">
             <div style="font-size:12px;font-weight:700;color:#94a3b8;margin-bottom:6px;">CURRENTLY LISTED RATES</div>
@@ -1021,7 +1021,7 @@ class FBODirectoryStore:
         fbo_id: Any,
         send: bool = False,
         include_update_link: bool = False,
-        base_url: str = "https://fuel.n890gf.com",
+        base_url: str = "https://avgas-map.com",
         custom_note: str = "",
         force: bool = False,
         cooldown_days: int = DEFAULT_OUTREACH_COOLDOWN_DAYS,
@@ -1045,7 +1045,7 @@ class FBODirectoryStore:
                     f"{fbo['name']} ({fbo['icao']}) was contacted recently; cooldown active ({wait_days}d remaining, pass force=True to override)."
                 )
 
-        clean_base = str(base_url or "https://fuel.n890gf.com").rstrip("/")
+        clean_base = str(base_url or "https://avgas-map.com").rstrip("/")
         update_url = None
         if include_update_link:
             if send:

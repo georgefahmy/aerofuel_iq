@@ -92,7 +92,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_contact.add_argument("--limit", type=int, default=10, help="Max batch recipients")
     p_contact.add_argument("--send", action="store_true", help="Actually send email via SMTP (default: dry-run preview)")
     p_contact.add_argument("--with-link", action="store_true", help="Include 7-day direct update link token")
-    p_contact.add_argument("--base-url", default="https://fuel.n890gf.com", help="Base URL for update links")
+    p_contact.add_argument("--base-url", default="https://avgas-map.com", help="Base URL for update links")
     p_contact.add_argument("--note", default="", help="Custom message note")
     p_contact.add_argument("--force", action="store_true", help="Bypass 14-day cooldown or opt-out flag")
 

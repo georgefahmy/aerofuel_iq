@@ -65,6 +65,7 @@ def _make_isolated_env(tmp_path, monkeypatch, *, airnav_seed=None, auth_kwargs=N
     from aerofuel.auth import AuthStore
     from aerofuel.cache_warmer import AirNavCacheWarmer
     from aerofuel.fbo_directory import FBODirectoryStore
+    from aerofuel.feedback import FeedbackStore
     from aerofuel.pilot_reports import PilotReportStore
     from aerofuel.price_intelligence import PriceIntelligenceStore
 
@@ -139,6 +140,7 @@ def _make_isolated_env(tmp_path, monkeypatch, *, airnav_seed=None, auth_kwargs=N
     )
     auth = AuthStore(db_path, **(auth_kwargs or {"email_window_limit": 20, "ip_hourly_limit": 100}))
     fbo_dir = FBODirectoryStore(db_path)
+    fb_store = FeedbackStore(db_path)
     pilot_rep = PilotReportStore(db_path)
     price_in = PriceIntelligenceStore(db_path)
     warmer = AirNavCacheWarmer(
@@ -160,6 +162,8 @@ def _make_isolated_env(tmp_path, monkeypatch, *, airnav_seed=None, auth_kwargs=N
             monkeypatch.setattr(mod, "airnav", airnav_c)
         if hasattr(mod, "fbo_directory"):
             monkeypatch.setattr(mod, "fbo_directory", fbo_dir)
+        if hasattr(mod, "feedback_store"):
+            monkeypatch.setattr(mod, "feedback_store", fb_store)
         if hasattr(mod, "pilot_reports"):
             monkeypatch.setattr(mod, "pilot_reports", pilot_rep)
         if hasattr(mod, "price_intel"):
@@ -1070,8 +1074,8 @@ class TestUpstreamAndFBOHardening:
             # Outreach rejects untrusted base_url origins
             for bad_base in (
                 "https://phishing.evil.example",
-                "http://fuel.n890gf.com",
-                "https://user:pass@fuel.n890gf.com",
+                "http://avgas-map.com",
+                "https://user:pass@avgas-map.com",
                 "javascript:alert(1)",
             ):
                 r_out_bad = client.post(
@@ -1085,10 +1089,10 @@ class TestUpstreamAndFBOHardening:
             r_out_ok = client.post(
                 f"/api/admin/fbos/{fbo['id']}/outreach",
                 headers=admin_hdrs,
-                json={"send": False, "include_update_link": True, "base_url": "https://fuel.n890gf.com"},
+                json={"send": False, "include_update_link": True, "base_url": "https://avgas-map.com"},
             )
             assert r_out_ok.status_code == 200
-            assert r_out_ok.get_json()["update_url"].startswith("https://fuel.n890gf.com/fbo/update/")
+            assert r_out_ok.get_json()["update_url"].startswith("https://avgas-map.com/fbo/update/")
 
             r_out_local = client.post(
                 f"/api/admin/fbos/{fbo['id']}/outreach",

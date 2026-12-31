@@ -13,7 +13,7 @@ apps_path = "/data/apps.json"
 entry = {
     "id": "fuel",
     "name": "AeroFuel IQ",
-    "url": "https://fuel.n890gf.com",
+    "url": "https://avgas-map.com",
     "description": "US airport avgas fuel price radar, FBO lookup, and route fuel optimizer.",
     "icon": "compass",
     "health_url": "http://127.0.0.1:5009/api/health",

@@ -3820,6 +3820,50 @@ body.basemap-light .airport-marker-container.is-lowest .fuel-price-badge {
   border-color: var(--accent-cyan);
 }
 
+.help-feedback-cta {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.feedback-row-2col {
+  display: grid;
+  grid-template-columns: 1.35fr 0.85fr;
+  gap: 8px;
+}
+
+.feedback-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.feedback-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.feedback-char-count {
+  font-size: 0.66rem;
+  font-family: var(--font-mono);
+  color: var(--text-dim);
+}
+
+.feedback-textarea {
+  resize: vertical;
+  min-height: 86px;
+  line-height: 1.45;
+  font-family: inherit;
+}
+
 .auth-password-field {
   position: relative;
   display: flex;

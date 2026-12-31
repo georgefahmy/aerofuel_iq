@@ -1,0 +1,289 @@
+#!/usr/bin/env python3
+"""
+feedback.py
+Lightweight SQLite-backed pilot feedback store and optional SMTP notification helper
+for AeroFuel IQ.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+import smtplib
+import threading
+import time
+from email.message import EmailMessage
+from email import policy as email_policy
+from html import escape
+from typing import Any, Dict, List, Optional, Tuple
+
+try:
+    from .auth import is_smtp_configured, validate_email_address
+    from .db import connect_db, init_cache_tables, write_tx
+except ImportError:
+    from auth import is_smtp_configured, validate_email_address
+    from db import connect_db, init_cache_tables, write_tx
+
+VALID_FEEDBACK_CATEGORIES = ("bug", "feature", "data", "general")
+CATEGORY_LABELS = {
+    "bug": "Bug Report",
+    "feature": "Feature Idea",
+    "data": "Airport / Data Issue",
+    "general": "General Feedback",
+}
+DEFAULT_FEEDBACK_IP_HOURLY_LIMIT = int(os.environ.get("AEROFUEL_FEEDBACK_IP_HOURLY_LIMIT", "5"))
+
+
+class FeedbackRateLimitError(Exception):
+    """Raised when an IP exceeds the hourly feedback submission quota."""
+
+    def __init__(self, message: str, retry_after: int = 3600):
+        super().__init__(message)
+        self.retry_after = max(1, int(retry_after))
+
+
+class FeedbackValidationError(ValueError):
+    """Raised when feedback fields fail validation."""
+
+
+def _hash_ip(ip: str) -> str:
+    clean = (ip or "unknown").strip() or "unknown"
+    return hashlib.sha256(f"aerofuel-feedback:{clean}".encode("utf-8")).hexdigest()[:24]
+
+
+def _resolve_feedback_recipient() -> str:
+    explicit = os.environ.get("AEROFUEL_FEEDBACK_EMAIL", "").strip()
+    if explicit:
+        return explicit
+    admins = os.environ.get("AEROFUEL_ADMIN_EMAILS", "").strip()
+    if admins:
+        first = admins.split(",")[0].strip()
+        if first:
+            return first
+    smtp_user = os.environ.get("SMTP_USER", "").strip()
+    if smtp_user:
+        return smtp_user
+    return ""
+
+
+def send_feedback_notification_email(entry: Dict[str, Any]) -> Tuple[bool, str]:
+    """Send an email notification for a newly submitted feedback item via configured SMTP."""
+    recipient = _resolve_feedback_recipient()
+    if not recipient or not is_smtp_configured():
+        return False, "Feedback email notification not configured."
+
+    smtp_user = os.environ.get("SMTP_USER", "").strip()
+    smtp_pass = os.environ.get("SMTP_PASSWORD", "").strip()
+    smtp_host = os.environ.get("SMTP_HOST", "smtp.gmail.com").strip() or "smtp.gmail.com"
+    try:
+        smtp_port = int(os.environ.get("SMTP_PORT", "587").strip() or "587")
+    except ValueError:
+        smtp_port = 587
+    smtp_from = os.environ.get("SMTP_FROM", "").strip() or f"AeroFuel IQ <{smtp_user}>"
+
+    cat_key = str(entry.get("category") or "general")
+    cat_label = CATEGORY_LABELS.get(cat_key, "General Feedback")
+    icao = str(entry.get("airport_icao") or "").strip().upper()
+    contact = str(entry.get("contact_email") or "").strip()
+    message_text = str(entry.get("message") or "").strip()
+    fid = entry.get("id")
+
+    subject_suffix = f" ({icao})" if icao else ""
+    subject = f"[AeroFuel IQ Feedback #{fid}] {cat_label}{subject_suffix}"
+    for hdr_val in (smtp_from, recipient, subject, contact):
+        if "\r" in str(hdr_val) or "\n" in str(hdr_val):
+            return False, "Invalid characters in email header."
+
+    lines = [
+        f"New AeroFuel IQ feedback (#{fid})",
+        f"Category: {cat_label}",
+        f"Airport: {icao or 'None specified'}",
+        f"From: {contact or 'Anonymous'}",
+        f"IP: {entry.get('ip') or '-'}",
+        "",
+        "Message:",
+        message_text,
+    ]
+    text_body = "\n".join(lines) + "\n"
+    html_body = f"""
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 20px; background: #0f172a; color: #e2e8f0; border-radius: 12px; border: 1px solid #334155;">
+      <div style="font-size: 16px; font-weight: 700; color: #38bdf8; margin-bottom: 10px;">💬 AeroFuel IQ Feedback #{escape(str(fid))}</div>
+      <div style="font-size: 13px; color: #94a3b8; margin-bottom: 14px;">
+        <strong>Category:</strong> {escape(cat_label)}<br>
+        <strong>Airport:</strong> {escape(icao or 'None specified')}<br>
+        <strong>Contact:</strong> {escape(contact or 'Anonymous')}
+      </div>
+      <div style="white-space: pre-wrap; font-size: 14px; line-height: 1.5; background: #1e293b; border: 1px solid rgba(148,163,184,0.2); border-radius: 8px; padding: 14px; color: #f8fafc;">{escape(message_text)}</div>
+    </div>
+    """
+
+    try:
+        msg = EmailMessage(policy=email_policy.SMTP)
+        msg["From"] = smtp_from
+        msg["To"] = recipient
+        msg["Subject"] = subject
+        if contact:
+            msg["Reply-To"] = contact
+        msg.set_content(text_body, subtype="plain", charset="utf-8")
+        msg.add_alternative(html_body, subtype="html", charset="utf-8")
+
+        try:
+            from .airnav_client import _get_ssl_context
+        except ImportError:
+            from airnav_client import _get_ssl_context
+
+        tls_ctx = _get_ssl_context(verify=True)
+        with smtplib.SMTP(smtp_host, smtp_port, timeout=15) as server:
+            server.ehlo()
+            server.starttls(context=tls_ctx)
+            server.ehlo()
+            server.login(smtp_user, smtp_pass)
+            server.send_message(msg)
+        return True, "sent"
+    except Exception as exc:
+        return False, str(exc)
+
+
+class FeedbackStore:
+    """SQLite-backed pilot feedback store with per-IP rate limiting."""
+
+    def __init__(self, db_path: str, ip_hourly_limit: Optional[int] = None):
+        self.db_path = db_path
+        self.ip_hourly_limit = (
+            DEFAULT_FEEDBACK_IP_HOURLY_LIMIT
+            if ip_hourly_limit is None
+            else max(1, int(ip_hourly_limit))
+        )
+        init_cache_tables(self.db_path)
+
+    def submit_feedback(
+        self,
+        *,
+        category: str,
+        message: str,
+        contact_email: str = "",
+        airport_icao: str = "",
+        page_context: str = "",
+        user_id: Optional[int] = None,
+        ip: str = "unknown",
+    ) -> Dict[str, Any]:
+        cat = (category or "general").strip().lower()
+        if cat not in VALID_FEEDBACK_CATEGORIES:
+            raise FeedbackValidationError(
+                f"Invalid category '{category}'. Expected one of: {', '.join(VALID_FEEDBACK_CATEGORIES)}."
+            )
+
+        clean_msg = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", str(message or "")).strip()
+        if len(clean_msg) < 5:
+            raise FeedbackValidationError("Please enter at least 5 characters of feedback.")
+        if len(clean_msg) > 2000:
+            raise FeedbackValidationError("Feedback message must be 2,000 characters or fewer.")
+
+        clean_email = ""
+        raw_email = str(contact_email or "").strip()
+        if raw_email:
+            ok, norm_or_err = validate_email_address(raw_email)
+            if not ok:
+                raise FeedbackValidationError(norm_or_err)
+            clean_email = norm_or_err
+
+        clean_icao = re.sub(r"[^A-Z0-9]", "", str(airport_icao or "").upper().strip())[:6]
+        clean_ctx = re.sub(r"[\r\n\x00-\x1f]", " ", str(page_context or "")).strip()[:120]
+        clean_ip = re.sub(r"[\r\n|]+", " ", str(ip or "unknown")).strip()[:64]
+        ip_hash = _hash_ip(clean_ip)
+        now = time.time()
+        window_start = now - 3600.0
+
+        with write_tx(self.db_path) as conn:
+            recent = conn.execute(
+                "SELECT COUNT(*) FROM pilot_feedback WHERE ip_hash = ? AND created_at >= ?",
+                (ip_hash, window_start),
+            ).fetchone()[0]
+            if recent >= self.ip_hourly_limit:
+                raise FeedbackRateLimitError(
+                    "Too many feedback submissions from this network. Please try again later.",
+                    retry_after=3600,
+                )
+
+            cur = conn.execute(
+                "INSERT INTO pilot_feedback "
+                "(category, message, contact_email, user_id, airport_icao, page_context, ip, ip_hash, created_at, emailed) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
+                (cat, clean_msg, clean_email, user_id, clean_icao, clean_ctx, clean_ip, ip_hash, now),
+            )
+            fid = int(cur.lastrowid)
+
+        return {
+            "id": fid,
+            "category": cat,
+            "category_label": CATEGORY_LABELS.get(cat, "General Feedback"),
+            "message": clean_msg,
+            "contact_email": clean_email,
+            "user_id": user_id,
+            "airport_icao": clean_icao,
+            "page_context": clean_ctx,
+            "ip": clean_ip,
+            "created_at": now,
+            "created_iso": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(now)),
+            "emailed": False,
+        }
+
+    def mark_emailed(self, feedback_id: int) -> None:
+        with write_tx(self.db_path) as conn:
+            conn.execute("UPDATE pilot_feedback SET emailed = 1 WHERE id = ?", (int(feedback_id),))
+
+    def notify_async(self, entry: Dict[str, Any]) -> bool:
+        """Send email notification in a daemon thread when SMTP is configured (skipped under pytest)."""
+        if os.environ.get("PYTEST_CURRENT_TEST") or not is_smtp_configured():
+            return False
+
+        def _worker():
+            ok, _reason = send_feedback_notification_email(entry)
+            if ok and entry.get("id"):
+                try:
+                    self.mark_emailed(int(entry["id"]))
+                except Exception:
+                    pass
+
+        threading.Thread(target=_worker, name="aerofuel-feedback-mail", daemon=True).start()
+        return True
+
+    def list_feedback(self, limit: int = 200) -> List[Dict[str, Any]]:
+        safe_limit = max(1, min(500, int(limit or 200)))
+        conn = connect_db(self.db_path)
+        try:
+            rows = conn.execute(
+                "SELECT id, category, message, contact_email, user_id, airport_icao, "
+                "page_context, ip, created_at, emailed "
+                "FROM pilot_feedback ORDER BY created_at DESC LIMIT ?",
+                (safe_limit,),
+            ).fetchall()
+        finally:
+            conn.close()
+
+        items: List[Dict[str, Any]] = []
+        for r in rows:
+            ts = float(r[8] or 0.0)
+            items.append({
+                "id": int(r[0]),
+                "category": r[1],
+                "category_label": CATEGORY_LABELS.get(r[1], r[1]),
+                "message": r[2],
+                "contact_email": r[3] or "",
+                "user_id": r[4],
+                "airport_icao": r[5] or "",
+                "page_context": r[6] or "",
+                "ip": r[7] or "",
+                "created_at": ts,
+                "created_iso": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(ts)) if ts > 0 else "-",
+                "emailed": bool(r[9]),
+            })
+        return items
+
+    def count_feedback(self) -> int:
+        conn = connect_db(self.db_path)
+        try:
+            return int(conn.execute("SELECT COUNT(*) FROM pilot_feedback").fetchone()[0])
+        finally:
+            conn.close()

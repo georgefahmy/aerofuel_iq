@@ -33,6 +33,7 @@ from .core import (
     cache_warmer,
     compute_best_piston_price,
     fbo_directory,
+    feedback_store,
     find_catalog_airport,
     get_cached_nearby_airports,
     get_public_ourairports_lookup,
@@ -60,6 +61,7 @@ from .auth import (
     send_verification_email,
     validate_email_address,
 )
+from .feedback import FeedbackRateLimitError, FeedbackValidationError
 from .local_router import compute_local_route
 from .pilot_reports import (
     PilotReportRateLimitError,
@@ -232,8 +234,8 @@ def _check_local_route_rate_limit(ip: str) -> tuple[bool, int]:
 def _resolve_safe_outreach_base_url(raw_base_url: str) -> str:
     """Validate outreach base_url against canonical AEROFUEL_PUBLIC_BASE_URL (or localhost/127.0.0.1)."""
     canonical = (
-        os.environ.get("AEROFUEL_PUBLIC_BASE_URL", "https://fuel.n890gf.com").strip()
-        or "https://fuel.n890gf.com"
+        os.environ.get("AEROFUEL_PUBLIC_BASE_URL", "https://avgas-map.com").strip()
+        or "https://avgas-map.com"
     ).rstrip("/")
     candidate = str(raw_base_url or "").strip().rstrip("/")
     if not candidate:
@@ -824,6 +826,54 @@ def api_health():
     })
     resp.headers["Cache-Control"] = "no-store"
     return resp
+
+
+@aerofuel_bp.route("/api/feedback", methods=["POST"])
+def api_submit_feedback():
+    """Accept pilot bug reports, feature ideas, or airport data feedback."""
+    payload = request.get_json(silent=True) or {}
+    if not isinstance(payload, dict):
+        return jsonify({"status": "error", "message": "Invalid JSON body"}), 400
+
+    # Silent honeypot trap for automated form bots
+    if str(payload.get("website") or "").strip():
+        return jsonify({"status": "ok", "message": "Thank you for your feedback!"}), 200
+
+    client_ip = _get_client_ip()
+    current_user = _get_current_user()
+    user_id = current_user.get("id") if current_user else None
+    contact_email = str(payload.get("contact_email") or "").strip()
+    if not contact_email and current_user:
+        contact_email = str(current_user.get("email") or "").strip()
+
+    try:
+        entry = feedback_store.submit_feedback(
+            category=str(payload.get("category") or "general"),
+            message=str(payload.get("message") or ""),
+            contact_email=contact_email,
+            airport_icao=str(payload.get("airport_icao") or ""),
+            page_context=str(payload.get("page_context") or ""),
+            user_id=user_id,
+            ip=client_ip,
+        )
+    except FeedbackValidationError as exc:
+        return jsonify({"status": "error", "message": str(exc)}), 400
+    except FeedbackRateLimitError as exc:
+        resp = jsonify({"status": "error", "message": str(exc), "retry_after": exc.retry_after})
+        resp.headers["Retry-After"] = str(exc.retry_after)
+        return resp, 429
+
+    feedback_store.notify_async(entry)
+    _audit_log(
+        "FEEDBACK",
+        f"id={entry['id']} | ip={client_ip} | cat={entry['category']} "
+        f"| icao={entry['airport_icao'] or '-'} | from={entry['contact_email'] or 'anon'}",
+    )
+    return jsonify({
+        "status": "ok",
+        "id": entry["id"],
+        "message": "Thanks! Your feedback has been received.",
+    }), 201
 
 
 @aerofuel_bp.route("/api/airports", methods=["GET"])

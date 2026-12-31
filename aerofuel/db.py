@@ -179,6 +179,28 @@ def init_cache_tables(db_path: str) -> None:
                 "SELECT icao, cached_at, 'no_fuel_reported' "
                 "FROM airnav_cache WHERE is_negative = 1"
             )
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS pilot_feedback ("
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                "category TEXT NOT NULL DEFAULT 'general', "
+                "message TEXT NOT NULL, "
+                "contact_email TEXT NOT NULL DEFAULT '', "
+                "user_id INTEGER, "
+                "airport_icao TEXT NOT NULL DEFAULT '', "
+                "page_context TEXT NOT NULL DEFAULT '', "
+                "ip TEXT NOT NULL DEFAULT '', "
+                "ip_hash TEXT NOT NULL DEFAULT '', "
+                "created_at REAL NOT NULL, "
+                "emailed INTEGER NOT NULL DEFAULT 0)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_pilot_feedback_created "
+                "ON pilot_feedback(created_at DESC)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_pilot_feedback_ip "
+                "ON pilot_feedback(ip_hash, created_at)"
+            )
         finally:
             conn.close()
 

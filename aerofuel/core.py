@@ -25,6 +25,7 @@ try:
     from .cache_warmer import AirNavCacheWarmer
     from .db import get_default_db_path, migrate_legacy_files_to_db, sanitize_cached_fuel_data
     from .fbo_directory import FBODirectoryStore, normalize_fbo_key
+    from .feedback import FeedbackStore
     from .pilot_reports import PilotReportStore, merge_pilot_reports_into_airport
     from .price_intelligence import PriceIntelligenceStore
 except ImportError:
@@ -34,6 +35,7 @@ except ImportError:
     from cache_warmer import AirNavCacheWarmer
     from db import get_default_db_path, migrate_legacy_files_to_db, sanitize_cached_fuel_data
     from fbo_directory import FBODirectoryStore, normalize_fbo_key
+    from feedback import FeedbackStore
     from pilot_reports import PilotReportStore, merge_pilot_reports_into_airport
     from price_intelligence import PriceIntelligenceStore
 
@@ -70,6 +72,7 @@ pilot_reports = PilotReportStore(DB_PATH)
 price_intel = PriceIntelligenceStore(DB_PATH)
 auth_store = AuthStore(DB_PATH)
 fbo_directory = FBODirectoryStore(DB_PATH)
+feedback_store = FeedbackStore(DB_PATH)
 if not os.environ.get("PYTEST_CURRENT_TEST") and fbo_directory.count_fbos() == 0:
     try:
         fbo_directory.backfill_from_airnav_cache()

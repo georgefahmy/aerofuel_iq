@@ -197,4 +197,4 @@ EOF
 
 echo ""
 echo "✅ AeroFuel IQ is running on ${HOST} port ${PORT}."
-echo "   Live URL: https://fuel.n890gf.com"
+echo "   Live URL: https://avgas-map.com"

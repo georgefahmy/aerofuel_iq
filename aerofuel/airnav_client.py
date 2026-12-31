@@ -57,7 +57,7 @@ except ImportError:
 DEFAULT_USER_AGENT = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 "
-    "(AeroFuel-IQ/2.7; +https://fuel.n890gf.com)"
+    "(AeroFuel-IQ/2.7; +https://avgas-map.com)"
 )
 
 DEFAULT_REQUEST_DELAY = DEFAULT_MIN_REQUEST_DELAY  # 2.0s default polite delay

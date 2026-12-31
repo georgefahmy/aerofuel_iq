@@ -44,7 +44,7 @@ class TestAeroFuelStandalone:
             data = json.loads(response.data.decode("utf-8"))
             assert data["status"] == "ok"
             assert data["service"] == "AeroFuel IQ"
-            assert data["version"] == "4.1.5"
+            assert data["version"] == "4.1.6"
             assert data["total_airports"] > 4000
             assert data["cached_airports"] >= 3000
 
@@ -57,12 +57,12 @@ class TestAeroFuelStandalone:
             assert "AeroFuel IQ" in html
             assert "viewport-fit=cover" in html
             assert 'rel="preload" href="/api/airports" as="fetch" crossorigin="anonymous"' in html
-            assert 'rel="manifest" href="/manifest.webmanifest?v=4.1.5"' in html
-            assert "/static/icons/apple-touch-icon.png?v=4.1.5" in html
-            assert "/static/css/style.css?v=4.1.5" in html
-            assert "/static/js/duo_init.js?v=4.1.5" in html
-            assert "/static/js/app.js?v=4.1.5" in html
-            assert "/static/js/duo_layout.js?v=4.1.5" in html
+            assert 'rel="manifest" href="/manifest.webmanifest?v=4.1.6"' in html
+            assert "/static/icons/apple-touch-icon.png?v=4.1.6" in html
+            assert "/static/css/style.css?v=4.1.6" in html
+            assert "/static/js/duo_init.js?v=4.1.6" in html
+            assert "/static/js/app.js?v=4.1.6" in html
+            assert "/static/js/duo_layout.js?v=4.1.6" in html
             assert 'id="task-rail"' in html
             assert 'id="airport-inspector"' in html
             assert "N890GF Tracker" not in html
@@ -97,6 +97,84 @@ class TestAeroFuelStandalone:
                 assert r_ic.status_code == 200
                 assert "image/png" in (r_ic.headers.get("Content-Type") or "").lower()
                 assert r_ic.data[:8] == b"\x89PNG\r\n\x1a\n"
+
+    def test_feedback_submission_validation_honeypot_rate_limit_and_admin_view(self, app, client, tmp_path, monkeypatch):
+        """POST /api/feedback validates, ignores honeypots, enforces hourly IP rate limit, and appears in Admin Insights."""
+        import admin_insights
+        from aerofuel import core, routes
+        from aerofuel.feedback import FeedbackStore
+
+        fb_db = str(tmp_path / "feedback_test.db")
+        fb_store = FeedbackStore(fb_db, ip_hourly_limit=2)
+        for mod in (core, routes, admin_insights):
+            monkeypatch.setattr(mod, "feedback_store", fb_store)
+        monkeypatch.setenv("PORTAL_PROXY_SECRET", "fb-admin-secret")
+
+        with app.app_context():
+            hdrs = {"Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest"}
+
+            # Too-short message rejected
+            r_short = client.post("/api/feedback", data=json.dumps({"category": "bug", "message": "hi"}), headers=hdrs)
+            assert r_short.status_code == 400
+
+            # Invalid email rejected
+            r_bad_email = client.post(
+                "/api/feedback",
+                data=json.dumps({"category": "feature", "message": "Please add density altitude", "contact_email": "not-an-email"}),
+                headers=hdrs,
+            )
+            assert r_bad_email.status_code == 400
+
+            # Honeypot silently succeeds without storing
+            r_bot = client.post(
+                "/api/feedback",
+                data=json.dumps({"category": "general", "message": "Buy cheap watches now!", "website": "http://spam.invalid"}),
+                headers=hdrs,
+            )
+            assert r_bot.status_code == 200
+            assert fb_store.count_feedback() == 0
+
+            # Valid feedback stored cleanly
+            r_ok1 = client.post(
+                "/api/feedback",
+                data=json.dumps({
+                    "category": "data",
+                    "airport_icao": "ksql",
+                    "message": "Runway 30 lighting note needs updating.",
+                    "contact_email": "pilot@flyrv.org",
+                }),
+                headers=hdrs,
+            )
+            assert r_ok1.status_code == 201
+            assert r_ok1.get_json()["status"] == "ok"
+
+            # Second submission succeeds; third hits per-IP hourly limit (429)
+            r_ok2 = client.post(
+                "/api/feedback",
+                data=json.dumps({"category": "feature", "message": "Love the 90-day trend tooltip!"}),
+                headers=hdrs,
+            )
+            assert r_ok2.status_code == 201
+
+            r_rl = client.post(
+                "/api/feedback",
+                data=json.dumps({"category": "general", "message": "Third submission in the same hour."}),
+                headers=hdrs,
+            )
+            assert r_rl.status_code == 429
+            assert int(r_rl.headers.get("Retry-After", "0")) > 0
+
+            # Admin Insights lists both feedback rows cleanly
+            admin_hdrs = {"X-Auth-Proxy-Secret": "fb-admin-secret", "X-Auth-User-Role": "admin"}
+            r_views = client.get("/api/admin/views", headers=admin_hdrs)
+            assert r_views.status_code == 200
+            assert any(v["id"] == "feedback" for v in r_views.get_json()["views"])
+
+            r_fb_view = client.get("/api/admin/views/feedback", headers=admin_hdrs)
+            assert r_fb_view.status_code == 200
+            rows = r_fb_view.get_json()["rows"]
+            assert len(rows) == 2
+            assert any(row["airport"] == "KSQL" and row["contact"] == "pilot@flyrv.org" for row in rows)
 
     def test_static_us_state_borders_geojson(self, app, client):
         """Verify local US interior state borders GeoJSON is served cleanly as JSON for zoomed-out map overlay."""
@@ -270,7 +348,7 @@ class TestAeroFuelStandalone:
             assert res_views.status_code == 200
             views = res_views.get_json()["views"]
             view_ids = {v["id"] for v in views}
-            assert view_ids == {"access", "errors", "auth", "users", "fbos", "airports", "ips", "status"}
+            assert view_ids == {"access", "errors", "auth", "users", "fbos", "feedback", "airports", "ips", "status"}
 
             res_status = client.get("/api/admin/views/status", headers=headers)
             assert res_status.status_code == 200
@@ -3484,7 +3562,7 @@ class TestFBODirectoryOutreachAndDirectUpdates:
             r_send = client.post(
                 f"/api/admin/fbos/{fbo_id}/outreach",
                 headers=admin_hdrs,
-                json={"send": True, "include_update_link": True, "base_url": "https://fuel.n890gf.com"},
+                json={"send": True, "include_update_link": True, "base_url": "https://avgas-map.com"},
             )
             assert r_send.status_code == 200
             send_json = r_send.get_json()
@@ -4283,7 +4361,7 @@ class TestUnifiedUIHotkeys:
         assert ".shortcuts-grid" in css
 
         # Global keydown handlers in static/js/app.js
-        assert "function openShortcutsModal()" in js
+        assert "function openShortcutsModal(" in js
         for js_token in (
             "e.key === '/'",
             "e.key === '?'",

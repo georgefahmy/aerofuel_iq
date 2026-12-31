@@ -5494,6 +5494,16 @@
               </div>
             </div>
           </div>
+
+          <div class="fbo-card" style="border-color:rgba(148,163,184,0.28);">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+              <div>
+                <strong>💬 Send Feedback</strong>
+                <div style="font-size:0.73rem;color:var(--text-muted);">Report a bug, airport data issue, or feature idea</div>
+              </div>
+              <button type="button" class="btn-hud btn-hud-primary" id="btn-ds-open-feedback">Feedback</button>
+            </div>
+          </div>
         </div>
         <div class="modal-footer" style="justify-content:flex-end;">
           <button type="button" class="btn-hud btn-hud-primary" id="ds-modal-done">Close</button>
@@ -5508,6 +5518,10 @@
 
     document.getElementById('btn-export-csv')?.addEventListener('click', exportRadiusCSV);
     document.getElementById('btn-export-json')?.addEventListener('click', exportRadiusJSON);
+    document.getElementById('btn-ds-open-feedback')?.addEventListener('click', () => {
+      closeDs();
+      openShortcutsModal('feedback');
+    });
 
     fetch('/api/ourairports/status').then(r => r.json()).then(d => {
       const el = document.getElementById('faa-nasr-status-line');
@@ -5524,10 +5538,13 @@
     }).catch(() => {});
   }
 
-  // --- Keyboard Shortcuts Help Modal (?) ---
-  function openShortcutsModal() {
+  // --- Help, Keyboard Shortcuts & Feedback Modal (?) ---
+  function openShortcutsModal(initialTab = 'shortcuts') {
     const backdrop = document.getElementById('shortcuts-modal-backdrop');
     if (!backdrop) return;
+    const activeTab = initialTab === 'feedback' ? 'feedback' : 'shortcuts';
+    const prefillIcao = (STATE.selectedAirport && STATE.selectedAirport.icao) ? String(STATE.selectedAirport.icao).toUpperCase() : '';
+    const prefillEmail = (STATE.authUser && STATE.authUser.email) ? String(STATE.authUser.email) : '';
     const rows = [
       ['/', 'Focus Airport Search'],
       ['R', 'Toggle Optional Scan Ring'],
@@ -5539,22 +5556,69 @@
       ['B', 'Snap Scan Ring to Home Base'],
       ['P', 'Plan Optimal Route (A→B)'],
       ['X', 'Clear Active Route'],
-      ['?', 'Open Keyboard Shortcuts'],
+      ['?', 'Open Help & Feedback'],
       ['Esc', 'Close Inspector / Modals']
     ];
     backdrop.innerHTML = `
-      <div class="modal-card" style="max-width:480px;">
+      <div class="modal-card" style="max-width:490px;">
         <div class="modal-header">
           <div class="modal-title-wrap">
-            <h2>⌨️ Keyboard Shortcuts</h2>
-            <div class="modal-subtitle">Quick cockpit navigation controls</div>
+            <h2>✈️ Help &amp; Feedback</h2>
+            <div class="modal-subtitle">Keyboard shortcuts, bug reports &amp; feature requests</div>
           </div>
-          <button type="button" class="modal-close-btn" id="sc-modal-close">&times;</button>
+          <button type="button" class="modal-close-btn" id="sc-modal-close" aria-label="Close">&times;</button>
         </div>
         <div class="modal-body">
-          <div class="shortcuts-grid">
-            ${rows.map(([k, desc]) => `<div class="shortcut-row"><span>${escHtml(desc)}</span><span class="shortcut-key">${escHtml(k)}</span></div>`).join('')}
+          <div class="auth-tabs" id="help-mode-tabs">
+            <button type="button" class="auth-tab-btn${activeTab === 'shortcuts' ? ' active' : ''}" id="help-tab-shortcuts" aria-pressed="${activeTab === 'shortcuts' ? 'true' : 'false'}">⌨️ Shortcuts</button>
+            <button type="button" class="auth-tab-btn${activeTab === 'feedback' ? ' active' : ''}" id="help-tab-feedback" aria-pressed="${activeTab === 'feedback' ? 'true' : 'false'}">💬 Send Feedback</button>
           </div>
+
+          <div id="help-pane-shortcuts" style="display:${activeTab === 'shortcuts' ? 'block' : 'none'};">
+            <div class="shortcuts-grid">
+              ${rows.map(([k, desc]) => `<div class="shortcut-row"><span>${escHtml(desc)}</span><span class="shortcut-key">${escHtml(k)}</span></div>`).join('')}
+            </div>
+            <div class="help-feedback-cta">
+              <span>Spot a bug, bad airport info, or have an idea?</span>
+              <button type="button" class="auth-link-btn" id="btn-sc-goto-feedback">Send Feedback →</button>
+            </div>
+          </div>
+
+          <form id="help-pane-feedback" class="auth-step-form" style="display:${activeTab === 'feedback' ? 'flex' : 'none'};">
+            <div id="feedback-status-banner" class="auth-status-banner" style="display:none;" role="status" aria-live="polite"></div>
+
+            <div class="feedback-row-2col">
+              <div class="feedback-field">
+                <label class="pilot-report-label" for="feedback-category">Topic</label>
+                <select id="feedback-category" class="hud-select auth-text-input">
+                  <option value="bug">🐛 Bug Report</option>
+                  <option value="feature">💡 Feature Idea</option>
+                  <option value="data">⛽ Airport / Data Issue</option>
+                  <option value="general" selected>💬 General Feedback</option>
+                </select>
+              </div>
+              <div class="feedback-field">
+                <label class="pilot-report-label" for="feedback-icao">Airport (Optional)</label>
+                <input type="text" id="feedback-icao" class="auth-text-input" maxlength="6" spellcheck="false" placeholder="e.g. KSQL" value="${escHtml(prefillIcao)}" />
+              </div>
+            </div>
+
+            <div class="feedback-field">
+              <div class="feedback-label-row">
+                <label class="pilot-report-label" for="feedback-message">Message</label>
+                <span class="feedback-char-count" id="feedback-char-count">0 / 2,000</span>
+              </div>
+              <textarea id="feedback-message" class="auth-text-input feedback-textarea" rows="4" required minlength="5" maxlength="2000" placeholder="Tell us what's broken, missing, or could be better..."></textarea>
+            </div>
+
+            <div class="feedback-field">
+              <label class="pilot-report-label" for="feedback-email">Your Email (Optional — for a reply)</label>
+              <input type="email" id="feedback-email" class="auth-text-input" maxlength="254" autocomplete="email" spellcheck="false" placeholder="pilot@example.com" value="${escHtml(prefillEmail)}" />
+            </div>
+
+            <input type="text" id="feedback-website" name="website" tabindex="-1" style="position:absolute;left:-9999px;" aria-hidden="true" />
+            <button type="submit" class="btn-hud btn-hud-primary" id="btn-feedback-submit" style="width:100%;">📨 Send Feedback</button>
+          </form>
         </div>
         <div class="modal-footer" style="justify-content:flex-end;">
           <button type="button" class="btn-hud btn-hud-primary" id="sc-modal-done">Done</button>
@@ -5566,6 +5630,102 @@
     document.getElementById('sc-modal-close')?.addEventListener('click', closeSc);
     document.getElementById('sc-modal-done')?.addEventListener('click', closeSc);
     backdrop.onclick = (e) => { if (e.target === backdrop) closeSc(); };
+
+    const tabShortcuts = document.getElementById('help-tab-shortcuts');
+    const tabFeedback = document.getElementById('help-tab-feedback');
+    const paneShortcuts = document.getElementById('help-pane-shortcuts');
+    const paneFeedback = document.getElementById('help-pane-feedback');
+    const fbBanner = document.getElementById('feedback-status-banner');
+    const fbMsg = document.getElementById('feedback-message');
+    const fbCount = document.getElementById('feedback-char-count');
+
+    const setFbBanner = (msg, kind = 'info') => {
+      if (!fbBanner) return;
+      fbBanner.style.display = msg ? 'block' : 'none';
+      fbBanner.className = `auth-status-banner is-${kind}`;
+      fbBanner.textContent = msg || '';
+    };
+
+    const switchTab = (tab) => {
+      const isFb = tab === 'feedback';
+      if (paneShortcuts) paneShortcuts.style.display = isFb ? 'none' : 'block';
+      if (paneFeedback) paneFeedback.style.display = isFb ? 'flex' : 'none';
+      tabShortcuts?.classList.toggle('active', !isFb);
+      tabShortcuts?.setAttribute('aria-pressed', isFb ? 'false' : 'true');
+      tabFeedback?.classList.toggle('active', isFb);
+      tabFeedback?.setAttribute('aria-pressed', isFb ? 'true' : 'false');
+      if (isFb) setTimeout(() => fbMsg?.focus(), 20);
+    };
+
+    tabShortcuts?.addEventListener('click', () => switchTab('shortcuts'));
+    tabFeedback?.addEventListener('click', () => switchTab('feedback'));
+    document.getElementById('btn-sc-goto-feedback')?.addEventListener('click', () => switchTab('feedback'));
+
+    if (fbMsg && fbCount) {
+      fbMsg.addEventListener('input', () => {
+        fbCount.textContent = `${fbMsg.value.length.toLocaleString()} / 2,000`;
+      });
+    }
+
+    if (activeTab === 'feedback') {
+      setTimeout(() => fbMsg?.focus(), 20);
+    }
+
+    paneFeedback?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      setFbBanner('');
+      const submitBtn = document.getElementById('btn-feedback-submit');
+      const category = document.getElementById('feedback-category')?.value || 'general';
+      const airportIcao = (document.getElementById('feedback-icao')?.value || '').trim().toUpperCase();
+      const message = (fbMsg?.value || '').trim();
+      const contactEmail = (document.getElementById('feedback-email')?.value || '').trim();
+      const honeypot = document.getElementById('feedback-website')?.value || '';
+
+      if (message.length < 5) {
+        setFbBanner('Please enter at least 5 characters.', 'error');
+        fbMsg?.focus();
+        return;
+      }
+
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = '⏳ Sending...';
+      }
+      try {
+        const res = await fetch('/api/feedback', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest'
+          },
+          body: JSON.stringify({
+            category,
+            airport_icao: airportIcao,
+            message,
+            contact_email: contactEmail,
+            page_context: `fuel=${STATE.selectedFuelType || 'all'} zoom=${map ? Math.round(map.getZoom()) : ''}`,
+            website: honeypot
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.status !== 'ok') {
+          setFbBanner(data.message || 'Could not submit feedback. Please try again.', 'error');
+          return;
+        }
+        if (fbMsg) fbMsg.value = '';
+        if (fbCount) fbCount.textContent = '0 / 2,000';
+        setFbBanner('✅ Thanks! Your feedback has been sent.', 'success');
+        showToast('✅ Feedback sent — thank you!');
+      } catch (err) {
+        setFbBanner(`Network error: ${err.message}`, 'error');
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = '📨 Send Feedback';
+        }
+      }
+    });
   }
 
   function showToast(msg) {
@@ -5856,7 +6016,7 @@
     // Header Utility Modals
     document.getElementById('btn-auth-account')?.addEventListener('click', () => openAuthModal());
     document.getElementById('btn-load-prices')?.addEventListener('click', openDataSourceModal);
-    document.getElementById('btn-shortcuts-help')?.addEventListener('click', openShortcutsModal);
+    document.getElementById('btn-shortcuts-help')?.addEventListener('click', () => openShortcutsModal('shortcuts'));
 
     // Clean Keyboard Shortcuts (no Space mode-soup!)
     window.addEventListener('keydown', (e) => {

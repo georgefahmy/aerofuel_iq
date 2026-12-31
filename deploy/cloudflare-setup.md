@@ -1,9 +1,10 @@
-# Hosting & Hardening AeroFuel IQ at `fuel.n890gf.com` Behind Cloudflare
+# Hosting & Hardening AeroFuel IQ at `avgas-map.com` Behind Cloudflare
 
 ## Target Architecture
 
-- **DNS Record**: Proxied `CNAME` `fuel.n890gf.com` → `<your-tunnel-id>.cfargotunnel.com`
-- **Cloudflare Tunnel (`n890gf-home`)**: Public hostname `fuel.n890gf.com` → `http://127.0.0.1:5009` directly on the Pi (`auth_mode: "public"`).
+- **DNS Record**: Proxied `CNAME` `avgas-map.com` (and optional `www.avgas-map.com`) → `<your-tunnel-id>.cfargotunnel.com`
+- **Cloudflare Tunnel (`n890gf-home`)**: Public hostname `avgas-map.com` → `http://127.0.0.1:5009` directly on the Pi (`auth_mode: "public"`).
+- **Optional Legacy Redirect**: In Cloudflare (`n890gf.com` → **Rules** → **Redirect Rules**), add a `301` redirect from `fuel.n890gf.com/*` → `https://avgas-map.com/${1}` so old bookmarks continue working seamlessly.
 - **Container (`aerofuel-iq`)**: Runs as non-root `appuser` (UID `1000`, GID `1000`) with `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges`, `mem_limit: 512m`, and `pids_limit: 128`. Bound strictly to `127.0.0.1:5009` with `./data:/app/data` mounted for OurAirports CSVs, `airports_summary.json`, unified SQLite database `aerofuel.db`, and rotating `aerofuel.log`.
 - **Proxy Headers & IP Trust**: Gunicorn trusts forwarded headers only from loopback and Docker bridge (`--forwarded-allow-ips="127.0.0.1,::1,172.16.0.0/12"`), and Flask uses `ProxyFix` plus trusted-proxy validation for `CF-Connecting-IP`. Because port `5009` is bound to `127.0.0.1`, all external requests arrive exclusively via Cloudflare Tunnel (where Cloudflare overwrites `CF-Connecting-IP`).
 - **Admin Insights & Sync Auth**: `deploy/deploy-pi.sh` mounts `$HOME/Documents/n890gf-home/data/.proxy_secret` into `/app/.proxy_secret:ro`, enabling `/api/admin/*` in the `n890gf-home` Admin Insights dashboard and strictly protecting `/api/ourairports/sync`, `/api/faa-nasr/sync`, `/api/airnav/sync`, and `/api/airnav/warmer/run`.
@@ -30,10 +31,10 @@ By default, Cloudflare treats `/api/airports` as `DYNAMIC` because it has no sta
 
 > **Important**: Do **not** restrict this rule to `Query String is empty` — otherwise any random query parameter (e.g., `?t=...` or `?foo=bar`) bypasses Cloudflare's edge cache and forces the Pi origin to serve the ~3 MB catalog on every request. Instead, ignore all query strings in the cache key.
 
-1. Open **Cloudflare Dashboard** → domain **`n890gf.com`** → **Caching** → **Cache Rules** → **Create rule**.
+1. Open **Cloudflare Dashboard** → domain **`avgas-map.com`** → **Caching** → **Cache Rules** → **Create rule**.
 2. Rule name: `Cache AeroFuel Airports Summary`
 3. When incoming requests match (**All**):
-   - **Hostname** `equals` `fuel.n890gf.com`
+   - **Hostname** `equals` `avgas-map.com`
    - **URI Path** `equals` `/api/airports`
 4. **Cache eligibility**: **Eligible for cache**
 5. **Edge TTL**: **Use cache-control header if present, bypass cache if not**
@@ -41,7 +42,7 @@ By default, Cloudflare treats `/api/airports` as `DYNAMIC` because it has no sta
 7. **Cache Key** → **Query String**: **Ignore query string** *(prevents `?t=...` / arbitrary-query cache-busting DoS against the Pi; use Cloudflare Purge Cache or wait 60 s for updates)*
 8. Save & Deploy. Verify with:
    ```sh
-   curl -sSI https://fuel.n890gf.com/api/airports | grep -i cf-cache-status
+   curl -sSI https://avgas-map.com/api/airports | grep -i cf-cache-status
    ```
    (`MISS` on first request, `HIT` afterward — including for `/api/airports?test=1`).
 
@@ -49,11 +50,11 @@ By default, Cloudflare treats `/api/airports` as `DYNAMIC` because it has no sta
 
 ## Cloudflare WAF & Edge Hardening Checklist
 
-Apply all rules below under **Cloudflare Dashboard** → **`n890gf.com`** → **Security**.
+Apply all rules below under **Cloudflare Dashboard** → **`avgas-map.com`** → **Security**.
 
 ### 1. WAF Rate-Limiting Rules (**Security** → **WAF** → **Rate limiting rules**)
 
-Create rate-limiting rules scoped to `http.host eq "fuel.n890gf.com"` (tracked per IP):
+Create rate-limiting rules scoped to `http.host eq "avgas-map.com"` (tracked per IP):
 
 | Rule Name | URI Path Match | Rate Limit | Action | Purpose |
 | :--- | :--- | :--- | :--- | :--- |
@@ -67,11 +68,11 @@ Create rate-limiting rules scoped to `http.host eq "fuel.n890gf.com"` (tracked p
 ### 2. Lock Down Admin & Maintenance Paths (Cloudflare Access + WAF)
 
 - **Admin UI (`/admin/*` and `/api/admin/*`)**:
-  - **Recommended**: Protect `fuel.n890gf.com/admin*` and `fuel.n890gf.com/api/admin*` with a **Cloudflare Zero Trust Access** Self-Hosted Application restricted to the owner's email/IdP.
+  - **Recommended**: Protect `avgas-map.com/admin*` and `avgas-map.com/api/admin*` with a **Cloudflare Zero Trust Access** Self-Hosted Application restricted to the owner's email/IdP.
   - **Alternative (if Admin Insights is only viewed via `n890gf-home`)**: `n890gf-home` queries `http://127.0.0.1:5009/api/admin` locally on the Pi (`deploy/register-homepage.sh`), so you can **Block** external requests to `/api/admin/*` at the Cloudflare WAF if you don't use `/admin/fbos` over the public internet.
-- **Maintenance & Legacy Endpoints**: Create a **WAF Custom Rule** (`Block`) for `http.host eq "fuel.n890gf.com"` matching:
+- **Maintenance & Legacy Endpoints**: Create a **WAF Custom Rule** (`Block`) for `http.host eq "avgas-map.com"` matching:
   ```text
-  (http.host eq "fuel.n890gf.com") and (
+  (http.host eq "avgas-map.com") and (
     http.request.uri.path in {
       "/api/airnav/sync"
       "/api/airnav/warmer/run"
@@ -91,7 +92,7 @@ Block common automated vulnerability and SPA/API config scanners before they tra
 - **Action**: **Block**
 - **Expression**:
   ```text
-  (http.host eq "fuel.n890gf.com") and (
+  (http.host eq "avgas-map.com") and (
     starts_with(lower(http.request.uri.path), "/.env") or
     starts_with(lower(http.request.uri.path), "/.git") or
     starts_with(lower(http.request.uri.path), "/.vite/") or
@@ -159,7 +160,7 @@ Before or after deploying to the Raspberry Pi:
    - `AEROFUEL_SECRET_KEY` — 64-char random hex (`python3 -c "import secrets; print(secrets.token_hex(32))"`)
    - `AEROFUEL_COOKIE_SECURE=true`
    - `AEROFUEL_ADMIN_EMAILS=<owner-email>`
-   - `AEROFUEL_PUBLIC_BASE_URL=https://fuel.n890gf.com`
+   - `AEROFUEL_PUBLIC_BASE_URL=https://avgas-map.com`
 2. **Verify `data/` ownership when migrating from an older root container**:
    - The container now runs as UID `1000` (`appuser`). If an earlier deployment created root-owned files in `~/aerofuel_iq/data/`, run once on the Pi:
      ```sh

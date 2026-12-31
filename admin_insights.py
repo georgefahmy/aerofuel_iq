@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from flask import Blueprint, abort, current_app, jsonify, request, session
 
-from aerofuel.core import DATA_DIR, DB_PATH, airnav, auth_store, cache_warmer, fbo_directory, load_catalog, pilot_reports, price_intel
+from aerofuel.core import DATA_DIR, DB_PATH, airnav, auth_store, cache_warmer, fbo_directory, feedback_store, load_catalog, pilot_reports, price_intel
 
 VIEWS = [
     {
@@ -47,6 +47,11 @@ VIEWS = [
     {
         "id": "fbos",
         "label": "FBO Directory",
+        "type": "table",
+    },
+    {
+        "id": "feedback",
+        "label": "Feedback",
         "type": "table",
     },
     {
@@ -150,7 +155,7 @@ def _iter_log_lines(log_path: str) -> list[str]:
     return entries
 
 
-_AUDIT_LOG_RE = re.compile(r"\[(AUTH|PRICE_UPDATE|PRICE_CONFIRM)\]")
+_AUDIT_LOG_RE = re.compile(r"\[(AUTH|PRICE_UPDATE|PRICE_CONFIRM|FEEDBACK)\]")
 
 
 def _read_log_lines(
@@ -239,6 +244,34 @@ def _build_fbos_table() -> dict:
         ],
         "rows": rows,
         "summary": f"{stats['total_fbos']:,} FBO(s) • {stats['with_email']:,} with email • {stats['with_phone']:,} with phone",
+    }
+
+
+def _build_feedback_table() -> dict:
+    items = feedback_store.list_feedback(limit=250)
+    rows = [
+        {
+            "created": item["created_iso"],
+            "category": item["category_label"],
+            "airport": item["airport_icao"] or "-",
+            "contact": item["contact_email"] or "Anonymous",
+            "message": item["message"],
+            "emailed": "Yes" if item["emailed"] else "No",
+        }
+        for item in items
+    ]
+    return {
+        "type": "table",
+        "columns": [
+            {"key": "created", "label": "Submitted"},
+            {"key": "category", "label": "Category"},
+            {"key": "airport", "label": "Airport"},
+            {"key": "contact", "label": "Contact"},
+            {"key": "message", "label": "Message"},
+            {"key": "emailed", "label": "Emailed"},
+        ],
+        "rows": rows,
+        "summary": f"{len(rows):,} feedback submission(s)",
     }
 
 
@@ -537,6 +570,8 @@ def get_view(view_id: str):
         return jsonify(_build_users_table())
     if view_id == "fbos":
         return jsonify(_build_fbos_table())
+    if view_id == "feedback":
+        return jsonify(_build_feedback_table())
     if view_id == "airports":
         return jsonify(_build_airports_table(log_path))
     if view_id == "ips":
