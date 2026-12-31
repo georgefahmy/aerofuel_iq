@@ -170,3 +170,8 @@ Before or after deploying to the Raspberry Pi:
      ```
 3. **Verify no direct origin exposure**:
    - Confirm `docker compose ps` shows `127.0.0.1:5009->5009/tcp` (never `0.0.0.0:5009`) and `sudo ufw status` does not allow port `5009` from LAN/WAN.
+4. **Daily Online SQLite Backups (SSD + FahmyCloud Mirror)**:
+   - Install a daily cron entry (`crontab -e`) on the Pi so live WAL-mode `aerofuel.db` is snapshotted via `sqlite3.Connection.backup()`, verified with `PRAGMA quick_check`, gzipped, retained for 14 days on `/media/georgefahmy/SSD1/backups/avgas_map`, and mirrored to `/mnt/fahmycloud/Toshiba/backups/avgas_map`:
+     ```cron
+     15 3 * * * /bin/bash /media/georgefahmy/SSD1/apps/avgas_map/deploy/backup-db.sh >> /media/georgefahmy/SSD1/backups/avgas_map/backup.log 2>&1
+     ```

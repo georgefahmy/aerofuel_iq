@@ -1,0 +1,314 @@
+#!/usr/bin/env python3
+"""
+Phase 1 (v4.2.0) tests — Growth, Sharing, Offline PWA Polish & Set-and-Forget Operations:
+  1A. Open Graph & Twitter Card meta tags, 1200x630 og-card.png, /sitemap.xml, & robots.txt Sitemap
+  1B. Offline PWA Service Worker (/sw.js headers, scope, precache, stale-while-revalidate, network-only paths)
+  1C. One-Tap GPS Locate Me control & Permissions-Policy geolocation=(self)
+  1D. Automated daily online SQLite backup script (WAL-safe backup, PRAGMA quick_check, gzip, mirror, pruning)
+  1E. Proactive circuit-breaker & FAA NASR admin alert emails with 12-hour cooldown throttling
+"""
+
+import gzip
+import os
+import sqlite3
+import struct
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from app import app
+from aerofuel.airnav_client import AirNavClient
+from aerofuel.airnav_guard import AirNavGuard
+from aerofuel.cache_warmer import AirNavCacheWarmer
+
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+class TestOpenGraphAndSitemap:
+    def test_og_meta_tags_and_card_dimensions(self):
+        og_path = os.path.join(PROJECT_ROOT, "static", "icons", "og-card.png")
+        assert os.path.isfile(og_path)
+        with open(og_path, "rb") as fh:
+            hdr = fh.read(24)
+        assert hdr[:8] == b"\x89PNG\r\n\x1a\n"
+        width, height = struct.unpack(">II", hdr[16:24])
+        assert (width, height) == (1200, 630)
+
+        app.config["TESTING"] = True
+        with app.test_client() as client:
+            r = client.get("/")
+            assert r.status_code == 200
+            html = r.get_data(as_text=True)
+            assert '<link rel="canonical" href="https://avgas-map.com/">' in html
+            assert 'property="og:title"' in html
+            assert 'property="og:description"' in html
+            assert 'property="og:image" content="https://avgas-map.com/static/icons/og-card.png?v=4.2.0"' in html
+            assert 'property="og:url" content="https://avgas-map.com/"' in html
+            assert 'property="og:type" content="website"' in html
+            assert 'name="twitter:card" content="summary_large_image"' in html
+
+    def test_sitemap_xml_and_robots_reference(self):
+        app.config["TESTING"] = True
+        with app.test_client() as client:
+            r_sm = client.get("/sitemap.xml")
+            assert r_sm.status_code == 200
+            assert "application/xml" in (r_sm.headers.get("Content-Type") or "")
+            assert "max-age=86400" in (r_sm.headers.get("Cache-Control") or "")
+            root = ET.fromstring(r_sm.data)
+            locs = [el.text for el in root.iter() if el.tag.endswith("loc")]
+            assert "https://avgas-map.com/" in locs
+
+            r_rob = client.get("/robots.txt")
+            assert r_rob.status_code == 200
+            assert "Sitemap: https://avgas-map.com/sitemap.xml" in r_rob.get_data(as_text=True)
+
+
+class TestServiceWorkerAndLocateMe:
+    def test_sw_route_headers_and_caching_rules(self):
+        app.config["TESTING"] = True
+        with app.test_client() as client:
+            r_sw = client.get("/sw.js")
+            assert r_sw.status_code == 200
+            assert "javascript" in (r_sw.headers.get("Content-Type") or "").lower()
+            assert r_sw.headers.get("Service-Worker-Allowed") == "/"
+            assert r_sw.headers.get("Cache-Control") == "no-cache"
+
+            sw_js = r_sw.get_data(as_text=True)
+            assert "4.2.0" in sw_js
+            assert "/api/airports" in sw_js
+            for sensitive in ("/api/auth/", "/api/account", "/api/admin/", "/api/feedback"):
+                assert sensitive in sw_js
+            assert "req.method !== 'GET'" in sw_js
+
+            # Verify app.js registers /sw.js and wires Locate Me GPS button
+            r_app_js = client.get("/static/js/app.js")
+            assert r_app_js.status_code == 200
+            app_js = r_app_js.get_data(as_text=True)
+            assert "navigator.serviceWorker.register('/sw.js'" in app_js
+            assert "btn-locate-me" in app_js
+            assert "navigator.geolocation.getCurrentPosition" in app_js
+
+    def test_permissions_policy_allows_same_origin_geolocation_only(self):
+        app.config["TESTING"] = True
+        with app.test_client() as client:
+            r = client.get("/")
+            assert r.status_code == 200
+            pp = r.headers.get("Permissions-Policy") or ""
+            assert "geolocation=(self)" in pp
+            assert "camera=()" in pp
+            assert "microphone=()" in pp
+            assert "payment=()" in pp
+            assert "usb=()" in pp
+
+
+class TestOnlineSQLiteBackupScript:
+    def test_backup_db_script_wal_snapshot_quick_check_mirror_and_prune(self, tmp_path):
+        db_path = tmp_path / "aerofuel.db"
+        ssd_dir = tmp_path / "ssd_backups"
+        mirror_dir = tmp_path / "fahmycloud_backups"
+
+        # Seed a real WAL-mode SQLite DB with uncommitted WAL activity
+        conn = sqlite3.connect(str(db_path))
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("CREATE TABLE kv_state (key TEXT PRIMARY KEY, value TEXT)")
+        conn.execute("INSERT INTO kv_state (key, value) VALUES ('phase1_marker', 'ok_420')")
+        conn.commit()
+        # Keep WAL reader open while backup runs to simulate live Flask/Gunicorn traffic
+        reader = sqlite3.connect(str(db_path))
+        reader.execute("SELECT COUNT(*) FROM kv_state").fetchall()
+
+        # Plant stale backups (>14 days old) in both SSD and mirror dirs to verify pruning
+        ssd_dir.mkdir(parents=True, exist_ok=True)
+        mirror_dir.mkdir(parents=True, exist_ok=True)
+        old_ssd = ssd_dir / "aerofuel-20200101-000000Z.db.gz"
+        old_mirror = mirror_dir / "aerofuel-20200101-000000Z.db.gz"
+        old_ts = time.time() - 30 * 86400
+        for p in (old_ssd, old_mirror):
+            p.write_bytes(b"stale")
+            os.utime(p, (old_ts, old_ts))
+
+        script_path = os.path.join(PROJECT_ROOT, "deploy", "backup-db.sh")
+        env = dict(os.environ)
+        env.update({
+            "AEROFUEL_DB_PATH": str(db_path),
+            "AEROFUEL_BACKUP_DIR": str(ssd_dir),
+            "AEROFUEL_MIRROR_BACKUP_DIR": str(mirror_dir),
+            "AEROFUEL_BACKUP_RETENTION_DAYS": "14",
+            "AEROFUEL_BACKUP_REQUIRE_MOUNTPOINTS": "0",
+            "AEROFUEL_PYTHON_BIN": sys.executable,
+        })
+        try:
+            proc = subprocess.run(
+                ["bash", script_path],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+        finally:
+            reader.close()
+            conn.close()
+
+        assert proc.returncode == 0, f"stderr={proc.stderr}\nstdout={proc.stdout}"
+        assert not old_ssd.exists()
+        assert not old_mirror.exists()
+
+        ssd_files = list(ssd_dir.glob("aerofuel-*.db.gz"))
+        mirror_files = list(mirror_dir.glob("aerofuel-*.db.gz"))
+        assert len(ssd_files) == 1
+        assert len(mirror_files) == 1
+        assert ssd_files[0].name == mirror_files[0].name
+
+        # Decompress both snapshots and verify PRAGMA quick_check + row integrity
+        for gz_path in (ssd_files[0], mirror_files[0]):
+            restored = tmp_path / f"restored_{gz_path.parent.name}.db"
+            with gzip.open(gz_path, "rb") as gzf:
+                restored.write_bytes(gzf.read())
+            rconn = sqlite3.connect(str(restored))
+            try:
+                assert rconn.execute("PRAGMA quick_check").fetchall() == [("ok",)]
+                row = rconn.execute(
+                    "SELECT value FROM kv_state WHERE key = 'phase1_marker'"
+                ).fetchone()
+                assert row == ("ok_420",)
+            finally:
+                rconn.close()
+
+
+class TestProactiveHealthAlerts:
+    def test_circuit_breaker_alert_threshold_and_12h_cooldown(self, tmp_path, monkeypatch):
+        db_path = str(tmp_path / "alerts.db")
+        guard = AirNavGuard(db_path=db_path, min_request_delay=0.0, jitter_max=0.0)
+        client_an = AirNavClient(db_path=db_path, request_delay=0.0, guard=guard)
+        warmer = AirNavCacheWarmer(
+            airnav_client=client_an,
+            data_dir=str(tmp_path),
+            enabled=True,
+            home_airports=(),
+            circuit_alert_after_seconds=7200,      # 2 hours
+            health_alert_cooldown_seconds=43200,   # 12 hours
+        )
+
+        monkeypatch.setenv("SMTP_USER", "alerts@avgas-map.com")
+        monkeypatch.setenv("SMTP_PASSWORD", "test-app-password")
+        monkeypatch.setenv("AEROFUEL_ADMIN_EMAILS", "owner@rv7flyer.org")
+
+        sent_messages = []
+
+        class _FakeSMTP:
+            def __init__(self, host, port, timeout=10):
+                self.host = host
+                self.port = port
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def starttls(self, context=None):
+                pass
+
+            def login(self, user, pwd):
+                pass
+
+            def send_message(self, msg):
+                sent_messages.append(msg)
+
+        import smtplib
+        monkeypatch.setattr(smtplib, "SMTP", _FakeSMTP)
+
+        t0 = 1_750_000_000.0
+        # 1. Circuit opens at t0 -> records open_since, does NOT alert yet
+        r1 = warmer._track_circuit_breaker_health(True, reason="HTTP 429", retry_after=900, now=t0)
+        assert r1["open"] is True
+        assert r1["alerted"] is False
+        assert len(sent_messages) == 0
+
+        # 2. Still open at t0 + 1h -> below 2h threshold, still no alert
+        r2 = warmer._track_circuit_breaker_health(True, reason="HTTP 429", retry_after=900, now=t0 + 3600)
+        assert r2["alerted"] is False
+        assert len(sent_messages) == 0
+
+        # 3. Still open at t0 + 2h + 5s -> triggers alert email!
+        r3 = warmer._track_circuit_breaker_health(True, reason="HTTP 429", retry_after=900, now=t0 + 7205)
+        assert r3["alerted"] is True
+        assert len(sent_messages) == 1
+        assert sent_messages[0]["To"] == "owner@rv7flyer.org"
+        assert "circuit breaker open" in sent_messages[0]["Subject"].lower()
+
+        # 4. Still open 1 hour later -> suppressed by 12-hour cooldown!
+        r4 = warmer._track_circuit_breaker_health(True, reason="HTTP 429", retry_after=900, now=t0 + 10805)
+        assert r4["alerted"] is False
+        assert r4["alert"]["reason"] == "cooldown"
+        assert len(sent_messages) == 1
+
+        # 5. After 12-hour cooldown elapses -> sends a follow-up alert
+        r5 = warmer._track_circuit_breaker_health(True, reason="HTTP 429", retry_after=900, now=t0 + 7205 + 43205)
+        assert r5["alerted"] is True
+        assert len(sent_messages) == 2
+
+        # 6. Circuit closes -> clears warmer_circuit_open_since
+        r6 = warmer._track_circuit_breaker_health(False, now=t0 + 7205 + 43500)
+        assert r6["open"] is False
+        st = warmer.get_status()
+        assert st["circuit_open_since"] is None
+        assert st["last_alert_kind"] == "circuit_breaker_open"
+
+    def test_repeated_faa_nasr_failures_trigger_alert_and_reset_on_success(self, tmp_path, monkeypatch):
+        import aerofuel.cache_warmer as cw_mod
+
+        db_path = str(tmp_path / "nasr_alerts.db")
+        guard = AirNavGuard(db_path=db_path, min_request_delay=0.0, jitter_max=0.0)
+        client_an = AirNavClient(db_path=db_path, request_delay=0.0, guard=guard)
+        warmer = AirNavCacheWarmer(
+            airnav_client=client_an,
+            data_dir=str(tmp_path),
+            enabled=True,
+            home_airports=(),
+            nasr_alert_failure_threshold=3,
+            health_alert_cooldown_seconds=43200,
+        )
+
+        alerts_sent = []
+        monkeypatch.setattr(
+            warmer,
+            "_send_admin_health_alert",
+            lambda kind, summary, detail="", now=None: (
+                alerts_sent.append((kind, summary, detail)) or {"sent": True}
+            ),
+        )
+
+        def fail_nasr(*args, **kwargs):
+            raise RuntimeError("FAA CDN timeout")
+
+        monkeypatch.setattr(cw_mod, "refresh_faa_nasr_if_due", fail_nasr)
+
+        # Failures 1 and 2: below threshold
+        warmer.maybe_refresh_faa_nasr(force=True)
+        warmer.maybe_refresh_faa_nasr(force=True)
+        assert len(alerts_sent) == 0
+
+        # Failure 3: reaches threshold -> sends alert!
+        warmer.maybe_refresh_faa_nasr(force=True)
+        assert len(alerts_sent) == 1
+        assert alerts_sent[0][0] == "faa_nasr_sync_failed"
+
+        # Next check succeeds -> resets consecutive failure counter
+        monkeypatch.setattr(
+            cw_mod,
+            "refresh_faa_nasr_if_due",
+            lambda *a, **kw: {"checked": True, "updated": False, "effective_date": "2026-12-31"},
+        )
+        warmer.maybe_refresh_faa_nasr(force=True)
+        conn = guard._connect()
+        try:
+            assert guard._get_kv(conn, "faa_nasr_consecutive_failures", "") == "0"
+        finally:
+            conn.close()

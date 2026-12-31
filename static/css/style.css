@@ -2902,7 +2902,8 @@ body.basemap-light .airport-marker-container.is-lowest .fuel-price-badge {
 .leaflet-control-zoom,
 .leaflet-control-layers,
 .leaflet-control-scale-toggle,
-.leaflet-control-nexrad-toggle {
+.leaflet-control-nexrad-toggle,
+.leaflet-control-locate-toggle {
   background: var(--panel-bg) !important;
   backdrop-filter: blur(16px) !important;
   -webkit-backdrop-filter: blur(16px) !important;
@@ -2916,7 +2917,8 @@ body.basemap-light .airport-marker-container.is-lowest .fuel-price-badge {
 .leaflet-control-zoom a,
 .leaflet-control-layers-toggle,
 .leaflet-control-scale-btn,
-.leaflet-control-nexrad-btn {
+.leaflet-control-nexrad-btn,
+.leaflet-control-locate-btn {
   background-color: transparent !important;
   color: var(--text-main) !important;
   border-bottom: 1px solid var(--panel-border) !important;
@@ -2927,13 +2929,16 @@ body.basemap-light .airport-marker-container.is-lowest .fuel-price-badge {
 .leaflet-control-scale-btn:hover,
 .leaflet-control-scale-btn.active,
 .leaflet-control-nexrad-btn:hover,
-.leaflet-control-nexrad-btn.active {
+.leaflet-control-nexrad-btn.active,
+.leaflet-control-locate-btn:hover,
+.leaflet-control-locate-btn.locating {
   background-color: rgba(56, 189, 248, 0.24) !important;
   color: var(--accent-cyan) !important;
 }
 
 .leaflet-control-scale-btn,
-.leaflet-control-nexrad-btn {
+.leaflet-control-nexrad-btn,
+.leaflet-control-locate-btn {
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -2943,6 +2948,29 @@ body.basemap-light .airport-marker-container.is-lowest .fuel-price-badge {
   text-decoration: none !important;
   cursor: pointer !important;
   border-bottom: none !important;
+}
+
+.leaflet-control-locate-btn.locating {
+  animation: gpsBtnPulse 1.1s ease-in-out infinite;
+}
+
+@keyframes gpsBtnPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+.gps-user-dot-icon {
+  background: transparent;
+  border: none;
+}
+
+.gps-user-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #38bdf8;
+  border: 2.5px solid #f8fafc;
+  box-shadow: 0 0 0 6px rgba(56, 189, 248, 0.28), 0 2px 8px rgba(0, 0, 0, 0.55);
 }
 
 .leaflet-control-layers-expanded {

@@ -13,8 +13,13 @@ import math
 import os
 import random
 import re
+import smtplib
+import ssl
 import threading
 import time
+from email import policy as email_policy
+from email.message import EmailMessage
+from html import escape
 from typing import Any, Dict, List, Optional, Tuple
 
 DEFAULT_WARMER_ENABLED = os.environ.get("AIRNAV_WARMER_ENABLED", "1").lower() not in ("0", "false", "no")
@@ -25,6 +30,9 @@ DEFAULT_WARMER_GRID_RADIUS_MILES = float(os.environ.get("AIRNAV_WARMER_GRID_RADI
 DEFAULT_WARMER_UNSEARCHED_EVERY_N = int(os.environ.get("AIRNAV_WARMER_UNSEARCHED_EVERY_N", "2"))
 DEFAULT_WARMER_FBO_BACKFILL_EVERY_N = int(os.environ.get("AIRNAV_WARMER_FBO_BACKFILL_EVERY_N", "3"))
 DEFAULT_DEMAND_DRAIN_COOLDOWN_SECONDS = float(os.environ.get("AIRNAV_DEMAND_DRAIN_COOLDOWN_SECONDS", "15.0"))
+DEFAULT_CIRCUIT_ALERT_AFTER_SECONDS = int(os.environ.get("AIRNAV_CIRCUIT_ALERT_AFTER_SECONDS", "7200"))  # 2h
+DEFAULT_NASR_ALERT_FAILURE_THRESHOLD = int(os.environ.get("AIRNAV_NASR_ALERT_FAILURE_THRESHOLD", "3"))
+DEFAULT_HEALTH_ALERT_COOLDOWN_SECONDS = int(os.environ.get("AIRNAV_HEALTH_ALERT_COOLDOWN_SECONDS", "43200"))  # 12h
 try:
     from .faa_nasr import (
         DEFAULT_FAA_NASR_AUTO_SYNC,
@@ -76,6 +84,9 @@ class AirNavCacheWarmer:
         unsearched_every_n: Optional[int] = None,
         fbo_directory=None,
         fbo_backfill_every_n: Optional[int] = None,
+        circuit_alert_after_seconds: Optional[int] = None,
+        nasr_alert_failure_threshold: Optional[int] = None,
+        health_alert_cooldown_seconds: Optional[int] = None,
     ):
         self.airnav = airnav_client
         self.guard = airnav_client.guard
@@ -111,6 +122,21 @@ class AirNavCacheWarmer:
             max(0, DEFAULT_WARMER_FBO_BACKFILL_EVERY_N)
             if fbo_backfill_every_n is None
             else max(0, int(fbo_backfill_every_n))
+        )
+        self.circuit_alert_after_seconds = (
+            max(60, DEFAULT_CIRCUIT_ALERT_AFTER_SECONDS)
+            if circuit_alert_after_seconds is None
+            else max(0, int(circuit_alert_after_seconds))
+        )
+        self.nasr_alert_failure_threshold = (
+            max(1, DEFAULT_NASR_ALERT_FAILURE_THRESHOLD)
+            if nasr_alert_failure_threshold is None
+            else max(1, int(nasr_alert_failure_threshold))
+        )
+        self.health_alert_cooldown_seconds = (
+            max(60, DEFAULT_HEALTH_ALERT_COOLDOWN_SECONDS)
+            if health_alert_cooldown_seconds is None
+            else max(0, int(health_alert_cooldown_seconds))
         )
 
         self._stop_event = threading.Event()
@@ -776,6 +802,150 @@ class AirNavCacheWarmer:
                 "error": str(exc),
             }
 
+    @staticmethod
+    def _resolve_health_alert_recipient() -> str:
+        for env_key in ("AEROFUEL_ALERT_EMAIL", "AEROFUEL_FEEDBACK_EMAIL"):
+            val = os.environ.get(env_key, "").strip()
+            if val:
+                return val
+        admins = os.environ.get("AEROFUEL_ADMIN_EMAILS", "").strip()
+        if admins:
+            first = admins.split(",")[0].strip()
+            if first:
+                return first
+        return os.environ.get("SMTP_USER", "").strip()
+
+    def _send_admin_health_alert(
+        self,
+        alert_kind: str,
+        summary: str,
+        detail: str = "",
+        now: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """Send a throttled (12h default cooldown) admin health alert email via configured SMTP."""
+        ts_now = time.time() if now is None else float(now)
+        conn = self.guard._connect()
+        try:
+            last_alert_ts = float(self.guard._get_kv(conn, "warmer_last_alert_at", "0") or 0)
+        finally:
+            conn.close()
+
+        if last_alert_ts > 0 and (ts_now - last_alert_ts) < self.health_alert_cooldown_seconds:
+            remaining = int(self.health_alert_cooldown_seconds - (ts_now - last_alert_ts))
+            return {"sent": False, "reason": "cooldown", "cooldown_remaining": max(1, remaining)}
+
+        recipient = self._resolve_health_alert_recipient()
+        smtp_user = os.environ.get("SMTP_USER", "").strip()
+        smtp_pass = os.environ.get("SMTP_PASSWORD", "").strip()
+        if not (recipient and smtp_user and smtp_pass):
+            return {"sent": False, "reason": "smtp_unconfigured"}
+
+        smtp_host = os.environ.get("SMTP_HOST", "smtp.gmail.com").strip() or "smtp.gmail.com"
+        try:
+            smtp_port = int(os.environ.get("SMTP_PORT", "587").strip() or "587")
+        except ValueError:
+            smtp_port = 587
+        smtp_from = os.environ.get("SMTP_FROM", "").strip() or f"AvGas Map <{smtp_user}>"
+
+        clean_summary = re.sub(r"[\r\n]+", " ", str(summary or "Health Alert")).strip()[:160]
+        clean_detail = str(detail or "").strip()[:1200]
+        subject = f"[AvGas Map Alert] {clean_summary}"
+        for hdr_val in (smtp_from, recipient, subject):
+            if "\r" in str(hdr_val) or "\n" in str(hdr_val) or "\x00" in str(hdr_val):
+                return {"sent": False, "reason": "invalid_header"}
+
+        iso_now = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(ts_now))
+        text_body = (
+            f"AvGas Map Proactive Health Alert\n"
+            f"Time: {iso_now}\n"
+            f"Alert Type: {alert_kind}\n"
+            f"Summary: {clean_summary}\n\n"
+            f"{clean_detail}\n\n"
+            "Alerts are throttled to at most once every 12 hours.\n"
+        )
+        html_body = f"""
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 20px; background: #0f172a; color: #e2e8f0; border-radius: 12px; border: 1px solid #334155;">
+          <div style="font-size: 16px; font-weight: 700; color: #f59e0b; margin-bottom: 10px;">⚠️ AvGas Map Health Alert</div>
+          <div style="font-size: 14px; font-weight: 600; color: #f8fafc; margin-bottom: 8px;">{escape(clean_summary)}</div>
+          <div style="font-size: 12px; color: #94a3b8; margin-bottom: 14px;">
+            <strong>Time:</strong> {escape(iso_now)}<br>
+            <strong>Type:</strong> {escape(alert_kind)}
+          </div>
+          <pre style="white-space: pre-wrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; background: #1e293b; color: #cbd5e1; padding: 12px; border-radius: 8px; border: 1px solid #334155;">{escape(clean_detail or clean_summary)}</pre>
+          <p style="margin-top: 14px; font-size: 12px; color: #94a3b8;">
+            Proactive health alerts are rate-limited with a 12-hour cooldown.
+          </p>
+        </div>
+        """
+
+        try:
+            msg = EmailMessage(policy=email_policy.SMTP)
+            msg["From"] = smtp_from
+            msg["To"] = recipient
+            msg["Subject"] = subject
+            msg.set_content(text_body, subtype="plain", charset="utf-8")
+            msg.add_alternative(html_body, subtype="html", charset="utf-8")
+
+            try:
+                from .airnav_client import _get_ssl_context
+            except ImportError:
+                try:
+                    from airnav_client import _get_ssl_context
+                except ImportError:
+                    _get_ssl_context = None
+            tls_ctx = _get_ssl_context(verify=True) if _get_ssl_context else ssl.create_default_context()
+            with smtplib.SMTP(smtp_host, smtp_port, timeout=10) as server:
+                server.starttls(context=tls_ctx)
+                server.login(smtp_user, smtp_pass)
+                server.send_message(msg)
+        except Exception as exc:
+            return {"sent": False, "reason": "smtp_error", "error": str(exc)}
+
+        with self.guard._write_tx() as conn:
+            self.guard._set_kv(conn, "warmer_last_alert_at", f"{ts_now:.3f}")
+            self.guard._set_kv(conn, "warmer_last_alert_kind", str(alert_kind)[:64])
+        return {"sent": True, "recipient": recipient, "kind": alert_kind}
+
+    def _track_circuit_breaker_health(
+        self,
+        circuit_open: bool,
+        reason: str = "",
+        retry_after: int = 0,
+        now: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """Track continuous circuit-breaker open duration and alert admin once threshold is exceeded."""
+        ts_now = time.time() if now is None else float(now)
+        if not circuit_open:
+            with self.guard._write_tx() as conn:
+                if self.guard._get_kv(conn, "warmer_circuit_open_since", ""):
+                    self.guard._set_kv(conn, "warmer_circuit_open_since", "")
+            return {"open": False, "alerted": False}
+
+        with self.guard._write_tx() as conn:
+            existing = float(self.guard._get_kv(conn, "warmer_circuit_open_since", "0") or 0)
+            if existing <= 0:
+                self.guard._set_kv(conn, "warmer_circuit_open_since", f"{ts_now:.3f}")
+                open_since = ts_now
+            else:
+                open_since = existing
+
+        open_duration = max(0.0, ts_now - open_since)
+        if open_duration >= self.circuit_alert_after_seconds:
+            hrs = open_duration / 3600.0
+            res = self._send_admin_health_alert(
+                "circuit_breaker_open",
+                f"Upstream fuel circuit breaker open for {hrs:.1f}h",
+                detail=(
+                    f"Reason: {reason or 'unknown'}\n"
+                    f"Open duration: {int(open_duration)}s ({hrs:.2f} hours)\n"
+                    f"Next retry in: {int(retry_after)}s\n"
+                    "Check Admin Insights -> Dataset & Cache for details."
+                ),
+                now=ts_now,
+            )
+            return {"open": True, "open_duration": open_duration, "alerted": bool(res.get("sent")), "alert": res}
+        return {"open": True, "open_duration": open_duration, "alerted": False}
+
     def run_once(self, force: bool = False) -> Dict[str, Any]:
         """Execute at most one regional AirNav cache warm if interval and budget allow."""
         if not force and not self.enabled:
@@ -800,6 +970,7 @@ class AirNavCacheWarmer:
                 return {"ran": False, "reason": "lock_held"}
 
             circuit_open, retry_after, reason = self.guard.check_circuit()
+            self._track_circuit_breaker_health(circuit_open, reason=reason, retry_after=retry_after)
             if circuit_open:
                 self._set_warmer_status(f"skipped_circuit_open ({reason})")
                 return {"ran": False, "reason": "circuit_open", "retry_after": retry_after}
@@ -925,11 +1096,19 @@ class AirNavCacheWarmer:
                 with self.guard._write_tx() as conn:
                     self.guard._set_kv(conn, "faa_nasr_last_check_at", f"{time.time():.3f}")
                     self.guard._set_kv(conn, "faa_nasr_last_status", status_str[:120])
+                    self.guard._set_kv(conn, "faa_nasr_consecutive_failures", "0")
                 return res
             except Exception as exc:
                 with self.guard._write_tx() as conn:
                     self.guard._set_kv(conn, "faa_nasr_last_check_at", f"{time.time():.3f}")
                     self.guard._set_kv(conn, "faa_nasr_last_status", f"error ({str(exc)[:80]})")
+                    fail_count = self.guard._inc_kv(conn, "faa_nasr_consecutive_failures", 1)
+                if fail_count >= self.nasr_alert_failure_threshold:
+                    self._send_admin_health_alert(
+                        "faa_nasr_sync_failed",
+                        f"FAA 28-day NASR sync failed {fail_count} consecutive times",
+                        detail=f"Last error: {exc}",
+                    )
                 return {"checked": True, "updated": False, "reason": "error", "error": str(exc)}
 
     def _worker_loop(self) -> None:
@@ -984,6 +1163,18 @@ class AirNavCacheWarmer:
         last_run_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(last_run_ts)) if last_run_ts > 0 else None
         next_run_ts = float(kv.get("warmer_next_run_at", "0") or 0)
         next_run_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(next_run_ts)) if next_run_ts > 0 else None
+        circuit_open_since_ts = float(kv.get("warmer_circuit_open_since", "0") or 0)
+        circuit_open_since = (
+            time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(circuit_open_since_ts))
+            if circuit_open_since_ts > 0
+            else None
+        )
+        last_alert_ts = float(kv.get("warmer_last_alert_at", "0") or 0)
+        last_alert_at = (
+            time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(last_alert_ts))
+            if last_alert_ts > 0
+            else None
+        )
 
         nasr_meta = get_local_nasr_meta(self.data_dir)
         nasr_check_ts = float(nasr_kv.get("faa_nasr_last_check_at", "0") or nasr_meta.get("last_checked_at") or 0)
@@ -1042,6 +1233,9 @@ class AirNavCacheWarmer:
             "last_run_at": last_run_at,
             "next_run_at": next_run_at,
             "last_status": kv.get("warmer_last_status") or "idle",
+            "circuit_open_since": circuit_open_since,
+            "last_alert_at": last_alert_at,
+            "last_alert_kind": kv.get("warmer_last_alert_kind") or None,
             "faa_nasr": {
                 "auto_sync": DEFAULT_FAA_NASR_AUTO_SYNC,
                 "check_interval_seconds": self.faa_nasr_check_interval_seconds,

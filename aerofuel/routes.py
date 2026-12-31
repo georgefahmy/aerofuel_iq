@@ -801,9 +801,28 @@ def robots_txt():
         "Disallow: /api/\n"
         "Disallow: /admin/\n"
         "Disallow: /fbo/\n"
-        "Allow: /\n"
+        "Allow: /\n\n"
+        "Sitemap: https://avgas-map.com/sitemap.xml\n"
     )
     resp = Response(body, mimetype="text/plain; charset=utf-8")
+    resp.headers["Cache-Control"] = "public, max-age=86400"
+    return resp
+
+
+@aerofuel_bp.route("/sitemap.xml", methods=["GET"])
+def sitemap_xml():
+    """Serve XML sitemap listing the canonical public landing page."""
+    body = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        "  <url>\n"
+        "    <loc>https://avgas-map.com/</loc>\n"
+        "    <changefreq>daily</changefreq>\n"
+        "    <priority>1.0</priority>\n"
+        "  </url>\n"
+        "</urlset>\n"
+    )
+    resp = Response(body, mimetype="application/xml; charset=utf-8")
     resp.headers["Cache-Control"] = "public, max-age=86400"
     return resp
 

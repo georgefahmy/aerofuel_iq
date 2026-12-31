@@ -149,6 +149,8 @@
   let nexradLayer = null;
   let nexradToggleBtn = null;
   let nexradRefreshTimer = null;
+  let locateMeBtn = null;
+  let gpsLocationMarker = null;
   let isNexradEnabled = false;
   let isHandleDragging = false;
   let isResizeDragging = false;
@@ -1401,6 +1403,28 @@
       }
     });
     new NexradToggle().addTo(map);
+
+    const LocateMeControl = L.Control.extend({
+      options: { position: 'topright' },
+      onAdd: function (m) {
+        const c = L.DomUtil.create('div', 'leaflet-control-locate-toggle leaflet-bar leaflet-control');
+        const btn = L.DomUtil.create('a', 'leaflet-control-locate-btn', c);
+        btn.href = '#';
+        btn.id = 'btn-locate-me';
+        btn.setAttribute('role', 'button');
+        btn.setAttribute('aria-label', 'Locate Me — center on GPS and nearest airport');
+        btn.title = 'Locate Me — Center on GPS & Nearest Airport';
+        btn.innerHTML = '📍';
+        locateMeBtn = btn;
+        L.DomEvent.disableClickPropagation(c);
+        L.DomEvent.on(btn, 'click', (e) => {
+          L.DomEvent.preventDefault(e);
+          locateUserOnMap(m);
+        });
+        return c;
+      }
+    });
+    new LocateMeControl().addTo(map);
 
     corridorLayerGroup = L.layerGroup().addTo(map);
     routeLayerGroup = L.layerGroup().addTo(map);
@@ -6117,7 +6141,107 @@
     applyPersonalQuarantinedOverlay();
   }
 
+  function locateUserOnMap(targetMap) {
+    const m = targetMap || map;
+    if (!m) return;
+    if (!('geolocation' in navigator) || !navigator.geolocation) {
+      showToast('📍 Geolocation is not supported by this browser');
+      return;
+    }
+    if (locateMeBtn?.classList.contains('locating')) return;
+    locateMeBtn?.classList.add('locating');
+    showToast('📍 Locating your GPS position...');
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        locateMeBtn?.classList.remove('locating');
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+          showToast('📍 Received invalid GPS coordinates');
+          return;
+        }
+
+        const gpsIcon = L.divIcon({
+          className: 'gps-user-dot-icon',
+          html: '<div class="gps-user-dot" title="Your Current Location"></div>',
+          iconSize: [18, 18],
+          iconAnchor: [9, 9],
+        });
+        if (gpsLocationMarker) {
+          gpsLocationMarker.setLatLng([lat, lng]);
+        } else {
+          gpsLocationMarker = L.marker([lat, lng], {
+            icon: gpsIcon,
+            interactive: false,
+            zIndexOffset: 900,
+          }).addTo(m);
+        }
+
+        STATE.ringEnabled = true;
+        STATE.circleCenter = { lat, lng };
+        updateRingVisuals();
+        m.setView([lat, lng], Math.max(m.getZoom(), 9));
+        refreshAllViews();
+
+        // Highlight nearest airfield within 100 NM
+        let nearestApt = null;
+        let nearestMi = Infinity;
+        for (let i = 0; i < STATE.airports.length; i++) {
+          const a = STATE.airports[i];
+          if (a.lat == null || a.lon == null) continue;
+          const dMi = haversineMiles(lat, lng, a.lat, a.lon);
+          if (dMi < nearestMi) {
+            nearestMi = dMi;
+            nearestApt = a;
+          }
+        }
+        const nearestNm = nearestMi * 0.868976;
+        if (nearestApt && nearestNm <= 100) {
+          inspectAirport(nearestApt);
+          const ident = nearestApt.faa || nearestApt.icao;
+          showToast(`📍 Located near ${ident} (${nearestNm.toFixed(1)} NM)`);
+        } else {
+          showToast('📍 Map & Scan Ring centered on your location');
+        }
+      },
+      (err) => {
+        locateMeBtn?.classList.remove('locating');
+        if (err && err.code === 1) {
+          showToast('📍 Location permission denied — enable GPS access in browser settings');
+        } else if (err && err.code === 3) {
+          showToast('📍 GPS lookup timed out — please try again');
+        } else {
+          showToast('📍 Unable to determine your current location');
+        }
+      },
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
+    );
+  }
+
+  let _offlineSwToastShown = false;
+  function registerServiceWorker() {
+    if (!('serviceWorker' in navigator)) return;
+    navigator.serviceWorker.addEventListener('message', (event) => {
+      if (event.data && event.data.type === 'OFFLINE_CACHED_DATA' && !_offlineSwToastShown) {
+        _offlineSwToastShown = true;
+        showToast('📡 Offline — showing cached fuel prices');
+      }
+    });
+    const doRegister = () => {
+      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch((err) => {
+        console.warn('Service worker registration skipped:', err);
+      });
+    };
+    if (document.readyState === 'complete') {
+      doRegister();
+    } else {
+      window.addEventListener('load', doRegister, { once: true });
+    }
+  }
+
   async function init() {
+    registerServiceWorker();
     const catalogPromise = loadAirportCatalog();
     initMap();
     setupControls();

@@ -853,7 +853,12 @@ class TestHTTPSecurityHeadersAndLimits:
             assert r_home.headers.get("X-Content-Type-Options") == "nosniff"
             assert r_home.headers.get("X-Frame-Options") == "DENY"
             assert r_home.headers.get("Referrer-Policy") == "strict-origin-when-cross-origin"
-            assert "camera=()" in (r_home.headers.get("Permissions-Policy") or "")
+            perm_policy = r_home.headers.get("Permissions-Policy") or ""
+            assert "camera=()" in perm_policy
+            assert "microphone=()" in perm_policy
+            assert "geolocation=(self)" in perm_policy
+            assert "payment=()" in perm_policy
+            assert "usb=()" in perm_policy
 
             csp = r_home.headers.get("Content-Security-Policy") or ""
             assert "script-src 'self' https://unpkg.com" in csp

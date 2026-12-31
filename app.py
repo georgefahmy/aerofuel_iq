@@ -49,7 +49,7 @@ from aerofuel.auth import get_rotating_file_logger
 from aerofuel.core import DATA_DIR, cache_warmer, prewarm_summary_catalog_async
 from aerofuel.routes import aerofuel_bp, get_client_ip
 
-APP_VERSION = "4.1.8"
+APP_VERSION = "4.2.0"
 _SENSITIVE_QS_KEYS = frozenset({"token", "code", "password", "secret", "key"})
 
 _SCANNER_EXACT_PATHS = frozenset({
@@ -203,6 +203,7 @@ scanner_shield = _ScannerShield()
 _HTML_CSP = (
     "default-src 'self'; "
     "script-src 'self' https://unpkg.com; "
+    "worker-src 'self'; "
     "style-src 'self' 'unsafe-inline' https://unpkg.com; "
     "img-src 'self' data: https://unpkg.com https://*.basemaps.cartocdn.com https://*.tile.openstreetmap.org "
     "https://server.arcgisonline.com https://tiles.arcgis.com https://mesonet.agron.iastate.edu; "
@@ -322,7 +323,7 @@ def _write_app_log(line: str) -> None:
 def _shield_scanner_probes():
     """Short-circuit known recon probes and temporarily block aggressive 404/probe scanners."""
     path = request.path or ""
-    if path in ("/api/health", "/robots.txt", "/favicon.ico", "/manifest.webmanifest") or path.startswith("/static/"):
+    if path in ("/api/health", "/robots.txt", "/sitemap.xml", "/favicon.ico", "/manifest.webmanifest", "/sw.js") or path.startswith("/static/"):
         return None
 
     remote_ip = get_client_ip()
@@ -369,6 +370,19 @@ def favicon_ico():
         mimetype="image/x-icon",
     )
     resp.headers["Cache-Control"] = "public, max-age=86400"
+    return resp
+
+
+@app.route("/sw.js", methods=["GET"])
+def service_worker_js():
+    """Serve root-scoped offline PWA Service Worker with no-cache revalidation."""
+    resp = send_from_directory(
+        app.static_folder,
+        "sw.js",
+        mimetype="application/javascript; charset=utf-8",
+    )
+    resp.headers["Service-Worker-Allowed"] = "/"
+    resp.headers["Cache-Control"] = "no-cache"
     return resp
 
 
@@ -430,7 +444,7 @@ def _log_request(response):
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault(
         "Permissions-Policy",
-        "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+        "camera=(), microphone=(), geolocation=(self), payment=(), usb=()",
     )
     if path.startswith("/admin") or path.startswith("/fbo/update"):
         response.headers["Referrer-Policy"] = "no-referrer"
@@ -482,8 +496,10 @@ def _log_request(response):
         getattr(g, "_suppress_access_log", False)
         or path == "/api/health"
         or path == "/robots.txt"
+        or path == "/sitemap.xml"
         or path == "/favicon.ico"
         or path == "/manifest.webmanifest"
+        or path == "/sw.js"
         or path.startswith("/static/")
         or (path.startswith("/api/admin/") and response.status_code < 400)
     ):
