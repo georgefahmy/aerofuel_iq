@@ -27,6 +27,7 @@
   const AIRCRAFT_STORAGE_KEY = 'AEROFUEL_AIRCRAFT_V4';
   const LEGACY_FLIGHT_PARAMS_KEY = 'AEROFUEL_FLIGHT_PARAMS_V1';
   const FAVORITES_STORAGE_KEY = 'AEROFUEL_FAVORITES_V1';
+  const MAP_VIEW_STORAGE_KEY = 'AEROFUEL_MAP_VIEW_V1';
   const STALE_QUOTE_DAYS = 30;
 
   const DEFAULT_AIRCRAFT = {
@@ -65,13 +66,68 @@
     return ac;
   }
 
+  function loadSavedMapView() {
+    try {
+      const raw = localStorage.getItem(MAP_VIEW_STORAGE_KEY);
+      if (!raw) return null;
+      const p = JSON.parse(raw);
+      if (!p || typeof p !== 'object') return null;
+      const lat = Number(p.lat);
+      const lng = Number(p.lng);
+      const zoom = Number(p.zoom);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -85 || lat > 85 || lng < -180 || lng > 180) {
+        return null;
+      }
+      const cleanZoom = Number.isFinite(zoom) ? Math.max(2, Math.min(20, zoom)) : 9;
+      const rLat = Number(p.ringLat);
+      const rLng = Number(p.ringLng);
+      const ringLat = (Number.isFinite(rLat) && rLat >= -85 && rLat <= 85) ? rLat : lat;
+      const ringLng = (Number.isFinite(rLng) && rLng >= -180 && rLng <= 180) ? rLng : lng;
+      const ringEnabled = (typeof p.ringEnabled === 'boolean') ? p.ringEnabled : true;
+      const rVal = Number(p.radiusValue);
+      const radiusValue = (Number.isFinite(rVal) && rVal >= 10 && rVal <= 500) ? Math.round(rVal) : 50;
+      return { lat, lng, zoom: cleanZoom, ringLat, ringLng, ringEnabled, radiusValue };
+    } catch (_e) {
+      return null;
+    }
+  }
+
+  const _initialSavedMapView = loadSavedMapView();
+  let _mapReadyForPersist = false;
+  let _saveMapViewTimer = null;
+
+  function saveMapViewState() {
+    if (!_mapReadyForPersist || !map) return;
+    if (_saveMapViewTimer) clearTimeout(_saveMapViewTimer);
+    _saveMapViewTimer = setTimeout(() => {
+      _saveMapViewTimer = null;
+      try {
+        const c = map.getCenter();
+        const z = map.getZoom();
+        if (!c || !Number.isFinite(c.lat) || !Number.isFinite(c.lng)) return;
+        const payload = {
+          lat: Number(c.lat.toFixed(5)),
+          lng: Number(c.lng.toFixed(5)),
+          zoom: Number(Number(z).toFixed(2)),
+          ringLat: Number((STATE.circleCenter?.lat ?? c.lat).toFixed(5)),
+          ringLng: Number((STATE.circleCenter?.lng ?? c.lng).toFixed(5)),
+          ringEnabled: Boolean(STATE.ringEnabled),
+          radiusValue: Number(STATE.radiusValue) || 50
+        };
+        localStorage.setItem(MAP_VIEW_STORAGE_KEY, JSON.stringify(payload));
+      } catch (_e) {}
+    }, 250);
+  }
+
   // --- Application State ---
   const STATE = {
     airports: [],
     airportsMap: new Map(),
     spatialGrid: new Map(),
     gridBucketSize: 1.0,
-    circleCenter: { lat: 37.5119, lng: -122.2495 }, // KSQL default
+    circleCenter: _initialSavedMapView
+      ? { lat: _initialSavedMapView.ringLat, lng: _initialSavedMapView.ringLng }
+      : { lat: 37.5119, lng: -122.2495 }, // KSQL fallback on first visit
     originAirport: null,
     destinationAirport: null,
     activeRoute: null,
@@ -79,8 +135,8 @@
     routeAvoidStops: [],
     routeSelectedIdx: 0,
     routeStartGalCustom: false,
-    ringEnabled: true,
-    radiusValue: 50,
+    ringEnabled: _initialSavedMapView ? _initialSavedMapView.ringEnabled : true,
+    radiusValue: _initialSavedMapView ? _initialSavedMapView.radiusValue : 50,
     radiusUnit: 'NM', // Default NM for GA pilots
     selectedFuelType: 'all',
     priorityFuel: '100LL',
@@ -1289,8 +1345,10 @@
     });
 
     map = L.map('map', {
-      center: [STATE.circleCenter.lat, STATE.circleCenter.lng],
-      zoom: 9,
+      center: _initialSavedMapView
+        ? [_initialSavedMapView.lat, _initialSavedMapView.lng]
+        : [STATE.circleCenter.lat, STATE.circleCenter.lng],
+      zoom: _initialSavedMapView ? _initialSavedMapView.zoom : 9,
       minZoom: 2,
       maxZoom: 20,
       layers: [cartoMidnight],
@@ -1417,8 +1475,9 @@
         btn.innerHTML = '📍';
         locateMeBtn = btn;
         L.DomEvent.disableClickPropagation(c);
+        L.DomEvent.disableScrollPropagation(c);
         L.DomEvent.on(btn, 'click', (e) => {
-          L.DomEvent.preventDefault(e);
+          L.DomEvent.stop(e);
           locateUserOnMap(m);
         });
         return c;
@@ -1545,6 +1604,7 @@
     setupMapEvents();
     updateRingVisuals();
     syncStateBordersOverlay();
+    _mapReadyForPersist = true;
   }
 
   // --- Seamless Zoomed-Out US State Borders Overlay ---
@@ -2383,6 +2443,7 @@
     });
     map.on('dragend moveend zoomend', () => {
       isMapDragging = false;
+      saveMapViewState();
     });
 
     // Lightweight hover hit-test over canvas dots on desktop
@@ -2440,6 +2501,7 @@
     updateRadiusResizeHandle();
     updateOriginVectorLine();
     updateRingControlsUI();
+    saveMapViewState();
   }
 
   function updateRadiusResizeHandle() {
@@ -4943,8 +5005,10 @@
             icao: apt.icao, faa: apt.faa || apt.icao, name: apt.name,
             city: apt.city, state: apt.state, lat: apt.lat, lon: apt.lon
           };
-          STATE.circleCenter = { lat: apt.lat, lng: apt.lon };
-          if (map) map.setView([apt.lat, apt.lon], 9, { animate: false });
+          if (!_initialSavedMapView) {
+            STATE.circleCenter = { lat: apt.lat, lng: apt.lon };
+            if (map) map.setView([apt.lat, apt.lon], 9, { animate: false });
+          }
         }
       }
     } catch (_e) {}
@@ -6054,6 +6118,7 @@
       if (e.key === 'Escape') {
         closeAircraftPopover();
         closeAuthModal();
+        closeLocationHelpModal();
         document.getElementById('data-source-modal-backdrop')?.classList.remove('open');
         document.getElementById('shortcuts-modal-backdrop')?.classList.remove('open');
         closeInspector();
@@ -6141,81 +6206,364 @@
     applyPersonalQuarantinedOverlay();
   }
 
+  let _geoPermState = 'unknown';
+  let _geoPermStatusObj = null;
+
+  function watchGeolocationPermission() {
+    if (!navigator.permissions || typeof navigator.permissions.query !== 'function') return;
+    navigator.permissions.query({ name: 'geolocation' }).then((status) => {
+      _geoPermStatusObj = status;
+      const syncState = () => {
+        const prev = _geoPermState;
+        _geoPermState = status.state || 'unknown';
+        if (locateMeBtn) {
+          locateMeBtn.classList.toggle('perm-denied', _geoPermState === 'denied');
+          locateMeBtn.title = _geoPermState === 'denied'
+            ? 'Locate Me — Location is currently blocked (click for quick unlock steps)'
+            : 'Locate Me — Center on GPS & Nearest Airport';
+        }
+        // Auto-locate & close helper modal as soon as user flips Location to Allow!
+        const helpOpen = document.getElementById('location-help-modal-backdrop')?.classList.contains('open');
+        if (prev !== 'granted' && _geoPermState === 'granted' && helpOpen) {
+          closeLocationHelpModal();
+          locateUserOnMap(map);
+        }
+      };
+      syncState();
+      if (typeof status.addEventListener === 'function') {
+        status.addEventListener('change', syncState);
+      } else {
+        status.onchange = syncState;
+      }
+    }).catch(() => {});
+  }
+
+  function detectLocationClientProfile() {
+    const ua = navigator.userAgent || '';
+    const platform = navigator.platform || '';
+    const isIOS = /iPad|iPhone|iPod/i.test(ua) || (platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1);
+    const isAndroid = /Android/i.test(ua);
+    const isStandalone = Boolean(window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone);
+    const isFirefox = /Firefox|FxiOS/i.test(ua);
+    const isEdge = /Edg|EdgiOS|EdgA/i.test(ua);
+    const isChrome = /Chrome|CriOS/i.test(ua) && !isEdge;
+    const isSafari = /Safari/i.test(ua) && !isChrome && !isEdge && !isFirefox;
+    const isMac = /Mac/i.test(platform) && !isIOS;
+    const isWindows = /Win/i.test(platform);
+
+    if (isIOS) {
+      const browserName = isChrome ? 'Chrome' : (isFirefox ? 'Firefox' : 'Safari Websites');
+      return {
+        label: isStandalone ? 'iPhone / iPad Home Screen App' : `iPhone / iPad (${isChrome ? 'Chrome' : 'Safari'})`,
+        steps: [
+          `Open iPhone <strong>Settings → Privacy &amp; Security → Location Services</strong> and verify it is <strong>ON</strong>.`,
+          `Scroll down to <strong>${browserName}</strong>, choose <strong>While Using the App</strong>, and turn <strong>Precise Location</strong> ON.${isStandalone ? ' (Home Screen web apps use the Safari Websites permission on iOS.)' : ''}`,
+          isChrome
+            ? 'In Chrome, tap the <strong>tune / lock icon</strong> in the address bar → <strong>Permissions → Location → Allow</strong>, then tap <strong>Try Again</strong> below.'
+            : 'In Safari, tap the <strong>page / aA icon</strong> in the address bar → <strong>Website Settings → Location → Allow</strong>, then tap <strong>Try Again</strong> below.',
+        ],
+        tip: isStandalone
+          ? 'If iOS does not prompt inside the Home Screen app, open avgas-map.com once in Safari, tap 📍 to allow location, then return here.'
+          : 'Indoors, GPS can take a few seconds — turning on Wi-Fi helps iOS lock your position faster.',
+      };
+    }
+
+    if (isAndroid) {
+      return {
+        label: isFirefox ? 'Android (Firefox)' : 'Android (Chrome)',
+        steps: [
+          'Tap the <strong>tune / lock icon</strong> to the left of <strong>avgas-map.com</strong> in the address bar → <strong>Permissions → Location → Allow</strong>.',
+          'Swipe down from the top of your screen and confirm Android <strong>Location</strong> is turned <strong>ON</strong>.',
+          'Check Android <strong>Settings → Apps → Chrome → Permissions → Location → Allow only while using the app</strong> (with <strong>Use precise location</strong> enabled).',
+        ],
+        tip: 'After enabling Location, tap Try Again below — AvGas Map will automatically center on your nearest airport.',
+      };
+    }
+
+    if (isSafari) {
+      return {
+        label: 'Desktop Safari (macOS)',
+        steps: [
+          'In the top menu bar, click <strong>Safari → Settings for avgas-map.com…</strong> (or <strong>Settings → Websites → Location</strong>) and set <strong>Location</strong> to <strong>Allow</strong>.',
+          'Also check macOS <strong>System Settings → Privacy &amp; Security → Location Services</strong> and ensure <strong>Safari</strong> is toggled <strong>ON</strong>.',
+        ],
+        tip: 'Once set to Allow, click Try Again below (or refresh the page if macOS Location Services was just turned on).',
+      };
+    }
+
+    if (isFirefox) {
+      return {
+        label: 'Desktop Firefox',
+        steps: [
+          'Click the <strong>lock / permissions icon</strong> to the left of <strong>avgas-map.com</strong> in the address bar.',
+          'Click the <strong>×</strong> next to <strong>Access Your Location (Blocked)</strong> to clear the block, then click <strong>Try Again</strong> below.',
+          isMac
+            ? 'On macOS, also confirm <strong>System Settings → Privacy &amp; Security → Location Services → Firefox</strong> is ON.'
+            : 'Make sure your OS Location Service is turned ON.',
+        ],
+        tip: 'Firefox will prompt you immediately once the block is cleared.',
+      };
+    }
+
+    // Default: Desktop Chrome / Edge / Brave / Arc
+    const browserLabel = isEdge ? 'Edge' : 'Chrome';
+    return {
+      label: `Desktop ${browserLabel}`,
+      steps: [
+        `Click the <strong>tune / sliders icon</strong> (to the left of <strong>avgas-map.com</strong> in the address bar) and toggle <strong>Location</strong> to <strong>Allow</strong> (or click <strong>Site settings → Location → Allow</strong>).`,
+        isMac
+          ? `Also check macOS <strong>System Settings → Privacy &amp; Security → Location Services</strong> and make sure <strong>${browserLabel}</strong> is toggled <strong>ON</strong>.`
+          : (isWindows
+              ? `Also check Windows <strong>Settings → Privacy &amp; security → Location</strong> and confirm <strong>Location services</strong> and <strong>Let desktop apps access your location</strong> are ON.`
+              : 'Also confirm your operating system location services are enabled.'),
+      ],
+      tip: 'As soon as you switch Location to Allow in the address bar, this popup will automatically detect it and center the map!',
+    };
+  }
+
+  function closeLocationHelpModal() {
+    document.getElementById('location-help-modal-backdrop')?.classList.remove('open');
+  }
+
+  function openLocationHelpModal(info = {}) {
+    const backdrop = document.getElementById('location-help-modal-backdrop');
+    if (!backdrop) return;
+
+    const reason = info.reason || 'denied';
+    const rawDetail = info.detail ? String(info.detail).trim() : '';
+    const profile = detectLocationClientProfile();
+
+    let title = 'Enable Location Access';
+    let subtitle = 'Allow GPS so AvGas Map can snap to your nearest airfield';
+    let statusBadge = 'Blocked by Browser or OS';
+    let statusClass = 'warn';
+    let needsReload = false;
+
+    if (reason === 'policy_stale') {
+      title = 'Quick Reload Needed for GPS';
+      subtitle = 'This open tab loaded an older security header before GPS was enabled';
+      statusBadge = 'Cached page needs reload';
+      needsReload = true;
+    } else if (reason === 'insecure') {
+      title = 'HTTPS Required for GPS';
+      subtitle = 'Browsers only allow GPS location on secure HTTPS pages';
+      statusBadge = 'Use https://avgas-map.com';
+    } else if (reason === 'unavailable') {
+      title = 'Could Not Get a GPS Fix';
+      subtitle = 'Location permission may be on, but your device could not determine coordinates';
+      statusBadge = 'Position Unavailable';
+    } else if (reason === 'timeout') {
+      title = 'GPS Lookup Timed Out';
+      subtitle = 'Your device took too long to return a position fix';
+      statusBadge = 'Timed Out';
+    } else if (reason === 'unsupported') {
+      title = 'GPS Not Supported';
+      subtitle = 'This browser does not expose geolocation';
+      statusBadge = 'Unsupported Browser';
+    }
+
+    const hostLabel = escHtml(window.location.host || 'avgas-map.com');
+    const stepsHtml = needsReload
+      ? `<li>Click <strong>Reload App</strong> below to fetch the updated page with GPS enabled, then tap <strong>📍</strong> again.</li>`
+      : profile.steps.map((s) => `<li>${s}</li>`).join('');
+
+    const diagHtml = rawDetail
+      ? `<div class="location-help-diag">Browser message: <code>${escHtml(rawDetail.slice(0, 180))}</code></div>`
+      : '';
+
+    backdrop.innerHTML = `
+      <div class="modal-card" style="max-width:480px;" role="dialog" aria-modal="true" aria-labelledby="loc-help-title">
+        <div class="modal-header">
+          <div class="modal-title-wrap">
+            <h2 id="loc-help-title">📍 ${escHtml(title)}</h2>
+            <div class="modal-subtitle">${escHtml(subtitle)}</div>
+          </div>
+          <button type="button" class="modal-close-btn" id="loc-help-close" aria-label="Close">&times;</button>
+        </div>
+        <div class="modal-body">
+          <div class="location-help-status ${statusClass}">
+            <span class="loc-status-pill">${escHtml(statusBadge)}</span>
+            <span class="loc-device-pill">${escHtml(profile.label)}</span>
+          </div>
+
+          <ol class="location-help-steps">
+            ${stepsHtml}
+          </ol>
+
+          ${profile.tip && !needsReload ? `<div class="location-help-tip">💡 ${escHtml(profile.tip)}</div>` : ''}
+          ${diagHtml}
+
+          <div class="location-help-privacy">
+            🔒 Your GPS coordinates stay strictly in your browser to center the map on ${hostLabel} — they are never sent to or stored on our server.
+          </div>
+        </div>
+        <div class="modal-footer location-help-actions">
+          <button type="button" class="btn-hud" id="loc-help-home">🛫 Set Home Base</button>
+          ${needsReload
+            ? '<button type="button" class="btn-hud btn-hud-primary" id="loc-help-reload">🔄 Reload App</button>'
+            : '<button type="button" class="btn-hud btn-hud-primary" id="loc-help-retry">📍 Try Again</button>'}
+        </div>
+      </div>
+    `;
+
+    backdrop.classList.add('open');
+    document.getElementById('loc-help-close')?.addEventListener('click', closeLocationHelpModal);
+    backdrop.onclick = (e) => { if (e.target === backdrop) closeLocationHelpModal(); };
+
+    document.getElementById('loc-help-retry')?.addEventListener('click', () => {
+      closeLocationHelpModal();
+      locateUserOnMap(map);
+    });
+    document.getElementById('loc-help-reload')?.addEventListener('click', () => {
+      window.location.reload();
+    });
+    document.getElementById('loc-help-home')?.addEventListener('click', () => {
+      closeLocationHelpModal();
+      setActiveRailTab('deals');
+      setRailCollapsed(false);
+      if (window.innerWidth <= 860 && typeof window.DuoLayout?.openDrawer === 'function') {
+        window.DuoLayout.openDrawer('rail');
+      }
+      const homeInput = document.getElementById('origin-airport-input');
+      if (homeInput) {
+        homeInput.focus();
+        homeInput.select();
+      }
+    });
+  }
+
   function locateUserOnMap(targetMap) {
     const m = targetMap || map;
     if (!m) return;
+
+    if (!window.isSecureContext && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
+      openLocationHelpModal({ reason: 'insecure' });
+      return;
+    }
+
+    try {
+      const pp = document.permissionsPolicy || document.featurePolicy;
+      if (pp && typeof pp.allowsFeature === 'function' && !pp.allowsFeature('geolocation')) {
+        openLocationHelpModal({ reason: 'policy_stale', detail: 'Permissions-Policy blocked geolocation on cached document.' });
+        return;
+      }
+    } catch (_ppErr) {
+      // Ignore Permissions-Policy inspection errors
+    }
+
     if (!('geolocation' in navigator) || !navigator.geolocation) {
-      showToast('📍 Geolocation is not supported by this browser');
+      openLocationHelpModal({ reason: 'unsupported' });
       return;
     }
     if (locateMeBtn?.classList.contains('locating')) return;
     locateMeBtn?.classList.add('locating');
     showToast('📍 Locating your GPS position...');
 
+    let finished = false;
+    const watchdogTimer = setTimeout(() => {
+      if (finished) return;
+      finished = true;
+      locateMeBtn?.classList.remove('locating');
+      openLocationHelpModal({
+        reason: 'timeout',
+        detail: 'No response from device GPS service within 18 seconds.',
+      });
+    }, 18000);
+
+    const onSuccess = (pos) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(watchdogTimer);
+      locateMeBtn?.classList.remove('locating');
+      closeLocationHelpModal();
+
+      const lat = pos.coords.latitude;
+      const lng = pos.coords.longitude;
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+        openLocationHelpModal({ reason: 'unavailable', detail: 'Received invalid GPS coordinates.' });
+        return;
+      }
+
+      const gpsIcon = L.divIcon({
+        className: 'gps-user-dot-icon',
+        html: '<div class="gps-user-dot" title="Your Current Location"></div>',
+        iconSize: [18, 18],
+        iconAnchor: [9, 9],
+      });
+      if (gpsLocationMarker) {
+        gpsLocationMarker.setLatLng([lat, lng]);
+      } else {
+        gpsLocationMarker = L.marker([lat, lng], {
+          icon: gpsIcon,
+          interactive: false,
+          zIndexOffset: 900,
+        }).addTo(m);
+      }
+
+      STATE.ringEnabled = true;
+      STATE.circleCenter = { lat, lng };
+      updateRingVisuals();
+      m.setView([lat, lng], Math.max(m.getZoom(), 9));
+      refreshAllViews();
+
+      // Highlight nearest airfield within 100 NM
+      let nearestApt = null;
+      let nearestMi = Infinity;
+      for (let i = 0; i < STATE.airports.length; i++) {
+        const a = STATE.airports[i];
+        if (a.lat == null || a.lon == null) continue;
+        const dMi = haversineMiles(lat, lng, a.lat, a.lon);
+        if (dMi < nearestMi) {
+          nearestMi = dMi;
+          nearestApt = a;
+        }
+      }
+      const nearestNm = nearestMi * 0.868976;
+      if (nearestApt && nearestNm <= 100) {
+        inspectAirport(nearestApt);
+        const ident = nearestApt.faa || nearestApt.icao;
+        showToast(`📍 Located near ${ident} (${nearestNm.toFixed(1)} NM)`);
+      } else {
+        showToast('📍 Map & Scan Ring centered on your location');
+      }
+    };
+
+    const handleFinalError = (err) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(watchdogTimer);
+      locateMeBtn?.classList.remove('locating');
+
+      const code = err && typeof err.code === 'number' ? err.code : 0;
+      const msg = (err && err.message) ? String(err.message) : '';
+      if (/permissions policy|feature policy/i.test(msg)) {
+        openLocationHelpModal({ reason: 'policy_stale', detail: msg });
+      } else if (code === 1) {
+        openLocationHelpModal({ reason: 'denied', detail: msg });
+      } else if (code === 3) {
+        openLocationHelpModal({ reason: 'timeout', detail: msg });
+      } else {
+        openLocationHelpModal({ reason: 'unavailable', detail: msg });
+      }
+    };
+
+    // Pass 1: Precise GPS / Wi-Fi fix (synchronous inside click gesture for iOS Safari!)
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        locateMeBtn?.classList.remove('locating');
-        const lat = pos.coords.latitude;
-        const lng = pos.coords.longitude;
-        if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-          showToast('📍 Received invalid GPS coordinates');
+      onSuccess,
+      (err) => {
+        if (finished) return;
+        // Pass 2: On POSITION_UNAVAILABLE (2) or TIMEOUT (3), automatically fall back to fast coarse location
+        if (err && (err.code === 2 || err.code === 3)) {
+          navigator.geolocation.getCurrentPosition(
+            onSuccess,
+            handleFinalError,
+            { enableHighAccuracy: false, timeout: 12000, maximumAge: 300000 }
+          );
           return;
         }
-
-        const gpsIcon = L.divIcon({
-          className: 'gps-user-dot-icon',
-          html: '<div class="gps-user-dot" title="Your Current Location"></div>',
-          iconSize: [18, 18],
-          iconAnchor: [9, 9],
-        });
-        if (gpsLocationMarker) {
-          gpsLocationMarker.setLatLng([lat, lng]);
-        } else {
-          gpsLocationMarker = L.marker([lat, lng], {
-            icon: gpsIcon,
-            interactive: false,
-            zIndexOffset: 900,
-          }).addTo(m);
-        }
-
-        STATE.ringEnabled = true;
-        STATE.circleCenter = { lat, lng };
-        updateRingVisuals();
-        m.setView([lat, lng], Math.max(m.getZoom(), 9));
-        refreshAllViews();
-
-        // Highlight nearest airfield within 100 NM
-        let nearestApt = null;
-        let nearestMi = Infinity;
-        for (let i = 0; i < STATE.airports.length; i++) {
-          const a = STATE.airports[i];
-          if (a.lat == null || a.lon == null) continue;
-          const dMi = haversineMiles(lat, lng, a.lat, a.lon);
-          if (dMi < nearestMi) {
-            nearestMi = dMi;
-            nearestApt = a;
-          }
-        }
-        const nearestNm = nearestMi * 0.868976;
-        if (nearestApt && nearestNm <= 100) {
-          inspectAirport(nearestApt);
-          const ident = nearestApt.faa || nearestApt.icao;
-          showToast(`📍 Located near ${ident} (${nearestNm.toFixed(1)} NM)`);
-        } else {
-          showToast('📍 Map & Scan Ring centered on your location');
-        }
+        handleFinalError(err);
       },
-      (err) => {
-        locateMeBtn?.classList.remove('locating');
-        if (err && err.code === 1) {
-          showToast('📍 Location permission denied — enable GPS access in browser settings');
-        } else if (err && err.code === 3) {
-          showToast('📍 GPS lookup timed out — please try again');
-        } else {
-          showToast('📍 Unable to determine your current location');
-        }
-      },
-      { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
     );
   }
 
@@ -6244,6 +6592,7 @@
     registerServiceWorker();
     const catalogPromise = loadAirportCatalog();
     initMap();
+    watchGeolocationPermission();
     setupControls();
     loadAuthStatus();
     await catalogPromise;
