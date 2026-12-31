@@ -23,6 +23,7 @@ DEFAULT_WARMER_JITTER_RATIO = float(os.environ.get("AIRNAV_WARMER_JITTER_RATIO",
 DEFAULT_WARMER_STALE_THRESHOLD_SECONDS = int(os.environ.get("AIRNAV_WARMER_STALE_THRESHOLD_SECONDS", "216000"))  # 60h
 DEFAULT_WARMER_GRID_RADIUS_MILES = float(os.environ.get("AIRNAV_WARMER_GRID_RADIUS_MILES", "55.0"))
 DEFAULT_WARMER_UNSEARCHED_EVERY_N = int(os.environ.get("AIRNAV_WARMER_UNSEARCHED_EVERY_N", "2"))
+DEFAULT_WARMER_FBO_BACKFILL_EVERY_N = int(os.environ.get("AIRNAV_WARMER_FBO_BACKFILL_EVERY_N", "3"))
 DEFAULT_DEMAND_DRAIN_COOLDOWN_SECONDS = float(os.environ.get("AIRNAV_DEMAND_DRAIN_COOLDOWN_SECONDS", "15.0"))
 try:
     from .faa_nasr import (
@@ -73,10 +74,14 @@ class AirNavCacheWarmer:
         jitter_ratio: Optional[float] = None,
         faa_nasr_check_interval_seconds: Optional[int] = None,
         unsearched_every_n: Optional[int] = None,
+        fbo_directory=None,
+        fbo_backfill_every_n: Optional[int] = None,
     ):
         self.airnav = airnav_client
         self.guard = airnav_client.guard
         self.data_dir = data_dir
+        self._fbo_directory = fbo_directory
+        self._lazy_fbo_directory = None
         self.enabled = DEFAULT_WARMER_ENABLED if enabled is None else bool(enabled)
         self.interval_seconds = (
             DEFAULT_WARMER_INTERVAL_SECONDS if interval_seconds is None else max(5, int(interval_seconds))
@@ -101,6 +106,11 @@ class AirNavCacheWarmer:
             max(0, DEFAULT_WARMER_UNSEARCHED_EVERY_N)
             if unsearched_every_n is None
             else max(0, int(unsearched_every_n))
+        )
+        self.fbo_backfill_every_n = (
+            max(0, DEFAULT_WARMER_FBO_BACKFILL_EVERY_N)
+            if fbo_backfill_every_n is None
+            else max(0, int(fbo_backfill_every_n))
         )
 
         self._stop_event = threading.Event()
@@ -220,6 +230,38 @@ class AirNavCacheWarmer:
         except ImportError:
             import core
         return core
+
+    def _get_fbo_directory(self):
+        """Return the FBO directory store bound to this warmer's SQLite DB (hermetic in tests)."""
+        if self._fbo_directory is not None:
+            return self._fbo_directory
+        core = self._get_catalog_helpers()
+        client_db = os.path.abspath(getattr(self.airnav, "db_path", "") or "")
+        core_fbo = getattr(core, "fbo_directory", None)
+        if core_fbo is not None and client_db and os.path.abspath(getattr(core_fbo, "db_path", "")) == client_db:
+            return core_fbo
+        if self._lazy_fbo_directory is None and client_db:
+            try:
+                from .fbo_directory import FBODirectoryStore
+            except ImportError:
+                from fbo_directory import FBODirectoryStore
+            self._lazy_fbo_directory = FBODirectoryStore(client_db)
+        return self._lazy_fbo_directory or core_fbo
+
+    def _pick_next_fbo_backfill_target(self, flagged: set) -> Optional[str]:
+        """Return the next active-FBO airport needing single-airport contact backfill."""
+        fbo_dir = self._get_fbo_directory()
+        if fbo_dir is None:
+            return None
+        try:
+            candidates = fbo_dir.get_airports_needing_contact_backfill(limit=25)
+        except Exception:
+            return None
+        for cand in candidates:
+            clean = re.sub(r"[^A-Z0-9]", "", (cand or "").upper().strip())
+            if clean and clean not in flagged:
+                return clean
+        return None
 
     def _build_grid_cells(self, airports: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """
@@ -420,16 +462,28 @@ class AirNavCacheWarmer:
         if stale_homes:
             return random.choice(stale_homes), "home_region"
 
-        # Load catalog + cache freshness once for both unsearched audit and nationwide spatial cells
+        # Load catalog + cache freshness once for interleaved tiers and nationwide spatial cells
         core = self._get_catalog_helpers()
         catalog = core.load_catalog(directory=self.data_dir, force_reload=False) or {}
         airports = catalog.get("airports", [])
         cache_idx = self._load_cache_freshness_index()
+        runs_total = self._get_runs_total()
+
+        # Interleaved FBO Contact Backfill: fetch 1 single-airport AirNav page every Nth run
+        # to enrich missing FBO phone/email/website details and retire each airport once checked.
+        if self.fbo_backfill_every_n > 0:
+            should_backfill = (
+                (self.fbo_backfill_every_n == 1)
+                or (runs_total > 0 and (runs_total % self.fbo_backfill_every_n) == 0)
+            )
+            if should_backfill:
+                backfill_icao = self._pick_next_fbo_backfill_target(flagged)
+                if backfill_icao:
+                    return backfill_icao, "fbo_contact_backfill"
 
         # Interleaved Unsearched Audit: steadily confirm unsearched fields (and refresh nearby fuel prices
         # in the same local.html call) so confirmed no-fuel fields are permanently retired from the cycle.
         if self.unsearched_every_n > 0:
-            runs_total = self._get_runs_total()
             if runs_total > 0 and (runs_total % self.unsearched_every_n) == 0:
                 audit_icao = self._pick_next_unsearched_target(airports, cache_idx, flagged)
                 if audit_icao:
@@ -488,6 +542,12 @@ class AirNavCacheWarmer:
             audit_icao = self._pick_next_unsearched_target(airports, cache_idx, flagged)
             if audit_icao:
                 return audit_icao, "unsearched_audit"
+
+        # Final fallback: finish any remaining FBO contact backfills when grid & unsearched are done
+        if self.fbo_backfill_every_n > 0:
+            backfill_icao = self._pick_next_fbo_backfill_target(flagged)
+            if backfill_icao:
+                return backfill_icao, "fbo_contact_backfill"
 
         return None, "all_fresh"
 
@@ -618,6 +678,104 @@ class AirNavCacheWarmer:
                 "error": str(exc),
             }
 
+    def _backfill_fbo_contacts(self, target_icao: str, update_schedule: bool = True) -> Dict[str, Any]:
+        """
+        Fetch the single-airport AirNav page for target_icao (1 request), sync full FBO
+        contact info (phone/email/website/ASRI) into fbo_directory, refresh live prices
+        in catalog/cache, and permanently retire target_icao from future contact backfills.
+        """
+        core = self._get_catalog_helpers()
+        fbo_dir = self._get_fbo_directory()
+
+        def _count_contact_fields(icao_code: str) -> int:
+            if fbo_dir is None:
+                return 0
+            total = 0
+            for rec in fbo_dir.get_fbos_for_icao(icao_code):
+                if rec.get("phone"):
+                    total += 1
+                if rec.get("email"):
+                    total += 1
+                if rec.get("website"):
+                    total += 1
+                if rec.get("unicom_freq"):
+                    total += 1
+            return total
+
+        before_contacts = _count_contact_fields(target_icao)
+        try:
+            parsed = self.airnav.get_airport_fuel(target_icao, force_refresh=True)
+            is_stale_fb = not isinstance(parsed, dict) or bool(
+                parsed.get("_stale_fallback") or parsed.get("stale_fallback")
+            )
+            if is_stale_fb:
+                self._set_warmer_status(
+                    "skipped_backfill_stale_fallback",
+                    target_icao=target_icao,
+                    update_schedule=update_schedule,
+                )
+                return {
+                    "ran": False,
+                    "tier": "fbo_contact_backfill",
+                    "target_icao": target_icao,
+                    "reason": "stale_fallback",
+                }
+
+            fbos_synced = 0
+            if fbo_dir is not None:
+                fbos_synced = fbo_dir.sync_from_airport_record(target_icao, parsed, source="feed")
+                fbo_dir.mark_airport_contacts_checked(target_icao)
+
+            updated_icaos: List[str] = []
+            if parsed.get("fbos") or parsed.get("best_price") is not None:
+                try:
+                    updated_icaos = core.update_stored_fuel_data(
+                        [parsed], directory=self.data_dir, sync_fbo_directory=False
+                    )
+                except TypeError:
+                    updated_icaos = core.update_stored_fuel_data([parsed], directory=self.data_dir)
+                self.clear_no_fuel_flag(target_icao)
+
+            after_contacts = _count_contact_fields(target_icao)
+            enriched = after_contacts > before_contacts
+
+            with self.guard._write_tx() as conn:
+                self.guard._inc_kv(conn, "warmer_fbo_backfill_checked", 1)
+                if enriched:
+                    self.guard._inc_kv(conn, "warmer_fbo_backfill_enriched", 1)
+
+            self._remove_from_queue([target_icao] + [c for c in updated_icaos if c])
+            outcome = "contacts enriched" if enriched else "checked, retired"
+            status_msg = f"ok (fbo_contact_backfill: {outcome}; {fbos_synced} FBO(s))"
+            self._set_warmer_status(
+                status_msg,
+                target_icao=target_icao,
+                refreshed_count=max(1, len(updated_icaos)),
+                update_schedule=update_schedule,
+            )
+            return {
+                "ran": True,
+                "tier": "fbo_contact_backfill",
+                "target_icao": target_icao,
+                "enriched": enriched,
+                "fbos_synced": fbos_synced,
+                "updated_count": len(updated_icaos),
+                "updated_icaos": updated_icaos,
+            }
+        except Exception as exc:
+            self._set_warmer_status(
+                f"error ({str(exc)[:80]})",
+                target_icao=target_icao,
+                update_schedule=update_schedule,
+            )
+            return {
+                "ran": False,
+                "tier": "fbo_contact_backfill",
+                "target_icao": target_icao,
+                "reason": "error",
+                "error": str(exc),
+            }
+
     def run_once(self, force: bool = False) -> Dict[str, Any]:
         """Execute at most one regional AirNav cache warm if interval and budget allow."""
         if not force and not self.enabled:
@@ -656,6 +814,9 @@ class AirNavCacheWarmer:
             if not target_icao:
                 self._set_warmer_status("all_fresh")
                 return {"ran": False, "reason": "all_fresh"}
+
+            if tier == "fbo_contact_backfill":
+                return self._backfill_fbo_contacts(target_icao, update_schedule=True)
 
             return self._warm_target(target_icao, tier=tier, update_schedule=True)
 
@@ -845,6 +1006,13 @@ class AirNavCacheWarmer:
         except Exception:
             pass
         unsearched_remaining = unsearched_faa_fuel + unsearched_faa_no_fuel
+        backfill_stats = {"airports_needing_backfill": 0, "airports_checked": 0}
+        try:
+            fbo_dir = self._get_fbo_directory()
+            if fbo_dir is not None:
+                backfill_stats = fbo_dir.get_contact_backfill_stats()
+        except Exception:
+            pass
 
         return {
             "enabled": self.enabled,
@@ -853,6 +1021,7 @@ class AirNavCacheWarmer:
             "jitter_ratio": self.jitter_ratio,
             "stale_threshold_seconds": self.stale_threshold_seconds,
             "unsearched_every_n": self.unsearched_every_n,
+            "fbo_backfill_every_n": self.fbo_backfill_every_n,
             "queue_depth": int(queue_depth),
             "flagged_no_fuel_count": int(flagged_count),
             "unsearched_remaining": int(unsearched_remaining),
@@ -861,6 +1030,10 @@ class AirNavCacheWarmer:
             "unsearched_checked_total": int(kv.get("warmer_unsearched_checked", "0") or 0),
             "unsearched_confirmed_no_fuel_total": int(kv.get("warmer_unsearched_no_fuel", "0") or 0),
             "unsearched_found_fuel_total": int(kv.get("warmer_unsearched_found_fuel", "0") or 0),
+            "fbo_backfill_remaining": int(backfill_stats.get("airports_needing_backfill", 0)),
+            "fbo_backfill_airports_checked": int(backfill_stats.get("airports_checked", 0)),
+            "fbo_backfill_checked_total": int(kv.get("warmer_fbo_backfill_checked", "0") or 0),
+            "fbo_backfill_enriched_total": int(kv.get("warmer_fbo_backfill_enriched", "0") or 0),
             "grid_cells_count": int(hubs_count),
             "grid_hubs_count": int(hubs_count),
             "runs_total": int(kv.get("warmer_runs", "0") or 0),

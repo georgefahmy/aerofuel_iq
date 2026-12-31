@@ -40,6 +40,7 @@ from .core import (
     get_summary_catalog_bundle,
     get_summary_catalog_bytes,
     load_catalog,
+    merge_public_fbo_contacts,
     pilot_reports,
     price_intel,
     update_stored_fuel_data,
@@ -950,6 +951,11 @@ def api_single_airport(target_code):
                 "fuels_available": cached_fuel.get("fuels_available", matched.get("fuels_available")),
                 "fetched_at": cached_fuel.get("fetched_at", matched.get("fetched_at")),
                 "last_updated": cached_fuel.get("last_updated", matched.get("last_updated")),
+            }
+        if matched.get("fbos"):
+            matched = {
+                **matched,
+                "fbos": merge_public_fbo_contacts(matched["icao"], matched["fbos"], directory=DATA_DIR),
             }
         rep_list = pilot_reports.get_active_reports_for_icao(matched["icao"])
         current_user = _get_current_user()
@@ -2153,6 +2159,8 @@ def _merge_catalog_with_cached(catalog_apt: dict, cached_data: dict) -> dict:
                 merged[key] = cached_data[key]
     canon = (merged.get("icao") or "").upper().strip()
     if canon:
+        if merged.get("fbos"):
+            merged["fbos"] = merge_public_fbo_contacts(canon, merged["fbos"], directory=DATA_DIR)
         rep_list = pilot_reports.get_active_reports_for_icao(canon)
         if rep_list:
             merged = merge_pilot_reports_into_airport(merged, rep_list)

@@ -200,16 +200,26 @@ class FBODirectoryStore:
                     "contact_count INTEGER NOT NULL DEFAULT 0, "
                     "opt_out INTEGER NOT NULL DEFAULT 0, "
                     "status TEXT NOT NULL DEFAULT 'active', "
+                    "contact_checked_at REAL, "
                     "created_at REAL NOT NULL, "
                     "created_iso TEXT NOT NULL, "
                     "updated_at REAL NOT NULL, "
                     "updated_iso TEXT NOT NULL, "
                     "UNIQUE(icao, name_key))"
                 )
+                cols = {
+                    row[1]
+                    for row in conn.execute("PRAGMA table_info(fbos)").fetchall()
+                }
+                if "contact_checked_at" not in cols:
+                    conn.execute("ALTER TABLE fbos ADD COLUMN contact_checked_at REAL")
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_fbos_icao ON fbos(icao)")
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_fbos_email ON fbos(email)")
                 conn.execute(
                     "CREATE INDEX IF NOT EXISTS idx_fbos_outreach ON fbos(status, opt_out, last_price_updated_at)"
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_fbos_contact_backfill ON fbos(contact_checked_at, icao)"
                 )
 
                 conn.execute(
@@ -249,7 +259,7 @@ class FBODirectoryStore:
         "id, icao, name, name_key, brand, phone, email, website, unicom_freq, "
         "contact_name, notes, fuels_json, last_price_updated_at, last_price_updated_iso, "
         "last_price_source, last_contacted_at, last_contacted_iso, contact_count, "
-        "opt_out, status, created_at, created_iso, updated_at, updated_iso"
+        "opt_out, status, created_at, created_iso, updated_at, updated_iso, contact_checked_at"
     )
 
     @staticmethod
@@ -308,6 +318,7 @@ class FBODirectoryStore:
             "created_iso": row[21],
             "updated_at": float(row[22]),
             "updated_iso": row[23],
+            "contact_checked_at": float(row[24]) if len(row) > 24 and row[24] is not None else None,
         }
 
     def count_fbos(self) -> int:
@@ -1189,6 +1200,152 @@ class FBODirectoryStore:
             for r in rows
         ]
 
+    @staticmethod
+    def _ident_aliases(icao: str) -> List[str]:
+        clean = re.sub(r"[^A-Z0-9]", "", (icao or "").upper().strip())
+        if not clean:
+            return []
+        aliases = [clean]
+        if clean.startswith("K") and len(clean) == 4 and clean[1:].isalpha():
+            aliases.append(clean[1:])
+        elif len(clean) == 3 and clean.isalpha():
+            aliases.append("K" + clean)
+        return aliases
+
+    def get_airports_needing_contact_backfill(self, limit: int = 50) -> List[str]:
+        """
+        Return distinct active-FBO airport ICAOs that have not yet had their
+        single-airport contact page checked and are missing phone or email.
+        Prioritizes airports with active fuel prices and missing phone numbers.
+        """
+        lim = max(1, min(1000, int(limit)))
+        conn = self._connect()
+        try:
+            rows = conn.execute(
+                "SELECT icao "
+                "FROM fbos "
+                "WHERE status = 'active' "
+                "  AND contact_checked_at IS NULL "
+                "  AND (phone = '' OR email = '') "
+                "GROUP BY icao "
+                "ORDER BY "
+                "  MAX(CASE WHEN fuels_json != '{}' AND fuels_json != '' AND last_price_updated_at IS NOT NULL THEN 1 ELSE 0 END) DESC, "
+                "  MAX(CASE WHEN phone = '' THEN 1 ELSE 0 END) DESC, "
+                "  MAX(COALESCE(last_price_updated_at, 0)) DESC, "
+                "  icao ASC "
+                "LIMIT ?",
+                (lim,),
+            ).fetchall()
+        finally:
+            conn.close()
+        return [str(r[0]) for r in rows if r and r[0]]
+
+    def mark_airport_contacts_checked(self, icao: str, checked_at: Optional[float] = None) -> int:
+        """
+        Stamp contact_checked_at on all FBO rows for an airport so it is retired
+        from future contact backfill sweeps even if AirNav publishes no phone/email.
+        """
+        aliases = self._ident_aliases(icao)
+        if not aliases:
+            return 0
+        ts = time.time() if checked_at is None else float(checked_at)
+        placeholders = ",".join("?" for _ in aliases)
+        with self._write_tx() as conn:
+            cur = conn.execute(
+                f"UPDATE fbos SET contact_checked_at = ? WHERE icao IN ({placeholders})",
+                (ts, *aliases),
+            )
+            return int(cur.rowcount or 0)
+
+    def get_contact_backfill_stats(self) -> Dict[str, int]:
+        """Return summary counts tracking FBO contact backfill progress."""
+        conn = self._connect()
+        try:
+            airports_needing_backfill = conn.execute(
+                "SELECT COUNT(DISTINCT icao) FROM fbos "
+                "WHERE status = 'active' AND contact_checked_at IS NULL AND (phone = '' OR email = '')"
+            ).fetchone()[0]
+            airports_checked = conn.execute(
+                "SELECT COUNT(DISTINCT icao) FROM fbos "
+                "WHERE status = 'active' AND contact_checked_at IS NOT NULL"
+            ).fetchone()[0]
+            fbos_with_phone = conn.execute(
+                "SELECT COUNT(*) FROM fbos WHERE status = 'active' AND phone != ''"
+            ).fetchone()[0]
+            fbos_with_email = conn.execute(
+                "SELECT COUNT(*) FROM fbos WHERE status = 'active' AND email != ''"
+            ).fetchone()[0]
+            fbos_total = conn.execute(
+                "SELECT COUNT(*) FROM fbos WHERE status = 'active'"
+            ).fetchone()[0]
+        finally:
+            conn.close()
+        return {
+            "airports_needing_backfill": int(airports_needing_backfill or 0),
+            "airports_checked": int(airports_checked or 0),
+            "fbos_with_phone": int(fbos_with_phone or 0),
+            "fbos_with_email": int(fbos_with_email or 0),
+            "fbos_total": int(fbos_total or 0),
+        }
+
+    def get_public_contacts_for_icao(self, icao: str) -> Dict[str, Dict[str, str]]:
+        """
+        Return public-safe FBO contact fields keyed by name_key for an airport.
+        Explicitly excludes email addresses so private outreach contacts never leak publicly.
+        """
+        aliases = self._ident_aliases(icao)
+        if not aliases:
+            return {}
+        placeholders = ",".join("?" for _ in aliases)
+        conn = self._connect()
+        try:
+            rows = conn.execute(
+                f"SELECT name_key, phone, website, unicom_freq FROM fbos "
+                f"WHERE status = 'active' AND icao IN ({placeholders}) "
+                f"  AND (phone != '' OR website != '' OR unicom_freq != '')",
+                tuple(aliases),
+            ).fetchall()
+        finally:
+            conn.close()
+
+        contacts: Dict[str, Dict[str, str]] = {}
+        for name_key, phone, website, unicom_freq in rows:
+            if not name_key:
+                continue
+            entry = contacts.setdefault(str(name_key), {"phone": "", "website": "", "unicom_freq": ""})
+            if not entry["phone"] and phone:
+                entry["phone"] = str(phone)
+            if not entry["website"] and website:
+                entry["website"] = str(website)
+            if not entry["unicom_freq"] and unicom_freq:
+                entry["unicom_freq"] = str(unicom_freq)
+        return contacts
+
+    def get_all_public_contacts_by_icao(self) -> Dict[str, Dict[str, Dict[str, str]]]:
+        """Bulk-load public-safe FBO contacts (phone, website, unicom_freq; never email) keyed by ICAO."""
+        conn = self._connect()
+        try:
+            rows = conn.execute(
+                "SELECT icao, name_key, phone, website, unicom_freq FROM fbos "
+                "WHERE status = 'active' AND (phone != '' OR website != '' OR unicom_freq != '')"
+            ).fetchall()
+        finally:
+            conn.close()
+
+        by_icao: Dict[str, Dict[str, Dict[str, str]]] = {}
+        for icao, name_key, phone, website, unicom_freq in rows:
+            if not icao or not name_key:
+                continue
+            apt_map = by_icao.setdefault(str(icao).upper(), {})
+            entry = apt_map.setdefault(str(name_key), {"phone": "", "website": "", "unicom_freq": ""})
+            if not entry["phone"] and phone:
+                entry["phone"] = str(phone)
+            if not entry["website"] and website:
+                entry["website"] = str(website)
+            if not entry["unicom_freq"] and unicom_freq:
+                entry["unicom_freq"] = str(unicom_freq)
+        return by_icao
+
     def get_stats(self) -> Dict[str, Any]:
         cutoff_30d = time.time() - 30 * 86400.0
         conn = self._connect()
@@ -1210,6 +1367,14 @@ class FBODirectoryStore:
                 "SELECT COUNT(*) FROM fbo_outreach_log WHERE status = 'sent' AND created_at >= ?",
                 (cutoff_30d,),
             ).fetchone()[0]
+            airports_needing_backfill = conn.execute(
+                "SELECT COUNT(DISTINCT icao) FROM fbos "
+                "WHERE status = 'active' AND contact_checked_at IS NULL AND (phone = '' OR email = '')"
+            ).fetchone()[0]
+            airports_checked = conn.execute(
+                "SELECT COUNT(DISTINCT icao) FROM fbos "
+                "WHERE status = 'active' AND contact_checked_at IS NOT NULL"
+            ).fetchone()[0]
         finally:
             conn.close()
 
@@ -1220,5 +1385,7 @@ class FBODirectoryStore:
             "with_website": int(with_website or 0),
             "direct_updated": int(direct_updated or 0),
             "outreach_30d": int(outreach_30d or 0),
+            "airports_needing_backfill": int(airports_needing_backfill or 0),
+            "airports_checked": int(airports_checked or 0),
             "smtp_configured": is_smtp_configured(),
         }

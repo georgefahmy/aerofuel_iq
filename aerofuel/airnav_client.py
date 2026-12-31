@@ -1173,11 +1173,67 @@ class AirNavClient:
 
         return False
 
+    @staticmethod
+    def _scope_fbo_block_html(block_html: str, icao: str) -> str:
+        """
+        Tightly bound an FBO HTML block to its own row/container so contacts
+        (phone, email, website, radio freq) never bleed across sibling FBOs
+        or into trailing page sections/footers.
+        """
+        if not block_html:
+            return ""
+
+        scoped = block_html
+        clean_icao = (icao or "").strip().upper()
+        if clean_icao:
+            icao_alt = clean_icao[1:] if clean_icao.startswith("K") and len(clean_icao) in (4, 5) else clean_icao
+            pat_icao = f"(?:{re.escape(clean_icao)}|{re.escape(icao_alt)})"
+            anchor_re = re.compile(
+                r'<a\s+[^>]*href=["\'](?:https?://[^/"\'>]+)?/airport/' + pat_icao + r'/([A-Za-z0-9_\-]+)["\']',
+                re.IGNORECASE,
+            )
+            first_slug = None
+            for m in anchor_re.finditer(scoped):
+                slug = m.group(1).lower()
+                if slug in NON_FBO_SLUGS:
+                    continue
+                if first_slug is None:
+                    first_slug = slug
+                elif slug != first_slug:
+                    scoped = scoped[:m.start()]
+                    break
+
+        table_depth = 0
+        opened_top_tr = False
+        for m in re.finditer(r'<(/?)(table|tr)\b[^>]*>', scoped, re.IGNORECASE):
+            is_close = bool(m.group(1))
+            tag = m.group(2).lower()
+            if tag == "table":
+                if not is_close:
+                    table_depth += 1
+                else:
+                    if table_depth == 0:
+                        return scoped[:m.start()]
+                    table_depth -= 1
+            elif table_depth == 0:
+                if not is_close:
+                    if opened_top_tr:
+                        return scoped[:m.start()]
+                    opened_top_tr = True
+                else:
+                    return scoped[:m.end()]
+
+        return scoped
+
     def _parse_single_fbo_block(self, block_html, icao):
         """Parse FBO name, phone, radio freq, notes, and fuel table from an FBO block."""
+        scoped_html = self._scope_fbo_block_html(block_html, icao)
+        unescaped_html = html.unescape(scoped_html)
+        plain_block_text = clean_text(scoped_html)
+
         # 1. FBO Name
         fbo_name = "Airport Fuel Facility"
-        m_name = re.search(r'<a\s+[^>]*href=["\'](?:https?://[^/"\'>]+)?/airport/[^/]+/([A-Za-z0-9_\-]+)["\'][^>]*>([\s\S]*?)</a>', block_html, re.IGNORECASE)
+        m_name = re.search(r'<a\s+[^>]*href=["\'](?:https?://[^/"\'>]+)?/airport/[^/]+/([A-Za-z0-9_\-]+)["\'][^>]*>([\s\S]*?)</a>', scoped_html, re.IGNORECASE)
         if m_name:
             cand = clean_text(re.sub(r'<[^>]+>', '', m_name.group(2)))
             if not cand:
@@ -1188,7 +1244,7 @@ class AirNavClient:
             if cand and slug not in NON_FBO_SLUGS and "more info" not in cand.lower():
                 fbo_name = cand
             else:
-                sub_anchors = re.findall(r'<a\s+[^>]*href=["\'](?:https?://[^/"\'>]+)?/airport/[^/]+/' + re.escape(m_name.group(1)) + r'["\'][^>]*>([\s\S]*?)</a>', block_html, re.IGNORECASE)
+                sub_anchors = re.findall(r'<a\s+[^>]*href=["\'](?:https?://[^/"\'>]+)?/airport/[^/]+/' + re.escape(m_name.group(1)) + r'["\'][^>]*>([\s\S]*?)</a>', scoped_html, re.IGNORECASE)
                 for sa in sub_anchors:
                     t = clean_text(re.sub(r'<[^>]+>', '', sa))
                     if not t:
@@ -1200,39 +1256,58 @@ class AirNavClient:
                         break
 
         if fbo_name == "Airport Fuel Facility":
-            m_header = re.search(r'<h[234][^>]*>([^<]+)</h[234]>', block_html, re.IGNORECASE)
+            m_header = re.search(r'<h[234][^>]*>([^<]+)</h[234]>', scoped_html, re.IGNORECASE)
             if m_header:
                 cand_hdr = clean_text(m_header.group(1))
                 if not _is_bogus_fbo_name(cand_hdr):
                     fbo_name = cand_hdr
             if fbo_name == "Airport Fuel Facility":
-                m_bold = re.search(r'<b>([^<]+)</b>', block_html, re.IGNORECASE)
+                m_bold = re.search(r'<b>([^<]+)</b>', scoped_html, re.IGNORECASE)
                 if m_bold:
                     cand = clean_text(m_bold.group(1))
                     if len(cand) > 3 and not _is_bogus_fbo_name(cand) and not any(k in cand.lower() for k in ('fuel', 'price', 'phone', 'unicom', 'guaranteed')):
                         fbo_name = cand
 
-        # 2. Phone Number
+        # 2. Phone Number (extracted from visible text within this FBO's own block only)
         phone = "N/A"
-        m_phone = re.search(r'(?:Phone|Tel|Telephone)?\s*:?\s*(\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4})', block_html, re.IGNORECASE)
+        m_phone = re.search(
+            r'(?:Phone|Tel|Telephone)?\s*:?\s*(?<!\d)(\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4})(?!\d)',
+            plain_block_text,
+            re.IGNORECASE,
+        )
         if m_phone:
             phone = m_phone.group(1).strip()
 
-        # 3. Radio / UNICOM & optional email/website contacts
+        # 3. Radio / UNICOM / ASRI & optional email/website contacts
         unicom = None
-        m_freq = re.search(r'(?:UNICOM|Frequency|Freq|ASR|ARINC)\s*:?\s*([1-9]\d{2}\.\d{1,3})', block_html, re.IGNORECASE)
+        m_freq = re.search(
+            r'(?:UNICOM|Frequency|Freq|ASRI?|ARINC)\s*:?\s*([1-9]\d{2}\.\d{1,3})',
+            plain_block_text,
+            re.IGNORECASE,
+        )
         if m_freq:
             unicom = m_freq.group(1).strip()
 
         fbo_email = ""
-        m_mailto = re.search(r'mailto:([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})', block_html, re.IGNORECASE)
-        if m_mailto:
-            fbo_email = m_mailto.group(1).strip().lower()
+        for m_mailto in re.finditer(r'mailto:([^"\'>\s?]+)', unescaped_html, re.IGNORECASE):
+            cand_email = urllib.parse.unquote(m_mailto.group(1)).strip().lower()
+            m_addr = re.match(r'^([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})$', cand_email)
+            if m_addr and not cand_email.endswith("@airnav.com") and not cand_email.endswith(".airnav.com"):
+                fbo_email = m_addr.group(1)
+                break
 
         fbo_website = ""
-        for m_href in re.finditer(r'href=["\'](https?://[^"\'>\s]+)["\']', block_html, re.IGNORECASE):
+        _skip_hosts = (
+            "airnav.com",
+            "doubleclick.net",
+            "googlesyndication.com",
+            "googleadservices.com",
+            "googletagmanager.com",
+        )
+        for m_href in re.finditer(r'href=["\'](https?://[^"\'>\s]+)["\']', unescaped_html, re.IGNORECASE):
             href_val = m_href.group(1).strip()
-            if "airnav.com" not in href_val.lower():
+            host = (urllib.parse.urlsplit(href_val).hostname or "").lower()
+            if host and not any(host == sh or host.endswith("." + sh) for sh in _skip_hosts):
                 fbo_website = href_val[:255]
                 break
 
@@ -1240,28 +1315,28 @@ class AirNavClient:
         notes_parts = []
         fbo_brand = ""
         for brand in ('Titan', 'Phillips 66', 'Shell', 'Avfuel', 'AVFUEL', 'Epic', 'World Fuel Services', 'World Fuel', 'Chevron', 'ExxonMobil'):
-            if brand.lower() in block_html.lower():
+            if brand.lower() in scoped_html.lower():
                 fbo_brand = brand
                 notes_parts.append(brand)
                 break
 
-        if '24/7' in block_html or '24-hour' in block_html or '24 hr' in block_html:
+        if '24/7' in scoped_html or '24-hour' in scoped_html or '24 hr' in scoped_html:
             notes_parts.append("24/7 self-serve access")
 
-        if 'guaranteed' in block_html.lower():
-            m_guar = re.search(r'Guaranteed\s+(?:price\s+)?through\s+([A-Za-z0-9\-\s,]+)', block_html, re.IGNORECASE)
+        if 'guaranteed' in scoped_html.lower():
+            m_guar = re.search(r'Guaranteed\s+(?:price\s+)?through\s+([A-Za-z0-9\-\s,]+)', scoped_html, re.IGNORECASE)
             if m_guar:
                 notes_parts.append(f"Guaranteed through {clean_text(m_guar.group(1))}")
             else:
                 notes_parts.append("Guaranteed Price")
 
         quote_date = None
-        m_quote = re.search(r'(?:Quote|Updated|As of)[:\s]+([0-9]{1,2}-[A-Za-z]{3}(?:-[0-9]{2,4})?|[0-9]{1,2}/[0-9]{1,2}/[0-9]{2,4})', block_html, re.IGNORECASE)
+        m_quote = re.search(r'(?:Quote|Updated|As of)[:\s]+([0-9]{1,2}-[A-Za-z]{3}(?:-[0-9]{2,4})?|[0-9]{1,2}/[0-9]{1,2}/[0-9]{2,4})', scoped_html, re.IGNORECASE)
         if m_quote and self._is_valid_date_str(m_quote.group(1)):
             quote_date = m_quote.group(1)
             notes_parts.append(f"Quote: {quote_date}")
         else:
-            m_date = re.search(r'(?<!through\s)\b([0-9]{1,2}-[A-Za-z]{3}(?:-[0-9]{2,4})?|[0-9]{1,2}/[0-9]{1,2}/[0-9]{2,4})\b', block_html, re.IGNORECASE)
+            m_date = re.search(r'(?<!through\s)\b([0-9]{1,2}-[A-Za-z]{3}(?:-[0-9]{2,4})?|[0-9]{1,2}/[0-9]{1,2}/[0-9]{2,4})\b', scoped_html, re.IGNORECASE)
             if m_date and self._is_valid_date_str(m_date.group(1)):
                 quote_date = m_date.group(1)
                 notes_parts.append(f"Quote: {quote_date}")
@@ -1272,7 +1347,7 @@ class AirNavClient:
         notes = " • ".join(notes_parts) if notes_parts else "Retail FBO Fuel & Line Services"
 
         # 5. Extract Fuels
-        fuels_dict = self._extract_fuels_from_text_or_table(block_html)
+        fuels_dict = self._extract_fuels_from_text_or_table(scoped_html)
 
         return {
             "name": fbo_name,

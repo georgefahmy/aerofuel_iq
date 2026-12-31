@@ -82,7 +82,7 @@ try:
     price_intel.seed_history_from_cache()
 except Exception as _seed_err:
     print(f"Notice: Price history seed skipped ({_seed_err})", file=sys.stderr)
-cache_warmer = AirNavCacheWarmer(airnav_client=airnav, data_dir=DATA_DIR)
+cache_warmer = AirNavCacheWarmer(airnav_client=airnav, data_dir=DATA_DIR, fbo_directory=fbo_directory)
 
 # In-memory master catalog cache & fast identifier index
 _catalog_cache = None
@@ -150,6 +150,46 @@ def _rebuild_ident_index(airports: List[Dict[str, Any]]) -> Dict[str, Dict[str, 
             if val and val not in idx:
                 idx[val] = a
     return idx
+
+
+def merge_public_fbo_contacts(
+    icao: str,
+    fbos: Any,
+    directory: str = DATA_DIR,
+    contacts_by_key: Optional[Dict[str, Dict[str, str]]] = None,
+) -> List[Dict[str, Any]]:
+    """
+    Return public-safe copies of FBO dicts enriched with stored phone, website,
+    and unicom_freq from fbo_directory so regional local.html sweeps never revert
+    Inspector phone numbers to N/A. Always strips private fields like email.
+    """
+    if not isinstance(fbos, list):
+        return []
+    if contacts_by_key is None and directory == DATA_DIR and icao:
+        try:
+            contacts_by_key = fbo_directory.get_public_contacts_for_icao(icao)
+        except Exception:
+            contacts_by_key = {}
+    contacts_map = contacts_by_key or {}
+
+    enriched: List[Dict[str, Any]] = []
+    for fbo in fbos:
+        if not isinstance(fbo, dict):
+            continue
+        item = {k: v for k, v in fbo.items() if k != "email"}
+        if not item.get("pilot_reported") and contacts_map:
+            fkey = normalize_fbo_key(item.get("name"))
+            stored = contacts_map.get(fkey)
+            if stored:
+                cur_phone = str(item.get("phone") or "").strip()
+                if (not cur_phone or cur_phone.upper() in ("N/A", "NONE", "UNKNOWN", "-")) and stored.get("phone"):
+                    item["phone"] = stored["phone"]
+                if not str(item.get("website") or "").strip() and stored.get("website"):
+                    item["website"] = stored["website"]
+                if not str(item.get("unicom_freq") or "").strip() and stored.get("unicom_freq"):
+                    item["unicom_freq"] = stored["unicom_freq"]
+        enriched.append(item)
+    return enriched
 
 
 def compute_best_piston_price(fbos: Any, fallback: Optional[float] = None) -> Optional[float]:
@@ -222,6 +262,7 @@ def load_catalog(directory: str = DATA_DIR, force_reload: bool = False) -> Dict[
         cache_map = load_all_airnav_cache() if directory == DATA_DIR else load_all_airnav_cache(cache_dir=os.path.join(directory, ".airnav_cache"))
         active_reports_map = pilot_reports.get_all_active_reports_by_icao() if directory == DATA_DIR else {}
         confirmations_map = price_intel.get_all_confirmation_summaries() if directory == DATA_DIR else {}
+        public_contacts_map = fbo_directory.get_all_public_contacts_by_icao() if directory == DATA_DIR else {}
         for idx_apt, apt in enumerate(airports_list):
             icao = (apt.get("icao") or "").upper().strip()
             faa = (apt.get("faa") or "").upper().strip()
@@ -233,7 +274,18 @@ def load_catalog(directory: str = DATA_DIR, force_reload: bool = False) -> Dict[
                 or (cache_map.get(icao[1:]) if icao.startswith("K") else None)
             )
             if cached_fuel:
-                apt["fbos"] = cached_fuel.get("fbos", [])
+                apt_contacts = (
+                    public_contacts_map.get(icao)
+                    or (public_contacts_map.get(faa) if faa else None)
+                    or (public_contacts_map.get(icao[1:]) if icao.startswith("K") else None)
+                    or {}
+                )
+                apt["fbos"] = merge_public_fbo_contacts(
+                    icao,
+                    cached_fuel.get("fbos", []),
+                    directory=directory,
+                    contacts_by_key=apt_contacts,
+                )
                 apt["best_price"] = compute_best_piston_price(apt["fbos"], cached_fuel.get("best_price"))
                 apt["primary_fuel"] = cached_fuel.get("primary_fuel")
                 apt["fuels_available"] = cached_fuel.get("fuels_available", [])
@@ -280,12 +332,17 @@ def find_catalog_airport(code: str, directory: str = DATA_DIR) -> Optional[Dict[
         _catalog_ident_index = _rebuild_ident_index(catalog.get("airports", []))
 
     matched = _catalog_ident_index.get(clean_code)
-    if matched:
-        return matched
-    if clean_code.startswith("K") and len(clean_code) in (4, 5):
-        matched = _catalog_ident_index.get(clean_code[1:])
-    elif len(clean_code) == 3:
-        matched = _catalog_ident_index.get("K" + clean_code)
+    if not matched:
+        if clean_code.startswith("K") and len(clean_code) in (4, 5):
+            matched = _catalog_ident_index.get(clean_code[1:])
+        elif len(clean_code) == 3:
+            matched = _catalog_ident_index.get("K" + clean_code)
+    if matched and matched.get("fbos"):
+        matched["fbos"] = merge_public_fbo_contacts(
+            matched.get("icao") or clean_code,
+            matched.get("fbos"),
+            directory=directory,
+        )
     return matched
 
 
@@ -341,6 +398,8 @@ def get_cached_nearby_airports(
             for k in ("fbos", "best_price", "primary_fuel", "fuels_available", "last_updated", "fetched_at", "source", "no_fuel_reported"):
                 if k in cached_fresh and cached_fresh[k] is not None:
                     merged[k] = cached_fresh[k]
+        if merged.get("fbos"):
+            merged["fbos"] = merge_public_fbo_contacts(icao, merged["fbos"], directory=directory)
         rep_list = pilot_reports.get_active_reports_for_icao(icao)
         if rep_list:
             merged = merge_pilot_reports_into_airport(merged, rep_list)
@@ -866,6 +925,10 @@ def update_stored_fuel_data(
                         fbo_directory.sync_from_airport_record(clean_save_ident, target_apt, source="feed")
                     except Exception:
                         pass
+                if target_apt.get("fbos"):
+                    target_apt["fbos"] = merge_public_fbo_contacts(
+                        clean_save_ident, target_apt["fbos"], directory=directory
+                    )
                 rep_list = pilot_reports.get_active_reports_for_icao(clean_save_ident)
                 if rep_list:
                     merged_back = merge_pilot_reports_into_airport(target_apt, rep_list)
@@ -945,6 +1008,10 @@ def update_stored_fuel_data(
                         fbo_directory.sync_from_airport_record(new_ident, new_entry, source="feed")
                     except Exception:
                         pass
+                if new_entry.get("fbos"):
+                    new_entry["fbos"] = merge_public_fbo_contacts(
+                        new_ident, new_entry["fbos"], directory=directory
+                    )
                 if new_ident not in updated_icaos:
                     updated_icaos.append(new_ident)
 

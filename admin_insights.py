@@ -395,6 +395,8 @@ def _build_status_report() -> dict:
     warmer_status = cache_warmer.get_status()
     pilot_stats = pilot_reports.get_stats()
     intel_stats = price_intel.get_stats()
+    fbo_stats = fbo_directory.get_stats()
+    backfill_stats = fbo_directory.get_contact_backfill_stats()
     circuit_status = (
         f"OPEN (retry in {guard_metrics['circuit_retry_after']}s) — {guard_metrics['circuit_reason']}"
         if guard_metrics["circuit_open"]
@@ -525,11 +527,19 @@ def _build_status_report() -> dict:
                 "title": "FBO Directory",
                 "type": "kv",
                 "items": [
-                    {"label": "Tracked FBOs", "value": f"{fbo_directory.get_stats()['total_fbos']:,}"},
-                    {"label": "With Phone", "value": f"{fbo_directory.get_stats()['with_phone']:,}"},
-                    {"label": "With Email", "value": f"{fbo_directory.get_stats()['with_email']:,}"},
-                    {"label": "Direct FBO Updates", "value": f"{fbo_directory.get_stats()['direct_updated']:,}"},
-                    {"label": "Outreach Sent (30d)", "value": f"{fbo_directory.get_stats()['outreach_30d']:,}"},
+                    {"label": "Tracked FBOs", "value": f"{fbo_stats['total_fbos']:,}"},
+                    {"label": "With Phone", "value": f"{fbo_stats['with_phone']:,}"},
+                    {"label": "With Email", "value": f"{fbo_stats['with_email']:,}"},
+                    {
+                        "label": "Contact Backfill Remaining / Checked",
+                        "value": (
+                            f"{backfill_stats['airports_needing_backfill']:,} remaining • "
+                            f"{backfill_stats['airports_checked']:,} checked "
+                            f"({warmer_status.get('fbo_backfill_enriched_total', 0):,} enriched)"
+                        ),
+                    },
+                    {"label": "Direct FBO Updates", "value": f"{fbo_stats['direct_updated']:,}"},
+                    {"label": "Outreach Sent (30d)", "value": f"{fbo_stats['outreach_30d']:,}"},
                 ],
             },
         ],
