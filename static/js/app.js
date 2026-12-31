@@ -824,6 +824,7 @@
     if (cleanIcao && STATE.customPrices[cleanIcao] && Object.keys(STATE.customPrices[cleanIcao]).length > 0) return true;
     if (cleanFaa && STATE.customPrices[cleanFaa] && Object.keys(STATE.customPrices[cleanFaa]).length > 0) return true;
     if (airport.fbos && airport.fbos.length > 0) return true;
+    if (airport.no_fuel_reported) return true;
     if (airport.fetched_at || (airport.best_price !== null && airport.best_price !== undefined)) return true;
     return false;
   }
@@ -1098,7 +1099,7 @@
       const isFetched = apt._tmpFetched;
       const ageDays = apt._tmpAgeDays;
       const isStale = apt._tmpStale;
-      const isNoFuel = Boolean(isFetched && !fuelInfo);
+      const isNoFuel = Boolean((isFetched || apt.no_fuel_reported) && !fuelInfo);
 
       let tier = 'unpriced';
       let tierClass = 'tier-ident';
@@ -3394,9 +3395,10 @@
 
     // FBO Table
     const fbosWithFuels = (apt.fbos || []).filter(f => f && f.fuels && Object.keys(f.fuels).length > 0);
+    const fboCommentsMap = (apt._fboComments && typeof apt._fboComments === 'object') ? apt._fboComments : {};
     let fbosHtml = '';
     if (fbosWithFuels.length > 0) {
-      fbosWithFuels.forEach(fbo => {
+      fbosWithFuels.forEach((fbo, fboIdx) => {
         const rows = Object.entries(fbo.fuels || {}).map(([k, f]) => `
           <tr>
             <td><strong>${escHtml(f.type || k)}</strong></td>
@@ -3408,10 +3410,18 @@
         const badgeHtml = fbo.quarantined
           ? '<span class="quarantine-badge">⏳ Pending (Your View)</span>'
           : (fbo.pilot_reported ? '<span class="pilot-reported-badge">Pilot Report</span>' : '');
+        const displayFboName = cleanFboDisplayName(fbo.name);
+        const rawKey = normalizeFboCommentKey(fbo.name);
+        const cleanKey = normalizeFboCommentKey(displayFboName);
+        const fboCommentsList = fboCommentsMap[rawKey] || (cleanKey !== rawKey ? fboCommentsMap[cleanKey] : null) || [];
+        const canCommentHere = !fbo.quarantined;
+        const commentsBlockHtml = canCommentHere
+          ? renderFboCommentsBlockHtml(displayFboName, rawKey, fboIdx, fboCommentsList)
+          : '';
         fbosHtml += `
           <div class="fbo-card${fbo.quarantined ? ' is-quarantined' : (fbo.pilot_reported ? ' is-pilot-reported' : '')}">
             <div class="fbo-header">
-              <span class="fbo-name">🏢 ${escHtml(cleanFboDisplayName(fbo.name))}${badgeHtml}</span>
+              <span class="fbo-name">🏢 ${escHtml(displayFboName)}${badgeHtml}</span>
               ${fbo.phone ? `<span class="fbo-phone">📞 ${escHtml(fbo.phone)}</span>` : ''}
             </div>
             ${notes ? `<p style="font-size:0.72rem;color:var(--text-muted);margin-bottom:5px;">${escHtml(notes)}</p>` : ''}
@@ -3419,6 +3429,7 @@
               <thead><tr><th>Grade</th><th>Service</th><th>Price</th></tr></thead>
               <tbody>${rows}</tbody>
             </table>
+            ${commentsBlockHtml}
           </div>
         `;
       });
@@ -3573,6 +3584,9 @@
       inspectAirport(apt, true);
     });
 
+    // Bind Per-FBO Comment Controls
+    bindFboCommentListeners(host, apt);
+
     // Confirm a peer's pending quarantined pilot report
     host.querySelectorAll('.btn-confirm-quarantined').forEach(btn => {
       btn.addEventListener('click', async () => {
@@ -3679,6 +3693,9 @@
           showToast('⚠️ Price must be between $2.00 and $20.00/gal.');
           return;
         }
+        const submittedFuel = document.getElementById('pilot-report-fuel')?.value || '100LL';
+        const submittedService = document.getElementById('pilot-report-service')?.value || 'Self-Serve';
+        const wasNoFuel = Boolean(apt.no_fuel_reported || (apt._publicSnapshot && apt._publicSnapshot.no_fuel_reported));
         const submitBtn = document.getElementById('btn-submit-pilot-report');
         if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = '⏳ Saving...'; }
         try {
@@ -3687,8 +3704,8 @@
             credentials: 'same-origin',
             headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
             body: JSON.stringify({
-              fuel_type: document.getElementById('pilot-report-fuel')?.value || '100LL',
-              service_type: document.getElementById('pilot-report-service')?.value || 'Self-Serve',
+              fuel_type: submittedFuel,
+              service_type: submittedService,
               price: priceVal,
               fbo_name: document.getElementById('pilot-report-fbo')?.value || '',
               notes: document.getElementById('pilot-report-notes')?.value || '',
@@ -3732,7 +3749,13 @@
           refreshAllViews();
           renderInspector(apt, false);
           if (data.quarantined) {
-            showToast(`⏳ Saved $${priceVal.toFixed(2)}/gal for your view — awaiting another pilot's confirmation or feed update.`);
+            openReportSubmittedModal({
+              icao: apt.icao,
+              fuelType: submittedFuel,
+              serviceType: submittedService,
+              price: priceVal,
+              isNoFuel: wasNoFuel
+            });
           } else if (data.promoted_by_consensus) {
             showToast(`🎉 Consensus reached! $${priceVal.toFixed(2)}/gal for ${apt.icao} is now live for everyone.`);
           } else {
@@ -3748,6 +3771,233 @@
     }
 
     loadAndRenderPriceHistory(apt);
+    if (!apt._fboCommentsLoaded && !isLoading) {
+      loadAirportFboComments(apt);
+    }
+  }
+
+  function normalizeFboCommentKey(rawName) {
+    const cleaned = String(rawName || '')
+      .replace(/<[^>]+>/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+    return (cleaned || 'airport fuel facility').slice(0, 120);
+  }
+
+  function formatFboCommentDate(isoStr) {
+    if (!isoStr) return '';
+    const d = new Date(isoStr);
+    if (isNaN(d.getTime())) return String(isoStr).slice(0, 10);
+    const diffMs = Date.now() - d.getTime();
+    const diffMin = Math.floor(diffMs / 60000);
+    if (diffMin < 2) return 'just now';
+    if (diffMin < 60) return `${diffMin}m ago`;
+    const diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24) return `${diffHr}h ago`;
+    const diffDay = Math.floor(diffHr / 24);
+    if (diffDay < 14) return `${diffDay}d ago`;
+    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  }
+
+  function renderFboCommentsBlockHtml(fboDisplayName, fboKey, fboIdx, comments) {
+    const list = Array.isArray(comments) ? comments : [];
+    const count = list.length;
+    const isSignedIn = Boolean(STATE.authUser && STATE.authUser.email);
+    const maxVisible = 3;
+    const itemsHtml = list.map((c, idx) => {
+      const hiddenClass = idx >= maxVisible ? ' is-collapsed-comment' : '';
+      const roleClass = c.author_label === 'Admin' ? ' is-admin' : (c.is_mine ? ' is-mine' : '');
+      const roleLabel = c.is_mine ? 'You' : (c.author_label || 'Verified Pilot');
+      const delBtn = c.can_delete
+        ? `<button type="button" class="fbo-comment-del-btn" data-comment-id="${Number(c.id)}" title="Delete comment" aria-label="Delete comment">🗑️</button>`
+        : '';
+      return `
+        <div class="fbo-comment-item${hiddenClass}">
+          <div class="fbo-comment-meta">
+            <span class="fbo-comment-author${roleClass}">${escHtml(roleLabel)}</span>
+            <span class="fbo-comment-time">${escHtml(formatFboCommentDate(c.created_iso))}</span>
+            ${delBtn}
+          </div>
+          <div class="fbo-comment-text">${escHtml(c.comment)}</div>
+        </div>
+      `;
+    }).join('');
+    const showMoreHtml = count > maxVisible
+      ? `<button type="button" class="auth-link-btn fbo-comments-more-btn" data-expand-fbo-idx="${fboIdx}">Show all ${count} comments</button>`
+      : '';
+    const toggleBtnLabel = isSignedIn ? '+ Add Comment' : '🔒 Sign in to comment';
+    return `
+      <div class="fbo-comments-section" data-fbo-idx="${fboIdx}" data-fbo-key="${escHtml(fboKey)}" data-fbo-name="${escHtml(fboDisplayName)}">
+        <div class="fbo-comments-header">
+          <span class="fbo-comments-title">💬 Pilot Comments${count > 0 ? ` <span class="fbo-comments-count">${count}</span>` : ''}</span>
+          <button type="button" class="auth-link-btn fbo-comment-toggle-btn" data-fbo-toggle="${fboIdx}">${toggleBtnLabel}</button>
+        </div>
+        ${count > 0 ? `<div class="fbo-comments-list">${itemsHtml}${showMoreHtml}</div>` : ''}
+        <form class="fbo-comment-form" data-fbo-form="${fboIdx}" style="display:none;">
+          <textarea class="auth-text-input fbo-comment-input" maxlength="500" rows="2" placeholder="Share helpful tips (ramp fees, crew car, self-serve pump, hours)..." required></textarea>
+          <input type="text" class="fbo-comment-hp" name="website" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px;width:1px;height:1px;" aria-hidden="true" />
+          <div class="fbo-comment-form-footer">
+            <span class="fbo-comment-char-count">0/500</span>
+            <div class="fbo-comment-form-actions">
+              <button type="button" class="btn-hud fbo-comment-cancel-btn">Cancel</button>
+              <button type="submit" class="btn-hud btn-hud-primary fbo-comment-submit-btn">Post</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    `;
+  }
+
+  function loadAirportFboComments(apt) {
+    if (!apt || !apt.icao) return;
+    const targetIcao = String(apt.icao).toUpperCase().trim();
+    fetch(`/api/airports/${encodeURIComponent(targetIcao)}/fbo-comments`, { credentials: 'same-origin' })
+      .then(r => r.json())
+      .then(data => {
+        if (data && data.status === 'ok') {
+          apt._fboComments = (data.comments_by_fbo && typeof data.comments_by_fbo === 'object') ? data.comments_by_fbo : {};
+          apt._fboCommentsLoaded = true;
+          if (STATE.selectedAirport && STATE.selectedAirport.icao === apt.icao) {
+            renderInspector(apt, false);
+          }
+        }
+      })
+      .catch(() => {});
+  }
+
+  function bindFboCommentListeners(host, apt) {
+    if (!host || !apt) return;
+    host.querySelectorAll('.fbo-comments-section').forEach(sec => {
+      const fboName = sec.getAttribute('data-fbo-name') || '';
+      const toggleBtn = sec.querySelector('.fbo-comment-toggle-btn');
+      const form = sec.querySelector('.fbo-comment-form');
+      const textarea = sec.querySelector('.fbo-comment-input');
+      const charCount = sec.querySelector('.fbo-comment-char-count');
+      const cancelBtn = sec.querySelector('.fbo-comment-cancel-btn');
+      const submitBtn = sec.querySelector('.fbo-comment-submit-btn');
+      const hpInput = sec.querySelector('.fbo-comment-hp');
+
+      if (textarea && charCount) {
+        textarea.addEventListener('input', () => {
+          charCount.textContent = `${textarea.value.length}/500`;
+        });
+      }
+
+      if (toggleBtn && form) {
+        toggleBtn.addEventListener('click', () => {
+          if (!STATE.authUser) {
+            openAuthModal({
+              reason: `Sign in with a verified email to post a comment for ${fboName || apt.icao}.`,
+              onSuccess: () => {
+                apt._fboCommentsLoaded = false;
+                inspectAirport(apt, false);
+              }
+            });
+            return;
+          }
+          const isOpen = form.style.display !== 'none';
+          form.style.display = isOpen ? 'none' : 'flex';
+          if (!isOpen) textarea?.focus();
+        });
+      }
+
+      if (cancelBtn && form) {
+        cancelBtn.addEventListener('click', () => {
+          form.style.display = 'none';
+        });
+      }
+
+      if (form) {
+        form.addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          const text = (textarea?.value || '').trim();
+          if (text.length < 3) {
+            showToast('⚠️ Please write at least 3 characters.');
+            return;
+          }
+          if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.textContent = '⏳';
+          }
+          try {
+            const res = await fetch(`/api/airports/${encodeURIComponent(apt.icao)}/fbo-comments`, {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest'
+              },
+              body: JSON.stringify({
+                fbo_name: fboName,
+                comment: text,
+                website: hpInput?.value || ''
+              })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.status === 401 && data.auth_required) {
+              STATE.authUser = null;
+              updateAuthNavButton();
+              openAuthModal({ reason: data.message || 'Please sign in to post an FBO comment.' });
+              return;
+            }
+            if (!res.ok || data.status !== 'ok') {
+              showToast(`⚠️ ${data.message || 'Could not post comment'}`);
+              return;
+            }
+            apt._fboComments = data.comments_by_fbo || {};
+            apt._fboCommentsLoaded = true;
+            showToast('💬 FBO comment posted!');
+            renderInspector(apt, false);
+          } catch (_err) {
+            showToast('⚠️ Network error while posting comment.');
+          } finally {
+            if (submitBtn) {
+              submitBtn.disabled = false;
+              submitBtn.textContent = 'Post';
+            }
+          }
+        });
+      }
+
+      const moreBtn = sec.querySelector('.fbo-comments-more-btn');
+      if (moreBtn) {
+        moreBtn.addEventListener('click', () => {
+          sec.querySelectorAll('.fbo-comment-item.is-collapsed-comment').forEach(el => {
+            el.classList.remove('is-collapsed-comment');
+          });
+          moreBtn.remove();
+        });
+      }
+
+      sec.querySelectorAll('.fbo-comment-del-btn').forEach(delBtn => {
+        delBtn.addEventListener('click', async () => {
+          const cid = Number(delBtn.getAttribute('data-comment-id'));
+          if (!cid) return;
+          delBtn.disabled = true;
+          try {
+            const res = await fetch(`/api/airports/${encodeURIComponent(apt.icao)}/fbo-comments/${cid}`, {
+              method: 'DELETE',
+              credentials: 'same-origin',
+              headers: { 'X-Requested-With': 'XMLHttpRequest' }
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || data.status !== 'ok') {
+              showToast(`⚠️ ${data.message || 'Could not delete comment'}`);
+              delBtn.disabled = false;
+              return;
+            }
+            apt._fboComments = data.comments_by_fbo || {};
+            apt._fboCommentsLoaded = true;
+            showToast('🗑️ Comment removed.');
+            renderInspector(apt, false);
+          } catch (_err) {
+            showToast('⚠️ Network error while deleting comment.');
+            delBtn.disabled = false;
+          }
+        });
+      });
+    });
   }
 
   // --- Interactive Optimal Fuel Route Planner (POST /api/route/plan) ---
@@ -5091,6 +5341,10 @@
           }
           Object.assign(canonical, data.airport);
           canonical._pendingReports = Array.isArray(data.pending_reports) ? data.pending_reports : [];
+          if (data.fbo_comments && typeof data.fbo_comments === 'object') {
+            canonical._fboComments = data.fbo_comments;
+            canonical._fboCommentsLoaded = true;
+          }
           canonical._ops = extractOperationalMeta(canonical);
           canonical._detailsLoaded = true;
         }
@@ -5290,6 +5544,12 @@
             ${renderPasswordToggleInput('auth-reg-password-confirm', 'required minlength="8" maxlength="128" autocomplete="new-password"')}
             <input type="text" id="auth-reg-website" name="website" tabindex="-1" style="position:absolute;left:-9999px;" aria-hidden="true" />
             <button type="submit" class="btn-hud btn-hud-primary" id="btn-auth-reg-submit" style="width:100%;">✉️ Create Account &amp; Send Code</button>
+            <p class="auth-legal-consent">
+              By creating an account, you agree to the
+              <button type="button" class="auth-link-btn" data-open-legal="terms">Terms &amp; Conditions</button>
+              and
+              <button type="button" class="auth-link-btn" data-open-legal="privacy">Privacy Policy</button>.
+            </p>
           </form>
 
           <form id="auth-code-form" class="auth-step-form" style="display:none;">
@@ -5319,10 +5579,16 @@
             <button type="button" class="auth-link-btn" id="btn-auth-reset-back">Back to Sign In</button>
           </form>
         </div>
+        <div class="auth-legal-bar" aria-label="Legal documents">
+          <button type="button" class="auth-link-btn" data-open-legal="privacy">Privacy Policy</button>
+          <span class="auth-legal-sep" aria-hidden="true">•</span>
+          <button type="button" class="auth-link-btn" data-open-legal="terms">Terms &amp; Conditions</button>
+        </div>
       </div>
     `;
     backdrop.classList.add('open');
     bindPasswordToggles(backdrop);
+    bindLegalTriggers(backdrop);
     document.getElementById('auth-modal-close-x')?.addEventListener('click', closeAuthModal);
     backdrop.onclick = (e) => { if (e.target === backdrop) closeAuthModal(); };
 
@@ -5351,6 +5617,10 @@
       STATE.authUser = user;
       updateAuthNavButton();
       loadAuthStatus();
+      if (STATE.selectedAirport) {
+        STATE.selectedAirport._fboCommentsLoaded = false;
+        loadAirportFboComments(STATE.selectedAirport);
+      }
       const cb = pendingAuthCallback;
       closeAuthModal();
       showToast(msg || `✅ Signed in as ${user.email}`);
@@ -5613,6 +5883,11 @@
             <button type="submit" class="btn-hud btn-hud-danger" style="width:100%;">🗑️ Delete Account</button>
           </form>
         </div>
+        <div class="auth-legal-bar" aria-label="Legal documents">
+          <button type="button" class="auth-link-btn" data-open-legal="privacy">Privacy Policy</button>
+          <span class="auth-legal-sep" aria-hidden="true">•</span>
+          <button type="button" class="auth-link-btn" data-open-legal="terms">Terms &amp; Conditions</button>
+        </div>
         <div class="modal-footer">
           <button type="button" class="btn-hud btn-hud-danger" id="btn-auth-logout">Sign Out</button>
           <button type="button" class="btn-hud btn-hud-primary" id="auth-modal-done">Done</button>
@@ -5621,6 +5896,7 @@
     `;
     backdrop.classList.add('open');
     bindPasswordToggles(backdrop);
+    bindLegalTriggers(backdrop);
     document.getElementById('auth-modal-close-x')?.addEventListener('click', closeAuthModal);
     document.getElementById('auth-modal-done')?.addEventListener('click', closeAuthModal);
     backdrop.onclick = (e) => { if (e.target === backdrop) closeAuthModal(); };
@@ -5882,12 +6158,18 @@
             </div>
           </div>
         </div>
-        <div class="modal-footer" style="justify-content:flex-end;">
+        <div class="modal-footer">
+          <div class="ds-footer-legal" aria-label="Legal documents">
+            <button type="button" class="auth-link-btn" data-open-legal="privacy">Privacy Policy</button>
+            <span class="auth-legal-sep" aria-hidden="true">•</span>
+            <button type="button" class="auth-link-btn" data-open-legal="terms">Terms &amp; Conditions</button>
+          </div>
           <button type="button" class="btn-hud btn-hud-primary" id="ds-modal-done">Close</button>
         </div>
       </div>
     `;
     backdrop.classList.add('open');
+    bindLegalTriggers(backdrop);
     const closeDs = () => backdrop.classList.remove('open');
     document.getElementById('ds-modal-close')?.addEventListener('click', closeDs);
     document.getElementById('ds-modal-done')?.addEventListener('click', closeDs);
@@ -5913,6 +6195,293 @@
         el.textContent = `${Number(d.cached_airports || 0).toLocaleString()} cached airports • Local Optimal Fuel Router v2`;
       }
     }).catch(() => {});
+  }
+
+  // --- Legal Modals: Privacy Policy & Terms & Conditions (Native <dialog> Top Layer) ---
+  let legalDialogFallbackBound = false;
+  let reportNoticeFallbackBound = false;
+
+  function bindDialogLightDismiss(dlg) {
+    if (!dlg) return;
+    dlg.addEventListener('close', () => {
+      dlg.returnValue = '';
+    });
+    if (!('closedBy' in HTMLDialogElement.prototype)) {
+      const isOutside = (e) => {
+        const r = dlg.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      let pressedOutside = false;
+      dlg.addEventListener('pointerdown', (e) => {
+        pressedOutside = isOutside(e);
+      });
+      dlg.addEventListener('pointerup', (e) => {
+        if (pressedOutside && isOutside(e)) dlg.close();
+        pressedOutside = false;
+      });
+    }
+  }
+
+  function openReportSubmittedModal({ icao, fuelType, serviceType, price, isNoFuel }) {
+    const dlg = document.getElementById('report-submitted-dialog');
+    if (!dlg) {
+      showToast(`⏳ Saved $${Number(price).toFixed(2)}/gal — awaiting another pilot's confirmation.`);
+      return;
+    }
+    const summaryText = `${String(icao || '').toUpperCase()} • ${String(fuelType || '100LL')} (${String(serviceType || 'Self-Serve')}) — $${Number(price).toFixed(2)}/gal`;
+    const noFuelNote = isNoFuel
+      ? '<p class="report-notice-sub">Because this airport is currently listed as <strong>No Fuel</strong>, it will remain marked No Fuel publicly until confirmed.</p>'
+      : '';
+    dlg.innerHTML = `
+      <div class="legal-dialog-surface">
+        <div class="modal-header">
+          <div class="modal-title-wrap">
+            <h1 id="report-notice-title" class="legal-dialog-title">⏳ Price Saved — Confirmation Needed</h1>
+          </div>
+          <form method="dialog" class="legal-dialog-footer-form">
+            <button type="submit" class="modal-close-btn" value="close" aria-label="Close confirmation notice">&times;</button>
+          </form>
+        </div>
+        <div class="report-notice-body">
+          <div class="report-notice-summary">${escHtml(summaryText)}</div>
+          <p>Thanks for reporting! Your update is visible in your personal view now, and will publish for all pilots once <strong>another verified pilot confirms this price</strong> (or our fuel feed updates).</p>
+          ${noFuelNote}
+        </div>
+        <div class="modal-footer" style="justify-content:flex-end;">
+          <form method="dialog" class="legal-dialog-footer-form">
+            <button type="submit" class="btn-hud btn-hud-primary" value="ok" autofocus>Got It</button>
+          </form>
+        </div>
+      </div>
+    `;
+    if (!reportNoticeFallbackBound) {
+      reportNoticeFallbackBound = true;
+      bindDialogLightDismiss(dlg);
+    }
+    if (!dlg.open) {
+      if (typeof dlg.showModal === 'function') {
+        dlg.showModal();
+      } else {
+        dlg.setAttribute('open', '');
+      }
+    }
+  }
+
+  function closeLegalModal() {
+    const dlg = document.getElementById('legal-modal-dialog');
+    if (dlg && dlg.open) {
+      dlg.close();
+    }
+  }
+
+  function bindLegalTriggers(root) {
+    if (!root) return;
+    root.querySelectorAll('[data-open-legal]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        const kind = btn.getAttribute('data-open-legal') === 'terms' ? 'terms' : 'privacy';
+        openLegalModal(kind);
+      });
+    });
+  }
+
+  function renderPrivacyPolicyMarkup() {
+    return `
+      <div class="legal-callout-info">
+        <strong>Plain-English Summary:</strong> AvGas Map does not sell your data, does not run ad trackers or analytics pixels, and never sends your device GPS coordinates to our servers. Creating an account is completely optional.
+      </div>
+
+      <section class="legal-section">
+        <h2>1. Who We Are &amp; Scope</h2>
+        <p>This Privacy Policy explains how <strong>AvGas Map</strong> (<code>https://avgas-map.com</code>) collects, uses, stores, and protects information when you browse airport fuel prices, plan fuel stops, or create an optional Pilot Account.</p>
+      </section>
+
+      <section class="legal-section">
+        <h2>2. Information We Collect</h2>
+        <ul>
+          <li><strong>Optional Account Information:</strong> Browsing, searching, and route planning require no account. If you register, we store your email address, a salted cryptographic password hash (never plaintext), verification status, and synced preferences (home airport, priority fuel grade, service mode, minimum runway, units, scan radius, sort order, display toggles, and default aircraft performance profile).</li>
+          <li><strong>Community Fuel Reports, FBO Comments, Confirmations &amp; Feedback:</strong> When you report or confirm a fuel price, post an FBO comment, or submit feedback, we store the airport identifier, FBO name, fuel grade/price or comment text, timestamp, optional contact email, and link submissions to your account (without displaying your email address publicly).</li>
+          <li><strong>Device Location (On-Device Only):</strong> When you tap <em>Locate Me</em>, your browser requests GPS/location permission solely to center the map and optional scan ring near you. <strong>Your GPS coordinates stay strictly on your device and are never transmitted to or stored on our servers.</strong></li>
+          <li><strong>Server Security &amp; Access Logs:</strong> Our servers automatically record IP addresses (including proxy headers from Cloudflare), timestamps, requested paths, HTTP status codes, and anti-abuse rate-limit counters strictly to prevent spam, secure logins, and diagnose service errors.</li>
+        </ul>
+      </section>
+
+      <section class="legal-section">
+        <h2>3. Cookies &amp; Browser Storage</h2>
+        <ul>
+          <li><strong>Essential Session Cookie Only:</strong> When signed in, we set a single strictly necessary <code>HttpOnly</code>, <code>Secure</code>, <code>SameSite=Lax</code> session cookie to authenticate your requests. We do not use advertising cookies, cross-site trackers, or third-party analytics.</li>
+          <li><strong>Local Storage &amp; Offline Cache:</strong> Your browser stores your last map position, scan ring radius, aircraft inputs, filter preferences, and Progressive Web App offline cache locally on your device for fast ramp loading. You may clear this data at any time through your browser settings.</li>
+        </ul>
+      </section>
+
+      <section class="legal-section">
+        <h2>4. How We Use Information</h2>
+        <ul>
+          <li>Provide airport fuel comparisons, route economics, and cross-device preference synchronization.</li>
+          <li>Send strictly transactional emails (6-digit email verification codes, password reset codes, and replies to feedback you submit) — never marketing blasts or newsletters.</li>
+          <li>Maintain fuel price accuracy, enforce community confirmation rules, and protect the platform from scraping or abuse.</li>
+        </ul>
+      </section>
+
+      <section class="legal-section">
+        <h2>5. Data Sharing &amp; Third-Party Services</h2>
+        <p><strong>We never sell, rent, or trade your personal information.</strong> Limited technical data is processed by infrastructure needed to deliver the app:</p>
+        <ul>
+          <li><strong>Network &amp; Email Delivery:</strong> Web traffic passes through Cloudflare for TLS/DDoS protection; transactional verification emails are delivered via our configured SMTP provider.</li>
+          <li><strong>Map Tiles, Weather &amp; External Links:</strong> Map imagery, VFR sectionals, NEXRAD weather overlays, and Leaflet map assets load from third-party providers (such as OpenStreetMap/Carto/Esri, FAA chart tiles, Iowa Environmental Mesonet, and unpkg) which receive standard browser HTTP requests (IP address and user-agent). Clicking external airport or FBO links leaves AvGas Map under those sites' own policies.</li>
+          <li><strong>Legal Compliance:</strong> We may disclose records only if strictly required by applicable law or valid legal process.</li>
+        </ul>
+      </section>
+
+      <section class="legal-section">
+        <h2>6. Data Retention &amp; Your Privacy Rights</h2>
+        <ul>
+          <li><strong>Self-Service Account Deletion:</strong> You may permanently delete your account at any time under <strong>Pilot Profile → Delete</strong>. Deletion immediately removes your email address, password hash, and saved preferences. Past community fuel entries remain anonymized (unlinked from your email or identity) to preserve historical fuel trends.</li>
+          <li><strong>Automatic Expiration:</strong> Active pilot price reports expire automatically after their 14-day retention window; aggregated daily price history contains no personal identifiers.</li>
+          <li><strong>Access, Correction &amp; Regional Rights (CCPA/CPRA, GDPR):</strong> Regardless of where you live, you may access, update, or delete your account data directly inside your profile or contact us via the in-app <strong>Help &amp; Feedback</strong> form.</li>
+        </ul>
+      </section>
+
+      <section class="legal-section">
+        <h2>7. Security, Children &amp; Policy Changes</h2>
+        <p>All connections are encrypted over HTTPS/TLS, passwords are stored using salted cryptographic hashing, and account mutations enforce same-origin CSRF checks. AvGas Map is intended for pilots and aviation enthusiasts aged 13 and older (16+ in the EEA) and is not directed to children. We may update this policy from time to time and will revise the effective date above when material changes are made.</p>
+      </section>
+    `;
+  }
+
+  function renderTermsMarkup() {
+    return `
+      <div class="legal-callout-warn">
+        <strong>⚠️ CRITICAL AVIATION SAFETY DISCLAIMER — NOT FOR NAVIGATION</strong>
+        <p>AvGas Map is a supplemental, informational cost-comparison tool only. It is <strong>NOT</strong> an FAA-approved flight planning, navigation, dispatch, or weather briefing source. Under <strong>14 CFR § 91.103</strong>, the Pilot in Command (PIC) is solely responsible for preflight action, fuel calculations, reserves, aircraft performance, runway suitability, NOTAMs, TFRs, official weather, and verifying actual fuel availability, grade, operating hours, fees, and current pump prices directly with the airport or FBO prior to flight.</p>
+      </div>
+
+      <section class="legal-section">
+        <h2>1. Acceptance of Terms</h2>
+        <p>By accessing or using <strong>AvGas Map</strong> (<code>https://avgas-map.com</code>), you agree to be bound by these Terms &amp; Conditions and our Privacy Policy. If you do not agree, please discontinue use of the service.</p>
+      </section>
+
+      <section class="legal-section">
+        <h2>2. Data Accuracy &amp; "As-Is" Disclaimer</h2>
+        <ul>
+          <li><strong>Informational Estimates Only:</strong> Fuel prices, FBO contact details, airport/runway metadata, NEXRAD overlays, effective price per gallon, detour burn, net savings, and route stop recommendations are estimates compiled from public FAA 28-day NASR datasets, periodic automated feeds, FBO updates, and community pilot submissions.</li>
+          <li><strong>No Guarantee of Availability or Price:</strong> Pump prices change without notice, self-serve pumps may be out of service, FBOs may assess ramp/facility/after-hours fees not reflected in fuel prices, and fuel grades (e.g., 100LL, 94UL, 100UL, 100R, Mogas, Jet-A) must always be confirmed directly on-field.</li>
+          <li><strong>No Warranties:</strong> The service is provided <strong>"AS IS" and "AS AVAILABLE"</strong> without warranties of any kind, express or implied, including merchantability, fitness for a particular purpose, accuracy, completeness, or uninterrupted availability.</li>
+        </ul>
+      </section>
+
+      <section class="legal-section">
+        <h2>3. Pilot Accounts &amp; Community Contributions</h2>
+        <ul>
+          <li><strong>Account Responsibility:</strong> You are responsible for safeguarding your login credentials and for all activity under your account.</li>
+          <li><strong>Good-Faith Reporting:</strong> Price reports and confirmations must reflect genuine, recent observations. Submissions may be held for peer confirmation, modified, or removed at our discretion to maintain community data integrity.</li>
+          <li><strong>License to Contributions:</strong> By submitting a fuel price report, confirmation, or feedback, you grant AvGas Map a non-exclusive, worldwide, royalty-free, perpetual license to display, aggregate, and retain anonymized pricing records for the aviation community (including after account deletion).</li>
+        </ul>
+      </section>
+
+      <section class="legal-section">
+        <h2>4. Acceptable Use &amp; Prohibited Conduct</h2>
+        <p>You agree not to:</p>
+        <ul>
+          <li>Use automated scrapers, bots, crawlers, or bulk-harvesting scripts against AvGas Map or its APIs.</li>
+          <li>Bypass rate limits, authentication checks, or security controls, or attempt unauthorized access to administrative endpoints.</li>
+          <li>Submit deliberately false, misleading, or spam fuel prices, or impersonate an FBO or airport authority.</li>
+          <li>Disrupt, overload, or interfere with the availability or integrity of the service.</li>
+        </ul>
+        <p>We reserve the right to rate-limit, suspend, or terminate access for any account or IP address that violates these Terms.</p>
+      </section>
+
+      <section class="legal-section">
+        <h2>5. Third-Party Services, Links &amp; Trademarks</h2>
+        <p>AvGas Map displays third-party map/weather tiles and provides outbound links to FBO websites and external airport directories for convenience. We do not control, endorse, or assume responsibility for third-party content, availability, or pricing. Airport names, FBO names, and fuel brand marks belong to their respective owners.</p>
+      </section>
+
+      <section class="legal-section">
+        <h2>6. Limitation of Liability &amp; Indemnification</h2>
+        <p>To the maximum extent permitted by law, AvGas Map and its operator shall not be liable for any direct, indirect, incidental, special, consequential, or punitive damages — including flight delays, diversions, fuel exhaustion, unexpected FBO/ramp fees, lost savings, equipment damage, or personal injury — arising out of or related to your use of or reliance on the service. You agree to indemnify and hold harmless AvGas Map and its operator from any claims or liabilities resulting from your misuse of the service or breach of these Terms.</p>
+      </section>
+
+      <section class="legal-section">
+        <h2>7. Service Changes &amp; Governing Law</h2>
+        <p>We may modify, suspend, or discontinue any feature or update these Terms at any time. Continued use after an update constitutes acceptance of the revised Terms. These Terms are governed by the laws of the State of California, United States, without regard to conflict-of-law principles.</p>
+      </section>
+    `;
+  }
+
+  function openLegalModal(initialTab = 'privacy') {
+    const dlg = document.getElementById('legal-modal-dialog');
+    if (!dlg) return;
+    let activeTab = initialTab === 'terms' ? 'terms' : 'privacy';
+
+    const renderContent = () => {
+      const isTerms = activeTab === 'terms';
+      dlg.innerHTML = `
+        <div class="legal-dialog-surface">
+          <div class="modal-header">
+            <div class="modal-title-wrap">
+              <h1 id="legal-modal-title" class="legal-dialog-title">${isTerms ? '📜 Terms &amp; Conditions' : '🔒 Privacy Policy'}</h1>
+              <div class="modal-subtitle">AvGas Map (avgas-map.com) • Effective December 31, 2026</div>
+            </div>
+            <form method="dialog" class="legal-dialog-footer-form">
+              <button type="submit" class="modal-close-btn" value="close" aria-label="Close legal dialog">&times;</button>
+            </form>
+          </div>
+          <div class="legal-dialog-tabs-wrap">
+            <div class="auth-tabs" role="tablist" aria-label="Legal documents">
+              <button type="button" class="auth-tab-btn${!isTerms ? ' active' : ''}" id="legal-tab-privacy" role="tab" aria-selected="${!isTerms ? 'true' : 'false'}">🔒 Privacy Policy</button>
+              <button type="button" class="auth-tab-btn${isTerms ? ' active' : ''}" id="legal-tab-terms" role="tab" aria-selected="${isTerms ? 'true' : 'false'}">📜 Terms &amp; Conditions</button>
+            </div>
+          </div>
+          <div class="legal-doc-body" id="legal-doc-body" tabindex="0">
+            ${isTerms ? renderTermsMarkup() : renderPrivacyPolicyMarkup()}
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="auth-link-btn" id="btn-legal-contact">💬 Questions or Data Request</button>
+            <form method="dialog" class="legal-dialog-footer-form">
+              <button type="submit" class="btn-hud btn-hud-primary" value="close" autofocus>Close</button>
+            </form>
+          </div>
+        </div>
+      `;
+
+      document.getElementById('legal-tab-privacy')?.addEventListener('click', () => {
+        if (activeTab === 'privacy') return;
+        activeTab = 'privacy';
+        renderContent();
+        const body = document.getElementById('legal-doc-body');
+        if (body) body.scrollTop = 0;
+      });
+      document.getElementById('legal-tab-terms')?.addEventListener('click', () => {
+        if (activeTab === 'terms') return;
+        activeTab = 'terms';
+        renderContent();
+        const body = document.getElementById('legal-doc-body');
+        if (body) body.scrollTop = 0;
+      });
+      document.getElementById('btn-legal-contact')?.addEventListener('click', () => {
+        closeLegalModal();
+        closeAuthModal();
+        document.getElementById('data-source-modal-backdrop')?.classList.remove('open');
+        openShortcutsModal('feedback');
+      });
+    };
+
+    renderContent();
+
+    if (!legalDialogFallbackBound) {
+      legalDialogFallbackBound = true;
+      bindDialogLightDismiss(dlg);
+    }
+
+    if (!dlg.open) {
+      if (typeof dlg.showModal === 'function') {
+        dlg.showModal();
+      } else {
+        dlg.setAttribute('open', '');
+      }
+    }
+    const body = document.getElementById('legal-doc-body');
+    if (body) body.scrollTop = 0;
   }
 
   // --- Help, Keyboard Shortcuts & Feedback Modal (?) ---
@@ -6405,6 +6974,12 @@
       if (e.ctrlKey || e.metaKey || e.altKey) return;
 
       if (e.key === 'Escape') {
+        if (
+          document.getElementById('legal-modal-dialog')?.open ||
+          document.getElementById('report-submitted-dialog')?.open
+        ) {
+          return;
+        }
         closeAircraftPopover();
         closeAuthModal();
         closeLocationHelpModal();
@@ -6414,7 +6989,7 @@
         return;
       }
 
-      if (document.querySelector('.modal-backdrop.open')) return;
+      if (document.querySelector('.modal-backdrop.open, dialog[open]')) return;
 
       const k = e.key.toLowerCase();
       if (e.key === '/') {

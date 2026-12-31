@@ -193,34 +193,25 @@ def should_quarantine_price(
     baseline: Optional[Dict[str, Any]],
     reported_price: float,
     is_admin: bool = False,
+    airport_no_fuel: bool = False,
 ) -> Tuple[bool, str]:
     """
-    Decide whether a pilot-reported price should be quarantined pending peer confirmation
-    or feed update because the existing AirNav/feed baseline is recent/reliable and differs.
+    All non-admin single-pilot price reports are quarantined until a second
+    verified pilot confirms the price (or the fuel feed updates / an admin approves).
     """
-    if is_admin or not baseline or baseline.get("baseline_price") is None:
+    if is_admin:
         return False, ""
 
-    base_price = float(baseline["baseline_price"])
-    diff = abs(float(reported_price) - base_price)
-    if diff <= PILOT_REPORT_QUARANTINE_TOLERANCE:
-        return False, ""
-
-    age_days = baseline.get("age_days")
-    if age_days is not None and age_days <= PILOT_REPORT_QUARANTINE_FRESH_DAYS:
-        age_label = "today" if age_days < 1 else f"{int(round(age_days))}d old"
+    if airport_no_fuel:
         return (
             True,
-            f"Differs from recent feed quote (${base_price:.2f}, {age_label}); pending another pilot's confirmation or feed update.",
+            "This airport is currently listed as No Fuel — held until another verified pilot confirms it (or our fuel feed updates).",
         )
 
-    if age_days is not None and age_days <= 30 and diff >= PILOT_REPORT_QUARANTINE_OUTLIER_DELTA:
-        return (
-            True,
-            f"Large change vs feed quote (${base_price:.2f}, {int(round(age_days))}d old); pending another pilot's confirmation or feed update.",
-        )
-
-    return False, ""
+    return (
+        True,
+        "Saved for your view — another verified pilot must confirm this price (or our fuel feed must update) before it goes live for everyone.",
+    )
 
 
 class PilotReportStore:
@@ -369,6 +360,7 @@ class PilotReportStore:
         user_id: Optional[int] = None,
         reporter_email: str = "",
         baseline: Optional[Dict[str, Any]] = None,
+        airport_no_fuel: bool = False,
     ) -> Dict[str, Any]:
         clean_icao = re.sub(r"[^A-Z0-9]", "", (icao or "").upper().strip())
         if not clean_icao:
@@ -398,7 +390,12 @@ class PilotReportStore:
         clean_reporter_email = str(reporter_email or "").strip().lower()[:254]
         uid_int = int(user_id) if user_id is not None else None
 
-        quarantine, q_reason = should_quarantine_price(baseline, price_val, is_admin=is_admin)
+        quarantine, q_reason = should_quarantine_price(
+            baseline,
+            price_val,
+            is_admin=is_admin,
+            airport_no_fuel=airport_no_fuel,
+        )
         base_price_val = round(float(baseline["baseline_price"]), 2) if (baseline and baseline.get("baseline_price") is not None) else None
         base_qdate_val = str(baseline.get("baseline_quote_date") or "")[:40] if baseline else ""
 

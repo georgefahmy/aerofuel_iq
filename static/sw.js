@@ -1,7 +1,7 @@
-/* AvGas Map Offline-Ready PWA Service Worker (v4.2.5) */
+/* AvGas Map Offline-Ready PWA Service Worker (v4.2.6) */
 'use strict';
 
-const CACHE_VERSION = '4.2.5';
+const CACHE_VERSION = '4.2.6';
 const SHELL_CACHE = `avgas-shell-v${CACHE_VERSION}`;
 const DATA_CACHE = `avgas-data-v${CACHE_VERSION}`;
 const EXPECTED_CACHES = [SHELL_CACHE, DATA_CACHE];

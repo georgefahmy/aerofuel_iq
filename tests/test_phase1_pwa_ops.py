@@ -47,7 +47,7 @@ class TestOpenGraphAndSitemap:
             assert '<link rel="canonical" href="https://avgas-map.com/">' in html
             assert 'property="og:title"' in html
             assert 'property="og:description"' in html
-            assert 'property="og:image" content="https://avgas-map.com/static/icons/og-card.png?v=4.2.5"' in html
+            assert 'property="og:image" content="https://avgas-map.com/static/icons/og-card.png?v=4.2.6"' in html
             assert "tanker" not in html.lower()
             assert 'property="og:url" content="https://avgas-map.com/"' in html
             assert 'property="og:type" content="website"' in html
@@ -80,7 +80,7 @@ class TestServiceWorkerAndLocateMe:
             assert r_sw.headers.get("Cache-Control") == "no-cache"
 
             sw_js = r_sw.get_data(as_text=True)
-            assert "4.2.5" in sw_js
+            assert "4.2.6" in sw_js
             assert "/api/airports" in sw_js
             for sensitive in ("/api/auth/", "/api/account", "/api/admin/", "/api/feedback"):
                 assert sensitive in sw_js
@@ -574,5 +574,312 @@ class TestDedicatedWarmerAndAdminLockdown:
         warmer_section = compose.split("avgas-warmer:", 1)[1]
         assert "ports:" not in warmer_section
         assert "./data:/app/data" in warmer_section
+
+    def test_legal_privacy_and_terms_modal_present_and_clean(self):
+        """Index template and client JS ship Privacy Policy & Terms & Conditions native dialog inside Account modals."""
+        app.config["TESTING"] = True
+        with app.test_client() as client:
+            r = client.get("/")
+            assert r.status_code == 200
+            html = r.get_data(as_text=True)
+            assert '<dialog id="legal-modal-dialog" class="legal-dialog" closedby="any" aria-labelledby="legal-modal-title">' in html
+            assert '<dialog id="report-submitted-dialog" class="legal-dialog report-notice-dialog" closedby="any" aria-labelledby="report-notice-title">' in html
+
+        js = open(os.path.join(PROJECT_ROOT, "static", "js", "app.js"), "r", encoding="utf-8").read()
+        assert "function openLegalModal(" in js
+        assert "function openReportSubmittedModal(" in js
+        assert "function renderPrivacyPolicyMarkup()" in js
+        assert "function renderTermsMarkup()" in js
+        assert 'data-open-legal="privacy"' in js
+        assert 'data-open-legal="terms"' in js
+        assert "14 CFR" in js
+        assert "91.103" in js
+        assert "Pilot Profile" in js and "Delete" in js
+        assert "never transmitted to or stored on our servers" in js
+        # Verify zero prohibited terminology in legal markup functions
+        legal_slice = js[js.index("function renderPrivacyPolicyMarkup()"):js.index("// --- Help, Keyboard Shortcuts")]
+        lower_slice = legal_slice.lower()
+        assert "airnav" not in lower_slice
+        assert "warmer" not in lower_slice
+        assert "tanker" not in lower_slice
+
+    def test_faa_no_fuel_preempted_and_pilot_report_quarantined_until_confirmed(self, tmp_path, monkeypatch):
+        """Uncached FAA no-fuel airports default to no_fuel_reported=True; a single pilot report is quarantined (public still sees No Fuel) until a 2nd pilot confirms, while warmer is queued."""
+        from aerofuel import core, fetch_fuel_data, routes
+        from aerofuel.airnav_client import AirNavClient
+        from aerofuel.airnav_guard import AirNavGuard
+        from aerofuel.auth import AuthStore
+        from aerofuel.cache_warmer import AirNavCacheWarmer
+        from aerofuel.fbo_comments import FBOCommentStore
+        from aerofuel.fbo_directory import FBODirectoryStore
+        from aerofuel.pilot_reports import PilotReportStore
+        from aerofuel.price_intelligence import PriceIntelligenceStore
+
+        data_dir = tmp_path / "data"
+        data_dir.mkdir(parents=True, exist_ok=True)
+        db_path = str(data_dir / "aerofuel.db")
+
+        monkeypatch.setattr(
+            fetch_fuel_data,
+            "build_dataset",
+            lambda: [
+                {
+                    "icao": "KNOF",
+                    "faa": "NOF",
+                    "name": "Rural Turf Strip",
+                    "city": "Smalltown",
+                    "state": "CA",
+                    "country": "US",
+                    "lat": 37.50,
+                    "lon": -121.50,
+                    "faa_reports_fuel": False,
+                    "fbos": [],
+                }
+            ],
+        )
+
+        guard = AirNavGuard(db_path=db_path, min_request_delay=0.0, jitter_max=0.0)
+        an = AirNavClient(db_path=db_path, request_delay=0.0, guard=guard)
+        auth = AuthStore(db_path)
+        fbo_dir = FBODirectoryStore(db_path)
+        fbo_comm = FBOCommentStore(db_path)
+        pilots = PilotReportStore(db_path)
+        intel = PriceIntelligenceStore(db_path)
+        warmer = AirNavCacheWarmer(airnav_client=an, data_dir=str(data_dir), enabled=False)
+
+        orig_state = (
+            core._catalog_cache,
+            core._cached_directory,
+            core._catalog_ident_index,
+            core._summary_bytes_cache,
+            core._summary_gzip_cache,
+            core._summary_etag_cache,
+            core._summary_cached_dir,
+            core._summary_dirty,
+        )
+        try:
+            for mod in (core, routes):
+                if hasattr(mod, "DATA_DIR"):
+                    monkeypatch.setattr(mod, "DATA_DIR", str(data_dir))
+                if hasattr(mod, "airnav"):
+                    monkeypatch.setattr(mod, "airnav", an)
+                if hasattr(mod, "auth_store"):
+                    monkeypatch.setattr(mod, "auth_store", auth)
+                if hasattr(mod, "fbo_directory"):
+                    monkeypatch.setattr(mod, "fbo_directory", fbo_dir)
+                if hasattr(mod, "fbo_comments"):
+                    monkeypatch.setattr(mod, "fbo_comments", fbo_comm)
+                if hasattr(mod, "pilot_reports"):
+                    monkeypatch.setattr(mod, "pilot_reports", pilots)
+                if hasattr(mod, "price_intel"):
+                    monkeypatch.setattr(mod, "price_intel", intel)
+                if hasattr(mod, "cache_warmer"):
+                    monkeypatch.setattr(mod, "cache_warmer", warmer)
+            monkeypatch.delenv("SMTP_USER", raising=False)
+            monkeypatch.delenv("SMTP_PASSWORD", raising=False)
+
+            core._catalog_cache = None
+            core._cached_directory = None
+            core._catalog_ident_index = {}
+            core._summary_bytes_cache = None
+            core._summary_gzip_cache = None
+            core._summary_etag_cache = None
+            core._summary_cached_dir = None
+            core._summary_dirty = True
+
+            app.config["TESTING"] = True
+            headers_a = {"CF-Connecting-IP": "198.51.100.88", "X-Requested-With": "XMLHttpRequest"}
+            headers_b = {"CF-Connecting-IP": "198.51.100.89", "X-Requested-With": "XMLHttpRequest"}
+            client_a = app.test_client()
+            client_b = app.test_client()
+            client_anon = app.test_client()
+
+            # 1. Pre-emptively marked No Fuel before any pilot report
+            r_pre = client_anon.get("/api/airport/KNOF")
+            assert r_pre.status_code == 200
+            apt_pre = r_pre.get_json()["airport"]
+            assert apt_pre["no_fuel_reported"] is True
+            assert apt_pre.get("best_price") is None
+            assert warmer._pick_next_demand_target() is None
+
+            # 2. Pilot A reports $6.45/gal on No Fuel airport -> QUARANTINED for safety + queued in warmer
+            client_a.post(
+                "/api/auth/register",
+                json={"email": "discoverer@flyer.org", "password": "StrongPassword123!"},
+                headers=headers_a,
+            )
+            issued_a = auth.create_verification_code("discoverer@flyer.org", ip="198.51.100.88", purpose="verify")
+            assert client_a.post(
+                "/api/auth/verify-code",
+                json={"email": "discoverer@flyer.org", "code": issued_a["code"]},
+                headers=headers_a,
+            ).status_code == 200
+
+            r_rep = client_a.post(
+                "/api/airports/KNOF/report-price",
+                json={"fuel_type": "100LL", "service_type": "Self-Serve", "price": 6.45, "fbo_name": "County Pump"},
+                headers=headers_a,
+            )
+            assert r_rep.status_code == 201, r_rep.get_json()
+            rep_data = r_rep.get_json()
+            assert rep_data["quarantined"] is True
+            assert "No Fuel" in rep_data["message"]
+            report_id = rep_data["report"]["id"]
+
+            # Public anonymous visitors STILL see No Fuel (never misled into landing for unverified fuel!)
+            apt_pub = client_anon.get("/api/airport/KNOF").get_json()["airport"]
+            assert apt_pub["no_fuel_reported"] is True
+            assert apt_pub.get("best_price") is None
+            assert warmer._pick_next_demand_target() == "KNOF"
+
+            # 3. Pilot B confirms the quarantined report -> PROMOTED live for everyone!
+            client_b.post(
+                "/api/auth/register",
+                json={"email": "corroborator@flyer.org", "password": "StrongPassword123!"},
+                headers=headers_b,
+            )
+            issued_b = auth.create_verification_code("corroborator@flyer.org", ip="198.51.100.89", purpose="verify")
+            assert client_b.post(
+                "/api/auth/verify-code",
+                json={"email": "corroborator@flyer.org", "code": issued_b["code"]},
+                headers=headers_b,
+            ).status_code == 200
+
+            r_conf = client_b.post(
+                f"/api/airports/KNOF/quarantined-reports/{report_id}/confirm",
+                json={},
+                headers=headers_b,
+            )
+            assert r_conf.status_code == 200
+            assert r_conf.get_json()["promoted"] is True
+
+            # Now public visitors see the verified $6.45 price and no_fuel_reported=False
+            apt_after = client_anon.get("/api/airport/KNOF").get_json()["airport"]
+            assert apt_after["no_fuel_reported"] is False
+            assert apt_after["best_price"] == 6.45
+        finally:
+            (
+                core._catalog_cache,
+                core._cached_directory,
+                core._catalog_ident_index,
+                core._summary_bytes_cache,
+                core._summary_gzip_cache,
+                core._summary_etag_cache,
+                core._summary_cached_dir,
+                core._summary_dirty,
+            ) = orig_state
+
+    def test_fbo_comments_auth_privacy_delete_and_account_anonymization(self, tmp_path, monkeypatch):
+        """Logged-in verified users can post/delete per-FBO comments; emails never leak; account delete anonymizes."""
+        from aerofuel import core, routes
+        from aerofuel.auth import AuthStore
+        from aerofuel.fbo_comments import FBOCommentStore
+
+        db_path = str(tmp_path / "fbo_comments_test.db")
+        auth = AuthStore(db_path)
+        comm = FBOCommentStore(db_path, hourly_limit=10, dup_cooldown_seconds=0)
+        for mod in (core, routes):
+            if hasattr(mod, "auth_store"):
+                monkeypatch.setattr(mod, "auth_store", auth)
+            if hasattr(mod, "fbo_comments"):
+                monkeypatch.setattr(mod, "fbo_comments", comm)
+        monkeypatch.delenv("SMTP_USER", raising=False)
+        monkeypatch.delenv("SMTP_PASSWORD", raising=False)
+        monkeypatch.setenv("PORTAL_PROXY_SECRET", "comm-admin-secret")
+
+        app.config["TESTING"] = True
+        hdr_a = {"CF-Connecting-IP": "198.51.100.91", "X-Requested-With": "XMLHttpRequest"}
+        hdr_b = {"CF-Connecting-IP": "198.51.100.92", "X-Requested-With": "XMLHttpRequest"}
+        hdr_adm = {"X-Auth-Proxy-Secret": "comm-admin-secret", "X-Auth-User-Role": "admin", "X-Requested-With": "XMLHttpRequest"}
+
+        c_anon = app.test_client()
+        c_a = app.test_client()
+        c_b = app.test_client()
+
+        # 1. Anonymous cannot post (401)
+        r_anon_post = c_anon.post(
+            "/api/airports/KSQL/fbo-comments",
+            json={"fbo_name": "San Carlos Flight Center", "comment": "Great self-serve pump!"},
+            headers=hdr_a,
+        )
+        assert r_anon_post.status_code == 401
+        assert r_anon_post.get_json()["auth_required"] is True
+
+        # 2. Register & verify Pilot A and Pilot B
+        for client_x, email_x, hdr_x in (
+            (c_a, "pilot.alpha@flyrv.org", hdr_a),
+            (c_b, "pilot.bravo@flyrv.org", hdr_b),
+        ):
+            client_x.post("/api/auth/register", json={"email": email_x, "password": "StrongPassword123!"}, headers=hdr_x)
+            code = auth.create_verification_code(email_x, ip=hdr_x["CF-Connecting-IP"], purpose="verify")["code"]
+            assert client_x.post("/api/auth/verify-code", json={"email": email_x, "code": code}, headers=hdr_x).status_code == 200
+
+        # 3. Pilot A posts 2 comments (HTML tags stripped; honeypot rejected; short text rejected)
+        assert c_a.post(
+            "/api/airports/KSQL/fbo-comments",
+            json={"fbo_name": "San Carlos Flight Center", "comment": "ok"},
+            headers=hdr_a,
+        ).status_code == 400
+        assert c_a.post(
+            "/api/airports/KSQL/fbo-comments",
+            json={"fbo_name": "San Carlos Flight Center", "comment": "Bot spam", "website": "http://spam"},
+            headers=hdr_a,
+        ).status_code == 400
+
+        r_c1 = c_a.post(
+            "/api/airports/KSQL/fbo-comments",
+            json={"fbo_name": "San Carlos Flight Center", "comment": "<b>Self-serve</b> card reader works great; crew car available."},
+            headers=hdr_a,
+        )
+        assert r_c1.status_code == 201
+        c1 = r_c1.get_json()["comment"]
+        assert c1["comment"] == "Self-serve card reader works great; crew car available."
+        assert c1["is_mine"] is True
+        assert c1["can_delete"] is True
+        assert "pilot.alpha" not in r_c1.get_data(as_text=True)
+
+        r_c2 = c_a.post(
+            "/api/airports/KSQL/fbo-comments",
+            json={"fbo_name": "San Carlos Flight Center", "comment": "No ramp fee with 10 gal purchase."},
+            headers=hdr_a,
+        )
+        assert r_c2.status_code == 201
+        c2_id = r_c2.get_json()["comment"]["id"]
+
+        # 4. Anonymous & Pilot B can read comments without seeing Pilot A's email; Pilot B cannot delete Pilot A's comment
+        r_pub = c_anon.get("/api/airports/KSQL/fbo-comments")
+        assert r_pub.status_code == 200
+        assert "pilot.alpha" not in r_pub.get_data(as_text=True)
+        pub_list = r_pub.get_json()["comments_by_fbo"]["san carlos flight center"]
+        assert len(pub_list) == 2
+        assert all(item["is_mine"] is False and item["can_delete"] is False for item in pub_list)
+
+        # Also included in GET /api/airport/KSQL
+        r_apt = c_anon.get("/api/airport/KSQL")
+        assert r_apt.status_code == 200
+        assert len(r_apt.get_json()["fbo_comments"]["san carlos flight center"]) == 2
+
+        assert c_b.delete(f"/api/airports/KSQL/fbo-comments/{c1['id']}", headers=hdr_b).status_code == 403
+
+        # 5. Pilot A can delete their own second comment; Admin can delete any comment
+        assert c_a.delete(f"/api/airports/KSQL/fbo-comments/{c2_id}", headers=hdr_a).status_code == 200
+        assert len(c_anon.get("/api/airports/KSQL/fbo-comments").get_json()["comments_by_fbo"]["san carlos flight center"]) == 1
+
+        # 6. Deleting Pilot A's account anonymizes remaining comment instead of leaving PII
+        r_del_acc = c_a.delete(
+            "/api/account",
+            json={"confirm": "DELETE", "currentPassword": "StrongPassword123!"},
+            headers=hdr_a,
+        )
+        assert r_del_acc.status_code == 200
+        import sqlite3
+        conn = sqlite3.connect(db_path)
+        row = conn.execute("SELECT user_id, user_email, status FROM fbo_comments WHERE id = ?", (c1["id"],)).fetchone()
+        conn.close()
+        assert row == (None, "", "active")
+
+        # Admin moderation delete works cleanly
+        assert c_anon.delete(f"/api/airports/KSQL/fbo-comments/{c1['id']}", headers=hdr_adm).status_code == 200
+        assert c_anon.get("/api/airports/KSQL/fbo-comments").get_json()["total"] == 0
 
 

@@ -32,6 +32,7 @@ from .core import (
     auth_store,
     cache_warmer,
     compute_best_piston_price,
+    fbo_comments,
     fbo_directory,
     feedback_store,
     find_catalog_airport,
@@ -63,6 +64,7 @@ from .auth import (
     send_verification_email,
     validate_email_address,
 )
+from .fbo_comments import FBOCommentRateLimitError
 from .feedback import FeedbackRateLimitError, FeedbackValidationError
 from .local_router import compute_local_route
 from .pilot_reports import (
@@ -1026,12 +1028,19 @@ def api_single_airport(target_code):
             )
         conf_summary = price_intel.get_confirmation_summary(matched["icao"])
         apply_confirmation_fields_to_airport(matched, conf_summary)
+        is_adm_viewer = _is_admin_request()
+        comments_map = fbo_comments.get_comments_for_icao(
+            matched["icao"],
+            viewer_user_id=viewer_uid,
+            viewer_is_admin=is_adm_viewer,
+        )
         resp = jsonify({
             "status": "ok",
             "airport": matched,
             "pending_reports": pending_reports,
+            "fbo_comments": comments_map,
         })
-        if my_quarantined or pending_reports:
+        if my_quarantined or pending_reports or current_user or is_adm_viewer:
             resp.headers["Cache-Control"] = "private, no-store"
         return resp
     return jsonify({"status": "error", "message": f"Airport '{clean_code}' not found in catalog"}), 404
@@ -1097,6 +1106,14 @@ def api_submit_pilot_report(target_code):
         payload.get("fuel_type", ""),
         payload.get("service_type", "Self-Serve"),
     )
+    has_known_fuel = bool(
+        (cached_feed and cached_feed.get("fbos"))
+        or matched.get("has_pilot_reports")
+        or (matched.get("fbos") and not matched.get("no_fuel_reported"))
+    )
+    airport_is_no_fuel = (not has_known_fuel) and (
+        bool(matched.get("no_fuel_reported")) or not bool(matched.get("faa_reports_fuel"))
+    )
 
     try:
         report = pilot_reports.submit_report(
@@ -1111,6 +1128,7 @@ def api_submit_pilot_report(target_code):
             user_id=actor_user_id,
             reporter_email=actor_email,
             baseline=baseline,
+            airport_no_fuel=airport_is_no_fuel,
         )
     except PilotReportRateLimitError as rl_err:
         resp = jsonify({
@@ -1163,6 +1181,11 @@ def api_submit_pilot_report(target_code):
         except Exception:
             pass
         updated_apt = apply_pilot_reports_to_catalog(canon, directory=DATA_DIR) or matched
+        if matched.get("no_fuel_reported") or not matched.get("faa_reports_fuel"):
+            try:
+                cache_warmer.enqueue_demand(canon)
+            except Exception:
+                pass
         msg = (
             f"Consensus reached! ${report['price']:.2f}/gal for {canon} is now live for everyone."
             if promoted_by_consensus
@@ -1179,6 +1202,11 @@ def api_submit_pilot_report(target_code):
         }), 201
 
     # Quarantined: do NOT alter public catalog or price_history; return personalized view for reporter
+    if airport_is_no_fuel or matched.get("no_fuel_reported") or not matched.get("faa_reports_fuel"):
+        try:
+            cache_warmer.enqueue_demand(canon)
+        except Exception:
+            pass
     my_quarantined = [r for r in pending_reports if r.get("is_mine")] or [report]
     active_reps = pilot_reports.get_active_reports_for_icao(canon)
     viewer_apt = merge_pilot_reports_into_airport(
@@ -1262,6 +1290,11 @@ def api_confirm_quarantined_report(target_code, report_id):
         except Exception:
             pass
         updated_apt = apply_pilot_reports_to_catalog(canon, directory=DATA_DIR) or matched
+        if matched.get("no_fuel_reported") or not matched.get("faa_reports_fuel"):
+            try:
+                cache_warmer.enqueue_demand(canon)
+            except Exception:
+                pass
 
     pending_reports = pilot_reports.get_quarantined_reports_for_icao(
         canon,
@@ -1279,6 +1312,157 @@ def api_confirm_quarantined_report(target_code, report_id):
             if promoted
             else "Confirmation recorded; awaiting additional confirmation."
         ),
+    }), 200
+
+
+@aerofuel_bp.route("/api/airports/<target_code>/fbo-comments", methods=["GET"])
+def api_get_fbo_comments(target_code):
+    """Return active pilot comments grouped by normalized FBO key for an airport."""
+    clean_code = target_code.strip().upper()
+    matched = find_catalog_airport(clean_code, directory=DATA_DIR)
+    if not matched:
+        return jsonify({"status": "error", "message": f"Airport '{clean_code}' not found in catalog"}), 404
+    canon = matched["icao"]
+    current_user = _get_current_user()
+    is_admin = _is_admin_request()
+    grouped = fbo_comments.get_comments_for_icao(
+        canon,
+        viewer_user_id=current_user["id"] if current_user else None,
+        viewer_is_admin=is_admin,
+    )
+    total = sum(len(v) for v in grouped.values())
+    resp = jsonify({
+        "status": "ok",
+        "icao": canon,
+        "comments_by_fbo": grouped,
+        "total": total,
+    })
+    if current_user or is_admin:
+        resp.headers["Cache-Control"] = "private, no-store"
+    else:
+        resp.headers["Cache-Control"] = "public, max-age=30"
+    return resp
+
+
+@aerofuel_bp.route("/api/airports/<target_code>/fbo-comments", methods=["POST"])
+def api_post_fbo_comment(target_code):
+    """Allow a verified logged-in pilot (or admin) to post a comment for a specific FBO."""
+    clean_code = target_code.strip().upper()
+    matched = find_catalog_airport(clean_code, directory=DATA_DIR)
+    if not matched:
+        return jsonify({"status": "error", "message": f"Airport '{clean_code}' not found in catalog"}), 404
+
+    ip = _get_client_ip()
+    current_user = _get_current_user()
+    is_admin = _is_admin_request()
+    if not current_user and not is_admin:
+        return jsonify({
+            "status": "error",
+            "auth_required": True,
+            "message": "Please sign in with a verified email to post an FBO comment.",
+        }), 401
+
+    payload = request.get_json(silent=True) or {}
+    if payload.get("website"):
+        return jsonify({"status": "error", "message": "Invalid submission"}), 400
+
+    canon = matched["icao"]
+    actor_email = current_user["email"] if current_user else "admin"
+    actor_uid = current_user["id"] if current_user else None
+    try:
+        created = fbo_comments.add_comment(
+            icao=canon,
+            fbo_name=payload.get("fbo_name", ""),
+            comment=payload.get("comment", ""),
+            user_id=actor_uid,
+            user_email=actor_email,
+            ip=ip,
+            is_admin=is_admin,
+        )
+    except FBOCommentRateLimitError as rl_err:
+        resp = jsonify({
+            "status": "error",
+            "rate_limited": True,
+            "retry_after": rl_err.retry_after,
+            "message": str(rl_err),
+        })
+        resp.status_code = 429
+        resp.headers["Retry-After"] = str(rl_err.retry_after)
+        return resp
+    except ValueError as val_err:
+        return jsonify({"status": "error", "message": str(val_err)}), 400
+
+    auth_store.record_event(
+        "FBO_COMMENT_ADDED",
+        email=actor_email,
+        user_id=actor_uid,
+        ip=ip,
+        detail=f"{canon} | {created['fbo_name']} | id={created['id']}",
+    )
+    _audit_log(
+        "FBO_COMMENT",
+        f"ADD | ip={ip} | user={actor_email} | icao={canon} | fbo={created['fbo_name']} | id={created['id']}",
+    )
+    grouped = fbo_comments.get_comments_for_icao(
+        canon,
+        viewer_user_id=actor_uid,
+        viewer_is_admin=is_admin,
+    )
+    return jsonify({
+        "status": "ok",
+        "comment": created,
+        "comments_by_fbo": grouped,
+        "total": sum(len(v) for v in grouped.values()),
+    }), 201
+
+
+@aerofuel_bp.route("/api/airports/<target_code>/fbo-comments/<int:comment_id>", methods=["DELETE"])
+def api_delete_fbo_comment(target_code, comment_id: int):
+    """Allow the comment author or an admin to delete an FBO comment."""
+    clean_code = target_code.strip().upper()
+    matched = find_catalog_airport(clean_code, directory=DATA_DIR)
+    if not matched:
+        return jsonify({"status": "error", "message": f"Airport '{clean_code}' not found in catalog"}), 404
+
+    ip = _get_client_ip()
+    current_user = _get_current_user()
+    is_admin = _is_admin_request()
+    if not current_user and not is_admin:
+        return jsonify({
+            "status": "error",
+            "auth_required": True,
+            "message": "Please sign in to delete an FBO comment.",
+        }), 401
+
+    canon = matched["icao"]
+    actor_email = current_user["email"] if current_user else "admin"
+    actor_uid = current_user["id"] if current_user else None
+    try:
+        removed = fbo_comments.delete_comment(
+            comment_id,
+            icao=canon,
+            actor_user_id=actor_uid,
+            is_admin=is_admin,
+        )
+    except LookupError as not_found:
+        return jsonify({"status": "error", "message": str(not_found)}), 404
+    except PermissionError as perm_err:
+        return jsonify({"status": "error", "message": str(perm_err)}), 403
+
+    _audit_log(
+        "FBO_COMMENT",
+        f"DELETE | ip={ip} | user={actor_email} | icao={canon} | id={comment_id}",
+    )
+    grouped = fbo_comments.get_comments_for_icao(
+        canon,
+        viewer_user_id=actor_uid,
+        viewer_is_admin=is_admin,
+    )
+    return jsonify({
+        "status": "ok",
+        "removed_id": removed["id"],
+        "comments_by_fbo": grouped,
+        "total": sum(len(v) for v in grouped.values()),
     }), 200
 
 

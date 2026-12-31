@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from flask import Blueprint, abort, current_app, jsonify, request, session
 
-from aerofuel.core import DATA_DIR, DB_PATH, airnav, auth_store, cache_warmer, fbo_directory, feedback_store, load_catalog, pilot_reports, price_intel
+from aerofuel.core import DATA_DIR, DB_PATH, airnav, auth_store, cache_warmer, fbo_comments, fbo_directory, feedback_store, load_catalog, pilot_reports, price_intel
 
 VIEWS = [
     {
@@ -396,6 +396,7 @@ def _build_status_report() -> dict:
     pilot_stats = pilot_reports.get_stats()
     intel_stats = price_intel.get_stats()
     fbo_stats = fbo_directory.get_stats()
+    fbo_comment_stats = fbo_comments.get_stats()
     backfill_stats = fbo_directory.get_contact_backfill_stats()
     circuit_status = (
         f"OPEN (retry in {guard_metrics['circuit_retry_after']}s) — {guard_metrics['circuit_reason']}"
@@ -482,9 +483,8 @@ def _build_status_report() -> dict:
                     {
                         "label": "Unsearched Remaining",
                         "value": (
-                            f"{warmer_status.get('unsearched_remaining', 0):,} "
-                            f"({warmer_status.get('unsearched_faa_fuel', 0):,} FAA-fuel / "
-                            f"{warmer_status.get('unsearched_faa_no_fuel', 0):,} FAA no-fuel)"
+                            f"{warmer_status.get('unsearched_remaining', 0):,} FAA-fuel "
+                            f"({warmer_status.get('faa_no_fuel_preempted', 0):,} FAA no-fuel auto-marked No Fuel)"
                         ),
                     },
                     {
@@ -513,6 +513,7 @@ def _build_status_report() -> dict:
                     {"label": "Active Reports", "value": f"{pilot_stats['active_reports']:,}"},
                     {"label": "Airports with Pilot Reports", "value": f"{pilot_stats['airports_with_reports']:,}"},
                     {"label": "Reports (Last 24h)", "value": f"{pilot_stats['reports_24h']:,}"},
+                    {"label": "Pilot FBO Comments", "value": f"{fbo_comment_stats['active_comments']:,} ({fbo_comment_stats['airports_with_comments']:,} airports)"},
                     {"label": "Retention TTL", "value": f"{pilot_stats['ttl_days']} days"},
                 ],
             },

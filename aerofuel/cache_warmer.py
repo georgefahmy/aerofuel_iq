@@ -308,10 +308,10 @@ class AirNavCacheWarmer:
                 continue
             has_fuel = bool(apt.get("fbos")) or (apt.get("best_price") is not None)
             faa_fuel = bool(apt.get("faa_reports_fuel"))
-            # Skip non-fuel military airbases as automated warmer hubs
-            if apt.get("facility_type") == "military" and not has_fuel and not faa_fuel:
+            # Skip airports with neither cached fuel nor FAA-reported fuel as automated warmer hubs
+            if not has_fuel and not faa_fuel:
                 continue
-            prio = 0 if has_fuel else (1 if faa_fuel else 2)
+            prio = 0 if has_fuel else 1
             candidates.append((prio, icao, float(lat), float(lon)))
 
         candidates.sort(key=lambda item: (item[0], item[1]))
@@ -403,9 +403,11 @@ class AirNavCacheWarmer:
         cache_idx: Dict[str, Tuple[float, int]],
         flagged: set,
     ) -> bool:
-        """Return True if an airport has never been verified for fuel and has no known fuel/no-fuel state."""
+        """Return True if an FAA-fuel airport has never been verified and has no known fuel/no-fuel state."""
         icao = (apt.get("icao") or "").upper().strip()
         if not icao or apt.get("lat") is None or apt.get("lon") is None:
+            return False
+        if not apt.get("faa_reports_fuel"):
             return False
         if apt.get("fbos") or apt.get("best_price") is not None or apt.get("no_fuel_reported"):
             return False
@@ -614,9 +616,21 @@ class AirNavCacheWarmer:
         core = self._get_catalog_helpers()
         try:
             matched_cat = core.find_catalog_airport(target_icao, directory=self.data_dir)
+            has_pending_pilot_report = False
+            try:
+                pr = getattr(core, "pilot_reports", None)
+                if pr is not None and pr.get_quarantined_reports_for_icao(target_icao):
+                    has_pending_pilot_report = True
+            except Exception:
+                pass
             faa_flag = (
-                bool(matched_cat.get("faa_reports_fuel"))
-                if isinstance(matched_cat, dict) and "faa_reports_fuel" in matched_cat
+                bool(
+                    matched_cat.get("faa_reports_fuel")
+                    or matched_cat.get("has_pilot_reports")
+                    or has_pending_pilot_report
+                )
+                if isinstance(matched_cat, dict)
+                and ("faa_reports_fuel" in matched_cat or "has_pilot_reports" in matched_cat or has_pending_pilot_report)
                 else None
             )
             local_res = self.airnav.fetch_local_fuel_prices(
@@ -1212,6 +1226,7 @@ class AirNavCacheWarmer:
         hubs_count = len(self._grid_cells) if self._grid_cells is not None else 0
         unsearched_faa_fuel = 0
         unsearched_faa_no_fuel = 0
+        faa_no_fuel_preempted = 0
         try:
             core = self._get_catalog_helpers()
             catalog = core.load_catalog(directory=self.data_dir, force_reload=False) or {}
@@ -1223,6 +1238,18 @@ class AirNavCacheWarmer:
             b_faa, b_civ, b_mil = self._collect_unsearched_buckets(airports, cache_idx, flagged_set)
             unsearched_faa_fuel = len(b_faa)
             unsearched_faa_no_fuel = len(b_civ) + len(b_mil)
+            for apt in airports:
+                if apt.get("faa_reports_fuel") or apt.get("fbos") or apt.get("best_price") is not None:
+                    continue
+                icao_a = (apt.get("icao") or "").upper().strip()
+                if not icao_a or apt.get("lat") is None or apt.get("lon") is None:
+                    continue
+                faa_a = (apt.get("faa") or "").upper().strip()
+                keys = set(self._ident_aliases(icao_a))
+                if faa_a:
+                    keys.update(self._ident_aliases(faa_a))
+                if not any(k in flagged_set or k in cache_idx for k in keys):
+                    faa_no_fuel_preempted += 1
         except Exception:
             pass
         unsearched_remaining = unsearched_faa_fuel + unsearched_faa_no_fuel
@@ -1249,6 +1276,7 @@ class AirNavCacheWarmer:
             "unsearched_remaining": int(unsearched_remaining),
             "unsearched_faa_fuel": int(unsearched_faa_fuel),
             "unsearched_faa_no_fuel": int(unsearched_faa_no_fuel),
+            "faa_no_fuel_preempted": int(faa_no_fuel_preempted),
             "unsearched_checked_total": int(kv.get("warmer_unsearched_checked", "0") or 0),
             "unsearched_confirmed_no_fuel_total": int(kv.get("warmer_unsearched_no_fuel", "0") or 0),
             "unsearched_found_fuel_total": int(kv.get("warmer_unsearched_found_fuel", "0") or 0),

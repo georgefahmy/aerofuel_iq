@@ -3129,6 +3129,387 @@ body.basemap-light .airport-marker-container.is-lowest .fuel-price-badge {
   padding: 4px 2px;
 }
 
+/* Account Modal Legal Bar & Native Top-Layer Legal Dialog */
+.auth-legal-consent {
+  margin: 2px 0 0;
+  font-size: 0.72rem;
+  line-height: 1.45;
+  color: var(--text-dim);
+  text-align: center;
+}
+
+.auth-legal-consent .auth-link-btn {
+  font-size: 0.72rem;
+  padding: 0 2px;
+}
+
+.auth-legal-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 18px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+  background: rgba(15, 23, 42, 0.65);
+  font-size: 0.73rem;
+  color: var(--text-dim);
+}
+
+.auth-legal-bar .auth-link-btn {
+  font-size: 0.73rem;
+}
+
+.auth-legal-sep {
+  color: rgba(148, 163, 184, 0.45);
+  user-select: none;
+}
+
+dialog.legal-dialog {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-main);
+  width: min(94vw, 660px);
+  max-width: 660px;
+  max-height: 88vh;
+  margin: auto;
+  overflow: visible;
+}
+
+dialog.legal-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+dialog.legal-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.legal-dialog::backdrop {
+  background: rgba(2, 6, 23, 0.78);
+  backdrop-filter: blur(6px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.legal-dialog-surface {
+  width: 100%;
+  max-height: 88vh;
+  background: #0f172a;
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-xl);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.9);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.legal-dialog-title {
+  margin: 0;
+  font-size: 1.08rem;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.legal-dialog-tabs-wrap {
+  padding: 10px 18px 0;
+  background: #0f172a;
+}
+
+.legal-doc-body {
+  padding: 14px 18px 18px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  font-size: 0.81rem;
+  line-height: 1.55;
+  color: #cbd5e1;
+}
+
+.legal-callout-warn {
+  padding: 11px 13px;
+  border-radius: var(--radius-md);
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+}
+
+.legal-callout-warn strong {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 0.82rem;
+  letter-spacing: 0.02em;
+  color: #fef3c7;
+}
+
+.legal-callout-warn p {
+  margin: 0;
+  color: #fde68a;
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.legal-callout-info {
+  padding: 10px 13px;
+  border-radius: var(--radius-md);
+  background: rgba(56, 189, 248, 0.10);
+  border: 1px solid rgba(56, 189, 248, 0.30);
+  color: #bae6fd;
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.legal-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.legal-section h2 {
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #f8fafc;
+  padding-bottom: 3px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.legal-section p {
+  margin: 0;
+}
+
+.legal-section ul {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.legal-section li strong {
+  color: #f1f5f9;
+}
+
+.legal-dialog-footer-form {
+  margin: 0;
+  display: flex;
+  align-items: center;
+}
+
+.ds-footer-legal {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.73rem;
+}
+
+.ds-footer-legal .auth-link-btn {
+  font-size: 0.73rem;
+}
+
+/* Per-FBO Pilot Comments inside Airport Inspector */
+.fbo-comments-section {
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px dashed rgba(148, 163, 184, 0.20);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fbo-comments-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.fbo-comments-title {
+  font-size: 0.71rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.fbo-comments-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: var(--accent-cyan);
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  font-weight: 700;
+}
+
+.fbo-comment-toggle-btn {
+  font-size: 0.70rem;
+  padding: 2px 4px;
+}
+
+.fbo-comments-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.fbo-comment-item {
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: rgba(15, 23, 42, 0.62);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.fbo-comment-item.is-collapsed-comment {
+  display: none;
+}
+
+.fbo-comment-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 3px;
+  font-size: 0.66rem;
+}
+
+.fbo-comment-author {
+  font-weight: 700;
+  color: #94a3b8;
+}
+
+.fbo-comment-author.is-mine {
+  color: #6ee7b7;
+}
+
+.fbo-comment-author.is-admin {
+  color: #fde68a;
+}
+
+.fbo-comment-time {
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 0.63rem;
+}
+
+.fbo-comment-del-btn {
+  margin-left: auto;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  font-size: 0.72rem;
+  padding: 0 3px;
+  opacity: 0.65;
+  transition: opacity 0.15s ease;
+}
+
+.fbo-comment-del-btn:hover {
+  opacity: 1;
+}
+
+.fbo-comment-text {
+  font-size: 0.74rem;
+  line-height: 1.42;
+  color: #e2e8f0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.fbo-comments-more-btn {
+  align-self: flex-start;
+  font-size: 0.69rem;
+  padding: 1px 0;
+}
+
+.fbo-comment-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.fbo-comment-input {
+  font-size: 0.75rem;
+  padding: 6px 8px;
+  resize: vertical;
+  min-height: 52px;
+  font-family: inherit;
+  line-height: 1.4;
+}
+
+.fbo-comment-form-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.fbo-comment-char-count {
+  font-size: 0.65rem;
+  font-family: var(--font-mono);
+  color: var(--text-dim);
+}
+
+.fbo-comment-form-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fbo-comment-form-actions .btn-hud {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 0.70rem;
+}
+
+/* Concise Pilot Report Confirmation Popup */
+dialog.report-notice-dialog {
+  width: min(92vw, 430px);
+  max-width: 430px;
+}
+
+.report-notice-body {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  color: #cbd5e1;
+}
+
+.report-notice-body p {
+  margin: 0;
+}
+
+.report-notice-summary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: rgba(56, 189, 248, 0.10);
+  border: 1px solid rgba(56, 189, 248, 0.30);
+  font-family: var(--font-mono);
+  font-size: 0.80rem;
+  font-weight: 700;
+  color: #e0f2fe;
+}
+
+.report-notice-sub {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
 @media (max-width: 520px) {
   .prefs-grid-2,
   .prefs-grid-3 {

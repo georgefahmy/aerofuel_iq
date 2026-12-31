@@ -44,7 +44,7 @@ class TestAeroFuelStandalone:
             data = json.loads(response.data.decode("utf-8"))
             assert data["status"] == "ok"
             assert data["service"] == "AvGas Map"
-            assert data["version"] == "4.2.5"
+            assert data["version"] == "4.2.6"
             assert data["total_airports"] > 4000
             assert data["cached_airports"] >= 3000
 
@@ -57,12 +57,12 @@ class TestAeroFuelStandalone:
             assert "AvGas Map" in html
             assert "viewport-fit=cover" in html
             assert 'rel="preload" href="/api/airports" as="fetch" crossorigin="anonymous"' in html
-            assert 'rel="manifest" href="/manifest.webmanifest?v=4.2.5"' in html
-            assert "/static/icons/apple-touch-icon.png?v=4.2.5" in html
-            assert "/static/css/style.css?v=4.2.5" in html
-            assert "/static/js/duo_init.js?v=4.2.5" in html
-            assert "/static/js/app.js?v=4.2.5" in html
-            assert "/static/js/duo_layout.js?v=4.2.5" in html
+            assert 'rel="manifest" href="/manifest.webmanifest?v=4.2.6"' in html
+            assert "/static/icons/apple-touch-icon.png?v=4.2.6" in html
+            assert "/static/css/style.css?v=4.2.6" in html
+            assert "/static/js/duo_init.js?v=4.2.6" in html
+            assert "/static/js/app.js?v=4.2.6" in html
+            assert "/static/js/duo_layout.js?v=4.2.6" in html
             assert 'id="task-rail"' in html
             assert 'id="airport-inspector"' in html
             assert "N890GF Tracker" not in html
@@ -1505,15 +1505,27 @@ class TestLocalRouterPilotReportsAndWarmer:
             assert res_post.status_code == 201
             body = res_post.get_json()
             assert body["status"] == "ok"
+            assert body["quarantined"] is True
             assert "reporter_email" not in body["report"]
             rep_id = body["report"]["id"]
+            # Reporter sees their own pending quote immediately
             assert body["airport"]["best_price"] == 5.42
-            assert body["airport"]["has_pilot_reports"] is True
             assert any(f.get("pilot_reported") for f in body["airport"]["fbos"])
+
+            # Admin confirms the pending report so it promotes live publicly
+            admin_hdrs = {"X-Auth-Proxy-Secret": "pilot-admin-secret", "X-Auth-User-Role": "admin"}
+            conf_res = client.post(
+                f"/api/airports/KSQL/quarantined-reports/{rep_id}/confirm",
+                json={},
+                headers=admin_hdrs,
+            )
+            assert conf_res.status_code == 200
+            assert conf_res.get_json()["promoted"] is True
 
             # GET /api/airport/KSQL & /api/airports/KSQL/reports reflect it immediately and never leak email
             apt_res = client.get("/api/airport/KSQL").get_json()["airport"]
             assert apt_res["best_price"] == 5.42
+            assert apt_res["has_pilot_reports"] is True
             reps_res = client.get("/api/airports/KSQL/reports").get_json()
             assert len(reps_res["reports"]) == 1
             assert "reporter_email" not in reps_res["reports"][0]
@@ -1711,6 +1723,9 @@ class TestLocalRouterPilotReportsAndWarmer:
         store = PilotReportStore(db_path)
         rep = store.submit_report("KPAO", "100LL", "Self-Serve", 6.80, ip="198.51.100.77")
         assert rep["price"] == 6.80
+        assert rep["status"] == "quarantined"
+        assert len(store.get_active_reports_for_icao("KPAO")) == 0
+        store.corroborate_report(rep["id"], confirmer_user_id=2, confirmer_email="p2@flyer.org", ip="198.51.100.78")
         assert len(store.get_active_reports_for_icao("KPAO")) == 1
 
     def test_100ll_prioritized_over_cheaper_ul(self):
@@ -2318,8 +2333,11 @@ class TestLocalRouterPilotReportsAndWarmer:
         assert done_target is None
         assert done_tier == "all_fresh"
 
-        # Submitting a human Pilot Price Report for KAAA clears its no-fuel flag automatically
-        store.submit_report("KAAA", "100LL", "Self-Serve", 6.45, ip="198.51.100.88")
+        # Submitting a single unconfirmed Pilot Price Report keeps KAAA flagged no-fuel until confirmed by a 2nd pilot
+        rep = store.submit_report("KAAA", "100LL", "Self-Serve", 6.45, ip="198.51.100.88")
+        assert rep["status"] == "quarantined"
+        assert "KAAA" in warmer.get_flagged_no_fuel_icaos()
+        store.corroborate_report(rep["id"], confirmer_user_id=2, confirmer_email="p2@flyer.org", ip="198.51.100.89")
         assert "KAAA" not in warmer.get_flagged_no_fuel_icaos()
 
     def test_unsearched_airport_audit_and_retirement(self, tmp_path, monkeypatch):
@@ -2406,13 +2424,14 @@ class TestLocalRouterPilotReportsAndWarmer:
             def __exit__(self, *a):
                 return False
 
-        # Initially 2 unsearched remain (1 FAA-fuel, 1 FAA no-fuel) even though spatial cell is fresh via KHUB
+        # Initially only KFAA (FAA-fuel) is queued as unsearched; KNFL (FAA no-fuel) is pre-emptively skipped
         st0 = warmer.get_status()
-        assert st0["unsearched_remaining"] == 2
+        assert st0["unsearched_remaining"] == 1
         assert st0["unsearched_faa_fuel"] == 1
-        assert st0["unsearched_faa_no_fuel"] == 1
+        assert st0["unsearched_faa_no_fuel"] == 0
+        assert st0["faa_no_fuel_preempted"] == 1
 
-        # Step 1: Must pick KFAA (FAA-fuel bucket) ahead of KNFL
+        # Step 1: Must pick KFAA (FAA-fuel bucket)
         t1, tier1 = warmer.pick_next_target()
         assert (t1, tier1) == ("KFAA", "unsearched_audit")
 
@@ -2433,39 +2452,16 @@ class TestLocalRouterPilotReportsAndWarmer:
         assert res1["target_has_fuel"] is True
         assert "KFAA" not in warmer.get_flagged_no_fuel_icaos()
 
-        # Step 2: Now only KNFL remains unsearched -> audit confirms no fuel and retires it permanently
+        # Step 2: KNFL (FAA no-fuel) is pre-emptively skipped -> 0 unsearched remain -> all_fresh
         t2, tier2 = warmer.pick_next_target()
-        assert (t2, tier2) == ("KNFL", "unsearched_audit")
-
-        def fake_open_knfl(req, *a, **kw):
-            # Local response lists KHUB nearby, omits KNFL -> since KNFL has faa_reports_fuel=False,
-            # AirNavClient negative-caches KNFL in 1 request without calling /airport/KNFL.
-            return _FakeResp(
-                b"<html><body><h2>Fuel prices within 45 miles of KNFL</h2>"
-                b"<table><tr><th>Airport</th><th>Brand</th><th>100LL</th></tr>"
-                b"<tr><td><a href='/airport/KHUB'>KHUB</a> Nearby, CA</td><td></td><td></td></tr>"
-                b"<tr><td><a href='/airport/KHUB/fbo'>Hub FBO</a></td><td>Avfuel</td><td>SS $6.20</td></tr>"
-                b"</table></body></html>"
-            )
-
-        monkeypatch.setattr(urllib.request, "urlopen", fake_open_knfl)
-        res2 = warmer.run_once(force=True)
-        assert res2["ran"] is True
-        assert res2["tier"] == "unsearched_audit"
-        assert res2["target_icao"] == "KNFL"
-        assert res2["target_has_fuel"] is False
-        assert "KNFL" in warmer.get_flagged_no_fuel_icaos()
-        assert synthetic_airports[2].get("no_fuel_reported") is True
-
-        # Step 3: KNFL is permanently removed from the query cycle -> 0 unsearched remain -> all_fresh
-        t3, tier3 = warmer.pick_next_target()
-        assert (t3, tier3) == (None, "all_fresh")
+        assert (t2, tier2) == (None, "all_fresh")
         st_end = warmer.get_status()
         assert st_end["unsearched_remaining"] == 0
-        assert st_end["unsearched_checked_total"] == 2
+        assert st_end["unsearched_checked_total"] == 1
+        assert st_end["faa_no_fuel_preempted"] == 1
         assert st_end["unsearched_found_fuel_total"] == 1
-        assert st_end["unsearched_confirmed_no_fuel_total"] == 1
-        assert st_end["flagged_no_fuel_count"] >= 1
+        assert st_end["unsearched_confirmed_no_fuel_total"] == 0
+        assert st_end["flagged_no_fuel_count"] == 0
 
     def test_faa_nasr_periodic_refresh_and_admin_sync(self, app, client, tmp_path, monkeypatch):
         """FAA NASR auto-refresh checks periodically, avoids redundant downloads when current, and reloads on new cycle."""

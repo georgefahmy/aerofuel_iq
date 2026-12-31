@@ -25,6 +25,7 @@ try:
     from .auth import AuthStore
     from .cache_warmer import AirNavCacheWarmer
     from .db import get_default_db_path, migrate_legacy_files_to_db, sanitize_cached_fuel_data
+    from .fbo_comments import FBOCommentStore
     from .fbo_directory import FBODirectoryStore, normalize_fbo_key
     from .feedback import FeedbackStore
     from .pilot_reports import PilotReportStore, merge_pilot_reports_into_airport
@@ -35,6 +36,7 @@ except ImportError:
     from auth import AuthStore
     from cache_warmer import AirNavCacheWarmer
     from db import get_default_db_path, migrate_legacy_files_to_db, sanitize_cached_fuel_data
+    from fbo_comments import FBOCommentStore
     from fbo_directory import FBODirectoryStore, normalize_fbo_key
     from feedback import FeedbackStore
     from pilot_reports import PilotReportStore, merge_pilot_reports_into_airport
@@ -73,6 +75,7 @@ pilot_reports = PilotReportStore(DB_PATH)
 price_intel = PriceIntelligenceStore(DB_PATH)
 auth_store = AuthStore(DB_PATH)
 fbo_directory = FBODirectoryStore(DB_PATH)
+fbo_comments = FBOCommentStore(DB_PATH)
 feedback_store = FeedbackStore(DB_PATH)
 if not os.environ.get("PYTEST_CURRENT_TEST") and fbo_directory.count_fbos() == 0:
     try:
@@ -323,8 +326,16 @@ def load_catalog(directory: str = DATA_DIR, force_reload: bool = False) -> Dict[
                     apt["source"] = sanitize_public_source(cached_fuel.get("source"))
             if icao in active_reports_map:
                 airports_list[idx_apt] = merge_pilot_reports_into_airport(apt, active_reports_map[icao])
+            cur_apt = airports_list[idx_apt]
+            if (
+                not cur_apt.get("fbos")
+                and cur_apt.get("best_price") is None
+                and not cur_apt.get("faa_reports_fuel")
+                and not cur_apt.get("has_pilot_reports")
+            ):
+                cur_apt["no_fuel_reported"] = True
             conf_summary = confirmations_map.get(icao) or (confirmations_map.get(faa) if faa else None)
-            apply_confirmation_fields_to_airport(airports_list[idx_apt], conf_summary)
+            apply_confirmation_fields_to_airport(cur_apt, conf_summary)
     except Exception as e:
         print(
             f"Notice: Error building in-memory catalog from CSV: {e}", file=sys.stderr

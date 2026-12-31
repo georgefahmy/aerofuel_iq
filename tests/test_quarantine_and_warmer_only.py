@@ -307,8 +307,8 @@ class TestPriceReportQuarantineAndConsensus:
             assert d2["promoted_by_consensus"] is True
             assert d2["report"]["status"] == "active"
 
-    def test_stale_airnav_quote_publishes_pilot_report_immediately(self, isolated_env):
-        # 45-day-old AirNav quote is NOT recent/reliable -> report publishes immediately
+    def test_stale_airnav_quote_also_quarantines_until_second_pilot_confirms(self, isolated_env):
+        # All non-admin single-pilot reports require a 2nd pilot confirmation, even against stale quotes
         stale_date = time.strftime("%Y-%m-%d", time.gmtime(time.time() - 45 * 86400))
         _seed_airnav_quote("KSQL", 7.10, stale_date)
 
@@ -320,8 +320,8 @@ class TestPriceReportQuarantineAndConsensus:
                 headers={"CF-Connecting-IP": "198.51.100.41", "X-Requested-With": "XMLHttpRequest"},
             )
             assert r.status_code == 201
-            assert r.get_json()["quarantined"] is False
-            assert r.get_json()["report"]["status"] == "active"
+            assert r.get_json()["quarantined"] is True
+            assert r.get_json()["report"]["status"] == "quarantined"
 
     def test_warmer_feed_update_reconciles_quarantined_reports(self, isolated_env):
         recent_date = time.strftime("%Y-%m-%d", time.gmtime(time.time() - 2 * 86400))

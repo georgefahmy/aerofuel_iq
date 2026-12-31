@@ -1553,6 +1553,14 @@ class AuthStore:
                         "WHERE confirmer_user_id = ? OR LOWER(confirmer_email) = ?",
                         (uid, email),
                     )
+            if "fbo_comments" in tables:
+                fc_cols = {r[1] for r in conn.execute("PRAGMA table_info(fbo_comments)").fetchall()}
+                if "user_id" in fc_cols and "user_email" in fc_cols:
+                    conn.execute(
+                        "UPDATE fbo_comments SET user_id = NULL, user_email = '' "
+                        "WHERE user_id = ? OR LOWER(user_email) = ?",
+                        (uid, email),
+                    )
 
             conn.execute("DELETE FROM email_verification_codes WHERE email = ?", (email,))
             conn.execute("DELETE FROM users WHERE id = ?", (uid,))
