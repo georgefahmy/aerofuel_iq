@@ -3906,8 +3906,8 @@
       hud.innerHTML = `
         <div class="route-empty-state">
           <div class="route-empty-icon">🗺️</div>
-          <div class="route-empty-title">Optimal Fuel &amp; Tankering Planner</div>
-          <p class="route-empty-copy">Enter Origin &amp; Destination to compute the lowest-total-cost fuel stops, tankering quantities, and clickable corridor alternates.</p>
+          <div class="route-empty-title">Optimal Fuel Stop Planner</div>
+          <p class="route-empty-copy">Enter Origin &amp; Destination to compute the lowest-total-cost fuel stops, exact fuel quantities to buy at each stop, and clickable corridor alternates.</p>
         </div>
       `;
     }
@@ -4056,7 +4056,7 @@
     } else if (typeof routeData.savings_vs_fastest === 'number' && routeData.savings_vs_fastest > 1) {
       bannerHtml = `
         <div class="route-decision-banner">
-          💰 Optimal tankering saves <strong>$${routeData.savings_vs_fastest.toFixed(0)}</strong> vs fastest route
+          💰 Optimal fuel stops save <strong>$${routeData.savings_vs_fastest.toFixed(0)}</strong> vs fastest route
         </div>
       `;
     }
@@ -4092,7 +4092,7 @@
       const arrPct = Math.max(0, Math.min(100, (arrGal / usableGal) * 100));
       const buyPct = Math.max(0, Math.min(100 - arrPct, (buyGal / usableGal) * 100));
 
-      const actionLabel = s.fuel_action === 'tanker_full' ? 'TANKER FULL'
+      const actionLabel = s.fuel_action === 'tanker_full' ? 'FILL FULL'
         : ((s.fuel_action === 'min_buy' || s.fuel_action === 'min_next_leg') ? 'MIN FOR LEG'
         : (s.fuel_action === 'top_off' ? 'TOP OFF' : (buyGal > 0.5 ? `BUY ${buyGal.toFixed(1)}G` : 'NO FUEL')));
 
@@ -5914,7 +5914,7 @@
     fetch('/api/airnav/health').then(r => r.json()).then(d => {
       const el = document.getElementById('fuel-feed-status-line');
       if (el && d?.status === 'ok') {
-        el.textContent = `${Number(d.cached_airports || 0).toLocaleString()} cached airports • Local Optimal Tankering Router v2`;
+        el.textContent = `${Number(d.cached_airports || 0).toLocaleString()} cached airports • Local Optimal Fuel Router v2`;
       }
     }).catch(() => {});
   }
