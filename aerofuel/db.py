@@ -7,16 +7,181 @@ JSON/DB migrator for AvGas Map (single-file persistence in data/aerofuel.db).
 
 from __future__ import annotations
 
+import hashlib
+import ipaddress
 import json
 import os
 import sqlite3
 import threading
 import time
 from contextlib import contextmanager
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 _REGISTRY_LOCK = threading.Lock()
 _DB_LOCKS: Dict[str, threading.RLock] = {}
+
+_SMTP_CAPACITY_MESSAGE = "Email delivery is temporarily at capacity. Please try again shortly."
+
+
+def rate_limit_ip_key(ip: str) -> str:
+    """
+    Normalize a client IP address into a stable rate-limit bucket key:
+    - Strips surrounding whitespace, brackets ([...]), optional :port, and IPv6 zone IDs (%...).
+    - Unwraps IPv4-mapped IPv6 addresses (::ffff:1.2.3.4 -> 1.2.3.4).
+    - Collapses IPv6 addresses to their /64 CIDR network prefix (2001:db8:1:2::/64).
+    - Keeps IPv4 addresses unchanged.
+    - Returns "unknown" for empty or invalid input.
+    """
+    if not ip or not isinstance(ip, str):
+        return "unknown"
+    raw = ip.strip()
+    if not raw:
+        return "unknown"
+    if raw.startswith("["):
+        end_bracket = raw.find("]")
+        if end_bracket != -1:
+            raw = raw[1:end_bracket]
+        else:
+            raw = raw[1:]
+    if "%" in raw:
+        raw = raw.split("%", 1)[0]
+    raw = raw.strip()
+    if not raw:
+        return "unknown"
+    try:
+        addr = ipaddress.ip_address(raw)
+    except ValueError:
+        if raw.count(":") == 1:
+            host, _port = raw.rsplit(":", 1)
+            try:
+                addr = ipaddress.ip_address(host)
+            except ValueError:
+                return "unknown"
+        else:
+            return "unknown"
+
+    if isinstance(addr, ipaddress.IPv6Address):
+        if addr.ipv4_mapped is not None:
+            return str(addr.ipv4_mapped)
+        return str(ipaddress.ip_network(f"{addr}/64", strict=False))
+    return str(addr)
+
+
+def _env_nonneg_int(name: str, default: int) -> int:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return max(0, int(raw))
+    except ValueError:
+        return default
+
+
+def _ensure_smtp_outbound_table(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS smtp_outbound_log ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+        "category TEXT NOT NULL, "
+        "recipient_hash TEXT NOT NULL, "
+        "sent_at TEXT NOT NULL)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_smtp_outbound_cat_time "
+        "ON smtp_outbound_log(category, sent_at)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_smtp_outbound_time "
+        "ON smtp_outbound_log(sent_at)"
+    )
+
+
+def reserve_smtp_slot(
+    db_path: str,
+    category: str,
+    recipient: str = "",
+    hourly_limit: Optional[int] = None,
+    daily_limit: Optional[int] = None,
+    global_daily_limit: Optional[int] = None,
+) -> Tuple[bool, str]:
+    """
+    Atomically check and reserve an outbound SMTP slot in SQLite (BEGIN IMMEDIATE).
+    Enforces per-category hourly/daily limits plus a global 24h ceiling across all categories.
+    Prunes rows older than 48h. Returns (True, "ok") if reserved, or (False, message) if over budget.
+    """
+    clean_cat = (category or "general").strip().lower()[:32] or "general"
+
+    if hourly_limit is not None:
+        eff_hourly = max(0, int(hourly_limit))
+    elif clean_cat == "auth":
+        eff_hourly = _env_nonneg_int("AEROFUEL_SMTP_AUTH_HOURLY_LIMIT", 30)
+    elif clean_cat == "feedback":
+        eff_hourly = _env_nonneg_int("AEROFUEL_SMTP_FEEDBACK_HOURLY_LIMIT", 15)
+    else:
+        eff_hourly = _env_nonneg_int(f"AEROFUEL_SMTP_{clean_cat.upper()}_HOURLY_LIMIT", 15)
+
+    if daily_limit is not None:
+        eff_daily = max(0, int(daily_limit))
+    elif clean_cat == "auth":
+        eff_daily = _env_nonneg_int("AEROFUEL_SMTP_AUTH_DAILY_LIMIT", 200)
+    elif clean_cat == "feedback":
+        eff_daily = _env_nonneg_int("AEROFUEL_SMTP_FEEDBACK_DAILY_LIMIT", 60)
+    else:
+        eff_daily = _env_nonneg_int(f"AEROFUEL_SMTP_{clean_cat.upper()}_DAILY_LIMIT", 60)
+
+    if global_daily_limit is not None:
+        eff_global_daily = max(0, int(global_daily_limit))
+    else:
+        eff_global_daily = _env_nonneg_int("AEROFUEL_SMTP_GLOBAL_DAILY_LIMIT", 300)
+
+    now = time.time()
+    now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+    cutoff_1h = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 3600.0))
+    cutoff_24h = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 86400.0))
+    cutoff_48h = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 172800.0))
+
+    clean_recip = str(recipient or "").strip().lower()
+    recipient_hash = (
+        hashlib.sha256(f"aerofuel-smtp:{clean_recip}".encode("utf-8")).hexdigest()[:24]
+        if clean_recip
+        else ""
+    )
+
+    with write_tx(db_path) as conn:
+        _ensure_smtp_outbound_table(conn)
+        conn.execute("DELETE FROM smtp_outbound_log WHERE sent_at < ?", (cutoff_48h,))
+
+        cat_hourly = int(
+            conn.execute(
+                "SELECT COUNT(*) FROM smtp_outbound_log WHERE category = ? AND sent_at >= ?",
+                (clean_cat, cutoff_1h),
+            ).fetchone()[0]
+        )
+        if cat_hourly >= eff_hourly:
+            return False, _SMTP_CAPACITY_MESSAGE
+
+        cat_daily = int(
+            conn.execute(
+                "SELECT COUNT(*) FROM smtp_outbound_log WHERE category = ? AND sent_at >= ?",
+                (clean_cat, cutoff_24h),
+            ).fetchone()[0]
+        )
+        if cat_daily >= eff_daily:
+            return False, _SMTP_CAPACITY_MESSAGE
+
+        global_daily = int(
+            conn.execute(
+                "SELECT COUNT(*) FROM smtp_outbound_log WHERE sent_at >= ?",
+                (cutoff_24h,),
+            ).fetchone()[0]
+        )
+        if global_daily >= eff_global_daily:
+            return False, _SMTP_CAPACITY_MESSAGE
+
+        conn.execute(
+            "INSERT INTO smtp_outbound_log (category, recipient_hash, sent_at) VALUES (?, ?, ?)",
+            (clean_cat, recipient_hash, now_iso),
+        )
+        return True, "ok"
 
 
 def get_default_db_path(data_dir: Optional[str] = None) -> str:
@@ -190,9 +355,18 @@ def init_cache_tables(db_path: str) -> None:
                 "page_context TEXT NOT NULL DEFAULT '', "
                 "ip TEXT NOT NULL DEFAULT '', "
                 "ip_hash TEXT NOT NULL DEFAULT '', "
+                "content_hash TEXT NOT NULL DEFAULT '', "
                 "created_at REAL NOT NULL, "
                 "emailed INTEGER NOT NULL DEFAULT 0)"
             )
+            pf_cols = {
+                row[1]
+                for row in conn.execute("PRAGMA table_info(pilot_feedback)").fetchall()
+            }
+            if "content_hash" not in pf_cols:
+                conn.execute(
+                    "ALTER TABLE pilot_feedback ADD COLUMN content_hash TEXT NOT NULL DEFAULT ''"
+                )
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_pilot_feedback_created "
                 "ON pilot_feedback(created_at DESC)"
@@ -201,6 +375,15 @@ def init_cache_tables(db_path: str) -> None:
                 "CREATE INDEX IF NOT EXISTS idx_pilot_feedback_ip "
                 "ON pilot_feedback(ip_hash, created_at)"
             )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_pilot_feedback_content_hash "
+                "ON pilot_feedback(content_hash, created_at)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_pilot_feedback_ip_content "
+                "ON pilot_feedback(ip_hash, content_hash, created_at)"
+            )
+            _ensure_smtp_outbound_table(conn)
         finally:
             conn.close()
 

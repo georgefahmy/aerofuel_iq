@@ -14,7 +14,7 @@ import tempfile
 import threading
 import time
 import urllib.request
-from collections import deque
+from collections import OrderedDict, deque
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -66,6 +66,7 @@ from .auth import (
     send_verification_email,
     validate_email_address,
 )
+from .db import rate_limit_ip_key
 from .fbo_comments import FBOCommentRateLimitError
 from .feedback import FeedbackRateLimitError, FeedbackValidationError
 from .local_router import compute_local_route
@@ -75,7 +76,11 @@ from .pilot_reports import (
     merge_pilot_reports_into_airport,
 )
 from .price_intelligence import PISTON_FUEL_GRADES, PriceConfirmationRateLimitError, _normalize_fuel_grade, _normalize_service
-from .turnstile import get_turnstile_site_key, require_turnstile_for_request
+from .turnstile import (
+    get_turnstile_site_key,
+    require_turnstile_for_request,
+    require_turnstile_for_request_with_reason,
+)
 
 aerofuel_bp = Blueprint("aerofuel", __name__)
 _IDENT_RE = re.compile(r"^[A-Z0-9]{3,5}$")
@@ -85,9 +90,15 @@ _DEFAULT_TRUSTED_PROXY_NETS = (
     ipaddress.ip_network("172.16.0.0/12"),
 )
 _LOCAL_ROUTE_RATE_LOCK = threading.Lock()
-_LOCAL_ROUTE_IP_BUCKETS: dict[str, deque] = {}
+_LOCAL_ROUTE_IP_BUCKETS: OrderedDict[str, deque] = OrderedDict()
+_LOCAL_ROUTE_IP_MAX_KEYS = 4096
 _LOCAL_ROUTE_WINDOW_SECONDS = int(os.environ.get("AEROFUEL_LOCAL_ROUTE_WINDOW_SECONDS", "60"))
 _LOCAL_ROUTE_IP_LIMIT = int(os.environ.get("AEROFUEL_LOCAL_ROUTE_IP_LIMIT", "30"))
+_DETAIL_RATE_LOCK = threading.Lock()
+_DETAIL_IP_BUCKETS: OrderedDict[str, deque] = OrderedDict()
+_DETAIL_IP_MAX_KEYS = 4096
+_DETAIL_WINDOW_SECONDS = 60
+_DETAIL_RATE_LIMIT_PER_MIN = int(os.environ.get("AEROFUEL_DETAIL_RATE_LIMIT_PER_MIN", "120"))
 _CSRF_GUARDED_PREFIXES = (
     "/api/auth/",
     "/api/account",
@@ -212,30 +223,108 @@ def _get_client_ip() -> str:
 get_client_ip = _get_client_ip
 
 
+def _is_loopback_client(ip: str | None) -> bool:
+    """Return True when resolved client IP is loopback (IPv4 127/8, ::1, IPv4-mapped loopback, or localhost)."""
+    if not ip:
+        return False
+    raw = str(ip).strip().strip("[]")
+    if not raw:
+        return False
+    if raw.lower() == "localhost":
+        return True
+    if "%" in raw:
+        raw = raw.split("%", 1)[0]
+    try:
+        addr = ipaddress.ip_address(raw)
+    except ValueError:
+        return False
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        addr = addr.ipv4_mapped
+    return bool(addr.is_loopback)
+
+
 def _check_local_route_rate_limit(ip: str) -> tuple[bool, int]:
-    """Lightweight sliding-window per-IP throttle for local route computation."""
+    """Lightweight sliding-window per-IP (/64 for IPv6) throttle with hard-capped LRU buckets."""
     if _LOCAL_ROUTE_IP_LIMIT <= 0 or _LOCAL_ROUTE_WINDOW_SECONDS <= 0:
         return True, 0
     now = time.time()
     cutoff = now - float(_LOCAL_ROUTE_WINDOW_SECONDS)
-    key = ip or "unknown"
+    key = rate_limit_ip_key(ip)
+    max_keys = max(1, int(_LOCAL_ROUTE_IP_MAX_KEYS))
     with _LOCAL_ROUTE_RATE_LOCK:
         bucket = _LOCAL_ROUTE_IP_BUCKETS.get(key)
         if bucket is None:
+            while len(_LOCAL_ROUTE_IP_BUCKETS) >= max_keys:
+                _LOCAL_ROUTE_IP_BUCKETS.popitem(last=False)
             bucket = deque()
             _LOCAL_ROUTE_IP_BUCKETS[key] = bucket
+        else:
+            _LOCAL_ROUTE_IP_BUCKETS.move_to_end(key)
         while bucket and bucket[0] < cutoff:
             bucket.popleft()
         if len(bucket) >= _LOCAL_ROUTE_IP_LIMIT:
             retry_after = max(1, int((bucket[0] + _LOCAL_ROUTE_WINDOW_SECONDS) - now + 0.999))
             return False, retry_after
         bucket.append(now)
-        # Prevent unbounded memory growth across many unique IPs
-        if len(_LOCAL_ROUTE_IP_BUCKETS) > 4096:
-            stale_keys = [k for k, dq in _LOCAL_ROUTE_IP_BUCKETS.items() if not dq or dq[-1] < cutoff]
-            for sk in stale_keys:
-                _LOCAL_ROUTE_IP_BUCKETS.pop(sk, None)
     return True, 0
+
+
+def _get_detail_rate_limit_per_min() -> int:
+    raw = os.environ.get("AEROFUEL_DETAIL_RATE_LIMIT_PER_MIN")
+    if raw is not None and str(raw).strip() != "":
+        try:
+            return max(0, int(str(raw).strip()))
+        except ValueError:
+            pass
+    return int(_DETAIL_RATE_LIMIT_PER_MIN)
+
+
+def _check_detail_rate_limit(ip: str) -> tuple[bool, int]:
+    """Lightweight hard-capped LRU per-IP (/64 for IPv6) rate limiter for airport detail/history endpoints."""
+    limit = _get_detail_rate_limit_per_min()
+    if limit <= 0 or _DETAIL_WINDOW_SECONDS <= 0:
+        return True, 0
+    now = time.time()
+    cutoff = now - float(_DETAIL_WINDOW_SECONDS)
+    key = rate_limit_ip_key(ip)
+    max_keys = max(1, int(_DETAIL_IP_MAX_KEYS))
+    with _DETAIL_RATE_LOCK:
+        bucket = _DETAIL_IP_BUCKETS.get(key)
+        if bucket is None:
+            while len(_DETAIL_IP_BUCKETS) >= max_keys:
+                _DETAIL_IP_BUCKETS.popitem(last=False)
+            bucket = deque()
+            _DETAIL_IP_BUCKETS[key] = bucket
+        else:
+            _DETAIL_IP_BUCKETS.move_to_end(key)
+        while bucket and bucket[0] < cutoff:
+            bucket.popleft()
+        if len(bucket) >= limit:
+            retry_after = max(1, int((bucket[0] + _DETAIL_WINDOW_SECONDS) - now + 0.999))
+            return False, retry_after
+        bucket.append(now)
+    return True, 0
+
+
+def _enforce_detail_rate_limit():
+    """Apply per-IP (/64) detail/history rate limit for non-admin, non-loopback callers."""
+    if _is_admin_request():
+        return None
+    client_ip = _get_client_ip()
+    if _is_loopback_client(client_ip):
+        return None
+    allowed, retry_after = _check_detail_rate_limit(client_ip)
+    if not allowed:
+        resp = jsonify({
+            "status": "error",
+            "rate_limited": True,
+            "retry_after": retry_after,
+            "message": f"Airport detail rate limit reached. Please try again in {retry_after}s.",
+        })
+        resp.status_code = 429
+        resp.headers["Retry-After"] = str(retry_after)
+        return resp
+    return None
 
 
 def _resolve_safe_outreach_base_url(raw_base_url: str) -> str:
@@ -366,7 +455,13 @@ def _send_or_log_code(
     ttl_minutes = max(1, round(expires_in / 60))
 
     if is_smtp_configured():
-        sent, send_msg = send_verification_email(email, code, ttl_minutes=ttl_minutes, purpose=purpose)
+        sent, send_msg = send_verification_email(
+            email,
+            code,
+            ttl_minutes=ttl_minutes,
+            purpose=purpose,
+            db_path=getattr(auth_store, "db_path", None),
+        )
         if not sent:
             _audit_log("AUTH", f"{log_prefix}_SEND_FAILED | ip={ip} | email={email} | err={send_msg}")
             auth_store.record_event(
@@ -458,9 +553,9 @@ def api_auth_register():
         return jsonify({"status": "error", "message": "Invalid request"}), 400
 
     ip = _get_client_ip()
-    ok_ts, ts_err = require_turnstile_for_request(payload, "register", remote_ip=ip)
+    ok_ts, ts_reason, ts_err = require_turnstile_for_request_with_reason(payload, "register", remote_ip=ip)
     if not ok_ts:
-        _audit_log("AUTH", f"REGISTER_TURNSTILE_FAILED | ip={ip}")
+        _audit_log("AUTH", f"REGISTER_TURNSTILE_FAILED | ip={ip} | reason={ts_reason}")
         return ts_err
 
     try:
@@ -599,9 +694,9 @@ def api_auth_forgot_password():
         return jsonify({"status": "error", "message": "Invalid request"}), 400
 
     ip = _get_client_ip()
-    ok_ts, ts_err = require_turnstile_for_request(payload, "forgot_password", remote_ip=ip)
+    ok_ts, ts_reason, ts_err = require_turnstile_for_request_with_reason(payload, "forgot_password", remote_ip=ip)
     if not ok_ts:
-        _audit_log("AUTH", f"RESET_TURNSTILE_FAILED | ip={ip}")
+        _audit_log("AUTH", f"RESET_TURNSTILE_FAILED | ip={ip} | reason={ts_reason}")
         return ts_err
 
     raw_email = payload.get("email", "")
@@ -924,9 +1019,9 @@ def api_submit_feedback():
         return jsonify({"status": "ok", "message": "Thank you for your feedback!"}), 200
 
     client_ip = _get_client_ip()
-    ok_ts, ts_err = require_turnstile_for_request(payload, "feedback", remote_ip=client_ip)
+    ok_ts, ts_reason, ts_err = require_turnstile_for_request_with_reason(payload, "feedback", remote_ip=client_ip)
     if not ok_ts:
-        _audit_log("FEEDBACK", f"TURNSTILE_FAILED | ip={client_ip}")
+        _audit_log("FEEDBACK", f"TURNSTILE_FAILED | ip={client_ip} | reason={ts_reason}")
         return ts_err
 
     current_user = _get_current_user()
@@ -1010,23 +1105,15 @@ def api_airports():
 @aerofuel_bp.route("/api/airport/<target_code>", methods=["GET"])
 def api_single_airport(target_code):
     """Returns detailed airport metadata and cached FBO fuel details for a single airport."""
+    rl_resp = _enforce_detail_rate_limit()
+    if rl_resp is not None:
+        return rl_resp
+
     clean_code = target_code.strip().upper()
-    catalog = load_catalog(directory=DATA_DIR)
-    airports = catalog.get("airports", [])
-    matched = next(
-        (
-            a
-            for a in airports
-            if a.get("icao") == clean_code
-            or a.get("faa") == clean_code
-            or a.get("iata") == clean_code
-        ),
-        None,
-    )
-    if not matched and clean_code.startswith("K"):
-        matched = next((a for a in airports if a.get("faa") == clean_code[1:]), None)
+    matched = find_catalog_airport(clean_code, directory=DATA_DIR)
 
     if matched:
+        matched = dict(matched)
         cached_fuel = airnav.get_from_cache(matched["icao"], allow_expired=True)
         if cached_fuel and cached_fuel.get("fbos"):
             matched = {
@@ -1077,6 +1164,8 @@ def api_single_airport(target_code):
         })
         if my_quarantined or pending_reports or current_user or is_adm_viewer:
             resp.headers["Cache-Control"] = "private, no-store"
+        else:
+            resp.headers["Cache-Control"] = "public, max-age=60, stale-while-revalidate=30"
         return resp
     return jsonify({"status": "error", "message": f"Airport '{clean_code}' not found in catalog"}), 404
 
@@ -1522,6 +1611,10 @@ def api_delete_fbo_comment(target_code, comment_id: int):
 @aerofuel_bp.route("/api/airports/<target_code>/history", methods=["GET"])
 def api_get_airport_history(target_code):
     """Return historical daily fuel price trend and confirmation summary for an airport."""
+    rl_resp = _enforce_detail_rate_limit()
+    if rl_resp is not None:
+        return rl_resp
+
     clean_code = target_code.strip().upper()
     matched = find_catalog_airport(clean_code, directory=DATA_DIR)
     if not matched:
@@ -1548,11 +1641,16 @@ def api_get_airport_history(target_code):
             "confirmed_fuel_type": None,
             "confirmed_service_type": None,
         }
-    return jsonify({
+    resp = jsonify({
         "status": "ok",
         **history,
         "confirmations": confirmations,
     })
+    if _get_current_user() or _has_machine_admin_auth():
+        resp.headers["Cache-Control"] = "private, no-store"
+    else:
+        resp.headers["Cache-Control"] = "public, max-age=60, stale-while-revalidate=30"
+    return resp
 
 
 def _infer_effective_piston_fuel(apt_obj):
@@ -1645,10 +1743,10 @@ def api_confirm_airport_price(target_code):
 
     client_ip = _get_client_ip()
     clean_code = target_code.strip().upper()
-    ok_ts, ts_err = require_turnstile_for_request(payload, "confirm_price", remote_ip=client_ip)
+    ok_ts, ts_reason, ts_err = require_turnstile_for_request_with_reason(payload, "confirm_price", remote_ip=client_ip)
     if not ok_ts:
         safe_code = re.sub(r"[\r\n|]+", " ", clean_code)[:12]
-        _audit_log("PRICE_CONFIRM", f"TURNSTILE_FAILED | ip={client_ip} | icao={safe_code}")
+        _audit_log("PRICE_CONFIRM", f"TURNSTILE_FAILED | ip={client_ip} | icao={safe_code} | reason={ts_reason}")
         return ts_err
 
     matched = find_catalog_airport(clean_code, directory=DATA_DIR)
@@ -2448,7 +2546,10 @@ def api_route_plan():
         avoid_stops=avoid_stops,
     )
     if route_res.get("success"):
-        return jsonify({"status": "ok", **route_res})
+        resp = jsonify({"status": "ok", **route_res})
+        if request.method == "GET":
+            resp.headers["Cache-Control"] = "public, max-age=60"
+        return resp
     return jsonify({
         "status": "error",
         "message": route_res.get("error", "No reachable route found"),

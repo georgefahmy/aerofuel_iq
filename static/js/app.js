@@ -502,6 +502,11 @@
   let hoverRafId = null;
   let hoverPendingEvt = null;
   const inFlightFetches = new Map();
+  const PRICE_HISTORY_CACHE_TTL_MS = 5 * 60 * 1000;
+  const PRICE_HISTORY_CACHE_MAX = 128;
+  const priceHistoryInFlight = new Map();
+  const priceHistoryCache = new Map();
+  let inspectorRenderSeq = 0;
 
   // --- Spatial Math & Formatters ---
   function haversineMiles(lat1, lon1, lat2, lon2) {
@@ -3479,14 +3484,18 @@
     }
     document.body.classList.add('inspector-open');
 
+    // Start loading full local details (frequencies, runways, pending reports, FBO comments)
+    // before the initial renderInspector call so _detailsPromise is active and renderInspector
+    // skips a redundant /fbo-comments fetch while /api/airport/<ICAO> is already in flight.
+    const detailsPromise = ensureAirportDetails(canonical, { forceFresh: true });
+
     // Public clicks serve local cached data; signed-in admins can trigger a manual live refresh.
     const allowAdminLiveRefresh = Boolean(forceRefresh && STATE.authUser && STATE.authUser.is_admin);
     renderInspector(canonical, allowAdminLiveRefresh);
     updateVisiblePillMarkers();
     updateNearbyScopeAndList();
 
-    // Load full local details, frequencies, runways, and any pending community reports
-    ensureAirportDetails(canonical, { forceFresh: true }).then((updated) => {
+    detailsPromise.then((updated) => {
       if (STATE.selectedAirport && STATE.selectedAirport.icao === updated.icao) {
         renderInspector(updated, false);
       }
@@ -3542,6 +3551,7 @@
           }
 
           if (touched.length > 0) {
+            for (const tApt of touched) invalidatePriceHistoryCache(tApt.icao);
             savePersistedAirportsBatch(touched);
             rebuildRenderCache();
             updateNearbyScopeAndList();
@@ -4048,6 +4058,7 @@
             apt._ops = extractOperationalMeta(apt);
             STATE.fetchedAirports.add(apt.icao);
           }
+          invalidatePriceHistoryCache(apt.icao);
           apt._pendingReports = Array.isArray(data.pending_reports) ? data.pending_reports : [];
           STATE.myQuarantinedReports = (STATE.myQuarantinedReports || []).filter(r => r.id !== repId);
           applyPersonalQuarantinedOverlay();
@@ -4164,6 +4175,7 @@
             apt._ops = extractOperationalMeta(apt);
             STATE.fetchedAirports.add(apt.icao);
           }
+          invalidatePriceHistoryCache(apt.icao);
           if (data.quarantined) {
             applyPersonalQuarantinedOverlay();
           }
@@ -4191,8 +4203,9 @@
       });
     }
 
-    loadAndRenderPriceHistory(apt);
-    if (!apt._fboCommentsLoaded && !isLoading) {
+    const renderToken = ++inspectorRenderSeq;
+    loadAndRenderPriceHistory(apt, renderToken);
+    if (!apt._fboCommentsLoaded && !apt._detailsPromise && !apt._fboCommentsPromise && !isLoading) {
       loadAirportFboComments(apt);
     }
   }
@@ -4272,8 +4285,9 @@
 
   function loadAirportFboComments(apt) {
     if (!apt || !apt.icao) return;
+    if (apt._fboCommentsPromise) return apt._fboCommentsPromise;
     const targetIcao = String(apt.icao).toUpperCase().trim();
-    fetch(`/api/airports/${encodeURIComponent(targetIcao)}/fbo-comments`, { credentials: 'same-origin' })
+    apt._fboCommentsPromise = fetch(`/api/airports/${encodeURIComponent(targetIcao)}/fbo-comments`, { credentials: 'same-origin' })
       .then(r => r.json())
       .then(data => {
         if (data && data.status === 'ok') {
@@ -4284,7 +4298,9 @@
           }
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => { apt._fboCommentsPromise = null; });
+    return apt._fboCommentsPromise;
   }
 
   function bindFboCommentListeners(host, apt) {
@@ -5074,6 +5090,7 @@
       }
     });
 
+    let acInspectorDebounceTimer = null;
     const onAcChange = () => {
       const ac = STATE.aircraft;
       ac.tas = Math.max(40, Math.min(450, Number(document.getElementById('ac-tas')?.value) || DEFAULT_AIRCRAFT.tas));
@@ -5086,7 +5103,13 @@
       saveAircraftProfile();
       syncAircraftUI();
       refreshAllViews();
-      if (STATE.selectedAirport) renderInspector(STATE.selectedAirport, false);
+      if (STATE.selectedAirport) {
+        if (acInspectorDebounceTimer) clearTimeout(acInspectorDebounceTimer);
+        acInspectorDebounceTimer = setTimeout(() => {
+          acInspectorDebounceTimer = null;
+          if (STATE.selectedAirport) renderInspector(STATE.selectedAirport, false);
+        }, 250);
+      }
     };
 
     ['ac-tas', 'ac-gph', 'ac-usable', 'ac-reserve', 'ac-gallons', 'ac-op-cost', 'ac-paved-only'].forEach(id => {
@@ -5493,31 +5516,79 @@
     });
   }
 
-  async function loadAndRenderPriceHistory(apt) {
+  function invalidatePriceHistoryCache(icao) {
+    const cleanIcao = String(icao || '').toUpperCase().trim();
+    if (!cleanIcao) return;
+    const prefix = `${cleanIcao}|`;
+    for (const key of Array.from(priceHistoryCache.keys())) {
+      if (key.startsWith(prefix)) priceHistoryCache.delete(key);
+    }
+    for (const key of Array.from(priceHistoryInFlight.keys())) {
+      if (key.startsWith(prefix)) priceHistoryInFlight.delete(key);
+    }
+  }
+
+  function renderPriceHistoryData(reqIcao, data, renderToken) {
+    if (renderToken !== undefined && renderToken !== inspectorRenderSeq) return;
+    const box = document.getElementById('modal-price-history-section');
+    if (!box || !STATE.selectedAirport || STATE.selectedAirport.icao !== reqIcao) return;
+    const pf = getActivePriorityFuel();
+    const pref = STATE.selectedFuelType !== 'all' ? STATE.selectedFuelType : (pf !== 'none' ? pf : null);
+    const renderAndBind = (fuelChoice) => {
+      const built = buildPriceHistorySparkline(data, fuelChoice);
+      box.innerHTML = built.html;
+      bindSparklineHover(box, built.meta);
+      box.querySelectorAll('.history-fuel-tab').forEach(btn => {
+        btn.addEventListener('click', () => {
+          renderAndBind(btn.getAttribute('data-history-fuel'));
+        });
+      });
+    };
+    renderAndBind(pref);
+  }
+
+  async function loadAndRenderPriceHistory(apt, renderToken) {
     const reqIcao = String(apt.icao || '').toUpperCase().trim();
     if (!reqIcao) return;
+    const days = 90;
+    const fuelType = STATE.selectedFuelType || 'all';
+    const cacheKey = `${reqIcao}|${days}|${fuelType}`;
+
+    const cached = priceHistoryCache.get(cacheKey);
+    if (cached && (Date.now() - cached.fetchedAt) < PRICE_HISTORY_CACHE_TTL_MS) {
+      renderPriceHistoryData(reqIcao, cached.data, renderToken);
+      return;
+    }
+
+    let reqPromise = priceHistoryInFlight.get(cacheKey);
+    if (!reqPromise) {
+      reqPromise = (async () => {
+        const res = await fetch(`/api/airports/${encodeURIComponent(reqIcao)}/history?days=${days}&fuel_type=${encodeURIComponent(fuelType)}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (priceHistoryCache.size >= PRICE_HISTORY_CACHE_MAX) {
+          const oldestKey = priceHistoryCache.keys().next().value;
+          if (oldestKey !== undefined) priceHistoryCache.delete(oldestKey);
+        }
+        priceHistoryCache.set(cacheKey, { data, fetchedAt: Date.now() });
+        return data;
+      })().finally(() => {
+        if (priceHistoryInFlight.get(cacheKey) === reqPromise) {
+          priceHistoryInFlight.delete(cacheKey);
+        }
+      });
+      priceHistoryInFlight.set(cacheKey, reqPromise);
+    }
+
     try {
-      const res = await fetch(`/api/airports/${encodeURIComponent(reqIcao)}/history?days=90&fuel_type=${encodeURIComponent(STATE.selectedFuelType || 'all')}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-      const box = document.getElementById('modal-price-history-section');
-      if (!box || !STATE.selectedAirport || STATE.selectedAirport.icao !== reqIcao) return;
-      const pf = getActivePriorityFuel();
-      const pref = STATE.selectedFuelType !== 'all' ? STATE.selectedFuelType : (pf !== 'none' ? pf : null);
-      const renderAndBind = (fuelChoice) => {
-        const built = buildPriceHistorySparkline(data, fuelChoice);
-        box.innerHTML = built.html;
-        bindSparklineHover(box, built.meta);
-        box.querySelectorAll('.history-fuel-tab').forEach(btn => {
-          btn.addEventListener('click', () => {
-            renderAndBind(btn.getAttribute('data-history-fuel'));
-          });
-        });
-      };
-      renderAndBind(pref);
+      const data = await reqPromise;
+      renderPriceHistoryData(reqIcao, data, renderToken);
     } catch (_err) {
+      if (renderToken !== undefined && renderToken !== inspectorRenderSeq) return;
       const box = document.getElementById('modal-price-history-section');
-      if (box) box.innerHTML = '<div style="font-size:0.72rem;color:var(--text-dim);">📈 Price trend unavailable</div>';
+      if (box && STATE.selectedAirport && STATE.selectedAirport.icao === reqIcao) {
+        box.innerHTML = '<div style="font-size:0.72rem;color:var(--text-dim);">📈 Price trend unavailable</div>';
+      }
     }
   }
 
@@ -5570,6 +5641,7 @@
         apt.confirm_count = Number(data.confirmation.confirm_count || 1);
         apt.last_confirmed_at = data.confirmation.last_confirmed_at;
       }
+      invalidatePriceHistoryCache(cleanIcao);
       refreshAllViews();
       if (STATE.selectedAirport && STATE.selectedAirport.icao === cleanIcao) {
         shouldReRender = true;

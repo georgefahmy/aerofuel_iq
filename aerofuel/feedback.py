@@ -8,7 +8,9 @@ for AvGas Map.
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
+import queue
 import re
 import smtplib
 import threading
@@ -20,10 +22,26 @@ from typing import Any, Dict, List, Optional, Tuple
 
 try:
     from .auth import is_smtp_configured, validate_email_address
-    from .db import connect_db, init_cache_tables, write_tx
+    from .db import (
+        connect_db,
+        get_default_db_path,
+        init_cache_tables,
+        rate_limit_ip_key,
+        reserve_smtp_slot,
+        write_tx,
+    )
 except ImportError:
     from auth import is_smtp_configured, validate_email_address
-    from db import connect_db, init_cache_tables, write_tx
+    from db import (
+        connect_db,
+        get_default_db_path,
+        init_cache_tables,
+        rate_limit_ip_key,
+        reserve_smtp_slot,
+        write_tx,
+    )
+
+_logger = logging.getLogger(__name__)
 
 VALID_FEEDBACK_CATEGORIES = ("bug", "feature", "data", "general")
 CATEGORY_LABELS = {
@@ -33,6 +51,15 @@ CATEGORY_LABELS = {
     "general": "General Feedback",
 }
 DEFAULT_FEEDBACK_IP_HOURLY_LIMIT = int(os.environ.get("AEROFUEL_FEEDBACK_IP_HOURLY_LIMIT", "5"))
+DEFAULT_FEEDBACK_GLOBAL_DUP_HOURLY_LIMIT = int(
+    os.environ.get("AEROFUEL_FEEDBACK_GLOBAL_DUP_HOURLY_LIMIT", "3")
+)
+FEEDBACK_MAIL_QUEUE_MAXSIZE = 32
+_FEEDBACK_MAIL_QUEUE: "queue.Queue[Tuple[FeedbackStore, Dict[str, Any]]]" = queue.Queue(
+    maxsize=FEEDBACK_MAIL_QUEUE_MAXSIZE
+)
+_FEEDBACK_MAIL_WORKER_LOCK = threading.Lock()
+_FEEDBACK_MAIL_WORKER: Optional[threading.Thread] = None
 
 
 class FeedbackRateLimitError(Exception):
@@ -48,8 +75,14 @@ class FeedbackValidationError(ValueError):
 
 
 def _hash_ip(ip: str) -> str:
-    clean = (ip or "unknown").strip() or "unknown"
-    return hashlib.sha256(f"aerofuel-feedback:{clean}".encode("utf-8")).hexdigest()[:24]
+    norm = rate_limit_ip_key(ip)
+    return hashlib.sha256(f"aerofuel-feedback:{norm}".encode("utf-8")).hexdigest()[:24]
+
+
+def _compute_content_hash(category: str, airport_icao: str, message: str) -> str:
+    norm_msg = re.sub(r"\s+", " ", str(message or "").lower()).strip()
+    payload = f"{category}|{airport_icao}|{norm_msg}"
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 def _resolve_feedback_recipient() -> str:
@@ -67,7 +100,10 @@ def _resolve_feedback_recipient() -> str:
     return ""
 
 
-def send_feedback_notification_email(entry: Dict[str, Any]) -> Tuple[bool, str]:
+def send_feedback_notification_email(
+    entry: Dict[str, Any],
+    db_path: Optional[str] = None,
+) -> Tuple[bool, str]:
     """Send an email notification for a newly submitted feedback item via configured SMTP."""
     recipient = _resolve_feedback_recipient()
     if not recipient or not is_smtp_configured():
@@ -94,6 +130,15 @@ def send_feedback_notification_email(entry: Dict[str, Any]) -> Tuple[bool, str]:
     for hdr_val in (smtp_from, recipient, subject, contact):
         if "\r" in str(hdr_val) or "\n" in str(hdr_val):
             return False, "Invalid characters in email header."
+
+    resolved_db_path = db_path or get_default_db_path()
+    slot_ok, slot_msg = reserve_smtp_slot(
+        resolved_db_path,
+        category="feedback",
+        recipient=recipient,
+    )
+    if not slot_ok:
+        return False, slot_msg
 
     lines = [
         f"New AvGas Map feedback (#{fid})",
@@ -145,15 +190,69 @@ def send_feedback_notification_email(entry: Dict[str, Any]) -> Tuple[bool, str]:
         return False, str(exc)
 
 
-class FeedbackStore:
-    """SQLite-backed pilot feedback store with per-IP rate limiting."""
+def _process_feedback_mail_item(store: "FeedbackStore", entry: Dict[str, Any]) -> Tuple[bool, str]:
+    ok, reason = send_feedback_notification_email(entry, db_path=store.db_path)
+    if ok:
+        if entry.get("id"):
+            try:
+                store.mark_emailed(int(entry["id"]))
+            except Exception as exc:
+                _logger.warning("Failed to mark feedback #%s emailed: %s", entry.get("id"), exc)
+    else:
+        _logger.warning(
+            "Feedback #%s email notification skipped/failed: %s",
+            entry.get("id"),
+            reason,
+        )
+    return ok, reason
 
-    def __init__(self, db_path: str, ip_hourly_limit: Optional[int] = None):
+
+def _feedback_mail_worker_loop() -> None:
+    while True:
+        item = _FEEDBACK_MAIL_QUEUE.get()
+        try:
+            store, entry = item
+            _process_feedback_mail_item(store, entry)
+        except Exception as exc:
+            _logger.warning("Feedback mail worker error: %s", exc)
+        finally:
+            _FEEDBACK_MAIL_QUEUE.task_done()
+
+
+def _ensure_feedback_mail_worker() -> threading.Thread:
+    global _FEEDBACK_MAIL_WORKER
+    with _FEEDBACK_MAIL_WORKER_LOCK:
+        if _FEEDBACK_MAIL_WORKER is not None and _FEEDBACK_MAIL_WORKER.is_alive():
+            return _FEEDBACK_MAIL_WORKER
+        worker = threading.Thread(
+            target=_feedback_mail_worker_loop,
+            name="aerofuel-feedback-mail-worker",
+            daemon=True,
+        )
+        worker.start()
+        _FEEDBACK_MAIL_WORKER = worker
+        return worker
+
+
+class FeedbackStore:
+    """SQLite-backed pilot feedback store with per-IP rate limiting and content deduplication."""
+
+    def __init__(
+        self,
+        db_path: str,
+        ip_hourly_limit: Optional[int] = None,
+        global_dup_hourly_limit: Optional[int] = None,
+    ):
         self.db_path = db_path
         self.ip_hourly_limit = (
             DEFAULT_FEEDBACK_IP_HOURLY_LIMIT
             if ip_hourly_limit is None
             else max(1, int(ip_hourly_limit))
+        )
+        self.global_dup_hourly_limit = (
+            DEFAULT_FEEDBACK_GLOBAL_DUP_HOURLY_LIMIT
+            if global_dup_hourly_limit is None
+            else max(1, int(global_dup_hourly_limit))
         )
         init_cache_tables(self.db_path)
 
@@ -192,6 +291,7 @@ class FeedbackStore:
         clean_ctx = re.sub(r"[\r\n\x00-\x1f]", " ", str(page_context or "")).strip()[:120]
         clean_ip = re.sub(r"[\r\n|]+", " ", str(ip or "unknown")).strip()[:64]
         ip_hash = _hash_ip(clean_ip)
+        content_hash = _compute_content_hash(cat, clean_icao, clean_msg)
         now = time.time()
         window_start = now - 3600.0
 
@@ -206,11 +306,38 @@ class FeedbackStore:
                     retry_after=3600,
                 )
 
+            dup_ip = conn.execute(
+                "SELECT created_at FROM pilot_feedback "
+                "WHERE ip_hash = ? AND content_hash = ? AND created_at >= ? "
+                "ORDER BY created_at DESC LIMIT 1",
+                (ip_hash, content_hash, window_start),
+            ).fetchone()
+            if dup_ip:
+                retry_after = max(1, int((float(dup_ip[0]) + 3600.0) - now + 0.999))
+                raise FeedbackRateLimitError(
+                    "Duplicate feedback already received recently. Thank you for your submission.",
+                    retry_after=retry_after,
+                )
+
+            global_dups = conn.execute(
+                "SELECT created_at FROM pilot_feedback "
+                "WHERE content_hash = ? AND created_at >= ? "
+                "ORDER BY created_at ASC",
+                (content_hash, window_start),
+            ).fetchall()
+            if len(global_dups) >= self.global_dup_hourly_limit:
+                oldest = float(global_dups[0][0])
+                retry_after = max(1, int((oldest + 3600.0) - now + 0.999))
+                raise FeedbackRateLimitError(
+                    "This feedback has already been reported multiple times recently. Please try again later.",
+                    retry_after=retry_after,
+                )
+
             cur = conn.execute(
                 "INSERT INTO pilot_feedback "
-                "(category, message, contact_email, user_id, airport_icao, page_context, ip, ip_hash, created_at, emailed) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
-                (cat, clean_msg, clean_email, user_id, clean_icao, clean_ctx, clean_ip, ip_hash, now),
+                "(category, message, contact_email, user_id, airport_icao, page_context, ip, ip_hash, content_hash, created_at, emailed) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
+                (cat, clean_msg, clean_email, user_id, clean_icao, clean_ctx, clean_ip, ip_hash, content_hash, now),
             )
             fid = int(cur.lastrowid)
 
@@ -234,19 +361,21 @@ class FeedbackStore:
             conn.execute("UPDATE pilot_feedback SET emailed = 1 WHERE id = ?", (int(feedback_id),))
 
     def notify_async(self, entry: Dict[str, Any]) -> bool:
-        """Send email notification in a daemon thread when SMTP is configured (skipped under pytest)."""
+        """Enqueue email notification onto the bounded worker queue when SMTP is configured (skipped under pytest)."""
         if os.environ.get("PYTEST_CURRENT_TEST") or not is_smtp_configured():
             return False
 
-        def _worker():
-            ok, _reason = send_feedback_notification_email(entry)
-            if ok and entry.get("id"):
-                try:
-                    self.mark_emailed(int(entry["id"]))
-                except Exception:
-                    pass
+        try:
+            _FEEDBACK_MAIL_QUEUE.put_nowait((self, dict(entry)))
+        except queue.Full:
+            _logger.warning(
+                "Feedback mail queue full (maxsize=%d); dropping email notification for feedback #%s",
+                _FEEDBACK_MAIL_QUEUE.maxsize,
+                entry.get("id"),
+            )
+            return False
 
-        threading.Thread(target=_worker, name="aerofuel-feedback-mail", daemon=True).start()
+        _ensure_feedback_mail_worker()
         return True
 
     def list_feedback(self, limit: int = 200) -> List[Dict[str, Any]]:

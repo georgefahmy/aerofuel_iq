@@ -9,9 +9,14 @@ and cached fuel data with zero upstream AirNav calls.
 
 from __future__ import annotations
 
+from collections import OrderedDict
+import copy
 import math
+import os
 import re
 import statistics
+import sys
+import threading
 import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
@@ -44,8 +49,178 @@ _ISO_DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})")
 # Cached spatial + static runway index keyed by lightweight catalog fingerprint.
 # Fuel prices & freshness are always read live from each airport dict so in-place
 # cache updates are reflected immediately without rebuilding geometry.
+_SPATIAL_CACHE_LOCK = threading.Lock()
 _SPATIAL_CACHE_KEY: Optional[Tuple[Any, ...]] = None
 _SPATIAL_CACHE_ITEMS: List[Tuple[Any, ...]] = []
+
+# Thread-safe bounded short-TTL LRU response cache for compute_local_route().
+_DEFAULT_ROUTE_CACHE_MAX = 256
+_DEFAULT_ROUTE_CACHE_TTL_SECONDS = 300.0
+_ROUTE_CACHE_LOCK = threading.Lock()
+_ROUTE_CACHE: "OrderedDict[Tuple[Any, ...], Tuple[float, Dict[str, Any]]]" = OrderedDict()
+
+
+def _get_route_cache_max() -> int:
+    raw = os.environ.get("AEROFUEL_ROUTE_CACHE_MAX")
+    if raw is not None and str(raw).strip() != "":
+        try:
+            return max(0, int(str(raw).strip()))
+        except (TypeError, ValueError):
+            pass
+    return _DEFAULT_ROUTE_CACHE_MAX
+
+
+def _get_route_cache_ttl_seconds() -> float:
+    raw = os.environ.get("AEROFUEL_ROUTE_CACHE_TTL_SECONDS")
+    if raw is not None and str(raw).strip() != "":
+        try:
+            return max(0.0, float(str(raw).strip()))
+        except (TypeError, ValueError):
+            pass
+    return _DEFAULT_ROUTE_CACHE_TTL_SECONDS
+
+
+def clear_route_plan_cache() -> None:
+    """Clear the bounded LRU route plan response cache (e.g. for tests)."""
+    with _ROUTE_CACHE_LOCK:
+        _ROUTE_CACHE.clear()
+
+
+def _airport_route_fingerprint(apt: Any) -> Tuple[Any, ...]:
+    """Build a compact value fingerprint for a single airport dict."""
+    if not isinstance(apt, dict):
+        return ()
+    fbo_sig = []
+    for fbo in apt.get("fbos") or ():
+        if not isinstance(fbo, dict):
+            continue
+        fuels_sig = []
+        fuels_dict = fbo.get("fuels")
+        if isinstance(fuels_dict, dict):
+            for fkey, fobj in sorted(fuels_dict.items()):
+                if isinstance(fobj, dict):
+                    fuels_sig.append((
+                        fkey,
+                        fobj.get("type"),
+                        fobj.get("service"),
+                        fobj.get("price"),
+                        fobj.get("reported_at"),
+                        bool(fobj.get("pilot_reported")),
+                    ))
+        fbo_sig.append((
+            fbo.get("name"),
+            fbo.get("quote_date"),
+            bool(fbo.get("pilot_reported")),
+            tuple(fuels_sig),
+        ))
+    runways_sig = tuple(
+        (r.get("length"), r.get("surface"), bool(r.get("lighted")))
+        for r in (apt.get("runways") or ())
+        if isinstance(r, dict)
+    )
+    return (
+        (apt.get("icao") or "").upper().strip(),
+        apt.get("lat"),
+        apt.get("lon"),
+        apt.get("best_price"),
+        apt.get("primary_fuel"),
+        apt.get("last_updated"),
+        apt.get("fetched_at"),
+        apt.get("last_confirmed_at"),
+        apt.get("confirm_count"),
+        bool(apt.get("no_fuel_reported")),
+        bool(apt.get("faa_reports_fuel")),
+        apt.get("facility_type"),
+        apt.get("runway_length_ft"),
+        runways_sig,
+        tuple(fbo_sig),
+    )
+
+
+def _get_core_catalog_generation() -> int:
+    core_mod = sys.modules.get("aerofuel.core") or sys.modules.get("core")
+    if core_mod is not None:
+        getter = getattr(core_mod, "get_catalog_generation", None)
+        if callable(getter):
+            try:
+                return int(getter())
+            except Exception:
+                return 0
+    return 0
+
+
+def _catalog_route_fingerprint(catalog_airports: List[Dict[str, Any]]) -> Tuple[Any, ...]:
+    """Compute a lightweight catalog fingerprint so route cache invalidates when catalog updates."""
+    n = len(catalog_airports)
+    if n == 0:
+        return (0, _get_core_catalog_generation())
+    if n <= 500:
+        return (
+            id(catalog_airports),
+            n,
+            _get_core_catalog_generation(),
+            tuple(_airport_route_fingerprint(a) for a in catalog_airports),
+        )
+
+    first_icao = (catalog_airports[0].get("icao") or "") if isinstance(catalog_airports[0], dict) else ""
+    mid_icao = (catalog_airports[n // 2].get("icao") or "") if isinstance(catalog_airports[n // 2], dict) else ""
+    last_icao = (catalog_airports[-1].get("icao") or "") if isinstance(catalog_airports[-1], dict) else ""
+
+    max_updated = ""
+    max_fetched = ""
+    max_confirmed = ""
+    priced_count = 0
+    price_sum = 0.0
+    confirm_sum = 0
+    pilot_rep_sum = 0
+
+    for apt in catalog_airports:
+        if not isinstance(apt, dict):
+            continue
+        bp = apt.get("best_price")
+        if bp is not None:
+            try:
+                price_sum += float(bp)
+                priced_count += 1
+            except (TypeError, ValueError):
+                pass
+        lu = apt.get("last_updated")
+        if isinstance(lu, str) and lu > max_updated:
+            max_updated = lu
+        fa = apt.get("fetched_at")
+        if isinstance(fa, str) and fa > max_fetched:
+            max_fetched = fa
+        lc = apt.get("last_confirmed_at")
+        if isinstance(lc, str) and lc > max_confirmed:
+            max_confirmed = lc
+        cc = apt.get("confirm_count")
+        if cc:
+            try:
+                confirm_sum += int(cc)
+            except (TypeError, ValueError):
+                pass
+        pr = apt.get("pilot_report_count")
+        if pr:
+            try:
+                pilot_rep_sum += int(pr)
+            except (TypeError, ValueError):
+                pass
+
+    return (
+        id(catalog_airports),
+        n,
+        _get_core_catalog_generation(),
+        first_icao,
+        mid_icao,
+        last_icao,
+        max_updated,
+        max_fetched,
+        max_confirmed,
+        priced_count,
+        round(price_sum, 2),
+        confirm_sum,
+        pilot_rep_sum,
+    )
 
 
 def _latlon_to_ecef(lat_deg: float, lon_deg: float) -> Tuple[float, float, float]:
@@ -182,8 +357,9 @@ def _get_spatial_index(catalog_airports: List[Dict[str, Any]]) -> List[Tuple[Any
     last_icao = (catalog_airports[-1].get("icao") or "") if isinstance(catalog_airports[-1], dict) else ""
     mid_icao = (catalog_airports[n // 2].get("icao") or "") if isinstance(catalog_airports[n // 2], dict) else ""
     key = (id(catalog_airports), n, first_icao, mid_icao, last_icao)
-    if _SPATIAL_CACHE_KEY == key and _SPATIAL_CACHE_ITEMS:
-        return _SPATIAL_CACHE_ITEMS
+    with _SPATIAL_CACHE_LOCK:
+        if _SPATIAL_CACHE_KEY == key and _SPATIAL_CACHE_ITEMS:
+            return _SPATIAL_CACHE_ITEMS
 
     items: List[Tuple[Any, ...]] = []
     for apt in catalog_airports:
@@ -210,9 +386,10 @@ def _get_spatial_index(catalog_airports: List[Dict[str, Any]]) -> List[Tuple[Any
             max_any, max_paved, max_l_any, max_l_paved, has_paved, has_lighted,
         ))
 
-    _SPATIAL_CACHE_KEY = key
-    _SPATIAL_CACHE_ITEMS = items
-    return items
+    with _SPATIAL_CACHE_LOCK:
+        _SPATIAL_CACHE_KEY = key
+        _SPATIAL_CACHE_ITEMS = items
+        return _SPATIAL_CACHE_ITEMS
 
 
 def _normalize_service_filter(service_type: str) -> str:
@@ -1080,7 +1257,136 @@ def compute_local_route(
 ) -> Dict[str, Any]:
     """
     Compute optimal multi-stop fuel & tankering routes purely from local catalog & cached data.
+    Results are cached in a thread-safe bounded short-TTL LRU cache keyed by all mission inputs
+    and a lightweight catalog fingerprint.
     """
+    max_entries = _get_route_cache_max()
+    ttl_seconds = _get_route_cache_ttl_seconds()
+    cache_enabled = max_entries > 0 and ttl_seconds > 0.0
+    cache_key: Optional[Tuple[Any, ...]] = None
+
+    if cache_enabled:
+        norm_pins = tuple(sorted(str(c).strip().upper() for c in (pin_stops or ()) if str(c).strip()))
+        norm_avoids = tuple(sorted(str(c).strip().upper() for c in (avoid_stops or ()) if str(c).strip()))
+        cache_key = (
+            _airport_route_fingerprint(origin_apt),
+            _airport_route_fingerprint(dest_apt),
+            _catalog_route_fingerprint(catalog_airports),
+            range_nm,
+            speed_kts,
+            gph,
+            fuel_type,
+            service_type,
+            min_runway_ft,
+            selected_route,
+            max_routes,
+            usable_gal,
+            reserve_min,
+            start_gal,
+            bool(can_fuel_at_origin),
+            str(dest_fuel_mode or ""),
+            tas_kts,
+            headwind_kts,
+            taxi_climb_gal,
+            stop_overhead_min,
+            time_value_per_hr,
+            bool(paved_only),
+            bool(lighted_only),
+            bool(exclude_military_seaplane),
+            max_price_age_days,
+            corridor_nm,
+            norm_pins,
+            norm_avoids,
+        )
+        hit_result: Optional[Dict[str, Any]] = None
+        now_mono = time.monotonic()
+        with _ROUTE_CACHE_LOCK:
+            cached = _ROUTE_CACHE.get(cache_key)
+            if cached is not None:
+                stored_at, cached_result = cached
+                if (now_mono - stored_at) <= ttl_seconds:
+                    _ROUTE_CACHE.move_to_end(cache_key)
+                    hit_result = cached_result
+                else:
+                    del _ROUTE_CACHE[cache_key]
+        if hit_result is not None:
+            return copy.deepcopy(hit_result)
+
+    result = _compute_local_route_uncached(
+        origin_apt=origin_apt,
+        dest_apt=dest_apt,
+        catalog_airports=catalog_airports,
+        range_nm=range_nm,
+        speed_kts=speed_kts,
+        gph=gph,
+        fuel_type=fuel_type,
+        service_type=service_type,
+        min_runway_ft=min_runway_ft,
+        selected_route=selected_route,
+        max_routes=max_routes,
+        usable_gal=usable_gal,
+        reserve_min=reserve_min,
+        start_gal=start_gal,
+        can_fuel_at_origin=can_fuel_at_origin,
+        dest_fuel_mode=dest_fuel_mode,
+        tas_kts=tas_kts,
+        headwind_kts=headwind_kts,
+        taxi_climb_gal=taxi_climb_gal,
+        stop_overhead_min=stop_overhead_min,
+        time_value_per_hr=time_value_per_hr,
+        paved_only=paved_only,
+        lighted_only=lighted_only,
+        exclude_military_seaplane=exclude_military_seaplane,
+        max_price_age_days=max_price_age_days,
+        corridor_nm=corridor_nm,
+        pin_stops=pin_stops,
+        avoid_stops=avoid_stops,
+    )
+
+    if cache_enabled and cache_key is not None:
+        now_mono = time.monotonic()
+        cached_copy = copy.deepcopy(result)
+        with _ROUTE_CACHE_LOCK:
+            _ROUTE_CACHE[cache_key] = (now_mono, cached_copy)
+            _ROUTE_CACHE.move_to_end(cache_key)
+            while len(_ROUTE_CACHE) > max_entries:
+                _ROUTE_CACHE.popitem(last=False)
+
+    return result
+
+
+def _compute_local_route_uncached(
+    origin_apt: Dict[str, Any],
+    dest_apt: Dict[str, Any],
+    catalog_airports: List[Dict[str, Any]],
+    range_nm: Optional[float] = None,
+    speed_kts: Optional[float] = None,
+    gph: float = 9.0,
+    fuel_type: str = "all",
+    service_type: str = "any",
+    min_runway_ft: int = 0,
+    selected_route: int = 0,
+    max_routes: int = 5,
+    # v2 aircraft & mission parameters
+    usable_gal: Optional[float] = None,
+    reserve_min: float = 45.0,
+    start_gal: Optional[float] = None,
+    can_fuel_at_origin: bool = True,
+    dest_fuel_mode: str = "top_off_at_dest",
+    tas_kts: Optional[float] = None,
+    headwind_kts: float = 0.0,
+    taxi_climb_gal: Optional[float] = None,
+    stop_overhead_min: float = 20.0,
+    time_value_per_hr: float = 0.0,
+    paved_only: bool = True,
+    lighted_only: bool = False,
+    exclude_military_seaplane: bool = True,
+    max_price_age_days: Optional[int] = None,
+    corridor_nm: Optional[float] = None,
+    pin_stops: Optional[Sequence[str]] = None,
+    avoid_stops: Optional[Sequence[str]] = None,
+) -> Dict[str, Any]:
+    """Uncached implementation of compute_local_route()."""
     now_ts = time.time()
     origin_icao = (origin_apt.get("icao") or "").upper().strip()
     dest_icao = (dest_apt.get("icao") or "").upper().strip()

@@ -25,9 +25,11 @@ To register or update the app card on `https://n890gf.com`:
 
 ---
 
-## Cloudflare Edge Caching (`/api/airports`)
+## Cloudflare Edge Caching (`/api/airports`, Airport Detail & History)
 
-By default, Cloudflare treats `/api/airports` as `DYNAMIC` because it has no static file extension, meaning first-time visitors wait for the Raspberry Pi tunnel even with `Cache-Control: public, max-age=60, stale-while-revalidate=300`.
+By default, Cloudflare treats JSON API routes as `DYNAMIC` because they have no static file extension, meaning first-time visitors wait for the Raspberry Pi tunnel even when Flask emits public `Cache-Control` headers. Cloudflare Free plan includes up to 10 Cache Rules.
+
+### Rule 1: `Cache AeroFuel Airports Summary` (`/api/airports`)
 
 > **Important**: Do **not** restrict this rule to `Query String is empty` — otherwise any random query parameter (e.g., `?t=...` or `?foo=bar`) bypasses Cloudflare's edge cache and forces the Pi origin to serve the ~3 MB catalog on every request. Instead, ignore all query strings in the cache key.
 
@@ -46,6 +48,27 @@ By default, Cloudflare treats `/api/airports` as `DYNAMIC` because it has no sta
    ```
    (`MISS` on first request, `HIT` afterward — including for `/api/airports?test=1`).
 
+### Rule 2: `Cache Anonymous Airport Detail & History` (`/api/airport/*` & `/api/airports/*/history`)
+
+Flask emits `Cache-Control: public, max-age=60, stale-while-revalidate=30` on anonymous `200` responses for `/api/airport/<icao>` and `/api/airports/<icao>/history`, and `Cache-Control: private, no-store` whenever a pilot is signed in (or has quarantined personal reports). Caching anonymous lookups at the Cloudflare edge absorbs scraper bursts and repeat inspector clicks before they hit the Pi tunnel:
+
+1. Open **Caching** → **Cache Rules** → **Create rule**.
+2. Rule name: `Cache Anonymous Airport Detail & History`
+3. When incoming requests match (**Edit expression**):
+   ```text
+   (http.host eq "avgas-map.com") and (
+     starts_with(http.request.uri.path, "/api/airport/") or
+     (starts_with(http.request.uri.path, "/api/airports/") and ends_with(http.request.uri.path, "/history"))
+   ) and not (http.cookie contains "session=")
+   ```
+4. **Cache eligibility**: **Eligible for cache**
+5. **Edge TTL**: **Use cache-control header if present, bypass cache if not**
+6. **Browser TTL**: **Respect origin TTL**
+7. *(Optional)* Create a separate rule for `/api/airport/` alone with **Query String: Ignore query string** if you want to neutralize arbitrary `?foo=bar` busting on detail lookups while keeping default query-string cache keys on `/api/airports/*/history` (which varies by `?days=` and `?fuel_type=`).
+8. Verify anonymous responses return `cf-cache-status: HIT` on the second request and signed-in responses (with `session=` cookie) return `cf-cache-status: DYNAMIC` and `cache-control: private, no-store`.
+
+*(Note: Successful `GET /api/route/plan` responses also emit `Cache-Control: public, max-age=60` and are backed by an in-process 256-entry, 5-minute LRU cache on the origin.)*
+
 ---
 
 ## Cloudflare WAF & Edge Hardening Checklist
@@ -54,35 +77,49 @@ Apply all rules below under **Cloudflare Dashboard** → **`avgas-map.com`** →
 
 ### 1. WAF Rate-Limiting Rules (**Security** → **WAF** → **Rate limiting rules**)
 
-Create rate-limiting rules scoped to `http.host eq "avgas-map.com"` (tracked per IP):
+#### Cloudflare Free Plan (1 Rate Limiting Rule — Live Configuration)
 
-| Rule Name | URI Path Match | Rate Limit | Action | Purpose |
-| :--- | :--- | :--- | :--- | :--- |
-| `AeroFuel Auth Rate Limit` | `starts_with(http.request.uri.path, "/api/auth/")` | **10 req / 1 min** | Block (5–15 min) or Managed Challenge | Stops credential stuffing, OTP brute-force, and Gmail SMTP quota exhaustion |
-| `AeroFuel AirNav Live Limit` | `starts_with(http.request.uri.path, "/api/airnav")` | **20 req / 1 min** | Block / Managed Challenge | Protects upstream AirNav rate budgets and Pi CPU |
-| `AeroFuel Community Writes` | `http.request.uri.path matches "^/api/airports/[^/]+/(report-price\|confirm-price)$"` | **10 req / 5 min** | Block (10 min) | Prevents spam price reports and confirmation flooding |
-| `AeroFuel FBO Token Updates` | `starts_with(http.request.uri.path, "/fbo/update/")` | **10 req / 5 min** | Block (15 min) | Prevents token brute-forcing on FBO self-service update links |
+Cloudflare Free includes **1 WAF Rate Limiting Rule** (10-second counting period, 10-second block duration). Because `/api/airnav*` is strictly admin-only and already blocked at the WAF (see Section 2), dedicate the single Free-plan rule to public auth, feedback, route-planning, and community write endpoints:
 
-*(Note: Cloudflare Free plan includes 1 Rate Limiting Rule; if on Free, prioritize `/api/auth/` first or combine `/api/auth/` + `/api/airnav` into a single rule at 20 req / 1 min and rely on the app's built-in SQLite per-IP limiters for fine-grained thresholds.)*
+- **Rule name**: `AeroFuel Public Auth & Write Rate Limit`
+- **Expression**:
+  ```text
+  (http.host eq "avgas-map.com") and (
+    starts_with(http.request.uri.path, "/api/auth/") or
+    http.request.uri.path eq "/api/feedback" or
+    starts_with(http.request.uri.path, "/api/route/plan") or
+    starts_with(http.request.uri.path, "/fbo/update/") or
+    (starts_with(http.request.uri.path, "/api/airports/") and (
+      ends_with(http.request.uri.path, "/report-price") or
+      ends_with(http.request.uri.path, "/confirm-price") or
+      ends_with(http.request.uri.path, "/fbo-comments")
+    ))
+  )
+  ```
+- **When rate exceeds**: **15 requests** per **10 seconds** (with the same **IP**) → **Block** (10 seconds).
+- **App-side Defense in Depth (long-window & IPv6 `/64` enforcement)**: Flask backs this edge rule with IPv6 `/64`-normalized, SQLite-backed rate limits across auth/OTP/login lockout, feedback (+ content-hash dedup & bounded mail queue), price reports/confirmations, FBO comments, global outbound SMTP hourly/daily budgets (`smtp_outbound_log`), SQLite-backed scanner shield bans (`scanner_shield_state`), bounded LRU throttles on `/api/route/plan` (`30 req/min`) and `/api/airport/*` + `/history` (`120 req/min`, configurable via `AEROFUEL_DETAIL_RATE_LIMIT_PER_MIN`), and fail-closed Cloudflare Turnstile verification.
+
+*(Optional Pro/Business upgrade: split into separate longer-window rules for `/api/auth/` at 10 req/min, community writes + `/api/feedback` at 10 req/5 min, `/api/route/plan` at 20 req/min, and `/fbo/update/` at 10 req/5 min.)*
 
 ### 2. Lock Down Admin & Maintenance Paths (Cloudflare Access + WAF)
 
 - **Admin UI (`/admin/*` and `/api/admin/*`)**:
   - **Recommended**: Protect `avgas-map.com/admin*` and `avgas-map.com/api/admin*` with a **Cloudflare Zero Trust Access** Self-Hosted Application restricted to the owner's email/IdP.
-  - **Alternative (if Admin Insights is only viewed via `n890gf-home`)**: `n890gf-home` queries `http://127.0.0.1:5009/api/admin` locally on the Pi (`deploy/register-homepage.sh`), so you can **Block** external requests to `/api/admin/*` at the Cloudflare WAF if you don't use `/admin/fbos` over the public internet.
-- **Maintenance & Legacy Endpoints**: Create a **WAF Custom Rule** (`Block`) for `http.host eq "avgas-map.com"` matching:
+  - **Alternative (if Admin Insights is only viewed via `n890gf-home`)**: `n890gf-home` queries `http://127.0.0.1:5009/api/admin` locally on the Pi (`deploy/register-homepage.sh`), so you can **Block** external requests to `/api/admin/*` at the Cloudflare WAF if you don't use `/admin/fbos` or admin Inspector refreshes over the public internet.
+- **Maintenance, AirNav Proxy & Legacy Endpoints**: Create a **WAF Custom Rule** (`Block`) for `http.host eq "avgas-map.com"` matching:
   ```text
   (http.host eq "avgas-map.com") and (
+    http.request.uri.path eq "/api/airnav" or
+    starts_with(http.request.uri.path, "/api/airnav/") or
     http.request.uri.path in {
-      "/api/airnav/sync"
-      "/api/airnav/warmer/run"
       "/api/ourairports/sync"
       "/api/faa-nasr/sync"
       "/api/fuel-prices"
     }
   )
   ```
-  *(Trigger sync/warmer jobs locally on the Pi via `127.0.0.1:5009` or SSH rather than over the public internet. Note: `/api/airnav/health` is used minimally by the UI status modal and is already stripped to public fields for non-admins in Flask.)*
+  - This blocks `/api/airnav`, `/api/airnav/health`, `/api/airnav/sync`, `/api/airnav/warmer/run`, `/api/airnav/route`, `/api/ourairports/sync`, `/api/faa-nasr/sync`, and `/api/fuel-prices` at the Cloudflare edge.
+  - Both `/api/airnav` and `/api/airnav/health` are strictly admin-only (`403` for non-admins in Flask) and are never called by public visitors. Trigger sync/warmer/health checks locally on the Pi via `127.0.0.1:5009` (or use `POST /api/admin/airports/<icao>/refresh` as a signed-in admin).
 
 ### 3. WAF Custom Rule: Block Recon & Scanner Paths at the Edge
 

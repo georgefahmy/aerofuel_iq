@@ -31,9 +31,21 @@ from typing import Any, Dict, List, Optional, Tuple
 from werkzeug.security import check_password_hash, generate_password_hash
 
 try:
-    from .db import connect_db, get_db_lock
+    from .db import (
+        connect_db,
+        get_db_lock,
+        get_default_db_path,
+        rate_limit_ip_key,
+        reserve_smtp_slot,
+    )
 except ImportError:
-    from db import connect_db, get_db_lock
+    from db import (
+        connect_db,
+        get_db_lock,
+        get_default_db_path,
+        rate_limit_ip_key,
+        reserve_smtp_slot,
+    )
 
 AUTH_CODE_TTL_SECONDS = int(os.environ.get("AUTH_CODE_TTL_SECONDS", "900"))
 AUTH_CODE_MAX_ATTEMPTS = int(os.environ.get("AUTH_CODE_MAX_ATTEMPTS", "5"))
@@ -530,6 +542,7 @@ def send_verification_email(
     code: str,
     ttl_minutes: int = 15,
     purpose: str = "verify",
+    db_path: Optional[str] = None,
 ) -> Tuple[bool, str]:
     """Send a 6-digit verification code via SMTP TLS (matching sky_art configuration)."""
     smtp_user = os.environ.get("SMTP_USER", "").strip()
@@ -586,6 +599,15 @@ def send_verification_email(
             if "\r" in str(hdr_val) or "\n" in str(hdr_val):
                 return False, "Invalid characters in email header."
 
+        resolved_db_path = db_path or get_default_db_path()
+        slot_ok, slot_msg = reserve_smtp_slot(
+            resolved_db_path,
+            category="auth",
+            recipient=recipient_email,
+        )
+        if not slot_ok:
+            return False, slot_msg
+
         msg = EmailMessage(policy=email_policy.SMTP)
         msg["From"] = smtp_from
         msg["To"] = recipient_email
@@ -608,6 +630,22 @@ def send_verification_email(
         return True, "Verification email sent."
     except Exception as exc:
         return False, str(exc)
+
+
+def send_password_reset_email(
+    recipient_email: str,
+    code: str,
+    ttl_minutes: int = 15,
+    db_path: Optional[str] = None,
+) -> Tuple[bool, str]:
+    """Send a 6-digit password reset code via SMTP TLS (subject to global SMTP budget)."""
+    return send_verification_email(
+        recipient_email=recipient_email,
+        code=code,
+        ttl_minutes=ttl_minutes,
+        purpose="reset",
+        db_path=db_path,
+    )
 
 
 def append_audit_log(log_file: Optional[str], tag: str, detail: str) -> None:
@@ -868,6 +906,8 @@ class AuthStore:
     ) -> None:
         ts = time.time() if now is None else float(now)
         ts_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
+        raw_ip = str(ip or "").strip()
+        ip_key = rate_limit_ip_key(raw_ip) if raw_ip else ""
         conn.execute(
             "INSERT INTO auth_events "
             "(event_type, email, user_id, ip_address, detail, created_at, created_iso) "
@@ -876,7 +916,7 @@ class AuthStore:
                 str(event_type or "").strip().upper()[:40],
                 str(email or "").strip().lower()[:254],
                 int(user_id) if user_id is not None else None,
-                str(ip or "").strip()[:64],
+                ip_key[:64],
                 str(detail or "")[:240],
                 ts,
                 ts_iso,
@@ -930,13 +970,14 @@ class AuthStore:
                 )
 
         if self.ip_hourly_limit > 0:
+            ip_key = rate_limit_ip_key(clean_ip)
             cutoff_ip = now - 3600.0
             ip_ts = [
                 float(row[0])
                 for row in conn.execute(
                     "SELECT created_at FROM email_verification_codes "
                     "WHERE ip_address = ? AND created_at >= ?",
-                    (clean_ip, cutoff_ip),
+                    (ip_key, cutoff_ip),
                 ).fetchall()
             ]
             ip_ts.extend(
@@ -944,7 +985,7 @@ class AuthStore:
                 for row in conn.execute(
                     f"SELECT created_at FROM auth_events "
                     f"WHERE ip_address = ? AND event_type IN ({suppressed_placeholders}) AND created_at >= ?",
-                    (clean_ip, *_SUPPRESSED_CODE_EVENTS, cutoff_ip),
+                    (ip_key, *_SUPPRESSED_CODE_EVENTS, cutoff_ip),
                 ).fetchall()
             )
             if len(ip_ts) >= self.ip_hourly_limit:
@@ -956,12 +997,13 @@ class AuthStore:
                 )
 
     def _enforce_login_rate_limits(self, conn: sqlite3.Connection, email: str, clean_ip: str, now: float) -> None:
+        ip_key = rate_limit_ip_key(clean_ip)
         cutoff_fail = now - AUTH_LOGIN_FAIL_WINDOW_SECONDS
         fail_rows = conn.execute(
             "SELECT created_at FROM auth_events "
             "WHERE ip_address = ? AND event_type = 'LOGIN_FAILED' AND created_at >= ? "
             "ORDER BY created_at ASC",
-            (clean_ip, cutoff_fail),
+            (ip_key, cutoff_fail),
         ).fetchall()
         if len(fail_rows) >= AUTH_LOGIN_FAIL_LIMIT:
             oldest = float(fail_rows[0][0])
@@ -1002,13 +1044,14 @@ class AuthStore:
     ) -> None:
         if limit <= 0 or window_seconds <= 0:
             return
+        ip_key = rate_limit_ip_key(clean_ip)
         cutoff = now - float(window_seconds)
         placeholders = ",".join("?" for _ in event_types)
         rows = conn.execute(
             f"SELECT created_at FROM auth_events "
             f"WHERE ip_address = ? AND event_type IN ({placeholders}) AND created_at >= ? "
             f"ORDER BY created_at ASC",
-            (clean_ip, *event_types, cutoff),
+            (ip_key, *event_types, cutoff),
         ).fetchall()
         if len(rows) >= limit:
             oldest = float(rows[0][0])
@@ -1057,6 +1100,7 @@ class AuthStore:
         purpose: str = "verify",
     ) -> str:
         clean_purpose = "reset" if str(purpose or "").strip().lower() == "reset" else "verify"
+        ip_key = rate_limit_ip_key(clean_ip)
         code = f"{secrets.randbelow(1_000_000):06d}"
         code_hash = _hash_otp_code(code, self.db_path)
         expires_at = now + self.code_ttl_seconds
@@ -1068,14 +1112,14 @@ class AuthStore:
             "INSERT INTO email_verification_codes "
             "(email, code_hash, purpose, created_at, expires_at, attempts, used, ip_address) "
             "VALUES (?, ?, ?, ?, ?, 0, 0, ?)",
-            (email, code_hash, clean_purpose, now, expires_at, clean_ip),
+            (email, code_hash, clean_purpose, now, expires_at, ip_key),
         )
         self._insert_event(
             conn,
             event_type=event_type,
             email=email,
             user_id=user_id,
-            ip=clean_ip,
+            ip=ip_key,
             detail=detail or f"purpose={clean_purpose} expires_in={self.code_ttl_seconds}s",
             now=now,
         )

@@ -15,9 +15,9 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 try:
-    from .db import connect_db, get_db_lock, init_cache_tables, write_tx
+    from .db import connect_db, get_db_lock, init_cache_tables, rate_limit_ip_key, write_tx
 except ImportError:
-    from db import connect_db, get_db_lock, init_cache_tables, write_tx
+    from db import connect_db, get_db_lock, init_cache_tables, rate_limit_ip_key, write_tx
 
 
 PISTON_FUEL_GRADES = ("100LL", "94UL", "100UL", "100R", "Mogas")
@@ -202,8 +202,8 @@ class PriceIntelligenceStore:
 
     @staticmethod
     def _hash_ip(ip: str) -> str:
-        clean_ip = (ip or "unknown").strip() or "unknown"
-        return hashlib.sha256(f"aerofuel-confirm:{clean_ip}".encode("utf-8")).hexdigest()[:24]
+        norm = rate_limit_ip_key(ip)
+        return hashlib.sha256(f"aerofuel-confirm:{norm}".encode("utf-8")).hexdigest()[:24]
 
     def seed_history_from_cache(self, force: bool = False) -> int:
         """

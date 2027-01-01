@@ -92,9 +92,23 @@ cache_warmer = AirNavCacheWarmer(airnav_client=airnav, data_dir=DATA_DIR, fbo_di
 _catalog_cache = None
 _cached_directory = None
 _catalog_ident_index: Dict[str, Dict[str, Any]] = {}
+_catalog_generation = 0
 _summary_dirty = False
+_summary_build_lock = threading.Lock()
 _summary_rebuild_lock = threading.Lock()
 _summary_rebuild_inflight = False
+_summary_rebuild_pending = False
+_summary_rebuild_dirty = False
+_summary_rebuild_timer: Optional[threading.Timer] = None
+_summary_rebuild_timer_deadline: float = 0.0
+_summary_rebuild_target_dir: str = DATA_DIR
+_summary_rebuild_force_reload: bool = False
+_summary_rebuild_pending_debounce: Optional[float] = None
+
+
+def get_catalog_generation() -> int:
+    """Return a monotonic counter incremented whenever in-memory catalog data changes."""
+    return _catalog_generation
 
 
 def load_all_airnav_cache(cache_dir: Optional[str] = None) -> Dict[str, Any]:
@@ -298,7 +312,7 @@ def load_catalog(directory: str = DATA_DIR, force_reload: bool = False) -> Dict[
     Load or retrieve cached master public airport catalog directly from OurAirports CSVs in-memory.
     Attaches cached individual fuel JSONs if available in .airnav_cache/.
     """
-    global _catalog_cache, _cached_directory, _catalog_ident_index
+    global _catalog_cache, _cached_directory, _catalog_ident_index, _catalog_generation
     if (
         _catalog_cache is not None
         and _cached_directory == directory
@@ -314,6 +328,7 @@ def load_catalog(directory: str = DATA_DIR, force_reload: bool = False) -> Dict[
                 _catalog_cache = json.load(f)
                 _cached_directory = directory
                 _catalog_ident_index = _rebuild_ident_index(_catalog_cache.get("airports", []))
+                _catalog_generation += 1
                 return _catalog_cache
         except Exception:
             pass
@@ -393,6 +408,7 @@ def load_catalog(directory: str = DATA_DIR, force_reload: bool = False) -> Dict[
     }
     _cached_directory = directory
     _catalog_ident_index = _rebuild_ident_index(airports_list)
+    _catalog_generation += 1
     return _catalog_cache
 
 
@@ -602,7 +618,7 @@ def _build_and_persist_summary_bundle(
 ) -> Tuple[bytes, bytes, str]:
     """Synchronously assemble, gzip, cache, and atomically persist the summary catalog."""
     global _summary_dirty
-    with _summary_rebuild_lock:
+    with _summary_build_lock:
         catalog = load_catalog(directory=directory, force_reload=force_catalog_reload)
         airports = catalog.get("airports", [])
         _omit_detail_keys = (
@@ -690,31 +706,190 @@ def _build_and_persist_summary_bundle(
         return raw_out, gzip_out, etag_out
 
 
+def _get_summary_rebuild_debounce_seconds(debounce_seconds: Optional[float] = None) -> float:
+    """Resolve summary rebuild debounce delay (0s under pytest unless env/arg overrides; 15s in prod)."""
+    if debounce_seconds is not None:
+        try:
+            return max(0.0, float(debounce_seconds))
+        except (TypeError, ValueError):
+            pass
+    raw_env = os.environ.get("AEROFUEL_SUMMARY_REBUILD_DEBOUNCE_SECONDS")
+    if raw_env is not None and str(raw_env).strip() != "":
+        try:
+            return max(0.0, float(str(raw_env).strip()))
+        except (TypeError, ValueError):
+            pass
+    if os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules:
+        return 0.0
+    return 15.0
+
+
+def _make_summary_rebuild_timer(delay: float) -> threading.Timer:
+    holder: List[Optional[threading.Timer]] = [None]
+    timer = threading.Timer(delay, lambda: _run_summary_rebuild_worker(expected_timer=holder[0]))
+    holder[0] = timer
+    timer.daemon = True
+    timer.name = "summary-rebuild-timer"
+    return timer
+
+
+def _run_summary_rebuild_worker(expected_timer: Optional[threading.Timer] = None) -> None:
+    """Execute one coalesced summary rebuild and schedule a single follow-up if marked dirty."""
+    global _summary_rebuild_inflight, _summary_rebuild_pending, _summary_rebuild_dirty
+    global _summary_rebuild_timer, _summary_rebuild_timer_deadline
+    global _summary_rebuild_target_dir, _summary_rebuild_force_reload
+    global _summary_rebuild_pending_debounce
+
+    with _summary_rebuild_lock:
+        if expected_timer is not None and _summary_rebuild_timer is not expected_timer:
+            return
+        _summary_rebuild_timer = None
+        _summary_rebuild_timer_deadline = 0.0
+        if _summary_rebuild_inflight:
+            _summary_rebuild_dirty = True
+            _summary_rebuild_pending = True
+            return
+        _summary_rebuild_inflight = True
+        _summary_rebuild_pending = False
+        _summary_rebuild_dirty = False
+        run_dir = _summary_rebuild_target_dir
+        run_force = _summary_rebuild_force_reload
+        _summary_rebuild_force_reload = False
+
+    try:
+        _build_and_persist_summary_bundle(
+            directory=run_dir,
+            force_catalog_reload=run_force,
+        )
+    except Exception as exc:
+        print(f"Notice: Background summary rebuild failed ({exc})", file=sys.stderr)
+    finally:
+        follow_up_timer: Optional[threading.Timer] = None
+        follow_up_thread: Optional[threading.Thread] = None
+        with _summary_rebuild_lock:
+            _summary_rebuild_inflight = False
+            if _summary_rebuild_dirty:
+                _summary_rebuild_dirty = False
+                follow_delay = (
+                    _summary_rebuild_pending_debounce
+                    if _summary_rebuild_pending_debounce is not None
+                    else _get_summary_rebuild_debounce_seconds()
+                )
+                _summary_rebuild_pending_debounce = None
+                _summary_rebuild_pending = True
+                if follow_delay > 0.0:
+                    follow_up_timer = _make_summary_rebuild_timer(follow_delay)
+                    _summary_rebuild_timer = follow_up_timer
+                    _summary_rebuild_timer_deadline = time.monotonic() + follow_delay
+                else:
+                    follow_up_thread = threading.Thread(
+                        target=_run_summary_rebuild_worker,
+                        name="summary-rebuild",
+                        daemon=True,
+                    )
+            else:
+                _summary_rebuild_pending_debounce = None
+        if follow_up_timer is not None:
+            follow_up_timer.start()
+        elif follow_up_thread is not None:
+            follow_up_thread.start()
+
+
+def cancel_pending_summary_rebuild() -> None:
+    """Cancel any scheduled debounced summary rebuild timer (useful for tests/shutdown)."""
+    global _summary_rebuild_pending, _summary_rebuild_dirty
+    global _summary_rebuild_timer, _summary_rebuild_timer_deadline
+    global _summary_rebuild_pending_debounce
+    with _summary_rebuild_lock:
+        if _summary_rebuild_timer is not None:
+            try:
+                _summary_rebuild_timer.cancel()
+            except Exception:
+                pass
+            _summary_rebuild_timer = None
+        _summary_rebuild_timer_deadline = 0.0
+        _summary_rebuild_pending = False
+        _summary_rebuild_dirty = False
+        _summary_rebuild_pending_debounce = None
+
+
 def schedule_summary_rebuild(
     directory: str = DATA_DIR,
     force_catalog_reload: bool = False,
+    debounce_seconds: Optional[float] = None,
 ) -> bool:
-    """Trigger a deduplicated background summary rebuild so HTTP requests never stall."""
-    global _summary_rebuild_inflight
-    if _summary_rebuild_inflight:
-        return False
-    _summary_rebuild_inflight = True
+    """Trigger a debounced, deduplicated background summary rebuild so HTTP requests never stall.
 
-    def _runner():
-        global _summary_rebuild_inflight
-        try:
-            _build_and_persist_summary_bundle(
-                directory=directory,
-                force_catalog_reload=force_catalog_reload,
+    Returns True when a new rebuild/timer is scheduled, or False when coalesced onto an
+    already pending or in-flight rebuild.
+    """
+    global _summary_rebuild_inflight, _summary_rebuild_pending, _summary_rebuild_dirty
+    global _summary_rebuild_timer, _summary_rebuild_timer_deadline
+    global _summary_rebuild_target_dir, _summary_rebuild_force_reload
+    global _summary_rebuild_pending_debounce
+
+    delay = _get_summary_rebuild_debounce_seconds(debounce_seconds)
+    timer_to_start: Optional[threading.Timer] = None
+    thread_to_start: Optional[threading.Thread] = None
+    scheduled_new = False
+
+    with _summary_rebuild_lock:
+        _summary_rebuild_target_dir = directory
+        _summary_rebuild_force_reload = _summary_rebuild_force_reload or bool(force_catalog_reload)
+
+        if _summary_rebuild_inflight:
+            _summary_rebuild_dirty = True
+            _summary_rebuild_pending = True
+            _summary_rebuild_pending_debounce = (
+                delay
+                if _summary_rebuild_pending_debounce is None
+                else min(_summary_rebuild_pending_debounce, delay)
             )
-        except Exception as exc:
-            print(f"Notice: Background summary rebuild failed ({exc})", file=sys.stderr)
-        finally:
-            _summary_rebuild_inflight = False
+            return False
 
-    t = threading.Thread(target=_runner, name="summary-rebuild", daemon=True)
-    t.start()
-    return True
+        if _summary_rebuild_timer is not None:
+            now_mono = time.monotonic()
+            # Coalesce onto the active timer unless caller explicitly asks for an earlier deadline
+            if debounce_seconds is not None and (now_mono + delay) < _summary_rebuild_timer_deadline:
+                try:
+                    _summary_rebuild_timer.cancel()
+                except Exception:
+                    pass
+                _summary_rebuild_timer = None
+                _summary_rebuild_timer_deadline = 0.0
+                if delay > 0.0:
+                    timer_to_start = _make_summary_rebuild_timer(delay)
+                    _summary_rebuild_timer = timer_to_start
+                    _summary_rebuild_timer_deadline = now_mono + delay
+                else:
+                    thread_to_start = threading.Thread(
+                        target=_run_summary_rebuild_worker,
+                        name="summary-rebuild",
+                        daemon=True,
+                    )
+            scheduled_new = False
+        elif _summary_rebuild_pending:
+            # Immediate worker thread already spawned and about to pick up target_dir/force_reload
+            scheduled_new = False
+        else:
+            _summary_rebuild_pending = True
+            scheduled_new = True
+            if delay > 0.0:
+                timer_to_start = _make_summary_rebuild_timer(delay)
+                _summary_rebuild_timer = timer_to_start
+                _summary_rebuild_timer_deadline = time.monotonic() + delay
+            else:
+                thread_to_start = threading.Thread(
+                    target=_run_summary_rebuild_worker,
+                    name="summary-rebuild",
+                    daemon=True,
+                )
+
+    if timer_to_start is not None:
+        timer_to_start.start()
+    elif thread_to_start is not None:
+        thread_to_start.start()
+    return scheduled_new
 
 
 def prewarm_summary_catalog_async(directory: str = DATA_DIR) -> None:
@@ -1126,7 +1301,7 @@ def update_stored_fuel_data(
                     updated_icaos.append(new_ident)
 
     if updated_icaos:
-        global _summary_dirty
+        global _summary_dirty, _catalog_generation
         _summary_dirty = True
         if isinstance(catalog, dict):
             catalog["airports"] = airports
@@ -1135,6 +1310,7 @@ def update_stored_fuel_data(
         _catalog_cache = catalog
         _cached_directory = directory
         _catalog_ident_index = _rebuild_ident_index(airports)
+        _catalog_generation += 1
         if not os.environ.get("PYTEST_CURRENT_TEST"):
             schedule_summary_rebuild(directory=directory, force_catalog_reload=False)
 
@@ -1146,7 +1322,7 @@ def apply_pilot_reports_to_catalog(icao: str, directory: str = DATA_DIR) -> Opti
     Re-merge active pilot reports onto the matching catalog airport in memory
     and mark the summary catalog dirty so /api/airports reflects updates immediately.
     """
-    global _catalog_cache, _cached_directory, _catalog_ident_index, _summary_bytes_cache, _summary_gzip_cache, _summary_etag_cache, _summary_dirty
+    global _catalog_cache, _cached_directory, _catalog_ident_index, _catalog_generation, _summary_bytes_cache, _summary_gzip_cache, _summary_etag_cache, _summary_dirty
     clean_icao = (icao or "").upper().strip()
     if not clean_icao:
         return None
@@ -1184,6 +1360,7 @@ def apply_pilot_reports_to_catalog(icao: str, directory: str = DATA_DIR) -> Opti
     apply_confirmation_fields_to_airport(updated_apt, conf_summary)
     airports[matched_idx] = updated_apt
     _catalog_ident_index = _rebuild_ident_index(airports)
+    _catalog_generation += 1
     _summary_dirty = True
     if not os.environ.get("PYTEST_CURRENT_TEST"):
         schedule_summary_rebuild(directory=directory, force_catalog_reload=False)
@@ -1370,7 +1547,7 @@ def apply_confirmations_to_catalog(icao: str, directory: str = DATA_DIR) -> Opti
     Attach latest pilot price confirmation summary onto matching catalog airport
     and mark summary catalog dirty so /api/airports updates immediately.
     """
-    global _catalog_ident_index, _summary_bytes_cache, _summary_gzip_cache, _summary_etag_cache, _summary_dirty
+    global _catalog_ident_index, _catalog_generation, _summary_bytes_cache, _summary_gzip_cache, _summary_etag_cache, _summary_dirty
     clean_icao = (icao or "").upper().strip()
     if not clean_icao:
         return None
@@ -1409,6 +1586,7 @@ def apply_confirmations_to_catalog(icao: str, directory: str = DATA_DIR) -> Opti
     apply_confirmation_fields_to_airport(target_apt, conf_summary)
     airports[matched_idx] = target_apt
     _catalog_ident_index = _rebuild_ident_index(airports)
+    _catalog_generation += 1
     _summary_dirty = True
     if not os.environ.get("PYTEST_CURRENT_TEST"):
         schedule_summary_rebuild(directory=directory, force_catalog_reload=False)

@@ -24,6 +24,7 @@ TURNSTILE_SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/sitev
 MAX_TURNSTILE_TOKEN_LENGTH = 2048
 MAX_SITEVERIFY_RESPONSE_BYTES = 65536
 TURNSTILE_ERROR_MESSAGE = "Human verification failed. Please complete the check and try again."
+TURNSTILE_MISSING_TOKEN_MESSAGE = "Human verification failed. Please refresh the page and try again."
 
 
 def get_turnstile_site_key() -> str:
@@ -217,6 +218,46 @@ def _extract_turnstile_token(payload: Any) -> Any:
     return None
 
 
+def require_turnstile_for_request_with_reason(
+    payload: Any,
+    expected_action: str,
+    remote_ip: Optional[str] = None,
+) -> Tuple[bool, str, Optional[Tuple[Any, int]]]:
+    """Check Turnstile for a Flask request payload and also return the verification reason.
+
+    Returns (True, reason, None) on pass (e.g. "ok" or "disabled").
+    Returns (False, reason, (json_response, 403)) on failure, returning a stale-tab
+    friendly refresh message when reason == "missing_token".
+    """
+    token = _extract_turnstile_token(payload)
+    ok, reason = verify_turnstile_token(
+        token,
+        expected_action=expected_action,
+        remote_ip=remote_ip,
+    )
+    if ok:
+        return (True, reason, None)
+    message = (
+        TURNSTILE_MISSING_TOKEN_MESSAGE
+        if reason == "missing_token"
+        else TURNSTILE_ERROR_MESSAGE
+    )
+    return (
+        False,
+        reason,
+        (
+            jsonify(
+                {
+                    "status": "error",
+                    "message": message,
+                    "code": "turnstile_failed",
+                }
+            ),
+            403,
+        ),
+    )
+
+
 def require_turnstile_for_request(
     payload: Any,
     expected_action: str,
@@ -227,24 +268,9 @@ def require_turnstile_for_request(
     Returns (True, None) on pass (or when Turnstile is disabled).
     Returns (False, (json_response, 403)) on failure.
     """
-    token = _extract_turnstile_token(payload)
-    ok, _reason = verify_turnstile_token(
-        token,
+    ok, _reason, err_resp = require_turnstile_for_request_with_reason(
+        payload,
         expected_action=expected_action,
         remote_ip=remote_ip,
     )
-    if ok:
-        return (True, None)
-    return (
-        False,
-        (
-            jsonify(
-                {
-                    "status": "error",
-                    "message": TURNSTILE_ERROR_MESSAGE,
-                    "code": "turnstile_failed",
-                }
-            ),
-            403,
-        ),
-    )
+    return (ok, err_resp)

@@ -11,7 +11,7 @@ import sqlite3
 import time
 from typing import Any, Dict, List, Optional
 
-from .db import get_db_lock
+from .db import get_db_lock, rate_limit_ip_key
 from .fbo_directory import normalize_fbo_key
 
 FBO_COMMENT_MIN_LEN = 3
@@ -105,8 +105,8 @@ class FBOCommentStore:
 
     @staticmethod
     def _hash_ip(ip: str) -> str:
-        raw = (ip or "unknown").strip()
-        return hashlib.sha256(f"fbo_comment:{raw}".encode("utf-8")).hexdigest()[:24]
+        norm = rate_limit_ip_key(ip)
+        return hashlib.sha256(f"fbo_comment:{norm}".encode("utf-8")).hexdigest()[:24]
 
     @staticmethod
     def _row_to_public_dict(

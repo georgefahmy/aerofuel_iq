@@ -125,6 +125,8 @@ def _make_isolated_env(tmp_path, monkeypatch, *, airnav_seed=None, auth_kwargs=N
 
     from app import scanner_shield
     scanner_shield.reset()
+    routes._LOCAL_ROUTE_IP_BUCKETS.clear()
+    routes._DETAIL_IP_BUCKETS.clear()
 
     db_path = str(data_dir / "aerofuel.db")
     log_path = str(data_dir / "aerofuel.log")
@@ -2297,3 +2299,523 @@ class TestCloudflareTurnstileHardening:
             assert r_cf_ok.status_code == 201
             assert r_cf_ok.get_json()["confirmation"]["confirm_count"] == 1
             assert siteverify_calls[-1]["remoteip"] == "198.51.100.210"
+
+
+class TestPhase2SecurityHardening:
+    """Phase 2 hardening regressions: IPv6 /64 normalization, SQLite SMTP budget, feedback dedup/queue,
+    debounced summary rebuilds, route LRU + bounded IP buckets, SQLite ScannerShield, detail caching/RL,
+    and Turnstile missing_token diagnostics.
+    """
+
+    def test_ipv6_slash64_normalization_across_all_rate_limiters(self, app, client, tmp_path, monkeypatch):
+        """IPv6 hosts in the same /64 share rate-limit buckets across db, ScannerShield, stores, and /api/route/plan."""
+        import sqlite3
+        from app import _ScannerShield
+        from aerofuel import routes
+        from aerofuel.auth import AuthRateLimitError, AuthStore
+        from aerofuel.db import rate_limit_ip_key
+        from aerofuel.fbo_comments import FBOCommentRateLimitError, FBOCommentStore
+        from aerofuel.feedback import FeedbackRateLimitError, FeedbackStore
+        from aerofuel.price_intelligence import PriceConfirmationRateLimitError, PriceIntelligenceStore
+
+        # 1. db.rate_limit_ip_key normalization matrix
+        assert rate_limit_ip_key("198.51.100.7") == "198.51.100.7"
+        assert rate_limit_ip_key("198.51.100.7:54321") == "198.51.100.7"
+        assert rate_limit_ip_key("::ffff:198.51.100.7") == "198.51.100.7"
+        assert rate_limit_ip_key("2001:db8:abcd:1234::1") == "2001:db8:abcd:1234::/64"
+        assert rate_limit_ip_key("2001:db8:abcd:1234:ffff:eeee:dddd:9") == "2001:db8:abcd:1234::/64"
+        assert rate_limit_ip_key("[2001:db8:abcd:1234::5]:443") == "2001:db8:abcd:1234::/64"
+        assert rate_limit_ip_key("fe80::1%en0") == "fe80::/64"
+        assert rate_limit_ip_key("") == "unknown"
+        assert rate_limit_ip_key("not-a-valid-ip") == "unknown"
+
+        # 2. _ScannerShield shares strikes/bans across same IPv6 /64
+        shield = _ScannerShield(window_seconds=60.0, ban_threshold=2, ban_seconds=300.0, db_path=None)
+        banned1, _, _ = shield.record_strike("2001:db8:11:22::1", weight=1)
+        banned2, _, _ = shield.record_strike("2001:db8:11:22::beef", weight=1)
+        assert banned1 is False
+        assert banned2 is True
+        assert shield.is_banned("2001:db8:11:22::9999") is True
+        assert shield.is_banned("2001:db8:11:23::1") is False
+
+        # 3. AuthStore enforces ip_hourly_limit per IPv6 /64 while keeping raw last_ip
+        auth_db = str(tmp_path / "auth_v6.db")
+        auth = AuthStore(auth_db, email_window_limit=10, ip_hourly_limit=2)
+        auth.register_with_password("v6a@flyrv.org", "StrongPass123!", ip="2001:db8:33:44::1")
+        auth.register_with_password("v6b@flyrv.org", "StrongPass123!", ip="2001:db8:33:44::2")
+        with pytest.raises(AuthRateLimitError):
+            auth.register_with_password("v6c@flyrv.org", "StrongPass123!", ip="2001:db8:33:44::3")
+        conn = sqlite3.connect(auth_db)
+        try:
+            raw_ips = {r[0] for r in conn.execute("SELECT last_ip FROM users").fetchall()}
+        finally:
+            conn.close()
+        assert raw_ips == {"2001:db8:33:44::1", "2001:db8:33:44::2"}
+
+        # 4. FeedbackStore enforces ip_hourly_limit per IPv6 /64
+        fb_store = FeedbackStore(str(tmp_path / "fb_v6.db"), ip_hourly_limit=2)
+        fb_store.submit_feedback(category="bug", message="First unique IPv6 report.", ip="2001:db8:55:66::1")
+        fb_store.submit_feedback(category="bug", message="Second unique IPv6 report.", ip="2001:db8:55:66::2")
+        with pytest.raises(FeedbackRateLimitError):
+            fb_store.submit_feedback(category="bug", message="Third unique IPv6 report.", ip="2001:db8:55:66::3")
+
+        # 5. FBOCommentStore enforces hourly_limit per IPv6 /64 across distinct users
+        comm_store = FBOCommentStore(str(tmp_path / "comm_v6.db"), hourly_limit=2, dup_cooldown_seconds=0)
+        comm_store.add_comment("KSQL", "SC Fuel", "Clean lounge.", user_id=1, user_email="a@rv.org", ip="2001:db8:77:88::1")
+        comm_store.add_comment("KSQL", "SC Fuel", "Fast pump.", user_id=2, user_email="b@rv.org", ip="2001:db8:77:88::2")
+        with pytest.raises(FBOCommentRateLimitError):
+            comm_store.add_comment("KSQL", "SC Fuel", "Nice crew car.", user_id=3, user_email="c@rv.org", ip="2001:db8:77:88::3")
+
+        # 6. PriceIntelligenceStore enforces per_ip_daily_limit per IPv6 /64
+        pi_store = PriceIntelligenceStore(
+            str(tmp_path / "pi_v6.db"),
+            per_airport_cooldown_seconds=0,
+            per_ip_daily_limit=2,
+        )
+        pi_store.confirm_price("KSQL", "100LL", "Self-Serve", 6.50, ip="2001:db8:99:aa::1")
+        pi_store.confirm_price("KPAO", "100LL", "Self-Serve", 6.90, ip="2001:db8:99:aa::2")
+        with pytest.raises(PriceConfirmationRateLimitError):
+            pi_store.confirm_price("KDEN", "100LL", "Self-Serve", 7.10, ip="2001:db8:99:aa::3")
+
+        # 7. /api/route/plan shares local route limiter across same IPv6 /64
+        _make_isolated_env(tmp_path / "route_v6", monkeypatch)
+        routes._LOCAL_ROUTE_IP_BUCKETS.clear()
+        monkeypatch.setattr(routes, "_LOCAL_ROUTE_IP_LIMIT", 2)
+        monkeypatch.setattr(routes, "_LOCAL_ROUTE_WINDOW_SECONDS", 60)
+        with app.app_context():
+            r1 = client.get(
+                "/api/route/plan?origin=KSQL&destination=KPAO&range=400",
+                headers={"CF-Connecting-IP": "2001:db8:bb:cc::1"},
+            )
+            r2 = client.get(
+                "/api/route/plan?origin=KSQL&destination=KPAO&range=400",
+                headers={"CF-Connecting-IP": "2001:db8:bb:cc::2"},
+            )
+            r3 = client.get(
+                "/api/route/plan?origin=KSQL&destination=KPAO&range=400",
+                headers={"CF-Connecting-IP": "2001:db8:bb:cc::3"},
+            )
+            assert r1.status_code == 200
+            assert r2.status_code == 200
+            assert r3.status_code == 429
+            assert int(r3.headers.get("Retry-After", "0")) >= 1
+        routes._LOCAL_ROUTE_IP_BUCKETS.clear()
+
+    def test_global_sqlite_smtp_budget_gates_auth_and_feedback_before_smtp(
+        self, app, client, tmp_path, monkeypatch
+    ):
+        """reserve_smtp_slot enforces hourly/daily/global caps and gates auth/feedback before smtplib.SMTP."""
+        import smtplib
+        import sqlite3
+        from aerofuel.auth import send_password_reset_email, send_verification_email
+        from aerofuel.db import reserve_smtp_slot
+        from aerofuel.feedback import send_feedback_notification_email
+
+        # 1. Unit tests on reserve_smtp_slot: hourly, daily, global caps & no-insert on reject
+        budget_db = str(tmp_path / "smtp_budget.db")
+        ok1, _ = reserve_smtp_slot(budget_db, "auth", "a@rv.org", hourly_limit=2, daily_limit=5, global_daily_limit=3)
+        ok2, _ = reserve_smtp_slot(budget_db, "auth", "b@rv.org", hourly_limit=2, daily_limit=5, global_daily_limit=3)
+        ok3, msg3 = reserve_smtp_slot(budget_db, "auth", "c@rv.org", hourly_limit=2, daily_limit=5, global_daily_limit=3)
+        assert ok1 is True and ok2 is True
+        assert ok3 is False and "capacity" in msg3.lower()
+
+        # Global daily cap (3) allows 1 feedback slot, then blocks 2nd feedback slot
+        ok4, _ = reserve_smtp_slot(budget_db, "feedback", "admin@rv.org", hourly_limit=5, daily_limit=5, global_daily_limit=3)
+        ok5, msg5 = reserve_smtp_slot(budget_db, "feedback", "admin@rv.org", hourly_limit=5, daily_limit=5, global_daily_limit=3)
+        assert ok4 is True
+        assert ok5 is False and "capacity" in msg5.lower()
+
+        conn = sqlite3.connect(budget_db)
+        try:
+            row_count = conn.execute("SELECT COUNT(*) FROM smtp_outbound_log").fetchone()[0]
+        finally:
+            conn.close()
+        assert row_count == 3  # Rejected calls must not insert rows
+
+        # 2. Auth + Feedback + /api/auth/register gate BEFORE opening smtplib.SMTP
+        env = _make_isolated_env(tmp_path / "smtp_route", monkeypatch)
+        monkeypatch.setenv("SMTP_USER", "noreply@avgas-map.com")
+        monkeypatch.setenv("SMTP_PASSWORD", "fake-app-password")
+        monkeypatch.setenv("AEROFUEL_ADMIN_EMAILS", "owner@avgas-map.com")
+        monkeypatch.setenv("AEROFUEL_SMTP_AUTH_HOURLY_LIMIT", "1")
+        monkeypatch.setenv("AEROFUEL_SMTP_FEEDBACK_HOURLY_LIMIT", "1")
+        monkeypatch.setenv("AEROFUEL_SMTP_GLOBAL_DAILY_LIMIT", "2")
+
+        smtp_connections = []
+
+        class _SpySMTP:
+            def __init__(self, host, port, timeout=15):
+                smtp_connections.append((host, port))
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def ehlo(self):
+                pass
+
+            def starttls(self, context=None):
+                pass
+
+            def login(self, user, pw):
+                pass
+
+            def send_message(self, msg):
+                pass
+
+        monkeypatch.setattr(smtplib, "SMTP", _SpySMTP)
+
+        # /api/auth/register uses auth_store.db_path -> consumes 1st (and only) auth hourly slot
+        with app.app_context():
+            r_reg1 = client.post(
+                "/api/auth/register",
+                json={"email": "smtp1@flyrv.org", "password": "StrongPass123!"},
+            )
+            assert r_reg1.status_code == 200
+            assert len(smtp_connections) == 1
+
+            # Second registration exceeds auth hourly limit -> returns 503 WITHOUT opening smtplib.SMTP
+            r_reg2 = client.post(
+                "/api/auth/register",
+                json={"email": "smtp2@flyrv.org", "password": "StrongPass123!"},
+            )
+            assert r_reg2.status_code == 503
+            assert len(smtp_connections) == 1
+
+        # Direct auth helpers also stay gated before smtplib.SMTP
+        ok_v, _ = send_verification_email("smtp3@flyrv.org", "111222", db_path=env["db_path"])
+        ok_r, _ = send_password_reset_email("smtp3@flyrv.org", "333444", db_path=env["db_path"])
+        assert ok_v is False and ok_r is False
+        assert len(smtp_connections) == 1
+
+        # Feedback email consumes 2nd global slot (1st feedback slot), then 2nd feedback email is blocked before SMTP
+        entry = {"id": 1, "category": "bug", "airport_icao": "KSQL", "message": "Test feedback email.", "contact_email": ""}
+        ok_fb1, _ = send_feedback_notification_email(entry, db_path=env["db_path"])
+        ok_fb2, _ = send_feedback_notification_email(entry, db_path=env["db_path"])
+        assert ok_fb1 is True
+        assert ok_fb2 is False
+        assert len(smtp_connections) == 2
+
+    def test_feedback_content_hash_dedup_and_bounded_mail_queue(self, tmp_path, monkeypatch):
+        """FeedbackStore deduplicates identical content per IP /64 and globally (>3/hr) and uses a bounded mail queue."""
+        import queue
+        import smtplib
+        import aerofuel.feedback as fb_mod
+        from aerofuel.feedback import FeedbackRateLimitError, FeedbackStore
+
+        db_path = str(tmp_path / "fb_dedup.db")
+        store = FeedbackStore(db_path, ip_hourly_limit=20, global_dup_hourly_limit=3)
+
+        # Same content (ignoring case/whitespace) from same IPv6 /64 is rejected within 1h
+        store.submit_feedback(category="bug", airport_icao="KSQL", message="Fuel pump card reader broken!", ip="2001:db8:aa:1::1")
+        with pytest.raises(FeedbackRateLimitError):
+            store.submit_feedback(
+                category="bug",
+                airport_icao="KSQL",
+                message="  fuel   pump CARD reader broken!  ",
+                ip="2001:db8:aa:1::ffff",
+            )
+
+        # Same content from distinct IPs succeeds up to global cap (3 total), then 4th is rejected
+        store.submit_feedback(category="bug", airport_icao="KSQL", message="Fuel pump card reader broken!", ip="198.51.100.2")
+        store.submit_feedback(category="bug", airport_icao="KSQL", message="Fuel pump card reader broken!", ip="198.51.100.3")
+        with pytest.raises(FeedbackRateLimitError):
+            store.submit_feedback(category="bug", airport_icao="KSQL", message="Fuel pump card reader broken!", ip="198.51.100.4")
+
+        # Bounded mail queue (maxsize == 32): drops gracefully when full without spawning threads or raising
+        assert fb_mod._FEEDBACK_MAIL_QUEUE.maxsize == 32
+        monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+        monkeypatch.setenv("SMTP_USER", "noreply@avgas-map.com")
+        monkeypatch.setenv("SMTP_PASSWORD", "fake-pass")
+        monkeypatch.setenv("AEROFUEL_ADMIN_EMAILS", "owner@avgas-map.com")
+        monkeypatch.setenv("AEROFUEL_SMTP_FEEDBACK_HOURLY_LIMIT", "0")
+
+        tiny_q = queue.Queue(maxsize=1)
+        tiny_q.put_nowait((store, {"id": 999, "message": "already queued"}))
+        monkeypatch.setattr(fb_mod, "_FEEDBACK_MAIL_QUEUE", tiny_q)
+        worker_starts = []
+        monkeypatch.setattr(fb_mod, "_ensure_feedback_mail_worker", lambda: worker_starts.append(1))
+        entry = store.submit_feedback(category="feature", message="Unique suggestion stored in SQLite.", ip="198.51.100.50")
+        store.notify_async(entry)  # Must drop gracefully when queue is full
+        assert tiny_q.qsize() == 1
+        assert store.count_feedback() >= 4  # Feedback persisted in SQLite regardless
+
+        # When queue has capacity and SMTP budget is 0, worker drains cleanly without calling smtplib.SMTP
+        smtp_hits = []
+        monkeypatch.setattr(smtplib, "SMTP", lambda *a, **kw: smtp_hits.append(a))
+        ok_proc, reason_proc = fb_mod._process_feedback_mail_item(store, entry)
+        assert ok_proc is False
+        assert "capacity" in reason_proc.lower()
+        assert smtp_hits == []
+
+    def test_debounced_summary_rebuild_coalescing_and_inflight_nonblocking(self, tmp_path, monkeypatch):
+        """schedule_summary_rebuild coalesces bursts onto one timer and never blocks callers while a build is in flight."""
+        import threading
+        import time
+        from aerofuel import core
+
+        build_started = threading.Event()
+        allow_first_finish = threading.Event()
+        build_calls = []
+
+        def fake_build(directory=core.DATA_DIR, force_catalog_reload=False):
+            call_num = len(build_calls) + 1
+            build_calls.append((directory, force_catalog_reload))
+            if call_num == 1:
+                build_started.set()
+                allow_first_finish.wait(timeout=3.0)
+            return b"{}", b"", '"etag"'
+
+        core.cancel_pending_summary_rebuild()
+        monkeypatch.setattr(core, "_build_and_persist_summary_bundle", fake_build)
+        try:
+            # 1. Rapid burst of 10 calls with 50ms debounce coalesces into a single build
+            first_started = core.schedule_summary_rebuild(directory=str(tmp_path), debounce_seconds=0.05)
+            coalesced = [
+                core.schedule_summary_rebuild(directory=str(tmp_path), debounce_seconds=0.05)
+                for _ in range(9)
+            ]
+            assert first_started is True
+            assert all(c is False for c in coalesced)
+            assert build_started.wait(timeout=2.0), "Debounced summary rebuild never started"
+            assert len(build_calls) == 1
+
+            # 2. Calls arriving while build #1 is in flight return immediately (non-blocking) and queue 1 follow-up
+            t0 = time.monotonic()
+            r_in1 = core.schedule_summary_rebuild(
+                directory=str(tmp_path), force_catalog_reload=True, debounce_seconds=0.02
+            )
+            r_in2 = core.schedule_summary_rebuild(
+                directory=str(tmp_path), force_catalog_reload=False, debounce_seconds=0.02
+            )
+            elapsed = time.monotonic() - t0
+            assert elapsed < 0.25, f"schedule_summary_rebuild blocked caller for {elapsed:.3f}s"
+            assert r_in1 is False and r_in2 is False
+
+            allow_first_finish.set()
+            deadline = time.monotonic() + 2.0
+            while len(build_calls) < 2 and time.monotonic() < deadline:
+                time.sleep(0.02)
+            time.sleep(0.08)
+            assert len(build_calls) == 2
+            assert build_calls[1][1] is True  # Merged force_catalog_reload=True preserved
+        finally:
+            allow_first_finish.set()
+            core.cancel_pending_summary_rebuild()
+
+    def test_route_lru_cache_invalidation_headers_and_bounded_ip_buckets(self, app, client, tmp_path, monkeypatch):
+        """compute_local_route caches/invalidates cleanly, GET /api/route/plan sets Cache-Control, and buckets cap at 4096."""
+        from collections import OrderedDict
+        from aerofuel import local_router, routes
+
+        local_router.clear_route_plan_cache()
+        origin = {
+            "icao": "KSQL", "faa": "SQL", "name": "San Carlos", "lat": 37.5119, "lon": -122.2495,
+            "runways": [{"length": 2621, "surface": "Asphalt", "lighted": True}],
+            "best_price": 7.50,
+            "fbos": [{"name": "SC Fuel", "fuels": {"100LL_SS": {"type": "100LL", "service": "Self-Serve", "price": 7.50}}}],
+        }
+        dest = {
+            "icao": "KPAO", "faa": "PAO", "name": "Palo Alto", "lat": 37.4611, "lon": -122.1150,
+            "runways": [{"length": 2443, "surface": "Asphalt", "lighted": True}],
+            "best_price": 7.10,
+            "fbos": [{"name": "PAO Fuel", "fuels": {"100LL_SS": {"type": "100LL", "service": "Self-Serve", "price": 7.10}}}],
+        }
+        catalog_list = [origin, dest]
+
+        uncached_calls = []
+        orig_uncached = local_router._compute_local_route_uncached
+
+        def spy_uncached(*a, **kw):
+            uncached_calls.append(1)
+            return orig_uncached(*a, **kw)
+
+        monkeypatch.setattr(local_router, "_compute_local_route_uncached", spy_uncached)
+
+        # Cache miss -> hit -> deep-copy isolation -> in-place price update invalidates
+        res1 = local_router.compute_local_route(origin, dest, catalog_list, range_nm=400.0)
+        res2 = local_router.compute_local_route(origin, dest, catalog_list, range_nm=400.0)
+        assert res1["success"] is True and res2["success"] is True
+        assert len(uncached_calls) == 1
+        res1["mutated_sentinel"] = True
+        res3 = local_router.compute_local_route(origin, dest, catalog_list, range_nm=400.0)
+        assert "mutated_sentinel" not in res3
+        assert len(uncached_calls) == 1
+
+        # In-place fuel price change invalidates cache automatically
+        dest["best_price"] = 6.20
+        dest["fbos"][0]["fuels"]["100LL_SS"]["price"] = 6.20
+        res4 = local_router.compute_local_route(origin, dest, catalog_list, range_nm=400.0)
+        assert res4["success"] is True
+        assert len(uncached_calls) == 2
+        local_router.clear_route_plan_cache()
+
+        # GET /api/route/plan sets Cache-Control: public, max-age=60 (POST does not)
+        _make_isolated_env(tmp_path / "route_hdrs", monkeypatch)
+        with app.app_context():
+            r_get = client.get("/api/route/plan?origin=KSQL&destination=KPAO&range=400")
+            assert r_get.status_code == 200
+            assert r_get.headers.get("Cache-Control") == "public, max-age=60"
+            r_post = client.post("/api/route/plan", json={"origin": "KSQL", "destination": "KPAO", "range": 400})
+            assert r_post.status_code == 200
+            assert r_post.headers.get("Cache-Control") != "public, max-age=60"
+
+        # _LOCAL_ROUTE_IP_BUCKETS is a hard-capped OrderedDict (default 4096) with O(1) LRU eviction
+        assert isinstance(routes._LOCAL_ROUTE_IP_BUCKETS, OrderedDict)
+        assert routes._LOCAL_ROUTE_IP_MAX_KEYS == 4096
+        routes._LOCAL_ROUTE_IP_BUCKETS.clear()
+        monkeypatch.setattr(routes, "_LOCAL_ROUTE_IP_MAX_KEYS", 3)
+        monkeypatch.setattr(routes, "_LOCAL_ROUTE_IP_LIMIT", 10)
+        assert routes._check_local_route_rate_limit("198.51.100.1")[0] is True
+        assert routes._check_local_route_rate_limit("198.51.100.2")[0] is True
+        assert routes._check_local_route_rate_limit("198.51.100.3")[0] is True
+        # Touch .1 so .2 becomes least-recently-used
+        assert routes._check_local_route_rate_limit("198.51.100.1")[0] is True
+        assert routes._check_local_route_rate_limit("198.51.100.4")[0] is True
+        assert len(routes._LOCAL_ROUTE_IP_BUCKETS) == 3
+        assert "198.51.100.2" not in routes._LOCAL_ROUTE_IP_BUCKETS
+        assert set(routes._LOCAL_ROUTE_IP_BUCKETS.keys()) == {"198.51.100.1", "198.51.100.3", "198.51.100.4"}
+        routes._LOCAL_ROUTE_IP_BUCKETS.clear()
+
+    def test_sqlite_scanner_shield_persists_strikes_and_bans_across_instances(self, tmp_path):
+        """Separate _ScannerShield instances sharing a SQLite DB share strikes and active bans."""
+        from app import _ScannerShield
+
+        shield_db = str(tmp_path / "scanner_shared.db")
+        worker_a = _ScannerShield(window_seconds=60.0, ban_threshold=3, ban_seconds=300.0, db_path=shield_db)
+        worker_b = _ScannerShield(window_seconds=60.0, ban_threshold=3, ban_seconds=300.0, db_path=shield_db)
+        worker_c = _ScannerShield(window_seconds=60.0, ban_threshold=3, ban_seconds=300.0, db_path=shield_db)
+
+        # Strikes accumulate across worker_a and worker_b on the same IPv6 /64
+        banned_a, strikes_a, _ = worker_a.record_strike("2001:db8:feed:1::1", weight=2)
+        assert banned_a is False and strikes_a == 2
+        assert worker_b.is_banned("2001:db8:feed:1::2") is False
+        banned_b, strikes_b, retry_b = worker_b.record_strike("2001:db8:feed:1::2", weight=1)
+        assert banned_b is True and strikes_b >= 3 and retry_b > 0
+
+        # Fresh worker_c immediately sees the persisted ban
+        assert worker_c.is_banned("2001:db8:feed:1::999") is True
+        assert worker_c.get_ban_remaining("2001:db8:feed:1::999") > 0
+
+        # Reset clears both memory and SQLite state across workers
+        worker_a.reset()
+        assert worker_c.is_banned("2001:db8:feed:1::999") is False
+
+    def test_airport_detail_and_history_cache_headers_and_rate_limit(self, app, client, tmp_path, monkeypatch):
+        """GET /api/airport/<icao> & /history emit public Cache-Control anon, private no-store authed, and enforce 429."""
+        from aerofuel import routes
+
+        env = _make_isolated_env(tmp_path, monkeypatch)
+        monkeypatch.setenv("AEROFUEL_DETAIL_RATE_LIMIT_PER_MIN", "3")
+        monkeypatch.setenv("AEROFUEL_ADMIN_TOKEN", "detail-admin-tok")
+        routes._DETAIL_IP_BUCKETS.clear()
+
+        with app.app_context():
+            # 1. Anonymous 200 responses emit public Cache-Control
+            r_apt_anon = client.get("/api/airport/KSQL")
+            assert r_apt_anon.status_code == 200
+            assert r_apt_anon.headers.get("Cache-Control") == "public, max-age=60, stale-while-revalidate=30"
+
+            r_hist_anon = client.get("/api/airports/KSQL/history")
+            assert r_hist_anon.status_code == 200
+            assert r_hist_anon.headers.get("Cache-Control") == "public, max-age=60, stale-while-revalidate=30"
+
+            # Loopback bursts remain exempt from detail rate limit (5 > limit 3)
+            for _ in range(5):
+                assert client.get("/api/airport/KSQL").status_code == 200
+
+            # 2. External IPv6 /64 hits detail rate limit across detail + history endpoints -> 429 + Retry-After
+            assert client.get("/api/airport/KSQL", headers={"CF-Connecting-IP": "2001:db8:44:55::1"}).status_code == 200
+            assert client.get("/api/airports/KSQL/history", headers={"CF-Connecting-IP": "2001:db8:44:55::2"}).status_code == 200
+            assert client.get("/api/airport/KPAO", headers={"CF-Connecting-IP": "2001:db8:44:55::3"}).status_code == 200
+            r_429_apt = client.get("/api/airport/KSQL", headers={"CF-Connecting-IP": "2001:db8:44:55::4"})
+            assert r_429_apt.status_code == 429
+            assert int(r_429_apt.headers.get("Retry-After", "0")) >= 1
+            r_429_hist = client.get("/api/airports/KSQL/history", headers={"CF-Connecting-IP": "2001:db8:44:55::5"})
+            assert r_429_hist.status_code == 429
+            assert int(r_429_hist.headers.get("Retry-After", "0")) >= 1
+
+            # Admin requests remain exempt even from rate-limited IP
+            assert client.get(
+                "/api/airport/KSQL",
+                headers={"CF-Connecting-IP": "2001:db8:44:55::6", "X-Admin-Token": "detail-admin-tok"},
+            ).status_code == 200
+
+            # 3. Signed-in pilot receives Cache-Control: private, no-store on both detail & history
+            _register_and_verify_user(client, env["log_path"], "cache.pilot@flyrv.org")
+            r_apt_auth = client.get("/api/airport/KSQL")
+            assert r_apt_auth.status_code == 200
+            assert r_apt_auth.headers.get("Cache-Control") == "private, no-store"
+
+            r_hist_auth = client.get("/api/airports/KSQL/history")
+            assert r_hist_auth.status_code == 200
+            assert r_hist_auth.headers.get("Cache-Control") == "private, no-store"
+
+        routes._DETAIL_IP_BUCKETS.clear()
+
+    def test_turnstile_missing_token_refresh_message_and_reason_audit_logging(
+        self, app, client, tmp_path, monkeypatch
+    ):
+        """Missing Turnstile token returns stale-tab refresh message and logs reason= across all 4 gated routes."""
+        env = _make_isolated_env(
+            tmp_path,
+            monkeypatch,
+            airnav_seed={
+                "KSQL": {
+                    "icao": "KSQL",
+                    "faa": "SQL",
+                    "best_price": 6.85,
+                    "primary_fuel": "100LL",
+                    "fbos": [{"name": "SC Pump", "fuels": {"100LL_SS": {"type": "100LL", "service": "Self-Serve", "price": 6.85}}}],
+                }
+            },
+        )
+        monkeypatch.setenv("TURNSTILE_SITE_KEY", "0x4AAAAAAA_diag_key")
+        monkeypatch.setenv("TURNSTILE_SECRET", "diag-secret-xyz")
+        monkeypatch.setenv("TURNSTILE_HOSTNAMES", "avgas-map.com")
+
+        # Mock siteverify for action_mismatch check on a non-missing token
+        def fake_wrong_action(req, timeout=10.0, context=None):
+            raw = json.dumps({"success": True, "action": "other_action", "hostname": "avgas-map.com"}).encode("utf-8")
+
+            class _Resp(_FakeHTTPResponse):
+                status = 200
+
+            return _Resp(raw, url="https://challenges.cloudflare.com/turnstile/v0/siteverify")
+
+        monkeypatch.setattr(urllib.request, "urlopen", fake_wrong_action)
+
+        hdrs = {"CF-Connecting-IP": "198.51.100.222"}
+        with app.app_context():
+            # Missing token on all 4 Turnstile-gated routes -> 403 + refresh-the-page message + reason=missing_token
+            r_reg = client.post("/api/auth/register", json={"email": "m@rv.org", "password": "StrongPass123!"}, headers=hdrs)
+            r_fg = client.post("/api/auth/forgot-password", json={"email": "m@rv.org"}, headers=hdrs)
+            r_fb = client.post("/api/feedback", json={"category": "bug", "message": "Missing token feedback test."}, headers=hdrs)
+            r_cf = client.post(
+                "/api/airports/KSQL/confirm-price",
+                json={"fuel_type": "100LL", "service_type": "Self-Serve", "price": 6.85},
+                headers=hdrs,
+            )
+            for resp in (r_reg, r_fg, r_fb, r_cf):
+                assert resp.status_code == 403
+                body = resp.get_json()
+                assert body["code"] == "turnstile_failed"
+                assert "refresh the page" in body["message"].lower()
+
+            # Non-missing failing token (action_mismatch) -> standard message + reason=action_mismatch in log
+            r_bad_act = client.post(
+                "/api/feedback",
+                json={"category": "bug", "message": "Wrong action test.", "cf-turnstile-response": "tok_wrong_act"},
+                headers=hdrs,
+            )
+            assert r_bad_act.status_code == 403
+            assert "complete the check" in r_bad_act.get_json()["message"].lower()
+
+        log_text = open(env["log_path"], "r", encoding="utf-8").read()
+        assert "REGISTER_TURNSTILE_FAILED | ip=198.51.100.222 | reason=missing_token" in log_text
+        assert "RESET_TURNSTILE_FAILED | ip=198.51.100.222 | reason=missing_token" in log_text
+        assert "TURNSTILE_FAILED | ip=198.51.100.222 | reason=missing_token" in log_text
+        assert "TURNSTILE_FAILED | ip=198.51.100.222 | icao=KSQL | reason=missing_token" in log_text
+        assert "TURNSTILE_FAILED | ip=198.51.100.222 | reason=action_mismatch" in log_text

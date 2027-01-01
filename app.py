@@ -6,15 +6,18 @@ Standalone Flask application entrypoint for AvGas Map.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import re
 import secrets
+import sqlite3
 import sys
 import threading
 import time
 from collections import deque
 from datetime import datetime, timedelta, timezone
+from typing import Callable, Optional
 from urllib.parse import parse_qsl, urlencode
 
 from flask import Flask, Response, g, request, send_from_directory, session
@@ -47,12 +50,16 @@ def _load_local_env() -> None:
 
 _load_local_env()
 
+import aerofuel.core as _aerofuel_core
 from admin_insights import admin_insights_bp
 from aerofuel.auth import get_rotating_file_logger
 from aerofuel.core import DATA_DIR, cache_warmer, prewarm_summary_catalog_async
+from aerofuel.db import connect_db, get_default_db_path, write_tx
 from aerofuel.routes import aerofuel_bp, get_client_ip
 
-APP_VERSION = "4.3.0"
+APP_VERSION = "4.3.1"
+_DEFAULT_DATA_DIR = os.path.abspath(DATA_DIR)
+_DEFAULT_CORE_DB_PATH = os.path.abspath(getattr(_aerofuel_core, "DB_PATH", get_default_db_path(DATA_DIR)))
 _SENSITIVE_QS_KEYS = frozenset({"token", "code", "password", "secret", "key"})
 _FBO_UPDATE_TOKEN_RE = re.compile(r"(/fbo/update/+)[^/\s?#]+", flags=re.IGNORECASE)
 
@@ -111,6 +118,76 @@ _SCANNER_SUFFIX_EXTS = (
 _LOOPBACK_IPS = frozenset({"127.0.0.1", "::1", "localhost"})
 
 
+def _is_loopback_ip(ip: str) -> bool:
+    """Return True if ip represents a loopback address (IPv4 127/8, IPv6 ::1, IPv4-mapped loopback, or localhost)."""
+    raw = str(ip or "").strip()
+    if not raw:
+        return False
+    if raw.lower() in _LOOPBACK_IPS:
+        return True
+    candidate = raw
+    if candidate.startswith("[") and candidate.endswith("]"):
+        candidate = candidate[1:-1]
+    if "%" in candidate:
+        candidate = candidate.split("%", 1)[0]
+    try:
+        addr = ipaddress.ip_address(candidate)
+    except ValueError:
+        return False
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        addr = addr.ipv4_mapped
+    return bool(addr.is_loopback)
+
+
+def _normalize_ip_key(ip: str) -> str:
+    """Normalize client IP for scanner-shield tracking.
+
+    Strips IPv6 brackets and zone IDs, unwraps IPv4-mapped IPv6 addresses to IPv4,
+    collapses non-loopback IPv6 addresses to their /64 prefix to defeat IPv6 rotation,
+    and preserves IPv4 addresses unchanged.
+    """
+    raw = str(ip or "").strip()
+    if not raw:
+        return ""
+    candidate = raw
+    if candidate.startswith("[") and candidate.endswith("]"):
+        candidate = candidate[1:-1]
+    if "%" in candidate:
+        candidate = candidate.split("%", 1)[0]
+    try:
+        addr = ipaddress.ip_address(candidate)
+    except ValueError:
+        return candidate
+    if isinstance(addr, ipaddress.IPv6Address):
+        if addr.ipv4_mapped is not None:
+            return str(addr.ipv4_mapped)
+        if addr.is_loopback:
+            return str(addr)
+        return str(ipaddress.IPv6Network((addr, 64), strict=False))
+    return str(addr)
+
+
+def _resolve_runtime_scanner_db_path() -> Optional[str]:
+    """Resolve the active SQLite DB path for the module-level scanner shield.
+
+    Uses aerofuel.db under DATA_DIR in production so strikes and bans are shared
+    across all Gunicorn workers and survive worker recycles. Under pytest, falls back
+    to in-memory unless a test redirects DATA_DIR or aerofuel.core.DB_PATH away from
+    the default repository database path.
+    """
+    current_data_dir = os.path.abspath(DATA_DIR)
+    if current_data_dir != _DEFAULT_DATA_DIR:
+        return get_default_db_path(current_data_dir)
+    current_db = getattr(_aerofuel_core, "DB_PATH", None)
+    if not current_db:
+        return None
+    norm_db = os.path.abspath(current_db)
+    if os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules:
+        if norm_db == _DEFAULT_CORE_DB_PATH:
+            return None
+    return norm_db
+
+
 def _is_scanner_probe_path(path: str) -> bool:
     """Return True for unambiguous automated vulnerability/config recon probe paths."""
     if not path or path.startswith("/static/"):
@@ -126,31 +203,117 @@ def _is_scanner_probe_path(path: str) -> bool:
 
 
 class _ScannerShield:
-    """Lightweight in-memory sliding-window ban shield against 404/recon scanners.
+    """Sliding-window ban shield against 404/recon scanners.
 
-    Suppresses repeat log flooding once a noisy external IP is temporarily banned.
+    Persists strikes and active bans in SQLite (`scanner_shield_state`) when a
+    `db_path` (or dynamic resolver) is configured so state is shared across all
+    Gunicorn workers and survives `--max-requests` worker recycles, with an
+    in-memory fast path / automatic fallback when `db_path` is None or unwritable.
+    IPv6 clients are normalized to their /64 prefix to prevent address rotation bypass.
     """
+
+    _normalize_ip_key = staticmethod(_normalize_ip_key)
 
     def __init__(
         self,
         *,
         window_seconds: float = 60.0,
         ban_threshold: int = 12,
+        max_strikes: Optional[int] = None,
         ban_seconds: float = 900.0,
         max_tracked_ips: int = 4096,
+        db_path: Optional[str] = None,
+        db_path_resolver: Optional[Callable[[], Optional[str]]] = None,
     ) -> None:
-        self.window_seconds = window_seconds
-        self.ban_threshold = ban_threshold
-        self.ban_seconds = ban_seconds
-        self.max_tracked_ips = max_tracked_ips
+        self.window_seconds = float(window_seconds)
+        self.ban_threshold = int(max_strikes if max_strikes is not None else ban_threshold)
+        self.ban_seconds = float(ban_seconds)
+        self.max_tracked_ips = int(max_tracked_ips)
+        self._fixed_db_path = os.path.abspath(db_path) if db_path else None
+        self._db_path_resolver = db_path_resolver
         self._lock = threading.Lock()
         self._strikes: dict[str, deque[tuple[float, int]]] = {}
         self._banned_until: dict[str, float] = {}
+        self._initialized_dbs: set[str] = set()
+        self._ops_since_prune: int = 0
+        self._last_prune_ts: float = 0.0
+
+    @property
+    def max_strikes(self) -> int:
+        return self.ban_threshold
+
+    @max_strikes.setter
+    def max_strikes(self, value: int) -> None:
+        self.ban_threshold = int(value)
+
+    @property
+    def db_path(self) -> Optional[str]:
+        return self._get_db_path()
+
+    def _get_db_path(self) -> Optional[str]:
+        if self._fixed_db_path:
+            return self._fixed_db_path
+        if self._db_path_resolver is not None:
+            try:
+                return self._db_path_resolver()
+            except Exception:
+                return None
+        return None
+
+    @staticmethod
+    def _create_table_sql(conn: sqlite3.Connection) -> None:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS scanner_shield_state ("
+            "ip_key TEXT PRIMARY KEY, "
+            "strikes_json TEXT NOT NULL DEFAULT '[]', "
+            "banned_until REAL NOT NULL DEFAULT 0.0, "
+            "updated_at REAL NOT NULL DEFAULT 0.0)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_scanner_shield_banned_until "
+            "ON scanner_shield_state(banned_until)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_scanner_shield_updated_at "
+            "ON scanner_shield_state(updated_at)"
+        )
+
+    def _ensure_table(self, db_path: str) -> None:
+        with self._lock:
+            if db_path in self._initialized_dbs:
+                return
+        with write_tx(db_path) as conn:
+            self._create_table_sql(conn)
+        with self._lock:
+            self._initialized_dbs.add(db_path)
+
+    def _prune_sqlite_tx(self, conn: sqlite3.Connection, now_ts: float, cutoff: float) -> None:
+        conn.execute(
+            "DELETE FROM scanner_shield_state WHERE banned_until <= ? AND updated_at < ?",
+            (now_ts, cutoff),
+        )
+        row_cnt = conn.execute("SELECT COUNT(*) FROM scanner_shield_state").fetchone()[0]
+        if row_cnt > self.max_tracked_ips:
+            excess = int(row_cnt - self.max_tracked_ips)
+            conn.execute(
+                "DELETE FROM scanner_shield_state WHERE ip_key IN ("
+                "SELECT ip_key FROM scanner_shield_state ORDER BY updated_at ASC LIMIT ?)",
+                (excess,),
+            )
 
     def reset(self) -> None:
         with self._lock:
             self._strikes.clear()
             self._banned_until.clear()
+            self._ops_since_prune = 0
+            self._last_prune_ts = 0.0
+        db_path = self._get_db_path()
+        if db_path and (os.path.exists(db_path) or db_path in self._initialized_dbs):
+            try:
+                with write_tx(db_path) as conn:
+                    conn.execute("DELETE FROM scanner_shield_state")
+            except Exception:
+                pass
 
     def _prune_if_needed(self, now: float) -> None:
         if len(self._banned_until) > self.max_tracked_ips:
@@ -168,44 +331,212 @@ class _ScannerShield:
                 self._strikes.pop(next(iter(self._strikes)), None)
 
     def get_ban_remaining(self, ip: str, now: float | None = None) -> int:
-        if not ip or ip in _LOOPBACK_IPS:
+        if not ip or _is_loopback_ip(ip):
             return 0
-        now_ts = time.monotonic() if now is None else now
+        ip_key = _normalize_ip_key(ip)
+        if not ip_key:
+            return 0
+        now_ts = time.time() if now is None else float(now)
+
+        db_path = self._get_db_path()
+        if db_path:
+            if not os.path.exists(db_path) and db_path not in self._initialized_dbs:
+                with self._lock:
+                    until = self._banned_until.get(ip_key, 0.0)
+                    if until > now_ts:
+                        return max(1, int(until - now_ts))
+                    if until:
+                        self._banned_until.pop(ip_key, None)
+                return 0
+            try:
+                conn = connect_db(db_path)
+                try:
+                    row = conn.execute(
+                        "SELECT banned_until FROM scanner_shield_state WHERE ip_key = ?",
+                        (ip_key,),
+                    ).fetchone()
+                finally:
+                    conn.close()
+                if row:
+                    until = float(row[0] or 0.0)
+                    if until > now_ts:
+                        return max(1, int(until - now_ts))
+                return 0
+            except sqlite3.OperationalError as exc:
+                if "no such table" in str(exc).lower():
+                    with self._lock:
+                        self._initialized_dbs.discard(db_path)
+                    return 0
+            except Exception:
+                pass
+
         with self._lock:
-            until = self._banned_until.get(ip, 0.0)
+            until = self._banned_until.get(ip_key, 0.0)
             if until > now_ts:
                 return max(1, int(until - now_ts))
             if until:
-                self._banned_until.pop(ip, None)
+                self._banned_until.pop(ip_key, None)
             return 0
+
+    def is_banned(self, ip: str, now: float | None = None) -> bool:
+        """Return True if the client IP (or its IPv6 /64 prefix) currently has an active ban."""
+        return self.get_ban_remaining(ip, now=now) > 0
 
     def record_strike(self, ip: str, weight: int = 1, now: float | None = None) -> tuple[bool, int, int]:
         """Record a probe/404 strike. Returns (newly_banned, total_score, retry_after)."""
-        if not ip or ip in _LOOPBACK_IPS:
+        if not ip or _is_loopback_ip(ip):
             return (False, 0, 0)
-        now_ts = time.monotonic() if now is None else now
+        ip_key = _normalize_ip_key(ip)
+        if not ip_key:
+            return (False, 0, 0)
+        now_ts = time.time() if now is None else float(now)
         cutoff = now_ts - self.window_seconds
+
+        db_path = self._get_db_path()
+        if db_path:
+            for attempt in range(2):
+                try:
+                    self._ensure_table(db_path)
+                    with write_tx(db_path) as conn:
+                        should_prune = False
+                        with self._lock:
+                            self._ops_since_prune += 1
+                            if self._ops_since_prune >= 64 or (now_ts - self._last_prune_ts) >= 300.0:
+                                should_prune = True
+                                self._ops_since_prune = 0
+                                self._last_prune_ts = now_ts
+                        if should_prune:
+                            self._prune_sqlite_tx(conn, now_ts, cutoff)
+
+                        row = conn.execute(
+                            "SELECT strikes_json, banned_until FROM scanner_shield_state WHERE ip_key = ?",
+                            (ip_key,),
+                        ).fetchone()
+                        existing_banned_until = float(row[1] or 0.0) if row else 0.0
+                        strikes: list[list[float | int]] = []
+                        if row and row[0]:
+                            try:
+                                parsed = json.loads(row[0])
+                                if isinstance(parsed, list):
+                                    for item in parsed:
+                                        if isinstance(item, (list, tuple)) and len(item) == 2:
+                                            ts_val = float(item[0])
+                                            if ts_val >= cutoff:
+                                                strikes.append([ts_val, int(item[1])])
+                            except Exception:
+                                strikes = []
+
+                        strikes.append([now_ts, int(weight)])
+                        total = sum(int(item[1]) for item in strikes)
+                        if total >= self.ban_threshold:
+                            already_banned = existing_banned_until > now_ts
+                            new_banned_until = now_ts + self.ban_seconds
+                            conn.execute(
+                                "INSERT INTO scanner_shield_state(ip_key, strikes_json, banned_until, updated_at) "
+                                "VALUES (?, '[]', ?, ?) "
+                                "ON CONFLICT(ip_key) DO UPDATE SET "
+                                "strikes_json = '[]', "
+                                "banned_until = excluded.banned_until, "
+                                "updated_at = excluded.updated_at",
+                                (ip_key, new_banned_until, now_ts),
+                            )
+                            with self._lock:
+                                self._banned_until[ip_key] = new_banned_until
+                                self._strikes.pop(ip_key, None)
+                            return (not already_banned, total, int(self.ban_seconds))
+
+                        kept_banned_until = existing_banned_until if existing_banned_until > now_ts else 0.0
+                        conn.execute(
+                            "INSERT INTO scanner_shield_state(ip_key, strikes_json, banned_until, updated_at) "
+                            "VALUES (?, ?, ?, ?) "
+                            "ON CONFLICT(ip_key) DO UPDATE SET "
+                            "strikes_json = excluded.strikes_json, "
+                            "banned_until = excluded.banned_until, "
+                            "updated_at = excluded.updated_at",
+                            (ip_key, json.dumps(strikes, separators=(",", ":")), kept_banned_until, now_ts),
+                        )
+                        return (False, total, 0)
+                except sqlite3.OperationalError as exc:
+                    if attempt == 0 and "no such table" in str(exc).lower():
+                        with self._lock:
+                            self._initialized_dbs.discard(db_path)
+                        continue
+                    break
+                except Exception:
+                    break
+
         with self._lock:
             self._prune_if_needed(now_ts)
-            dq = self._strikes.get(ip)
+            dq = self._strikes.get(ip_key)
             if dq is None:
                 dq = deque()
-                self._strikes[ip] = dq
+                self._strikes[ip_key] = dq
             while dq and dq[0][0] < cutoff:
                 dq.popleft()
             dq.append((now_ts, int(weight)))
             total = sum(w for _, w in dq)
             if total >= self.ban_threshold:
-                already_banned = self._banned_until.get(ip, 0.0) > now_ts
-                self._banned_until[ip] = now_ts + self.ban_seconds
+                already_banned = self._banned_until.get(ip_key, 0.0) > now_ts
+                self._banned_until[ip_key] = now_ts + self.ban_seconds
                 dq.clear()
                 return (not already_banned, total, int(self.ban_seconds))
             return (False, total, 0)
 
+    def record_recon_strike(self, ip: str, now: float | None = None) -> tuple[bool, int, int]:
+        """Record a high-confidence scanner recon probe strike (weight=3)."""
+        return self.record_strike(ip, weight=3, now=now)
+
+    def record_404_strike(self, ip: str, now: float | None = None) -> tuple[bool, int, int]:
+        """Record a standard 404/405 miss strike (weight=1)."""
+        return self.record_strike(ip, weight=1, now=now)
+
     def get_stats(self, now: float | None = None) -> dict[str, int]:
         """Return live scanner shield counts for admin diagnostics."""
-        now_ts = time.monotonic() if now is None else now
+        now_ts = time.time() if now is None else float(now)
         cutoff = now_ts - self.window_seconds
+
+        db_path = self._get_db_path()
+        if db_path and (os.path.exists(db_path) or db_path in self._initialized_dbs):
+            try:
+                conn = connect_db(db_path)
+                try:
+                    active_bans = int(
+                        conn.execute(
+                            "SELECT COUNT(*) FROM scanner_shield_state WHERE banned_until > ?",
+                            (now_ts,),
+                        ).fetchone()[0]
+                    )
+                    strike_rows = conn.execute(
+                        "SELECT strikes_json FROM scanner_shield_state "
+                        "WHERE strikes_json != '[]' AND updated_at >= ?",
+                        (cutoff,),
+                    ).fetchall()
+                finally:
+                    conn.close()
+                active_strikes = 0
+                for (raw_json,) in strike_rows:
+                    try:
+                        parsed = json.loads(raw_json)
+                        if isinstance(parsed, list) and any(
+                            isinstance(item, (list, tuple)) and len(item) == 2 and float(item[0]) >= cutoff
+                            for item in parsed
+                        ):
+                            active_strikes += 1
+                    except Exception:
+                        continue
+                return {
+                    "active_bans": active_bans,
+                    "tracked_ips": active_strikes,
+                    "ban_threshold": int(self.ban_threshold),
+                    "ban_seconds": int(self.ban_seconds),
+                }
+            except sqlite3.OperationalError as exc:
+                if "no such table" in str(exc).lower():
+                    with self._lock:
+                        self._initialized_dbs.discard(db_path)
+            except Exception:
+                pass
+
         with self._lock:
             expired = [ip for ip, until in self._banned_until.items() if until <= now_ts]
             for ip in expired:
@@ -221,7 +552,7 @@ class _ScannerShield:
             }
 
 
-scanner_shield = _ScannerShield()
+scanner_shield = _ScannerShield(db_path_resolver=_resolve_runtime_scanner_db_path)
 _HTML_CSP = (
     "default-src 'self'; "
     "script-src 'self' https://unpkg.com https://challenges.cloudflare.com; "
@@ -368,7 +699,7 @@ def _shield_scanner_probes():
         return None
 
     remote_ip = get_client_ip()
-    if not remote_ip or remote_ip in _LOOPBACK_IPS:
+    if not remote_ip or _is_loopback_ip(remote_ip):
         return None
     if session.get("user_id"):
         return None
@@ -536,7 +867,7 @@ def _log_request(response):
         and not session.get("user_id")
     ):
         remote_ip = get_client_ip()
-        if remote_ip and remote_ip not in _LOOPBACK_IPS:
+        if remote_ip and not _is_loopback_ip(remote_ip):
             newly_banned, score, retry_after = scanner_shield.record_strike(remote_ip, weight=1)
             if newly_banned:
                 ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
