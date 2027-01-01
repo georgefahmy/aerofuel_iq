@@ -47,7 +47,7 @@ class TestOpenGraphAndSitemap:
             assert '<link rel="canonical" href="https://avgas-map.com/">' in html
             assert 'property="og:title"' in html
             assert 'property="og:description"' in html
-            assert 'property="og:image" content="https://avgas-map.com/static/icons/og-card.png?v=4.2.7"' in html
+            assert 'property="og:image" content="https://avgas-map.com/static/icons/og-card.png?v=4.2.8"' in html
             assert "tanker" not in html.lower()
             assert 'property="og:url" content="https://avgas-map.com/"' in html
             assert 'property="og:type" content="website"' in html
@@ -80,7 +80,7 @@ class TestServiceWorkerAndLocateMe:
             assert r_sw.headers.get("Cache-Control") == "no-cache"
 
             sw_js = r_sw.get_data(as_text=True)
-            assert "4.2.7" in sw_js
+            assert "4.2.8" in sw_js
             assert "/api/airports" in sw_js
             for sensitive in ("/api/auth/", "/api/account", "/api/admin/", "/api/feedback"):
                 assert sensitive in sw_js
@@ -590,6 +590,8 @@ class TestDedicatedWarmerAndAdminLockdown:
         js = open(os.path.join(PROJECT_ROOT, "static", "js", "app.js"), "r", encoding="utf-8").read()
         assert "function openLegalModal(" in js
         assert "function openReportSubmittedModal(" in js
+        assert "function getAnyFuelSummary(" in js
+        assert "No Avgas Reported" in js
         assert "function renderPrivacyPolicyMarkup()" in js
         assert "function renderTermsMarkup()" in js
         assert 'data-open-legal="privacy"' in js

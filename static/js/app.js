@@ -829,6 +829,44 @@
     return false;
   }
 
+  function getAnyFuelSummary(airport) {
+    if (!airport) return { hasAnyFuel: false, grades: [], summaryText: '' };
+    const cleanIcao = (airport.icao || '').toUpperCase().trim();
+    const cleanFaa = (airport.faa || '').toUpperCase().trim();
+    const canonical = STATE.airportsMap.get(cleanIcao) || (cleanFaa ? STATE.airportsMap.get(cleanFaa) : null) || airport;
+    const lowestByGrade = new Map();
+    const fbos = Array.isArray(canonical.fbos) ? canonical.fbos : [];
+    for (let i = 0; i < fbos.length; i++) {
+      const fbo = fbos[i];
+      if (!fbo || fbo.quarantined) continue;
+      const fuels = fbo.fuels || {};
+      for (const fuelObj of Object.values(fuels)) {
+        if (!fuelObj || fuelObj.quarantined) continue;
+        const p = Number(fuelObj.price);
+        if (!isFinite(p) || p <= 0) continue;
+        const g = String(fuelObj.type || 'Fuel').trim();
+        const prev = lowestByGrade.get(g);
+        if (prev === undefined || p < prev) lowestByGrade.set(g, p);
+      }
+    }
+    if (lowestByGrade.size === 0 && typeof canonical.best_price === 'number' && canonical.best_price > 0) {
+      lowestByGrade.set(String(canonical.primary_fuel || '100LL'), canonical.best_price);
+    }
+    if (lowestByGrade.size === 0 && Array.isArray(canonical.fuels_available) && canonical.fuels_available.length > 0 && !canonical.no_fuel_reported) {
+      canonical.fuels_available.forEach(g => {
+        if (g) lowestByGrade.set(String(g), null);
+      });
+    }
+    const grades = Array.from(lowestByGrade.keys());
+    const summaryText = grades
+      .map(g => {
+        const p = lowestByGrade.get(g);
+        return (typeof p === 'number' && isFinite(p)) ? `${g} ($${p.toFixed(2)})` : g;
+      })
+      .join(', ');
+    return { hasAnyFuel: grades.length > 0, grades, summaryText };
+  }
+
   function getEffectiveFuelInfo(airport) {
     if (!airport) return null;
     const cleanIcao = (airport.icao || '').toUpperCase().trim();
@@ -1041,7 +1079,7 @@
     if (tierFilter === 'priced-only') return Boolean(r.fuelInfo);
     if (tierFilter === 'stale') return Boolean(r.fuelInfo && r.isStale);
     if (tierFilter === 'no-fuel') return Boolean(r.isNoFuel);
-    if (tierFilter === 'unpriced') return !r.fuelInfo && !r.isNoFuel;
+    if (tierFilter === 'unpriced') return !r.fuelInfo && !r.isNoFuel && !r.hasOtherFuelOnly;
     return Boolean(r.fuelInfo && !r.isStale && r.tier === tierFilter);
   }
 
@@ -1061,11 +1099,13 @@
         apt._ops = extractOperationalMeta(apt);
       }
       const isFetched = hasFetchedPrice(apt);
+      const anyFuel = getAnyFuelSummary(apt);
       const fuelInfo = isFetched ? getEffectiveFuelInfo(apt) : null;
       const ageDays = fuelInfo ? getAirportQuoteAgeDays(apt, fuelInfo) : null;
       const isStale = Boolean(fuelInfo && ageDays !== null && ageDays > STALE_QUOTE_DAYS);
 
       apt._tmpFuel = fuelInfo;
+      apt._tmpAnyFuel = anyFuel;
       apt._tmpFetched = isFetched;
       apt._tmpAgeDays = ageDays;
       apt._tmpStale = isStale;
@@ -1096,10 +1136,12 @@
       const apt = STATE.airports[i];
       const ops = apt._ops;
       const fuelInfo = apt._tmpFuel;
+      const anyFuel = apt._tmpAnyFuel || { hasAnyFuel: false, grades: [], summaryText: '' };
       const isFetched = apt._tmpFetched;
       const ageDays = apt._tmpAgeDays;
       const isStale = apt._tmpStale;
-      const isNoFuel = Boolean((isFetched || apt.no_fuel_reported) && !fuelInfo);
+      const hasOtherFuelOnly = Boolean(anyFuel.hasAnyFuel && !fuelInfo);
+      const isNoFuel = Boolean((isFetched || apt.no_fuel_reported) && !fuelInfo && !anyFuel.hasAnyFuel);
 
       let tier = 'unpriced';
       let tierClass = 'tier-ident';
@@ -1124,6 +1166,10 @@
         tierClass = 'tier-unreported';
         color = '#475569';
         counts['no-fuel']++;
+      } else if (hasOtherFuelOnly) {
+        tier = 'other-fuel';
+        tierClass = 'tier-ident';
+        color = '#64748b';
       } else {
         counts.unpriced++;
       }
@@ -1143,6 +1189,9 @@
         ageDays,
         isStale,
         isNoFuel,
+        hasOtherFuelOnly,
+        otherFuelGrades: anyFuel.grades,
+        otherFuelSummary: anyFuel.summaryText,
         isConfirmed,
         confirmCount,
         isSelfServe: fuelInfo ? (fuelInfo.service === 'Self-Serve') : ops.hasSelfServe,
@@ -2579,7 +2628,9 @@
     const ident = apt.faa || apt.icao;
     const pricePart = r.fuelInfo
       ? `<span class="tt-price">$${r.price.toFixed(2)} ${escHtml(r.fuelInfo.type)} ${r.isSelfServe ? 'SS' : 'FS'}</span>`
-      : (r.isNoFuel ? '<span>No Fuel</span>' : '<span>Unknown</span>');
+      : (r.hasOtherFuelOnly
+        ? `<span>${escHtml((r.otherFuelGrades || []).join('/') || 'Other Fuel')} only</span>`
+        : (r.isNoFuel ? '<span>No Fuel</span>' : '<span>Unknown</span>'));
     const rwyPart = r.maxRwyFt ? `${r.maxRwyFt.toLocaleString()}' ${escHtml(r.surfaceLabel)}` : '';
     const ctlPart = r.isTowered ? 'TWR' : 'CTAF';
 
@@ -2904,7 +2955,7 @@
 
   function renderNearbyList(scopeList) {
     const priced = scopeList.filter(i => i.r.fuelInfo);
-    const unfetched = scopeList.filter(i => !i.r.isFetched);
+    const unfetched = scopeList.filter(i => !i.r.isFetched && !i.r.hasOtherFuelOnly);
     const noFuel = scopeList.filter(i => i.r.isNoFuel);
 
     const countEl = document.getElementById('stat-airports-count');
@@ -3355,6 +3406,21 @@
         </div>
         <div class="hero-quick-btns">
           ${isPersonalPending ? '' : '<button type="button" class="btn-hud btn-confirm-price" id="btn-confirm-price">✓ Confirm</button>'}
+          <button type="button" class="btn-hud" id="btn-toggle-report-price">📝 Report</button>
+        </div>
+      `;
+    } else if (r.hasOtherFuelOnly) {
+      const missingHeading = STATE.selectedFuelType !== 'all'
+        ? `No ${STATE.selectedFuelType} Reported`
+        : (STATE.selectedService === 'self'
+          ? 'No Self-Serve Fuel'
+          : (STATE.selectedService === 'full' ? 'No Full-Serve Fuel' : 'No Avgas Reported'));
+      heroPriceHtml = `
+        <div>
+          <div class="hero-price-val" style="font-size:1.15rem;color:var(--text-muted);">${escHtml(missingHeading)}</div>
+          ${r.otherFuelSummary ? `<div class="hero-price-meta" style="color:var(--accent-cyan);">Available: ${escHtml(r.otherFuelSummary)}</div>` : ''}
+        </div>
+        <div class="hero-quick-btns">
           <button type="button" class="btn-hud" id="btn-toggle-report-price">📝 Report</button>
         </div>
       `;
