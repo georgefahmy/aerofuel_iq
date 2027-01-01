@@ -44,7 +44,7 @@ class TestAeroFuelStandalone:
             data = json.loads(response.data.decode("utf-8"))
             assert data["status"] == "ok"
             assert data["service"] == "AvGas Map"
-            assert data["version"] == "4.7.0"
+            assert data["version"] == "4.8.0"
             assert data["total_airports"] > 4000
             assert data["cached_airports"] >= 3000
 
@@ -57,12 +57,16 @@ class TestAeroFuelStandalone:
             assert "AvGas Map" in html
             assert "viewport-fit=cover" in html
             assert 'rel="preload" href="/api/airports" as="fetch" crossorigin="anonymous"' in html
-            assert 'rel="manifest" href="/manifest.webmanifest?v=4.7.0"' in html
-            assert "/static/icons/apple-touch-icon.png?v=4.7.0" in html
-            assert "/static/css/style.css?v=4.7.0" in html
-            assert "/static/js/duo_init.js?v=4.7.0" in html
-            assert "/static/js/app.js?v=4.7.0" in html
-            assert "/static/js/duo_layout.js?v=4.7.0" in html
+            assert 'rel="manifest" href="/manifest.webmanifest?v=4.8.0"' in html
+            assert "/static/icons/apple-touch-icon.png?v=4.8.0" in html
+            assert "/static/css/style.css?v=4.8.0" in html
+            assert "/static/js/duo_init.js?v=4.8.0" in html
+            assert "/static/js/app.js?v=4.8.0" in html
+            assert "/static/js/duo_layout.js?v=4.8.0" in html
+            assert 'id="whatif-banner"' in html
+            assert 'id="btn-whatif-reset"' in html
+            assert 'id="btn-whatif-exit"' in html
+            assert 'id="mobile-menu-whatif"' in html
             assert 'id="task-rail"' in html
             assert 'id="airport-inspector"' in html
             assert "N890GF Tracker" not in html
@@ -205,6 +209,16 @@ class TestAeroFuelStandalone:
             assert "icao" in first_apt
             assert "lat" in first_apt
             assert "lon" in first_apt
+
+    def test_api_airports_private_index(self, app, client):
+        """Verify GET /api/airports/private-index returns 200 with airports list."""
+        with app.app_context():
+            response = client.get("/api/airports/private-index")
+            assert response.status_code == 200
+            data = json.loads(response.data.decode("utf-8"))
+            assert data["status"] == "ok"
+            assert isinstance(data["airports"], list)
+            assert data["count"] == len(data["airports"])
 
     def test_api_single_airport_lookup(self, app, client):
         """Verify /api/airport/<icao> returns detailed info for an authentic airport."""

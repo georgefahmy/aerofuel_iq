@@ -5861,6 +5861,12 @@ dialog.report-notice-dialog {
     color: #6ee7b7;
   }
 
+  .mobile-menu-ring-badge.is-off {
+    background: rgba(148, 163, 184, 0.14);
+    border-color: rgba(148, 163, 184, 0.30);
+    color: var(--text-muted);
+  }
+
   /* Task Rail as Mobile Bottom Sheet (Space-Optimized) */
   #task-rail {
     position: fixed;
@@ -6290,5 +6296,412 @@ dialog.route-export-dialog {
   }
   .shortcuts-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* ==========================================================================
+   Phase E (v4.8.0) — What-If Pricing Sandbox & Break-Even Sensitivity
+   ========================================================================== */
+
+/* Persistent What-If Sandbox Top Banner */
+.whatif-banner {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1040;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  max-width: calc(100% - 28px);
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(30, 20, 52, 0.94);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1.5px solid rgba(251, 191, 36, 0.72);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(139, 92, 246, 0.30);
+  color: #fef3c7;
+}
+
+.whatif-banner-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.whatif-banner-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.48), rgba(245, 158, 11, 0.36));
+  border: 1px solid rgba(251, 191, 36, 0.70);
+  color: #fde68a;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.whatif-banner-summary {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #e9d5ff;
+  white-space: nowrap;
+}
+
+.whatif-mission-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.whatif-inline-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(167, 139, 250, 0.38);
+  font-size: 0.71rem;
+  font-weight: 700;
+  color: #cbd5e1;
+  white-space: nowrap;
+}
+
+.whatif-inline-field:focus-within {
+  border-color: #fbbf24;
+  box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.22);
+}
+
+.whatif-mini-input {
+  width: 48px;
+  background: transparent;
+  border: none;
+  color: #fef3c7;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 800;
+  text-align: right;
+  outline: none;
+  user-select: text;
+}
+
+.whatif-banner-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.btn-whatif-action {
+  height: 27px;
+  padding: 0 9px;
+  font-size: 0.72rem;
+  background: rgba(139, 92, 246, 0.24);
+  border-color: rgba(167, 139, 250, 0.50);
+  color: #ede9fe;
+}
+
+.btn-whatif-action:hover:not(:disabled) {
+  background: rgba(139, 92, 246, 0.40);
+  border-color: #c4b5fd;
+  color: #ffffff;
+}
+
+.btn-whatif-exit {
+  height: 27px;
+  padding: 0 9px;
+  font-size: 0.72rem;
+  background: rgba(245, 158, 11, 0.24);
+  border-color: rgba(251, 191, 36, 0.68);
+  color: #fef3c7;
+}
+
+.btn-whatif-exit:hover:not(:disabled) {
+  background: rgba(245, 158, 11, 0.40);
+  border-color: #fde68a;
+  color: #ffffff;
+}
+
+/* Break-Even Target Price Card inside Airport Inspector */
+.breakeven-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 11px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, rgba(14, 42, 62, 0.62), rgba(6, 56, 52, 0.42));
+  border: 1px solid rgba(56, 189, 248, 0.36);
+  font-size: 0.75rem;
+  color: #e2e8f0;
+}
+
+.breakeven-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.breakeven-label {
+  font-weight: 700;
+  color: #bae6fd;
+}
+
+.breakeven-val {
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: #6ee7b7;
+}
+
+.breakeven-delta {
+  font-size: 0.71rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.breakeven-delta.is-needed {
+  color: #fbbf24;
+}
+
+.breakeven-delta.is-beating {
+  color: #34d399;
+}
+
+.breakeven-route-row {
+  padding-top: 5px;
+  margin-top: 2px;
+  border-top: 1px solid rgba(56, 189, 248, 0.22);
+}
+
+/* What-If Pricing Sandbox Panel inside Airport Inspector */
+.whatif-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 11px 12px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(145deg, rgba(46, 26, 78, 0.72), rgba(30, 20, 52, 0.90));
+  border: 1.5px solid rgba(251, 191, 36, 0.58);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.34);
+}
+
+.whatif-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: #fde68a;
+}
+
+.whatif-panel-sub {
+  font-family: var(--font-mono);
+  font-size: 0.70rem;
+  font-weight: 700;
+  color: #c4b5fd;
+}
+
+.whatif-controls-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.whatif-price-input {
+  width: 82px;
+  height: 31px;
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(251, 191, 36, 0.50);
+  color: #fef3c7;
+  font-family: var(--font-mono);
+  font-size: 0.88rem;
+  font-weight: 800;
+  outline: none;
+  flex-shrink: 0;
+  user-select: text;
+}
+
+.whatif-price-input:focus {
+  border-color: #fbbf24;
+  box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.28);
+}
+
+.whatif-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(16, 185, 129, 0.60), rgba(251, 191, 36, 0.72), rgba(239, 68, 68, 0.60));
+  outline: none;
+  cursor: pointer;
+}
+
+.whatif-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: #fbbf24;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.55), 0 2px 6px rgba(0, 0, 0, 0.55);
+  cursor: pointer;
+}
+
+.whatif-slider::-moz-range-thumb {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: #fbbf24;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.55), 0 2px 6px rgba(0, 0, 0, 0.55);
+  cursor: pointer;
+}
+
+.whatif-panel-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.whatif-panel-actions .btn-hud {
+  height: 28px;
+  padding: 0 9px;
+  font-size: 0.72rem;
+}
+
+.whatif-catchment-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(15, 23, 42, 0.68);
+  border: 1px solid rgba(167, 139, 250, 0.36);
+  font-size: 0.72rem;
+  color: #e2e8f0;
+  line-height: 1.35;
+}
+
+.whatif-catchment-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.whatif-catchment-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: rgba(30, 27, 75, 0.58);
+  border: 1px solid rgba(167, 139, 250, 0.28);
+  font-size: 0.69rem;
+  color: #cbd5e1;
+}
+
+.whatif-catchment-metric strong {
+  font-family: var(--font-mono);
+  font-size: 0.88rem;
+  font-weight: 800;
+  color: #fde68a;
+}
+
+/* Simulated What-If Map Pills & Inline Badges (Map Pills, Nearby & Route Cards) */
+.airport-marker-container.is-whatif-pill .fuel-price-badge {
+  border: 1.5px dashed #fbbf24 !important;
+  box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.45), 0 4px 12px rgba(0, 0, 0, 0.68);
+}
+
+body.basemap-light .airport-marker-container.is-whatif-pill .fuel-price-badge {
+  border: 1.5px dashed #fbbf24 !important;
+  box-shadow: 0 0 0 2px rgba(124, 58, 237, 0.62), 0 3px 10px rgba(0, 0, 0, 0.65);
+}
+
+.badge-whatif-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.68rem;
+  line-height: 1;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(139, 92, 246, 0.30);
+  border: 1px solid rgba(251, 191, 36, 0.65);
+  color: #fde68a;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+.fuel-price-badge .badge-whatif-icon {
+  font-size: 0.62rem;
+  padding: 0 3px;
+  background: rgba(139, 92, 246, 0.40);
+}
+
+@media (max-width: 860px) {
+  .whatif-banner {
+    top: 8px;
+    left: 8px;
+    right: 8px;
+    transform: none;
+    max-width: none;
+    border-radius: 14px;
+    padding: 6px 9px;
+    gap: 6px 8px;
+    justify-content: space-between;
+  }
+
+  .whatif-banner-left {
+    gap: 6px;
+  }
+
+  .whatif-mission-inline {
+    gap: 5px;
+  }
+
+  .whatif-mini-input {
+    width: 44px;
+  }
+
+  .whatif-banner-actions {
+    gap: 5px;
+  }
+
+  .btn-whatif-action,
+  .btn-whatif-exit {
+    height: 26px;
+    padding: 0 8px;
+    font-size: 0.70rem;
+  }
+
+  html.duo-side-rail-right .whatif-banner {
+    left: 8px;
+    right: max(8px, env(safe-area-inset-right, 0px), calc(var(--duo-rail-inset, 0px) + 6px));
+  }
+
+  html.duo-side-rail-left .whatif-banner {
+    right: 8px;
+    left: max(8px, env(safe-area-inset-left, 0px), calc(var(--duo-rail-inset, 0px) + 6px));
   }
 }

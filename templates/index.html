@@ -19,20 +19,20 @@
   <meta property="og:url" content="https://avgas-map.com/">
   <meta property="og:title" content="AvGas Map — US Aviation Fuel Prices &amp; Optimal Route Planner">
   <meta property="og:description" content="Compare live 100LL, unleaded avgas, and Jet-A prices across 5,200+ US public airports and plan optimal cross-country fuel stops.">
-  <meta property="og:image" content="https://avgas-map.com/static/icons/og-card.png?v=4.7.0">
+  <meta property="og:image" content="https://avgas-map.com/static/icons/og-card.png?v=4.8.0">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="AvGas Map — US Aviation Fuel Prices and Optimal Route Planner">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="AvGas Map — US Aviation Fuel Prices &amp; Optimal Route Planner">
   <meta name="twitter:description" content="Compare live 100LL, unleaded avgas, and Jet-A prices across 5,200+ US public airports and plan optimal cross-country fuel stops.">
-  <meta name="twitter:image" content="https://avgas-map.com/static/icons/og-card.png?v=4.7.0">
+  <meta name="twitter:image" content="https://avgas-map.com/static/icons/og-card.png?v=4.8.0">
 
   <!-- Web App Manifest & App Icons (Chrome App / PWA / iOS / Favicons) -->
-  <link rel="manifest" href="/manifest.webmanifest?v=4.7.0">
-  <link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png?v=4.7.0">
-  <link rel="icon" type="image/png" sizes="16x16" href="/static/icons/favicon-16.png?v=4.7.0">
-  <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png?v=4.7.0">
+  <link rel="manifest" href="/manifest.webmanifest?v=4.8.0">
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png?v=4.8.0">
+  <link rel="icon" type="image/png" sizes="16x16" href="/static/icons/favicon-16.png?v=4.8.0">
+  <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png?v=4.8.0">
 
   <!-- Early network hints & airport catalog preload (eliminates JS/Leaflet boot waterfall) -->
   <link rel="preload" href="/api/airports" as="fetch" crossorigin="anonymous">
@@ -42,7 +42,7 @@
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css?v=1.9.4">
 
   <!-- Application CSS -->
-  <link rel="stylesheet" href="/static/css/style.css?v=4.7.0">
+  <link rel="stylesheet" href="/static/css/style.css?v=4.8.0">
   {% if turnstile_site_key %}
   <!-- Cloudflare Turnstile (explicit render; zero inline handlers for strict CSP) -->
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
@@ -56,7 +56,7 @@
     <header id="top-nav">
       <!-- Brand Section -->
       <div class="brand-section">
-        <img src="/static/icons/icon-192.png?v=4.7.0" alt="" class="brand-logo-img" width="28" height="28" aria-hidden="true" />
+        <img src="/static/icons/icon-192.png?v=4.8.0" alt="" class="brand-logo-img" width="28" height="28" aria-hidden="true" />
         <div class="brand-text">
           <h1>AvGas Map</h1>
         </div>
@@ -180,6 +180,22 @@
 
       <!-- Lightweight 1-Line Desktop Hover Tooltip (Never Hijacks Panels) -->
       <div id="map-hover-tooltip" class="map-hover-tooltip" role="status" aria-hidden="true"></div>
+
+      <!-- Persistent What-If Pricing Sandbox Top Banner -->
+      <div id="whatif-banner" class="whatif-banner" role="status" aria-live="polite" style="display: none;">
+        <div class="whatif-banner-left">
+          <span class="whatif-banner-pill">🧪 WHAT-IF</span>
+          <span id="whatif-banner-summary" class="whatif-banner-summary">0 simulated prices</span>
+        </div>
+        <div class="whatif-mission-inline">
+          <label class="whatif-inline-field" title="Simulated fuel run buy gallons"><span>Buy</span><input type="number" id="whatif-buy-gal" class="whatif-mini-input" min="1" max="300" step="1" value="30" /><span>g</span></label>
+          <label class="whatif-inline-field" title="Simulated aircraft operating $/hr"><span>Op</span><span>$</span><input type="number" id="whatif-op-cost" class="whatif-mini-input" min="0" max="1000" step="5" value="0" /><span>/hr</span></label>
+        </div>
+        <div class="whatif-banner-actions">
+          <button type="button" id="btn-whatif-reset" class="btn-hud btn-whatif-action" title="Clear all simulated prices">↺ Reset</button>
+          <button type="button" id="btn-whatif-exit" class="btn-hud btn-whatif-exit" title="Exit What-If Sandbox Mode">✕ Exit</button>
+        </div>
+      </div>
 
       <!-- SURFACE 1: Single Unified Left Task Rail (Nearby Deals | Route A→B) -->
       <aside id="task-rail" class="task-rail" aria-label="Fuel Deals and Route Planner">
@@ -648,6 +664,15 @@
             <span id="mobile-menu-units-badge" class="mobile-menu-ring-badge is-on">NM / kts</span>
           </button>
 
+          <button type="button" id="mobile-menu-whatif" class="mobile-menu-item">
+            <span class="mobile-menu-item-icon" aria-hidden="true">🧪</span>
+            <span class="mobile-menu-item-text">
+              <span class="mobile-menu-item-title">What-If Price Sandbox</span>
+              <span id="mobile-menu-whatif-sub" class="mobile-menu-item-sub">Test custom prices &amp; break-even</span>
+            </span>
+            <span id="mobile-menu-whatif-badge" class="mobile-menu-ring-badge is-off">OFF</span>
+          </button>
+
           <button type="button" id="mobile-menu-settings" class="mobile-menu-item">
             <span class="mobile-menu-item-icon" aria-hidden="true">⛭</span>
             <span class="mobile-menu-item-text">
@@ -947,14 +972,14 @@
   </div>
 
   <!-- Immediate pre-render placement for mobile filter drawer to prevent layout flash -->
-  <script src="/static/js/duo_init.js?v=4.7.0"></script>
+  <script src="/static/js/duo_init.js?v=4.8.0"></script>
 
   <!-- Leaflet Map JS (Self-Hosted 1.9.4) -->
   <script src="/static/vendor/leaflet/leaflet.js?v=1.9.4"></script>
 
   <!-- Application JS -->
-  <script src="/static/js/app.js?v=4.7.0"></script>
-  <script src="/static/js/duo_layout.js?v=4.7.0"></script>
+  <script src="/static/js/app.js?v=4.8.0"></script>
+  <script src="/static/js/duo_layout.js?v=4.8.0"></script>
 
 </body>
 </html>

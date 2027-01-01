@@ -70,6 +70,7 @@ _MONTH_MAP = {
 _QUOTE_DM_RE = re.compile(r"^(\d{1,2})[-/\s]([A-Za-z]{3})(?:[-/\s](\d{2,4}))?$")
 _QUOTE_MD_RE = re.compile(r"^([A-Za-z]{3})[-/\s](\d{1,2})(?:,?\s*(\d{2,4}))?$")
 _ISO_DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})")
+_OVERRIDE_ICAO_RE = re.compile(r"^[A-Z0-9]{3,5}$")
 
 # Cached spatial + static runway index keyed by lightweight catalog fingerprint.
 # Fuel prices & freshness are always read live from each airport dict so in-place
@@ -361,6 +362,89 @@ def _normalize_terrain_buffer_ft(raw: Any) -> int:
     if not math.isfinite(val) or val <= 0.0:
         return 1000
     return int(round(max(500.0, min(val, 4000.0))))
+
+
+def _normalize_price_overrides(raw: Optional[Dict[str, Any]]) -> Dict[str, float]:
+    """Normalize optional What-If price_overrides map (3-5 char code -> float 0.50..30.00, max 15)."""
+    if not isinstance(raw, dict) or not raw:
+        return {}
+    out: Dict[str, float] = {}
+    for raw_k, raw_v in raw.items():
+        if len(out) >= 15:
+            break
+        if not isinstance(raw_k, str):
+            continue
+        code = raw_k.strip().upper()
+        if not _OVERRIDE_ICAO_RE.match(code):
+            continue
+        if raw_v is None or isinstance(raw_v, bool):
+            continue
+        try:
+            val = float(raw_v)
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(val) or val <= 0.0:
+            continue
+        out[code] = round(max(0.50, min(val, 30.00)), 2)
+    return out
+
+
+def _match_override_price(apt: Dict[str, Any], eff_overrides: Dict[str, float]) -> Optional[float]:
+    """Return simulated override price if airport ICAO or FAA ident matches eff_overrides."""
+    if not eff_overrides or not isinstance(apt, dict):
+        return None
+    icao = (apt.get("icao") or "").upper().strip()
+    if icao and icao in eff_overrides:
+        return eff_overrides[icao]
+    faa = (apt.get("faa") or "").upper().strip()
+    if faa and faa in eff_overrides:
+        return eff_overrides[faa]
+    return None
+
+
+def _apply_price_override_copy(
+    apt: Dict[str, Any],
+    ov_price: float,
+    req_fuel: str,
+    req_service: str,
+    now_ts: float,
+) -> Dict[str, Any]:
+    """Return a non-mutating shallow copy of apt with a synthetic What-If fuel quote."""
+    copied = dict(apt)
+    target_fuel = "100LL" if req_fuel == "all" else req_fuel
+    today_iso = datetime.fromtimestamp(now_ts, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    today_date = today_iso[:10]
+    if req_service == "Self-Serve":
+        services: Tuple[str, ...] = ("Self-Serve",)
+    elif req_service == "Full-Serve":
+        services = ("Full-Serve",)
+    else:
+        services = ("Self-Serve", "Full-Serve")
+    synth_fuels: Dict[str, Dict[str, Any]] = {}
+    for svc in services:
+        suffix = "SS" if svc == "Self-Serve" else "FS"
+        synth_fuels[f"{target_fuel}_{suffix}"] = {
+            "type": target_fuel,
+            "service": svc,
+            "price": ov_price,
+            "label": f"{target_fuel} ({svc})",
+            "reported_at": today_iso,
+        }
+    copied["fbos"] = [
+        {
+            "name": "What-If Simulated Price",
+            "quote_date": today_date,
+            "fuels": synth_fuels,
+        }
+    ]
+    copied["best_price"] = ov_price
+    copied["primary_fuel"] = target_fuel
+    copied["no_fuel_reported"] = False
+    copied["last_updated"] = "Today"
+    copied["fetched_at"] = today_iso
+    copied["price_simulated"] = True
+    copied["source"] = "What-If Simulation"
+    return copied
 
 
 def _terrain_grid_fingerprint(terrain_grid: Optional[Any]) -> Tuple[Any, ...]:
@@ -1463,11 +1547,13 @@ def compute_local_route(
     max_ceiling_ft: Optional[int] = None,
     terrain_buffer_ft: int = 1000,
     terrain_grid: Optional[Any] = None,
+    price_overrides: Optional[Dict[str, float]] = None,
 ) -> Dict[str, Any]:
     """
     Compute optimal multi-stop fuel & tankering routes purely from local catalog & cached data.
     Results are cached in a thread-safe bounded short-TTL LRU cache keyed by all mission inputs
-    and a lightweight catalog fingerprint.
+    and a lightweight catalog fingerprint. When temporary What-If price_overrides are active,
+    the shared LRU cache is bypassed completely so simulated prices never leak.
     """
     eff_max_leg_hours = _normalize_max_leg_hours(max_leg_hours)
     eff_cruise_alt_ft = _normalize_cruise_alt_ft(cruise_alt_ft)
@@ -1476,9 +1562,10 @@ def compute_local_route(
     eff_avoid_terrain = bool(avoid_terrain)
     eff_max_ceiling_ft = _normalize_max_ceiling_ft(max_ceiling_ft)
     eff_terrain_buffer_ft = _normalize_terrain_buffer_ft(terrain_buffer_ft)
+    eff_overrides = _normalize_price_overrides(price_overrides)
     max_entries = _get_route_cache_max()
     ttl_seconds = _get_route_cache_ttl_seconds()
-    cache_enabled = max_entries > 0 and ttl_seconds > 0.0
+    cache_enabled = (max_entries > 0 and ttl_seconds > 0.0) and (not eff_overrides)
     cache_key: Optional[Tuple[Any, ...]] = None
 
     if cache_enabled:
@@ -1575,6 +1662,7 @@ def compute_local_route(
         max_ceiling_ft=eff_max_ceiling_ft,
         terrain_buffer_ft=eff_terrain_buffer_ft,
         terrain_grid=terrain_grid,
+        price_overrides=eff_overrides or None,
     )
 
     if cache_enabled and cache_key is not None:
@@ -1628,9 +1716,11 @@ def _compute_local_route_uncached(
     max_ceiling_ft: Optional[int] = None,
     terrain_buffer_ft: int = 1000,
     terrain_grid: Optional[Any] = None,
+    price_overrides: Optional[Dict[str, float]] = None,
 ) -> Dict[str, Any]:
     """Uncached implementation of compute_local_route()."""
     now_ts = time.time()
+    eff_overrides = _normalize_price_overrides(price_overrides)
     origin_icao = (origin_apt.get("icao") or "").upper().strip()
     dest_icao = (dest_apt.get("icao") or "").upper().strip()
 
@@ -1711,6 +1801,12 @@ def _compute_local_route_uncached(
     eff_min_rwy = max(0, int(min_runway_ft or 0))
     req_fuel = _normalize_fuel_filter(fuel_type)
     req_service = _normalize_service_filter(service_type)
+    origin_ov = _match_override_price(origin_apt, eff_overrides)
+    if origin_ov is not None:
+        origin_apt = _apply_price_override_copy(origin_apt, origin_ov, req_fuel, req_service, now_ts)
+    dest_ov = _match_override_price(dest_apt, eff_overrides)
+    if dest_ov is not None:
+        dest_apt = _apply_price_override_copy(dest_apt, dest_ov, req_fuel, req_service, now_ts)
     eff_max_age: Optional[int] = None
     if max_price_age_days is not None and str(max_price_age_days).strip() != "":
         try:
@@ -1817,6 +1913,10 @@ def _compute_local_route_uncached(
             if d_o <= 8.0 or d_d <= 8.0:
                 continue
 
+        ov_price = _match_override_price(apt, eff_overrides)
+        if ov_price is not None:
+            apt = _apply_price_override_copy(apt, ov_price, req_fuel, req_service, now_ts)
+
         finfo = _best_matching_fuel_details(apt, fuel_type=req_fuel, service_type=req_service, now_ts=now_ts)
         rec = {
             "apt": apt,
@@ -1834,6 +1934,7 @@ def _compute_local_route_uncached(
             "fuel": finfo,
             "is_pinned": is_pinned,
             "price_estimated": False,
+            "price_simulated": ov_price is not None,
         }
 
         if is_pinned:
@@ -1919,6 +2020,13 @@ def _compute_local_route_uncached(
             selected_candidates.append(it)
             selected_icaos.add(it["icao"])
 
+    # Retain any What-If overridden corridor candidates so bin caps never drop them
+    if eff_overrides:
+        for rec in priced_candidates:
+            if rec.get("price_simulated") and rec["icao"] not in selected_icaos:
+                selected_candidates.append(rec)
+                selected_icaos.add(rec["icao"])
+
     # Add pinned records
     for pr in pinned_records:
         if pr["icao"] not in selected_icaos:
@@ -1976,6 +2084,7 @@ def _compute_local_route_uncached(
         "fuel": origin_finfo,
         "is_pinned": False,
         "price_estimated": origin_finfo["price"] is None,
+        "price_simulated": origin_ov is not None,
     }
     dest_node = {
         "apt": dest_apt,
@@ -1992,6 +2101,7 @@ def _compute_local_route_uncached(
         "fuel": dest_finfo,
         "is_pinned": False,
         "price_estimated": dest_finfo["price"] is None,
+        "price_simulated": dest_ov is not None,
     }
 
     nodes = [origin_node] + selected_candidates + [dest_node]
@@ -2328,6 +2438,8 @@ def _compute_local_route_uncached(
             "routes": [],
             "stops": [],
             "route_string": "",
+            "what_if_active": bool(eff_overrides),
+            "price_overrides": dict(eff_overrides),
         }
 
     # Stage 2: Exact combined Terrain + SUA dogleg geometry, fuel/endurance verification, and tankering re-solve
@@ -2693,6 +2805,7 @@ def _compute_local_route_uncached(
             "price": price_str,
             "price_num": p_val,
             "price_estimated": bool(nd["price_estimated"]),
+            "price_simulated": bool(nd.get("price_simulated") or (icao in eff_overrides)),
             "fuel_label": finfo["label"] or (req_fuel if req_fuel != "all" else "100LL"),
             "service": finfo["service"] or "Self-Serve",
             "self_serve": bool(finfo["self_serve"]),
@@ -2748,7 +2861,7 @@ def _compute_local_route_uncached(
 
     # Spread candidate evaluation evenly across the corridor (cap at 50 evaluations for <4ms speed)
     if len(cand_pool) > 50:
-        cand_pool.sort(key=lambda nid: (solver_prices[nid], nodes[nid]["abs_cross"]))
+        cand_pool.sort(key=lambda nid: (0 if nodes[nid].get("price_simulated") else 1, solver_prices[nid], nodes[nid]["abs_cross"]))
         cand_pool = cand_pool[:50]
 
     for nid in cand_pool:
@@ -2800,13 +2913,25 @@ def _compute_local_route_uncached(
         detour_delta_nm = round(swap_sol["total_nm"] - chosen["total_nm"], 1)
         extra_min = int(swap_sol["total_time_min"] - chosen["total_time_min"])
         delta_cost = round(swap_sol["total_fuel_cost"] - chosen["total_fuel_cost"], 2)
+        cand_buy_gal = (
+            float(swap_sol["buy_gals"][swap_slot_idx])
+            if swap_slot_idx < len(swap_sol.get("buy_gals") or ())
+            else 0.0
+        )
+        cand_price_num = nd["fuel"]["price"]
+        breakeven_price: Optional[float] = None
+        if cand_price_num is not None and delta_cost is not None and cand_buy_gal > 0.5:
+            be_val = round(float(cand_price_num) - (float(delta_cost) / cand_buy_gal), 2)
+            if be_val > 0.0:
+                breakeven_price = be_val
 
         corridor_cands_out.append({
             "icao": nd["icao"],
             "name": nd["apt"].get("name") or f"{nd['icao']} Airport",
             "lat": nd["lat"],
             "lon": nd["lon"],
-            "price_num": nd["fuel"]["price"],
+            "price_num": cand_price_num,
+            "price_simulated": bool(nd.get("price_simulated") or (nd["icao"] in eff_overrides)),
             "age_days": nd["fuel"]["age_days"],
             "price_freshness": nd["fuel"]["freshness"],
             "along_nm": int(round(nd["along_nm"])),
@@ -2814,7 +2939,9 @@ def _compute_local_route_uncached(
             "detour_nm": int(round(detour_delta_nm)),
             "extra_min": extra_min,
             "swap_stop_idx": swap_slot_idx,
+            "buy_gal": round(cand_buy_gal, 1),
             "delta_cost_usd": delta_cost,
+            "breakeven_price": breakeven_price,
             "paved": bool(nd["paved"]),
             "lighted": bool(nd["lighted"]),
             "longest_runway_ft": nd["longest_runway_ft"],
@@ -2961,6 +3088,8 @@ def _compute_local_route_uncached(
         "success": True,
         "engine": "local_v2",
         "from_cache": True,
+        "what_if_active": bool(eff_overrides),
+        "price_overrides": dict(eff_overrides),
         "origin": origin_icao,
         "destination": dest_icao,
         "aircraft": aircraft_out,

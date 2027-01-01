@@ -1937,3 +1937,292 @@ class TestTerrainMountainRouting:
         finally:
             routes._LOCAL_ROUTE_IP_BUCKETS.clear()
             clear_route_plan_cache()
+
+
+class TestWhatIfPriceOverrides:
+    """Phase E (v4.8.0) tests for What-If temporary price_overrides, break-even pricing, cache/mutation safety, and API validation."""
+
+    def test_price_overrides_shift_optimal_stop_and_compute_breakeven(self):
+        """Temporary price_overrides shifts optimal fuel stop to overridden airport and exposes price_simulated & breakeven_price."""
+        from aerofuel.local_router import clear_route_plan_cache
+
+        clear_route_plan_cache()
+        # ~320 NM per leg at lat 38N -> requires 1 intermediate stop (direct ~642 NM > safe leg ~576 NM)
+        orig = _make_airport("KORG", lat=38.0, lon=-120.0, price=7.40)
+        cheap_mid = _make_airport("KCHP", lat=38.0, lon=-113.2, price=4.80)
+        alt_mid = _make_airport("KALT", lat=38.2, lon=-113.2, price=6.40)
+        dest = _make_airport("KDST", lat=38.0, lon=-106.4, price=9.20)
+        catalog = [orig, cheap_mid, alt_mid, dest]
+
+        # 1. Baseline without overrides chooses KCHP ($4.80)
+        base = compute_local_route(
+            orig, dest, catalog,
+            usable_gal=42.0, reserve_min=45.0, tas_kts=155.0, gph=9.0,
+            dest_fuel_mode="top_off_at_dest",
+        )
+        assert base["success"] is True
+        assert base["what_if_active"] is False
+        assert base["price_overrides"] == {}
+        assert [s["airport_code"] for s in base["stops"]] == ["KORG", "KCHP", "KDST"]
+        assert all(s["price_simulated"] is False for s in base["stops"])
+
+        cand_alt = next((c for c in base["corridor_candidates"] if c["icao"] == "KALT"), None)
+        assert cand_alt is not None
+        assert cand_alt["price_simulated"] is False
+        assert cand_alt["breakeven_price"] is not None
+        assert cand_alt["breakeven_price"] < cand_alt["price_num"]
+
+        # 2. Override KALT down to $4.10 -> optimal fuel stop shifts from KCHP to KALT
+        sim = compute_local_route(
+            orig, dest, catalog,
+            usable_gal=42.0, reserve_min=45.0, tas_kts=155.0, gph=9.0,
+            dest_fuel_mode="top_off_at_dest",
+            price_overrides={"kalt": 4.10},
+        )
+        assert sim["success"] is True
+        assert sim["what_if_active"] is True
+        assert sim["price_overrides"] == {"KALT": 4.10}
+        assert [s["airport_code"] for s in sim["stops"]] == ["KORG", "KALT", "KDST"]
+
+        stop_by_code = {s["airport_code"]: s for s in sim["stops"]}
+        assert stop_by_code["KALT"]["price_simulated"] is True
+        assert stop_by_code["KALT"]["price_num"] == 4.10
+        assert stop_by_code["KORG"]["price_simulated"] is False
+        assert stop_by_code["KDST"]["price_simulated"] is False
+
+        cand_chp = next((c for c in sim["corridor_candidates"] if c["icao"] == "KCHP"), None)
+        assert cand_chp is not None
+        assert cand_chp["price_simulated"] is False
+        assert cand_chp["breakeven_price"] is not None
+        assert 0.0 < cand_chp["breakeven_price"] < cand_chp["price_num"]
+
+    def test_price_overrides_zero_mutation_and_zero_cache_pollution(self):
+        """What-If overrides never mutate catalog/origin/dest dicts and completely bypass _ROUTE_CACHE."""
+        import copy
+        from aerofuel.local_router import _ROUTE_CACHE, clear_route_plan_cache
+
+        clear_route_plan_cache()
+        orig = _make_airport("KORG", lat=38.0, lon=-120.0, price=7.40)
+        cheap_mid = _make_airport("KCHP", lat=38.0, lon=-113.2, price=5.10)
+        alt_mid = _make_airport("KALT", lat=38.15, lon=-113.2, price=6.60)
+        dest = _make_airport("KDST", lat=38.0, lon=-106.4, price=9.20)
+        catalog = [orig, cheap_mid, alt_mid, dest]
+
+        orig_snap = copy.deepcopy(orig)
+        dest_snap = copy.deepcopy(dest)
+        catalog_snap = copy.deepcopy(catalog)
+
+        # 1. Calling with price_overrides on an EMPTY cache must leave _ROUTE_CACHE empty
+        sim1 = compute_local_route(
+            orig, dest, catalog,
+            usable_gal=42.0, reserve_min=45.0, tas_kts=155.0, gph=9.0,
+            dest_fuel_mode="top_off_at_dest",
+            price_overrides={"KALT": 3.95, "KORG": 5.50, "KDST": 6.25},
+        )
+        assert sim1["success"] is True
+        assert sim1["what_if_active"] is True
+        assert [s["airport_code"] for s in sim1["stops"]] == ["KORG", "KALT", "KDST"]
+        assert sim1["stops"][0]["price_num"] == 5.50
+        assert sim1["stops"][1]["price_num"] == 3.95
+        assert sim1["stops"][2]["price_num"] == 6.25
+        assert len(_ROUTE_CACHE) == 0
+
+        # Zero mutation of original dicts
+        assert orig == orig_snap
+        assert dest == dest_snap
+        assert catalog == catalog_snap
+        assert all("price_simulated" not in a for a in catalog)
+
+        # 2. Normal call populates cache with real unsimulated prices
+        normal1 = compute_local_route(
+            orig, dest, catalog,
+            usable_gal=42.0, reserve_min=45.0, tas_kts=155.0, gph=9.0,
+            dest_fuel_mode="top_off_at_dest",
+        )
+        assert normal1["success"] is True
+        assert normal1["what_if_active"] is False
+        assert normal1["price_overrides"] == {}
+        assert [s["airport_code"] for s in normal1["stops"]] == ["KORG", "KCHP", "KDST"]
+        assert normal1["stops"][1]["price_num"] == 5.10
+        assert all(s["price_simulated"] is False for s in normal1["stops"])
+        cache_len_before = len(_ROUTE_CACHE)
+        assert cache_len_before == 1
+
+        # 3. Another What-If call bypasses the populated cache (does not read stale real result or overwrite cache)
+        sim2 = compute_local_route(
+            orig, dest, catalog,
+            usable_gal=42.0, reserve_min=45.0, tas_kts=155.0, gph=9.0,
+            dest_fuel_mode="top_off_at_dest",
+            price_overrides={"KALT": 3.80},
+        )
+        assert sim2["success"] is True
+        assert sim2["what_if_active"] is True
+        assert sim2["stops"][1]["airport_code"] == "KALT"
+        assert sim2["stops"][1]["price_num"] == 3.80
+        assert sim2["stops"][1]["price_simulated"] is True
+        assert len(_ROUTE_CACHE) == cache_len_before
+
+        # 4. Subsequent normal call still returns real prices & what_if_active=False
+        normal2 = compute_local_route(
+            orig, dest, catalog,
+            usable_gal=42.0, reserve_min=45.0, tas_kts=155.0, gph=9.0,
+            dest_fuel_mode="top_off_at_dest",
+        )
+        assert normal2["success"] is True
+        assert normal2["what_if_active"] is False
+        assert normal2["price_overrides"] == {}
+        assert [s["airport_code"] for s in normal2["stops"]] == ["KORG", "KCHP", "KDST"]
+        assert normal2["stops"][1]["price_num"] == 5.10
+        assert orig == orig_snap and dest == dest_snap and catalog == catalog_snap
+
+    def test_api_route_plan_price_overrides_validation_and_execution(self, app, client, tmp_path, monkeypatch):
+        """POST /api/route/plan requires a registered pilot session for price_overrides (401 anon), accepts valid overrides when signed in (200), and rejects invalid payloads (400)."""
+        from aerofuel import routes
+        from aerofuel.auth import AuthStore
+        from aerofuel.local_router import clear_route_plan_cache
+
+        routes._LOCAL_ROUTE_IP_BUCKETS.clear()
+        clear_route_plan_cache()
+        hdrs = {"X-Requested-With": "XMLHttpRequest"}
+        temp_auth = AuthStore(db_path=str(tmp_path / "whatif_auth.db"))
+        monkeypatch.setattr(routes, "auth_store", temp_auth)
+
+        try:
+            with app.app_context():
+                # 0. Unauthenticated caller sending price_overrides is rejected with 401 auth_required
+                r_anon_ov = client.post(
+                    "/api/route/plan",
+                    json={
+                        "origin": "KSQL",
+                        "destination": "KDEN",
+                        "usable_gal": 42,
+                        "tas_kts": 155,
+                        "gph": 9.0,
+                        "price_overrides": {"KSQL": 4.25},
+                    },
+                    headers=hdrs,
+                )
+                assert r_anon_ov.status_code == 401, r_anon_ov.get_json()
+                d_anon_ov = r_anon_ov.get_json()
+                assert d_anon_ov["success"] is False
+                assert d_anon_ov["code"] == "auth_required"
+
+                # Anonymous caller WITHOUT price_overrides still works normally (200)
+                r_anon_norm = client.post(
+                    "/api/route/plan",
+                    json={
+                        "origin": "KSQL",
+                        "destination": "KDEN",
+                        "usable_gal": 42,
+                        "tas_kts": 155,
+                        "gph": 9.0,
+                    },
+                    headers=hdrs,
+                )
+                assert r_anon_norm.status_code == 200
+                assert r_anon_norm.get_json()["what_if_active"] is False
+
+                # Sign in a registered + verified pilot
+                reg = temp_auth.register_with_password("whatif.pilot@gmail.com", "SafePass123!", ip="127.0.0.1")
+                ok_v, _msg_v, user = temp_auth.verify_code("whatif.pilot@gmail.com", reg["code"], ip="127.0.0.1")
+                assert ok_v and user is not None
+                r_login = client.post(
+                    "/api/auth/login",
+                    json={"email": "whatif.pilot@gmail.com", "password": "SafePass123!"},
+                    headers=hdrs,
+                )
+                assert r_login.status_code == 200, r_login.get_json()
+
+                # 1. Valid price_overrides succeeds (200) with what_if_active=True and no-store header
+                r_ok = client.post(
+                    "/api/route/plan",
+                    json={
+                        "origin": "KSQL",
+                        "destination": "KDEN",
+                        "usable_gal": 42,
+                        "tas_kts": 155,
+                        "gph": 9.0,
+                        "price_overrides": {"ksql": 4.25, "KDEN": 5.50},
+                    },
+                    headers=hdrs,
+                )
+                assert r_ok.status_code == 200, r_ok.get_json()
+                assert r_ok.headers.get("Cache-Control") == "no-store"
+                d_ok = r_ok.get_json()
+                assert d_ok["success"] is True
+                assert d_ok["what_if_active"] is True
+                assert d_ok["price_overrides"] == {"KSQL": 4.25, "KDEN": 5.5}
+                assert d_ok["stops"][0]["price_simulated"] is True
+                assert d_ok["stops"][-1]["price_simulated"] is True
+                assert any("breakeven_price" in c and "price_simulated" in c for c in d_ok["corridor_candidates"])
+
+                # Subsequent normal call returns real prices (what_if_active=False)
+                r_norm = client.post(
+                    "/api/route/plan",
+                    json={
+                        "origin": "KSQL",
+                        "destination": "KDEN",
+                        "usable_gal": 42,
+                        "tas_kts": 155,
+                        "gph": 9.0,
+                    },
+                    headers=hdrs,
+                )
+                assert r_norm.status_code == 200
+                d_norm = r_norm.get_json()
+                assert d_norm["what_if_active"] is False
+                assert d_norm["price_overrides"] == {}
+                assert all(s["price_simulated"] is False for s in d_norm["stops"])
+
+                # 2. Invalid negative price (-1) -> 400
+                r_neg = client.post(
+                    "/api/route/plan",
+                    json={"origin": "KSQL", "destination": "KSAN", "price_overrides": {"KSQL": -1}},
+                    headers=hdrs,
+                )
+                assert r_neg.status_code == 400
+
+                # 3. Invalid excessive price (99.99) -> 400
+                r_hi = client.post(
+                    "/api/route/plan",
+                    json={"origin": "KSQL", "destination": "KSAN", "price_overrides": {"KSQL": 99.99}},
+                    headers=hdrs,
+                )
+                assert r_hi.status_code == 400
+
+                # 4. Invalid boolean / non-numeric price -> 400
+                r_bool = client.post(
+                    "/api/route/plan",
+                    json={"origin": "KSQL", "destination": "KSAN", "price_overrides": {"KSQL": True}},
+                    headers=hdrs,
+                )
+                assert r_bool.status_code == 400
+
+                # 5. Invalid ICAO code -> 400
+                r_icao = client.post(
+                    "/api/route/plan",
+                    json={"origin": "KSQL", "destination": "KSAN", "price_overrides": {"BAD CODE!": 5.50}},
+                    headers=hdrs,
+                )
+                assert r_icao.status_code == 400
+
+                # 6. Non-dict price_overrides -> 400
+                r_list = client.post(
+                    "/api/route/plan",
+                    json={"origin": "KSQL", "destination": "KSAN", "price_overrides": ["KSQL"]},
+                    headers=hdrs,
+                )
+                assert r_list.status_code == 400
+
+                # 7. > 15 overrides -> 400
+                too_many = {f"K{i:03d}": 5.25 for i in range(16)}
+                r_many = client.post(
+                    "/api/route/plan",
+                    json={"origin": "KSQL", "destination": "KSAN", "price_overrides": too_many},
+                    headers=hdrs,
+                )
+                assert r_many.status_code == 400
+                assert "15" in r_many.get_json()["message"]
+        finally:
+            routes._LOCAL_ROUTE_IP_BUCKETS.clear()
+            clear_route_plan_cache()

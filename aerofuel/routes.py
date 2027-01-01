@@ -9,6 +9,7 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import math
 import os
 import re
 import sys
@@ -2993,6 +2994,66 @@ def api_route_plan():
             return jsonify({"status": "error", "success": False, "message": "Range must be between 50 and 3000 nm"}), 400
         range_nm_val = float(range_int)
 
+    parsed_overrides = None
+    if request.method == "POST" and "price_overrides" in payload and payload["price_overrides"] is not None:
+        raw_overrides = payload["price_overrides"]
+        if raw_overrides != {}:
+            if not _get_current_user():
+                return jsonify({
+                    "status": "error",
+                    "success": False,
+                    "code": "auth_required",
+                    "message": "Sign in to a registered pilot account to use What-If pricing simulation.",
+                }), 401
+        if not isinstance(raw_overrides, dict):
+            return jsonify({
+                "status": "error",
+                "success": False,
+                "message": "'price_overrides' must be a JSON object mapping airport codes to prices.",
+            }), 400
+        if len(raw_overrides) > 15:
+            return jsonify({
+                "status": "error",
+                "success": False,
+                "message": "At most 15 What-If price overrides are allowed.",
+            }), 400
+        parsed_overrides = {}
+        for raw_k, raw_v in raw_overrides.items():
+            if not isinstance(raw_k, str):
+                return jsonify({
+                    "status": "error",
+                    "success": False,
+                    "message": "Airport codes in 'price_overrides' must be strings.",
+                }), 400
+            ov_code = raw_k.strip().upper()
+            if not _IDENT_RE.match(ov_code):
+                return jsonify({
+                    "status": "error",
+                    "success": False,
+                    "message": f"Invalid airport code '{raw_k}' in price_overrides (must be 3-5 alphanumeric chars).",
+                }), 400
+            if raw_v is None or isinstance(raw_v, bool):
+                return jsonify({
+                    "status": "error",
+                    "success": False,
+                    "message": f"Invalid simulated price for {ov_code}; must be a number between 0.50 and 30.00.",
+                }), 400
+            try:
+                ov_val = float(raw_v)
+            except (TypeError, ValueError):
+                return jsonify({
+                    "status": "error",
+                    "success": False,
+                    "message": f"Invalid simulated price for {ov_code}; must be a number between 0.50 and 30.00.",
+                }), 400
+            if not math.isfinite(ov_val) or ov_val < 0.50 or ov_val > 30.00:
+                return jsonify({
+                    "status": "error",
+                    "success": False,
+                    "message": f"Simulated price for {ov_code} must be between $0.50 and $30.00.",
+                }), 400
+            parsed_overrides[ov_code] = round(ov_val, 2)
+
     if not _is_admin_request():
         allowed, retry_after = _check_local_route_rate_limit(_get_client_ip())
         if not allowed:
@@ -3097,10 +3158,13 @@ def api_route_plan():
         avoid_terrain=avoid_terrain,
         max_ceiling_ft=max_ceiling_ft,
         terrain_buffer_ft=terrain_buffer_ft,
+        price_overrides=parsed_overrides or None,
     )
     if route_res.get("success"):
         resp = jsonify({"status": "ok", **route_res})
-        if request.method == "GET":
+        if parsed_overrides:
+            resp.headers["Cache-Control"] = "no-store"
+        elif request.method == "GET":
             resp.headers["Cache-Control"] = "public, max-age=60"
         return resp
     return jsonify({

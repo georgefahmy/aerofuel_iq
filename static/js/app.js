@@ -315,6 +315,8 @@
   const FAVORITES_STORAGE_KEY = 'AEROFUEL_FAVORITES_V1';
   const MAP_VIEW_STORAGE_KEY = 'AEROFUEL_MAP_VIEW_V1';
   const UNIT_STORAGE_KEY = 'AEROFUEL_UNIT_SYSTEM_V1';
+  const WHATIF_STORAGE_KEY = 'AEROFUEL_WHATIF_V1';
+  const MAX_WHATIF_AIRPORTS = 15;
   const NM_TO_MI = 1.15078;
   const STALE_QUOTE_DAYS = 30;
   const MAX_AIRPLANES = 15;
@@ -598,8 +600,39 @@
     }, 250);
   }
 
+  // --- What-If Pricing Sandbox Session Loader (Tab-only, Zero Server Mutation) ---
+  function loadInitialWhatIfState() {
+    try {
+      const raw = sessionStorage.getItem(WHATIF_STORAGE_KEY);
+      if (!raw) return { enabled: false, prices: {} };
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return { enabled: false, prices: {} };
+      const enabled = Boolean(parsed.enabled);
+      const prices = {};
+      if (parsed.prices && typeof parsed.prices === 'object') {
+        const entries = Object.entries(parsed.prices);
+        for (let i = 0; i < entries.length && Object.keys(prices).length < MAX_WHATIF_AIRPORTS; i++) {
+          const [rawCode, entry] = entries[i];
+          const code = String(rawCode || '').toUpperCase().trim();
+          const p = Number(entry?.price);
+          if (!code || !Number.isFinite(p) || p < 0.50 || p > 30.00) continue;
+          prices[code] = {
+            price: Math.round(p * 100) / 100,
+            fuelType: String(entry?.fuelType || '100LL').trim() || '100LL'
+          };
+        }
+      }
+      return { enabled, prices };
+    } catch (_e) {
+      return { enabled: false, prices: {} };
+    }
+  }
+  let _pendingWhatIfState = loadInitialWhatIfState();
+
   // --- Application State ---
   const STATE = {
+    whatIfMode: false,
+    whatIfPrices: {},
     airports: [],
     airportsMap: new Map(),
     privateAirportsMap: new Map(),
@@ -1240,6 +1273,7 @@
 
   function getAirportQuoteAgeDays(apt, fuelInfo = null) {
     if (!apt) return null;
+    if (fuelInfo && fuelInfo.isSimulated) return 0;
     const cleanIcao = (apt.icao || '').toUpperCase().trim();
     const cleanFaa = (apt.faa || cleanIcao).toUpperCase().trim();
     const canonical = lookupAirportByCode(cleanIcao) || (cleanFaa ? lookupAirportByCode(cleanFaa) : null) || apt;
@@ -1279,6 +1313,21 @@
   // Pure read-only helper (ZERO DOM side effects!)
   function getAirportDateInfo(apt, fuelInfo = null) {
     if (!apt) return null;
+    if (fuelInfo && fuelInfo.isSimulated) {
+      return {
+        dateStr: 'Simulated',
+        shortAge: 'sim',
+        usedConfirmation: false,
+        prefix: '🧪 ',
+        relStr: 'What-If Sandbox',
+        label: 'Simulated',
+        isStale: false,
+        ageDays: 0,
+        isConfirmed: false,
+        confirmCount: 0,
+        title: 'Simulated What-If Price (local only — never saved to server)'
+      };
+    }
     const cleanIcao = (apt.icao || '').toUpperCase().trim();
     const cleanFaa = (apt.faa || cleanIcao).toUpperCase().trim();
     const canonical = lookupAirportByCode(cleanIcao) || (cleanFaa ? lookupAirportByCode(cleanFaa) : null) || apt;
@@ -1688,9 +1737,197 @@
     return applyPriorityFuelSetting(targetPf, { refreshUI });
   }
 
+  // --- What-If Pricing Sandbox Helpers (Phase E v4.8.0 — Registered Accounts Only, Zero DB / Server Mutation) ---
+  function isAuthenticatedPilot() {
+    return Boolean(STATE.authUser && STATE.authUser.email);
+  }
+
+  function getActiveWhatIfFuelLabel() {
+    if (STATE.selectedFuelType && STATE.selectedFuelType !== 'all') {
+      return STATE.selectedFuelType;
+    }
+    const pf = getActivePriorityFuel();
+    return (pf && pf !== 'none') ? pf : '100LL';
+  }
+
+  function saveWhatIfSessionState() {
+    try {
+      if (!isAuthenticatedPilot() || (!STATE.whatIfMode && Object.keys(STATE.whatIfPrices).length === 0)) {
+        sessionStorage.removeItem(WHATIF_STORAGE_KEY);
+      } else {
+        sessionStorage.setItem(WHATIF_STORAGE_KEY, JSON.stringify({
+          enabled: Boolean(STATE.whatIfMode),
+          prices: STATE.whatIfPrices
+        }));
+      }
+    } catch (_e) {}
+  }
+
+  function getWhatIfPriceEntry(apt) {
+    if (!isAuthenticatedPilot() || !STATE.whatIfMode || !apt) return null;
+    const cleanIcao = (apt.icao || '').toUpperCase().trim();
+    const cleanFaa = (apt.faa || '').toUpperCase().trim();
+    if (cleanIcao && STATE.whatIfPrices[cleanIcao]) return STATE.whatIfPrices[cleanIcao];
+    if (cleanFaa && STATE.whatIfPrices[cleanFaa]) return STATE.whatIfPrices[cleanFaa];
+    return null;
+  }
+
+  function syncWhatIfBannerUI() {
+    const authed = isAuthenticatedPilot();
+    const active = authed && STATE.whatIfMode;
+    const banner = document.getElementById('whatif-banner');
+    if (banner) {
+      banner.style.display = active ? 'flex' : 'none';
+    }
+    const count = active ? Object.keys(STATE.whatIfPrices).length : 0;
+    const summaryEl = document.getElementById('whatif-banner-summary');
+    if (summaryEl) {
+      summaryEl.textContent = count === 1 ? '1 simulated price' : `${count} simulated prices`;
+    }
+    const buyEl = document.getElementById('whatif-buy-gal');
+    if (buyEl && document.activeElement !== buyEl) {
+      buyEl.value = String(Math.round(Number(STATE.aircraft?.buyGal) || 30));
+    }
+    const opEl = document.getElementById('whatif-op-cost');
+    if (opEl && document.activeElement !== opEl) {
+      opEl.value = String(Math.round(Number(STATE.aircraft?.opCostPerHr) || 0));
+    }
+    const resetBtn = document.getElementById('btn-whatif-reset');
+    if (resetBtn) {
+      resetBtn.disabled = count === 0;
+    }
+    const dsToggleBtn = document.getElementById('btn-ds-whatif-toggle');
+    if (dsToggleBtn) {
+      if (!authed) {
+        dsToggleBtn.textContent = '🔒 Sign In to Use';
+        dsToggleBtn.classList.add('btn-hud-primary');
+        dsToggleBtn.classList.remove('btn-hud-danger');
+      } else {
+        dsToggleBtn.textContent = active ? 'Exit What-If Mode' : 'Enable What-If Mode';
+        dsToggleBtn.classList.toggle('btn-hud-primary', !active);
+        dsToggleBtn.classList.toggle('btn-hud-danger', active);
+      }
+    }
+  }
+
+  function setWhatIfAirportPrice(apt, price, opts = {}) {
+    if (!apt) return false;
+    if (!isAuthenticatedPilot()) {
+      if (!opts.silent) {
+        openAuthModal({
+          reason: 'Sign in or create a free verified pilot account to use the What-If Pricing Sandbox.'
+        });
+      }
+      return false;
+    }
+    const icao = (apt.icao || apt.faa || '').toUpperCase().trim();
+    if (!icao) return false;
+    const num = Number(price);
+    if (!Number.isFinite(num) || num < 0.50 || num > 30.00) {
+      if (!opts.silent) showToast('⚠️ Simulated price must be between $0.50 and $30.00/gal.');
+      return false;
+    }
+    const rounded = Math.round(num * 100) / 100;
+    const exists = Object.prototype.hasOwnProperty.call(STATE.whatIfPrices, icao);
+    if (!exists && Object.keys(STATE.whatIfPrices).length >= MAX_WHATIF_AIRPORTS) {
+      showToast(`⚠️ What-If limit reached (${MAX_WHATIF_AIRPORTS} airports max). Reset or restore one first.`);
+      return false;
+    }
+    if (!STATE.whatIfMode) {
+      STATE.whatIfMode = true;
+    }
+    STATE.whatIfPrices[icao] = {
+      price: rounded,
+      fuelType: getActiveWhatIfFuelLabel()
+    };
+    saveWhatIfSessionState();
+    syncWhatIfBannerUI();
+    updateMobileMenuUI();
+    refreshAllViews();
+    if (STATE.selectedAirport) {
+      if (opts.skipInspectorRerender) {
+        updateInspectorWhatIfLiveUI(STATE.selectedAirport);
+      } else {
+        renderInspector(STATE.selectedAirport, false);
+      }
+    }
+    return true;
+  }
+
+  function clearWhatIfAirportPrice(icao) {
+    const code = String(icao || '').toUpperCase().trim();
+    if (!code) return;
+    if (Object.prototype.hasOwnProperty.call(STATE.whatIfPrices, code)) {
+      delete STATE.whatIfPrices[code];
+    }
+    saveWhatIfSessionState();
+    syncWhatIfBannerUI();
+    updateMobileMenuUI();
+    refreshAllViews();
+    if (STATE.selectedAirport) {
+      renderInspector(STATE.selectedAirport, false);
+    }
+  }
+
+  function resetAllWhatIfPrices() {
+    const hadOverrides = Object.keys(STATE.whatIfPrices).length > 0;
+    STATE.whatIfPrices = {};
+    saveWhatIfSessionState();
+    syncWhatIfBannerUI();
+    updateMobileMenuUI();
+    refreshAllViews();
+    if (STATE.selectedAirport) {
+      renderInspector(STATE.selectedAirport, false);
+    }
+    if (hadOverrides && STATE.activeRoute && STATE.originAirport && STATE.destinationAirport) {
+      planFuelRoute(STATE.routeSelectedIdx || 0);
+    }
+    if (hadOverrides) {
+      showToast('↺ Cleared all What-If simulated prices');
+    }
+  }
+
+  function setWhatIfMode(enabled, { announce = true } = {}) {
+    const next = Boolean(enabled);
+    if (next && !isAuthenticatedPilot()) {
+      openAuthModal({
+        reason: 'Sign in or create a free verified pilot account to use the What-If Pricing Sandbox.',
+        onSuccess: () => {
+          setWhatIfMode(true, { announce: true });
+        }
+      });
+      return false;
+    }
+    const hadOverrides = Object.keys(STATE.whatIfPrices).length > 0;
+    const hadRouteWithWhatIf = Boolean(STATE.activeRoute && (STATE.activeRoute.what_if_active || hadOverrides));
+    STATE.whatIfMode = next;
+    if (!next) {
+      STATE.whatIfPrices = {};
+      try { sessionStorage.removeItem(WHATIF_STORAGE_KEY); } catch (_e) {}
+    } else {
+      saveWhatIfSessionState();
+    }
+    syncWhatIfBannerUI();
+    updateMobileMenuUI();
+    refreshAllViews();
+    if (STATE.selectedAirport) {
+      renderInspector(STATE.selectedAirport, false);
+    }
+    if (!next && hadRouteWithWhatIf && STATE.originAirport && STATE.destinationAirport) {
+      planFuelRoute(STATE.routeSelectedIdx || 0);
+    }
+    if (announce) {
+      showToast(next
+        ? '🧪 What-If Sandbox ON — click any airport to simulate prices (local only)'
+        : '✓ Exited What-If Sandbox — restored real fuel prices');
+    }
+    return true;
+  }
+
   // --- Fuel Extraction & True Round-Trip Trip Economics ---
   function hasFetchedPrice(airport) {
     if (!airport) return false;
+    if (getWhatIfPriceEntry(airport)) return true;
     const cleanIcao = (airport.icao || '').toUpperCase().trim();
     const cleanFaa = (airport.faa || '').toUpperCase().trim();
     if (cleanIcao && STATE.fetchedAirports.has(cleanIcao)) return true;
@@ -1741,11 +1978,28 @@
     return { hasAnyFuel: grades.length > 0, grades, summaryText };
   }
 
-  function getEffectiveFuelInfo(airport) {
+  function getEffectiveFuelInfo(airport, opts = {}) {
     if (!airport) return null;
     const cleanIcao = (airport.icao || '').toUpperCase().trim();
     const cleanFaa = (airport.faa || '').toUpperCase().trim();
     const canonical = lookupAirportByCode(cleanIcao) || (cleanFaa ? lookupAirportByCode(cleanFaa) : null) || airport;
+    if (!opts.ignoreWhatIf && STATE.whatIfMode) {
+      const wiEntry = getWhatIfPriceEntry(canonical);
+      if (wiEntry && typeof wiEntry.price === 'number' && Number.isFinite(wiEntry.price)) {
+        const activeFuelLabel = getActiveWhatIfFuelLabel();
+        return {
+          price: wiEntry.price,
+          type: activeFuelLabel,
+          service: 'What-If',
+          label: `${activeFuelLabel} (What-If)`,
+          fboName: '🧪 Simulated What-If',
+          phone: '',
+          quote_date: null,
+          lastUpdated: 'Simulated',
+          isSimulated: true
+        };
+      }
+    }
     if (!hasFetchedPrice(canonical)) return null;
 
     if (!canonical.fbos || canonical.fbos.length === 0) {
@@ -1895,6 +2149,117 @@
       homePrice,
       netSavings
     };
+  }
+
+  // --- Exact Break-Even Target Price & FBO Catchment Sensitivity (Phase E v4.8.0) ---
+  function computeHomeBaseBreakEvenPrice(apt) {
+    if (!STATE.originAirport || !apt || isAirportCurrentOrigin(apt)) return null;
+    const homePrice = getHomeBaseFuelPrice();
+    if (typeof homePrice !== 'number' || !Number.isFinite(homePrice) || homePrice <= 0) return null;
+
+    const ac = STATE.aircraft || DEFAULT_AIRCRAFT;
+    const gallons = Math.max(1, Number(ac.buyGal) || 30);
+    const gph = Math.max(2, Number(ac.gph) || 9.0);
+    const tas = Math.max(40, Number(ac.tas) || 155);
+    const opCostHr = Math.max(0, Number(ac.opCostPerHr) || 0);
+
+    const distNm = haversineMiles(STATE.originAirport.lat, STATE.originAirport.lon, apt.lat, apt.lon) / 1.15078;
+    const rtTimeHr = (2.0 * distNm) / tas;
+    const taxiClimbGal = Math.max(1.5, Number((0.2 * gph).toFixed(1)));
+    const rtBurnGal = (distNm > 0.1) ? (taxiClimbGal + rtTimeHr * gph) : 0;
+    const opCostUsd = rtTimeHr * opCostHr;
+    const breakevenPrice = (gallons * homePrice - opCostUsd) / (gallons + rtBurnGal);
+    const homeCode = (STATE.originAirport.faa || STATE.originAirport.icao || 'HOME').toUpperCase();
+
+    return {
+      viable: breakevenPrice > 0.01,
+      breakevenPrice: Math.max(0, breakevenPrice),
+      homePrice,
+      homeCode,
+      gallons,
+      opCostHr,
+      distNm
+    };
+  }
+
+  function _computeLocalRunTotalCost(lat1, lon1, lat2, lon2, destPrice, gallons, gph, tas, opCostHr, taxiClimbGal) {
+    const distNm = haversineMiles(lat1, lon1, lat2, lon2) / 1.15078;
+    if (distNm <= 0.1) return gallons * destPrice;
+    const rtTimeHr = (2.0 * distNm) / tas;
+    const rtBurnGal = taxiClimbGal + rtTimeHr * gph;
+    const opCostUsd = rtTimeHr * opCostHr;
+    return (gallons + rtBurnGal) * destPrice + opCostUsd;
+  }
+
+  function computeAirportCatchmentStats(apt, simPrice) {
+    const radiusNm = 50;
+    if (!apt || typeof apt.lat !== 'number' || typeof apt.lon !== 'number') {
+      return { beatsHomeCount: 0, winsTopSpotCount: 0, evaluatedCount: 0, radiusNm };
+    }
+    const targetPrice = Number(simPrice);
+    if (!Number.isFinite(targetPrice) || targetPrice <= 0) {
+      return { beatsHomeCount: 0, winsTopSpotCount: 0, evaluatedCount: 0, radiusNm };
+    }
+
+    const ac = STATE.aircraft || DEFAULT_AIRCRAFT;
+    const gallons = Math.max(1, Number(ac.buyGal) || 30);
+    const gph = Math.max(2, Number(ac.gph) || 9.0);
+    const tas = Math.max(40, Number(ac.tas) || 155);
+    const opCostHr = Math.max(0, Number(ac.opCostPerHr) || 0);
+    const taxiClimbGal = Math.max(1.5, Number((0.2 * gph).toFixed(1)));
+    const aptIcao = (apt.icao || '').toUpperCase().trim();
+
+    const priceFor = (a) => {
+      if (!a || isPrivateAirport(a)) return null;
+      const p = (a._render && a._render.fuelInfo && typeof a._render.fuelInfo.price === 'number')
+        ? a._render.fuelInfo.price
+        : getEffectiveFuelInfo(a)?.price;
+      return (typeof p === 'number' && Number.isFinite(p) && p > 0) ? p : null;
+    };
+
+    const rawNeighbors = querySpatialCandidates(apt.lat, apt.lon, 57.5);
+    let beatsHomeCount = 0;
+    let winsTopSpotCount = 0;
+    let evaluatedCount = 0;
+
+    for (let i = 0; i < rawNeighbors.length; i++) {
+      const b = rawNeighbors[i];
+      if (!b || isPrivateAirport(b)) continue;
+      const bIcao = (b.icao || '').toUpperCase().trim();
+      if (!bIcao || bIcao === aptIcao) continue;
+      const dAptBNm = haversineMiles(apt.lat, apt.lon, b.lat, b.lon) / 1.15078;
+      if (dAptBNm > radiusNm) continue;
+
+      const bPrice = priceFor(b);
+      if (bPrice === null) continue;
+      evaluatedCount++;
+
+      const homeCost = gallons * bPrice;
+      const costToApt = _computeLocalRunTotalCost(b.lat, b.lon, apt.lat, apt.lon, targetPrice, gallons, gph, tas, opCostHr, taxiClimbGal);
+      if (costToApt < homeCost - 0.01) {
+        beatsHomeCount++;
+        let isTopSpot = true;
+        const bCompetitors = querySpatialCandidates(b.lat, b.lon, 57.5);
+        for (let j = 0; j < bCompetitors.length; j++) {
+          const c = bCompetitors[j];
+          if (!c || isPrivateAirport(c)) continue;
+          const cIcao = (c.icao || '').toUpperCase().trim();
+          if (!cIcao || cIcao === bIcao || cIcao === aptIcao) continue;
+          const dBCNm = haversineMiles(b.lat, b.lon, c.lat, c.lon) / 1.15078;
+          if (dBCNm > radiusNm) continue;
+          const cPrice = priceFor(c);
+          if (cPrice === null) continue;
+          const costToC = _computeLocalRunTotalCost(b.lat, b.lon, c.lat, c.lon, cPrice, gallons, gph, tas, opCostHr, taxiClimbGal);
+          if (costToC < costToApt - 0.01) {
+            isTopSpot = false;
+            break;
+          }
+        }
+        if (isTopSpot) winsTopSpotCount++;
+      }
+    }
+
+    return { beatsHomeCount, winsTopSpotCount, evaluatedCount, radiusNm };
   }
 
   function computeFuelSafeLegNm(acObj = STATE.aircraft) {
@@ -2142,7 +2507,7 @@
       apt._tmpAgeDays = ageDays;
       apt._tmpStale = isStale;
 
-      if (fuelInfo && typeof fuelInfo.price === 'number') {
+      if (fuelInfo && typeof fuelInfo.price === 'number' && !fuelInfo.isSimulated) {
         allPrices.push(fuelInfo.price);
         if (!isStale) freshPrices.push(fuelInfo.price);
       }
@@ -3299,6 +3664,12 @@
     const escIdent = escHtml(ident);
     const isPrivate = isPrivateAirport(apt);
     const privTag = isPrivate ? '<span class="pill-private-tag" title="Private-use airport (PPR)">P</span>' : '';
+    const isSimulated = Boolean(
+      r.fuelInfo?.isSimulated ||
+      (routeInfo && routeInfo.stop && routeInfo.stop.price_simulated) ||
+      (corridorAlt && corridorAlt.price_simulated)
+    );
+    const whatIfIcon = isSimulated ? '<span class="badge-whatif-icon" title="Simulated What-If price">🧪</span>' : '';
 
     let ribbonHtml = '';
     if (routeInfo) {
@@ -3321,6 +3692,7 @@
       const dCls = dCost !== null && dCost < -0.5 ? 'is-save' : 'is-more';
       badgeInner = `
         ${privTag}
+        ${whatIfIcon}
         <span class="badge-code">${escIdent}</span>
         ${pVal ? `<span class="badge-price">${escHtml(pVal)}</span>` : ''}
         ${dStr ? `<span class="corridor-delta-tag ${dCls}">${escHtml(dStr)}</span>` : ''}
@@ -3330,23 +3702,25 @@
       const displayPrice = useEff ? r.effPrice : r.price;
       const priceText = `$${displayPrice.toFixed(2)}`;
       const staleIcon = r.isStale ? '<span class="badge-stale-icon" title="Quote >30 days old">🕒</span>' : '';
-      const confTick = (!r.isStale && r.isConfirmed) ? '<span class="badge-confirm-tick" title="Pilot confirmed">✓</span>' : '';
-      const svcPip = r.isSelfServe
-        ? '<span class="badge-svc-pip is-ss" title="Self-Serve">S</span>'
-        : '<span class="badge-svc-pip" title="Full-Serve">F</span>';
+      const confTick = (!r.isStale && !isSimulated && r.isConfirmed) ? '<span class="badge-confirm-tick" title="Pilot confirmed">✓</span>' : '';
+      const svcPip = isSimulated
+        ? ''
+        : (r.isSelfServe
+          ? '<span class="badge-svc-pip is-ss" title="Self-Serve">S</span>'
+          : '<span class="badge-svc-pip" title="Full-Serve">F</span>');
 
       if (mode === 'compact') {
-        badgeInner = `${privTag}<span class="badge-price">${escHtml(priceText)}</span>${staleIcon}`;
+        badgeInner = `${privTag}${whatIfIcon}<span class="badge-price">${escHtml(priceText)}</span>${staleIcon}`;
       } else if (mode === 'code-price') {
-        badgeInner = `${privTag}<span class="badge-code">${escIdent}</span><span class="badge-price">${escHtml(priceText)}</span>${useEff ? '<span class="badge-eff-tag">eff</span>' : ''}${staleIcon}`;
+        badgeInner = `${privTag}${whatIfIcon}<span class="badge-code">${escIdent}</span><span class="badge-price">${escHtml(priceText)}</span>${useEff ? '<span class="badge-eff-tag">eff</span>' : ''}${staleIcon}`;
       } else if (mode === 'standard') {
-        badgeInner = `${privTag}<span class="badge-code">${escIdent}</span><span class="badge-price">${escHtml(priceText)}</span>${useEff ? '<span class="badge-eff-tag">eff</span>' : ''}${svcPip}${confTick}${staleIcon}`;
+        badgeInner = `${privTag}${whatIfIcon}<span class="badge-code">${escIdent}</span><span class="badge-price">${escHtml(priceText)}</span>${useEff ? '<span class="badge-eff-tag">eff</span>' : ''}${svcPip}${confTick}${staleIcon}`;
       } else {
-        const svcFull = r.isSelfServe ? 'SS' : 'FS';
-        badgeInner = `${privTag}<span class="badge-code">${escIdent}</span><span class="badge-price">${escHtml(priceText)}</span>${useEff ? '<span class="badge-eff-tag">eff</span>' : ''}<span class="badge-svc-pip ${r.isSelfServe ? 'is-ss' : ''}">${svcFull}</span>${confTick}${staleIcon}`;
+        const svcFull = isSimulated ? '' : `<span class="badge-svc-pip ${r.isSelfServe ? 'is-ss' : ''}">${r.isSelfServe ? 'SS' : 'FS'}</span>`;
+        badgeInner = `${privTag}${whatIfIcon}<span class="badge-code">${escIdent}</span><span class="badge-price">${escHtml(priceText)}</span>${useEff ? '<span class="badge-eff-tag">eff</span>' : ''}${svcFull}${confTick}${staleIcon}`;
       }
     } else if (routeInfo && routeInfo.stop && typeof routeInfo.stop.price_num === 'number') {
-      badgeInner = `${privTag}<span class="badge-code">${escIdent}</span><span class="badge-price">$${routeInfo.stop.price_num.toFixed(2)}</span>`;
+      badgeInner = `${privTag}${whatIfIcon}<span class="badge-code">${escIdent}</span><span class="badge-price">$${routeInfo.stop.price_num.toFixed(2)}</span>`;
     } else if (r.isNoFuel) {
       badgeInner = `${privTag}<span class="badge-code">${escIdent}</span>`;
     } else {
@@ -3357,6 +3731,7 @@
       'airport-marker-container',
       r.tierClass || 'tier-ident',
       isPrivate ? 'is-private-pill' : '',
+      isSimulated ? 'is-whatif-pill' : '',
       isOrigin ? 'is-origin' : '',
       isLowest ? 'is-lowest' : '',
       isSelected ? 'is-selected' : '',
@@ -3516,6 +3891,26 @@
           isSelected: lowestIcao === selIcao,
           zIndex: 11000
         }, true);
+      }
+    }
+
+    // Priority 0b: Always display simulated What-If airports within viewport
+    if (STATE.whatIfMode) {
+      const wiCodes = Object.keys(STATE.whatIfPrices);
+      for (let i = 0; i < wiCodes.length; i++) {
+        const wiApt = lookupAirportByCode(wiCodes[i]);
+        if (wiApt && typeof wiApt.lat === 'number' && typeof wiApt.lon === 'number' && bounds.contains([wiApt.lat, wiApt.lon])) {
+          const wiIcao = (wiApt.icao || '').toUpperCase().trim();
+          tryPlace(wiApt, {
+            mode: 'standard',
+            routeInfo: routeStopMap.get(wiIcao) || null,
+            corridorAlt: STATE.corridorCandidateMap.get(wiIcao) || null,
+            isOrigin: wiIcao === originIcao,
+            isLowest: wiIcao === lowestIcao,
+            isSelected: wiIcao === selIcao,
+            zIndex: 11800
+          }, true);
+        }
       }
     }
 
@@ -4238,8 +4633,8 @@
 
     const selIcao = STATE.selectedAirport ? STATE.selectedAirport.icao : '';
     const lowestIcao = STATE.lowestAirport ? STATE.lowestAirport.icao : '';
-    const sig = `${STATE.ringEnabled}:${STATE.nearbySort}:${STATE.radiusUnit}:${selIcao}:${lowestIcao}:${STATE.originAirport?.icao || ''}:${STATE.aircraft.tas}:${STATE.aircraft.gph}:${STATE.aircraft.buyGal}:${STATE.aircraft.opCostPerHr}:` +
-      priced.slice(0, 80).map(i => `${i.apt.icao}:${i.r.price.toFixed(2)}:${i.r.isConfirmed ? 1 : 0}:${isFavoriteAirport(i.apt.icao) ? 1 : 0}`).join('|') +
+    const sig = `${STATE.ringEnabled}:${STATE.nearbySort}:${STATE.radiusUnit}:${STATE.whatIfMode ? 1 : 0}:${selIcao}:${lowestIcao}:${STATE.originAirport?.icao || ''}:${STATE.aircraft.tas}:${STATE.aircraft.gph}:${STATE.aircraft.buyGal}:${STATE.aircraft.opCostPerHr}:` +
+      priced.slice(0, 80).map(i => `${i.apt.icao}:${i.r.price.toFixed(2)}:${i.r.fuelInfo?.isSimulated ? 1 : 0}:${i.r.isConfirmed ? 1 : 0}:${isFavoriteAirport(i.apt.icao) ? 1 : 0}`).join('|') +
       `:u${unfetched.length}:n${noFuel.length}`;
     if (STATE.prevSidebarSignature === sig) return;
     STATE.prevSidebarSignature = sig;
@@ -4336,7 +4731,7 @@
               </div>
             </div>
             <div class="card-price-section">
-              <div class="card-price">$${r.price.toFixed(2)}</div>
+              <div class="card-price">${r.fuelInfo?.isSimulated ? '<span class="badge-whatif-icon" title="Simulated What-If price">🧪</span> ' : ''}$${r.price.toFixed(2)}</div>
               <div class="card-fuel-label">${escHtml(r.fuelInfo.type)}</div>
             </div>
           </div>
@@ -4623,6 +5018,228 @@
     `;
   }
 
+  // --- Airport Inspector Break-Even & What-If Panel Helpers (Phase E v4.8.0) ---
+  function buildInspectorEconStripHtml(tripEcon) {
+    if (!tripEcon || tripEcon.isOriginItself) return '';
+    let netVal = '--';
+    let netCls = '';
+    if (typeof tripEcon.netSavings === 'number') {
+      if (tripEcon.netSavings >= 1) { netVal = `+$${tripEcon.netSavings.toFixed(0)} saved`; netCls = 'is-save'; }
+      else if (tripEcon.netSavings <= -1) { netVal = `-$${Math.abs(tripEcon.netSavings).toFixed(0)} worse`; netCls = 'is-worse'; }
+      else { netVal = 'Break-even'; }
+    }
+    return `
+      <div class="inspector-econ-strip" title="True round-trip calculation from Home Base (${tripEcon.gallons} gal buy + ${tripEcon.rtBurnGal.toFixed(1)} gal RT burn)">
+        <div class="econ-cell">
+          <div class="econ-cell-k">Effective $/gal</div>
+          <div class="econ-cell-v">$${tripEcon.effPricePerGal.toFixed(2)}</div>
+        </div>
+        <div class="econ-cell">
+          <div class="econ-cell-k">Net vs Home</div>
+          <div class="econ-cell-v ${netCls}">${escHtml(netVal)}</div>
+        </div>
+        <div class="econ-cell">
+          <div class="econ-cell-k">RT Burn / Time</div>
+          <div class="econ-cell-v">${tripEcon.rtBurnGal.toFixed(1)}g · ${formatMinutesShort(tripEcon.rtMinutes)}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  function buildBreakEvenCardHtml(apt, fuelInfo, corridorAlt) {
+    const homeBreakEven = computeHomeBaseBreakEvenPrice(apt);
+    const routeBreakEven = (
+      STATE.activeRoute &&
+      corridorAlt &&
+      typeof corridorAlt.breakeven_price === 'number' &&
+      Number.isFinite(corridorAlt.breakeven_price) &&
+      corridorAlt.breakeven_price > 0
+    ) ? corridorAlt.breakeven_price : null;
+
+    if (!homeBreakEven && routeBreakEven === null) return '';
+
+    let homeHtml = '';
+    if (homeBreakEven) {
+      if (!homeBreakEven.viable) {
+        homeHtml = `
+          <div class="breakeven-row">
+            <span class="breakeven-label">🎯 Break-even vs ${escHtml(homeBreakEven.homeCode)}:</span>
+            <span class="breakeven-val">N/A</span>
+          </div>
+          <div class="breakeven-delta is-needed">Not viable at $${Math.round(homeBreakEven.opCostHr)}/hr operating cost</div>
+        `;
+      } else {
+        let deltaHtml = `<div class="breakeven-delta">Price below $${homeBreakEven.breakevenPrice.toFixed(2)}/gal beats ${escHtml(homeBreakEven.homeCode)} ($${homeBreakEven.homePrice.toFixed(2)}/gal · ${homeBreakEven.gallons}g)</div>`;
+        if (fuelInfo && typeof fuelInfo.price === 'number' && Number.isFinite(fuelInfo.price)) {
+          const diff = fuelInfo.price - homeBreakEven.breakevenPrice;
+          if (diff > 0.005) {
+            deltaHtml = `<div class="breakeven-delta is-needed">needs -$${diff.toFixed(2)}/gal to beat ${escHtml(homeBreakEven.homeCode)}</div>`;
+          } else if (diff < -0.005) {
+            deltaHtml = `<div class="breakeven-delta is-beating">saves $${Math.abs(diff).toFixed(2)}/gal below break-even</div>`;
+          } else {
+            deltaHtml = `<div class="breakeven-delta is-beating">at break-even vs ${escHtml(homeBreakEven.homeCode)}</div>`;
+          }
+        }
+        homeHtml = `
+          <div class="breakeven-row">
+            <span class="breakeven-label">🎯 Break-even vs ${escHtml(homeBreakEven.homeCode)}:</span>
+            <span class="breakeven-val">$${homeBreakEven.breakevenPrice.toFixed(2)}/gal</span>
+          </div>
+          ${deltaHtml}
+        `;
+      }
+    }
+
+    const routeHtml = routeBreakEven !== null
+      ? `
+        <div class="breakeven-row${homeBreakEven ? ' breakeven-route-row' : ''}">
+          <span class="breakeven-label">✈️ Route stop break-even:</span>
+          <span class="breakeven-val">≤ $${routeBreakEven.toFixed(2)}/gal</span>
+        </div>
+      `
+      : '';
+
+    return `<div class="breakeven-card">${homeHtml}${routeHtml}</div>`;
+  }
+
+  function buildWhatIfCatchmentHtml(apt, simPrice) {
+    const stats = computeAirportCatchmentStats(apt, simPrice);
+    const pStr = `$${Number(simPrice).toFixed(2)}/gal`;
+    const beatsWord = stats.beatsHomeCount === 1 ? 'airport' : 'airports';
+    const winsWord = stats.winsTopSpotCount === 1 ? 'airport' : 'airports';
+    return `
+      <div>At <strong>${escHtml(pStr)}</strong>: cheaper than home pump for <strong>${stats.beatsHomeCount}</strong> nearby ${beatsWord} · <strong>#1 best run</strong> for <strong>${stats.winsTopSpotCount}</strong> ${winsWord} (within ${stats.radiusNm} NM)</div>
+      <div class="whatif-catchment-stats">
+        <div class="whatif-catchment-metric">
+          <span>Beats Home Pump</span>
+          <strong>${stats.beatsHomeCount} / ${stats.evaluatedCount}</strong>
+        </div>
+        <div class="whatif-catchment-metric">
+          <span>#1 Best Run (${stats.radiusNm} NM)</span>
+          <strong>${stats.winsTopSpotCount}</strong>
+        </div>
+      </div>
+    `;
+  }
+
+  function buildWhatIfPanelHtml(apt, homeBreakEven) {
+    if (!isAuthenticatedPilot() || !STATE.whatIfMode || !apt) return '';
+    const realFuelInfo = getEffectiveFuelInfo(apt, { ignoreWhatIf: true });
+    const wiEntry = getWhatIfPriceEntry(apt);
+    const fallbackMid = (Number.isFinite(STATE.p30) && Number.isFinite(STATE.p70))
+      ? Math.round(((STATE.p30 + STATE.p70) / 2) * 100) / 100
+      : 6.00;
+    const basePrice = (realFuelInfo && typeof realFuelInfo.price === 'number') ? realFuelInfo.price : fallbackMid;
+    const activePrice = wiEntry ? wiEntry.price : basePrice;
+    const sliderMin = Math.max(1.00, Math.round((Math.min(basePrice, activePrice) - 2.50) * 20) / 20);
+    const sliderMax = Math.min(15.00, Math.round((Math.max(basePrice, activePrice) + 2.50) * 20) / 20);
+    const sliderVal = Math.max(sliderMin, Math.min(sliderMax, activePrice));
+    const subText = realFuelInfo
+      ? (wiEntry ? `Real $${realFuelInfo.price.toFixed(2)} → Sim $${wiEntry.price.toFixed(2)}` : `Real: $${realFuelInfo.price.toFixed(2)}/gal`)
+      : (wiEntry ? `Real: None → Sim $${wiEntry.price.toFixed(2)}` : 'Real: No quote');
+    const canBreakEven = Boolean(homeBreakEven && homeBreakEven.viable);
+    const beTitle = canBreakEven
+      ? `Set simulated price to $${homeBreakEven.breakevenPrice.toFixed(2)}/gal break-even vs ${homeBreakEven.homeCode}`
+      : 'Set a priced Home Base (different from this airport) to use Break-Even';
+
+    return `
+      <div class="whatif-panel" id="inspector-whatif-panel">
+        <div class="whatif-panel-header">
+          <span>🧪 What-If Price Sandbox</span>
+          <span class="whatif-panel-sub" id="whatif-panel-sub">${escHtml(subText)}</span>
+        </div>
+        <div class="whatif-controls-row">
+          <input type="number" id="whatif-price-input" class="whatif-price-input" min="0.50" max="30.00" step="0.01" value="${activePrice.toFixed(2)}" aria-label="Simulated fuel price per gallon" />
+          <input type="range" id="whatif-price-slider" class="whatif-slider" min="${sliderMin.toFixed(2)}" max="${sliderMax.toFixed(2)}" step="0.05" value="${sliderVal.toFixed(2)}" aria-label="Adjust simulated fuel price" />
+        </div>
+        <div class="whatif-panel-actions">
+          <button type="button" id="btn-whatif-set-breakeven" class="btn-hud btn-whatif-action"${canBreakEven ? '' : ' disabled'} title="${escHtml(beTitle)}">🎯 Set Break-Even</button>
+          <button type="button" id="btn-whatif-clear-apt" class="btn-hud btn-hud-subtle"${wiEntry ? '' : ' style="display:none;"'} title="Restore real pump price for this airport">↺ Restore Real</button>
+          ${STATE.activeRoute ? '<button type="button" id="btn-whatif-replan-route" class="btn-hud btn-hud-primary" title="Re-plan active route using current What-If prices">✈️ Re-plan Route w/ What-If</button>' : ''}
+        </div>
+        <div class="whatif-catchment-box" id="whatif-catchment-box">
+          ${buildWhatIfCatchmentHtml(apt, activePrice)}
+        </div>
+      </div>
+    `;
+  }
+
+  function updateInspectorWhatIfLiveUI(apt) {
+    if (!apt) return;
+    const r = apt._render || {};
+    const fuelInfo = r.fuelInfo || getEffectiveFuelInfo(apt);
+    const realFuelInfo = getEffectiveFuelInfo(apt, { ignoreWhatIf: true });
+    const wiEntry = getWhatIfPriceEntry(apt);
+    const corridorAlt = STATE.corridorCandidateMap.get(apt.icao) || STATE.corridorCandidateMap.get(apt.faa);
+    const tripEcon = fuelInfo ? calculateTripFuelCost(apt, fuelInfo.price) : null;
+
+    const heroBox = document.getElementById('inspector-price-hero');
+    if (heroBox) {
+      heroBox.className = `inspector-price-hero ${r.tierClass || ''}`.trim();
+    }
+    const heroValEl = document.getElementById('inspector-hero-price-val');
+    if (heroValEl && fuelInfo) {
+      heroValEl.style.fontSize = '';
+      heroValEl.style.color = '';
+      const simTag = fuelInfo.isSimulated ? '<span class="badge-whatif-icon" title="Simulated What-If price">🧪</span> ' : '';
+      heroValEl.innerHTML = `${simTag}$${fuelInfo.price.toFixed(2)}<span style="font-size:0.78rem;font-weight:700;color:var(--text-muted);">/gal</span>`;
+    }
+    const heroMetaEl = document.getElementById('inspector-hero-price-meta');
+    if (heroMetaEl && fuelInfo && fuelInfo.isSimulated) {
+      heroMetaEl.style.color = '';
+      heroMetaEl.innerHTML = `${escHtml(fuelInfo.type)} • <span class="badge-whatif-icon">🧪 Simulated What-If</span>`;
+    }
+    const heroDateEl = document.getElementById('inspector-hero-date-meta');
+    if (heroDateEl && fuelInfo && fuelInfo.isSimulated) {
+      heroDateEl.textContent = 'Local sandbox simulation — never saved to server';
+    }
+    const confirmBtn = document.getElementById('btn-confirm-price');
+    if (confirmBtn && fuelInfo && fuelInfo.isSimulated) {
+      confirmBtn.style.display = 'none';
+    }
+
+    const econWrap = document.getElementById('inspector-econ-wrap');
+    if (econWrap) {
+      econWrap.innerHTML = buildInspectorEconStripHtml(tripEcon);
+    }
+
+    const beWrap = document.getElementById('inspector-breakeven-wrap');
+    if (beWrap) {
+      beWrap.innerHTML = buildBreakEvenCardHtml(apt, fuelInfo, corridorAlt);
+    }
+
+    const homeBreakEven = computeHomeBaseBreakEvenPrice(apt);
+    const beBtn = document.getElementById('btn-whatif-set-breakeven');
+    if (beBtn) {
+      const canBE = Boolean(homeBreakEven && homeBreakEven.viable);
+      beBtn.disabled = !canBE;
+      beBtn.title = canBE
+        ? `Set simulated price to $${homeBreakEven.breakevenPrice.toFixed(2)}/gal break-even vs ${homeBreakEven.homeCode}`
+        : 'Set a priced Home Base (different from this airport) to use Break-Even';
+    }
+
+    const subEl = document.getElementById('whatif-panel-sub');
+    if (subEl) {
+      subEl.textContent = realFuelInfo
+        ? (wiEntry ? `Real $${realFuelInfo.price.toFixed(2)} → Sim $${wiEntry.price.toFixed(2)}` : `Real: $${realFuelInfo.price.toFixed(2)}/gal`)
+        : (wiEntry ? `Real: None → Sim $${wiEntry.price.toFixed(2)}` : 'Real: No quote');
+    }
+    const clearBtn = document.getElementById('btn-whatif-clear-apt');
+    if (clearBtn) {
+      clearBtn.style.display = wiEntry ? 'inline-flex' : 'none';
+    }
+
+    const catchBox = document.getElementById('whatif-catchment-box');
+    const wiInputEl = document.getElementById('whatif-price-input');
+    const parsedInputPrice = wiInputEl ? Number(wiInputEl.value) : NaN;
+    const simPrice = wiEntry
+      ? wiEntry.price
+      : (fuelInfo ? fuelInfo.price : (Number.isFinite(parsedInputPrice) && parsedInputPrice > 0 ? parsedInputPrice : null));
+    if (catchBox && typeof simPrice === 'number' && Number.isFinite(simPrice)) {
+      catchBox.innerHTML = buildWhatIfCatchmentHtml(apt, simPrice);
+    }
+  }
+
   function renderInspector(apt, isLoading = false) {
     const host = document.getElementById('inspector-content');
     if (!host || !apt) return;
@@ -4636,6 +5253,7 @@
     const tripEcon = fuelInfo ? calculateTripFuelCost(apt, fuelInfo.price) : null;
     const corridorAlt = STATE.corridorCandidateMap.get(apt.icao) || STATE.corridorCandidateMap.get(apt.faa);
     const routeStopInfo = getRouteStopMap().get(apt.icao);
+    const homeBreakEven = computeHomeBaseBreakEvenPrice(apt);
 
     const identParts = [apt.icao];
     if (apt.faa && apt.faa !== apt.icao) identParts.push(`/ ${apt.faa}`);
@@ -4666,25 +5284,31 @@
         </div>
       `;
     } else if (fuelInfo) {
-      const isPersonalPending = Boolean(fuelInfo.fbo?.quarantined || apt.has_personal_quarantined);
-      const confBadge = isPersonalPending
-        ? '<span class="quarantine-badge" title="Showing your reported price — awaiting peer confirmation or feed update">⏳ Your Pending Report</span>'
-        : ((dateInfo && dateInfo.isConfirmed)
-          ? `<span class="confirm-badge">✓ Verified${dateInfo.confirmCount > 1 ? ' ×' + dateInfo.confirmCount : ''}</span>`
-          : '');
-      const dateMeta = isPersonalPending
-        ? 'Visible to you while awaiting 1 peer confirmation or feed update'
-        : (dateInfo
-          ? `${dateInfo.prefix}${dateInfo.dateStr}${dateInfo.isStale ? ' (Stale >30d)' : ''}`
-          : 'Retail Fuel Quote');
+      const isSimulatedHero = Boolean(fuelInfo.isSimulated);
+      const isPersonalPending = !isSimulatedHero && Boolean(fuelInfo.fbo?.quarantined || apt.has_personal_quarantined);
+      const confBadge = isSimulatedHero
+        ? '<span class="badge-whatif-icon" title="Simulated What-If price">🧪 Simulated</span>'
+        : (isPersonalPending
+          ? '<span class="quarantine-badge" title="Showing your reported price — awaiting peer confirmation or feed update">⏳ Your Pending Report</span>'
+          : ((dateInfo && dateInfo.isConfirmed)
+            ? `<span class="confirm-badge">✓ Verified${dateInfo.confirmCount > 1 ? ' ×' + dateInfo.confirmCount : ''}</span>`
+            : ''));
+      const dateMeta = isSimulatedHero
+        ? 'Local sandbox simulation — never saved to server'
+        : (isPersonalPending
+          ? 'Visible to you while awaiting 1 peer confirmation or feed update'
+          : (dateInfo
+            ? `${dateInfo.prefix}${dateInfo.dateStr}${dateInfo.isStale ? ' (Stale >30d)' : ''}`
+            : 'Retail Fuel Quote'));
+      const simHeroTag = isSimulatedHero ? '<span class="badge-whatif-icon" title="Simulated What-If price">🧪</span> ' : '';
       heroPriceHtml = `
         <div>
-          <div class="hero-price-val">$${fuelInfo.price.toFixed(2)}<span style="font-size:0.78rem;font-weight:700;color:var(--text-muted);">/gal</span></div>
-          <div class="hero-price-meta">${escHtml(fuelInfo.type)} • ${escHtml(fuelInfo.service)} ${confBadge}</div>
-          <div class="hero-price-meta" style="color:var(--text-muted);">${escHtml(dateMeta)}</div>
+          <div class="hero-price-val" id="inspector-hero-price-val">${simHeroTag}$${fuelInfo.price.toFixed(2)}<span style="font-size:0.78rem;font-weight:700;color:var(--text-muted);">/gal</span></div>
+          <div class="hero-price-meta" id="inspector-hero-price-meta">${escHtml(fuelInfo.type)} • ${escHtml(fuelInfo.service)} ${confBadge}</div>
+          <div class="hero-price-meta" id="inspector-hero-date-meta" style="color:var(--text-muted);">${escHtml(dateMeta)}</div>
         </div>
         <div class="hero-quick-btns">
-          ${isPersonalPending ? '' : '<button type="button" class="btn-hud btn-confirm-price" id="btn-confirm-price">✓ Confirm</button>'}
+          ${(isPersonalPending || isSimulatedHero) ? '' : '<button type="button" class="btn-hud btn-confirm-price" id="btn-confirm-price">✓ Confirm</button>'}
           <button type="button" class="btn-hud" id="btn-toggle-report-price">📝 Report</button>
         </div>
       `;
@@ -4696,8 +5320,9 @@
           : (STATE.selectedService === 'full' ? 'No Full-Serve Fuel' : 'No Avgas Reported'));
       heroPriceHtml = `
         <div>
-          <div class="hero-price-val" style="font-size:1.15rem;color:var(--text-muted);">${escHtml(missingHeading)}</div>
-          ${r.otherFuelSummary ? `<div class="hero-price-meta" style="color:var(--accent-cyan);">Available: ${escHtml(r.otherFuelSummary)}</div>` : ''}
+          <div class="hero-price-val" id="inspector-hero-price-val" style="font-size:1.15rem;color:var(--text-muted);">${escHtml(missingHeading)}</div>
+          <div class="hero-price-meta" id="inspector-hero-price-meta" style="color:var(--accent-cyan);">${r.otherFuelSummary ? `Available: ${escHtml(r.otherFuelSummary)}` : ''}</div>
+          <div class="hero-price-meta" id="inspector-hero-date-meta" style="color:var(--text-muted);"></div>
         </div>
         <div class="hero-quick-btns">
           <button type="button" class="btn-hud" id="btn-toggle-report-price">📝 Report</button>
@@ -4706,7 +5331,9 @@
     } else {
       heroPriceHtml = `
         <div>
-          <div class="hero-price-val" style="font-size:1.15rem;color:var(--text-muted);">${r.isNoFuel ? 'No Fuel Reported' : (isPrivate ? 'No Fuel Price Reported' : 'No Quote Yet')}</div>
+          <div class="hero-price-val" id="inspector-hero-price-val" style="font-size:1.15rem;color:var(--text-muted);">${r.isNoFuel ? 'No Fuel Reported' : (isPrivate ? 'No Fuel Price Reported' : 'No Quote Yet')}</div>
+          <div class="hero-price-meta" id="inspector-hero-price-meta"></div>
+          <div class="hero-price-meta" id="inspector-hero-date-meta" style="color:var(--text-muted);"></div>
         </div>
         <div class="hero-quick-btns">
           <button type="button" class="btn-hud" id="btn-toggle-report-price">📝 Report Price</button>
@@ -4748,32 +5375,9 @@
     }
 
     // Trip Economics Strip (when Home Base configured)
-    let econStripHtml = '';
-    if (tripEcon && !tripEcon.isOriginItself) {
-      let netVal = '--';
-      let netCls = '';
-      if (typeof tripEcon.netSavings === 'number') {
-        if (tripEcon.netSavings >= 1) { netVal = `+$${tripEcon.netSavings.toFixed(0)} saved`; netCls = 'is-save'; }
-        else if (tripEcon.netSavings <= -1) { netVal = `-$${Math.abs(tripEcon.netSavings).toFixed(0)} worse`; netCls = 'is-worse'; }
-        else { netVal = 'Break-even'; }
-      }
-      econStripHtml = `
-        <div class="inspector-econ-strip" title="True round-trip calculation from Home Base (${tripEcon.gallons} gal buy + ${tripEcon.rtBurnGal.toFixed(1)} gal RT burn)">
-          <div class="econ-cell">
-            <div class="econ-cell-k">Effective $/gal</div>
-            <div class="econ-cell-v">$${tripEcon.effPricePerGal.toFixed(2)}</div>
-          </div>
-          <div class="econ-cell">
-            <div class="econ-cell-k">Net vs Home</div>
-            <div class="econ-cell-v ${netCls}">${escHtml(netVal)}</div>
-          </div>
-          <div class="econ-cell">
-            <div class="econ-cell-k">RT Burn / Time</div>
-            <div class="econ-cell-v">${tripEcon.rtBurnGal.toFixed(1)}g · ${formatMinutesShort(tripEcon.rtMinutes)}</div>
-          </div>
-        </div>
-      `;
-    }
+    const econStripHtml = buildInspectorEconStripHtml(tripEcon);
+    const breakEvenCardHtml = buildBreakEvenCardHtml(apt, fuelInfo, corridorAlt);
+    const whatIfPanelHtml = buildWhatIfPanelHtml(apt, homeBreakEven);
 
     // Interactive Corridor Swap / Avoid Callout when Route is active
     let corridorCalloutHtml = '';
@@ -4854,7 +5458,7 @@
         : `<div class="fbo-unreported-notice">No active commercial FBO fuel pricing reported for this airfield.</div>`;
     }
 
-    const canConfirmPrice = Boolean(!isLoading && fuelInfo && !(fuelInfo.fbo?.quarantined || apt.has_personal_quarantined));
+    const canConfirmPrice = Boolean(!isLoading && fuelInfo && !fuelInfo.isSimulated && !(fuelInfo.fbo?.quarantined || apt.has_personal_quarantined));
     const defaultReportFbo = ((apt.fbos || []).find(f => !f.pilot_reported && f.name) || {}).name || '';
     const reportFboPlaceholder = isPrivate ? 'Airpark Co-Op / Self-Serve' : 'Self-Serve Island';
     const encodedIcaoUrl = encodeURIComponent(apt.icao || '');
@@ -4881,12 +5485,14 @@
 
       <div class="inspector-body">
         ${privateNoticeHtml}
-        <div class="inspector-price-hero ${r.tierClass || ''}">
+        <div id="inspector-price-hero" class="inspector-price-hero ${r.tierClass || ''}">
           ${heroPriceHtml}
         </div>
         ${canConfirmPrice ? '<div id="confirm-price-turnstile-slot" class="turnstile-slot turnstile-slot-inspector"></div>' : ''}
 
-        ${econStripHtml}
+        <div id="inspector-econ-wrap">${econStripHtml}</div>
+        <div id="inspector-breakeven-wrap">${breakEvenCardHtml}</div>
+        ${whatIfPanelHtml}
         ${pendingReportsHtml}
         ${corridorCalloutHtml}
 
@@ -5013,6 +5619,61 @@
 
     // Bind Per-FBO Comment Controls
     bindFboCommentListeners(host, apt);
+
+    // Bind What-If Sandbox Inspector Controls
+    const wiInput = document.getElementById('whatif-price-input');
+    const wiSlider = document.getElementById('whatif-price-slider');
+    if (wiSlider) {
+      wiSlider.addEventListener('input', function () {
+        const val = Number(this.value);
+        if (!Number.isFinite(val)) return;
+        if (wiInput) wiInput.value = val.toFixed(2);
+        setWhatIfAirportPrice(apt, val, { skipInspectorRerender: true, silent: true });
+      });
+    }
+    if (wiInput) {
+      wiInput.addEventListener('input', function () {
+        const val = Number(this.value);
+        if (!Number.isFinite(val) || val < 0.50 || val > 30.00) return;
+        if (wiSlider) {
+          const sMin = Number(wiSlider.min);
+          const sMax = Number(wiSlider.max);
+          wiSlider.value = String(Math.max(sMin, Math.min(sMax, val)).toFixed(2));
+        }
+        setWhatIfAirportPrice(apt, val, { skipInspectorRerender: true, silent: true });
+      });
+      wiInput.addEventListener('change', function () {
+        const val = Number(this.value);
+        if (!Number.isFinite(val) || val < 0.50 || val > 30.00) {
+          showToast('⚠️ Simulated price must be between $0.50 and $30.00/gal.');
+          const curEntry = getWhatIfPriceEntry(apt);
+          const fallback = curEntry?.price ?? getEffectiveFuelInfo(apt, { ignoreWhatIf: true })?.price ?? 6.00;
+          this.value = Number(fallback).toFixed(2);
+          return;
+        }
+        this.value = (Math.round(val * 100) / 100).toFixed(2);
+        setWhatIfAirportPrice(apt, val, { skipInspectorRerender: true });
+      });
+    }
+    document.getElementById('btn-whatif-set-breakeven')?.addEventListener('click', () => {
+      const be = computeHomeBaseBreakEvenPrice(apt);
+      if (!be || !be.viable) {
+        showToast('⚠️ Break-even price is not viable for current Home Base & operating cost.');
+        return;
+      }
+      const target = Math.max(0.50, Math.min(30.00, Math.round(be.breakevenPrice * 100) / 100));
+      if (setWhatIfAirportPrice(apt, target)) {
+        showToast(`🎯 Set ${apt.faa || apt.icao} to $${target.toFixed(2)}/gal break-even vs ${be.homeCode}`);
+      }
+    });
+    document.getElementById('btn-whatif-clear-apt')?.addEventListener('click', () => {
+      clearWhatIfAirportPrice(apt.icao);
+      showToast(`↺ Restored real pump price for ${apt.faa || apt.icao}`);
+    });
+    document.getElementById('btn-whatif-replan-route')?.addEventListener('click', () => {
+      setActiveRailTab('route');
+      planFuelRoute(0);
+    });
 
     // Confirm a peer's pending quarantined pilot report
     host.querySelectorAll('.btn-confirm-quarantined').forEach(btn => {
@@ -5612,6 +6273,22 @@
     if (maxCeilingFt !== null) {
       payload.max_ceiling_ft = maxCeilingFt;
     }
+    if (isAuthenticatedPilot() && STATE.whatIfMode) {
+      const ovKeys = Object.keys(STATE.whatIfPrices);
+      if (ovKeys.length > 0) {
+        const priceOverrides = {};
+        for (let i = 0; i < ovKeys.length && i < MAX_WHATIF_AIRPORTS; i++) {
+          const code = ovKeys[i];
+          const entry = STATE.whatIfPrices[code];
+          if (entry && typeof entry.price === 'number' && Number.isFinite(entry.price)) {
+            priceOverrides[code] = Math.round(entry.price * 100) / 100;
+          }
+        }
+        if (Object.keys(priceOverrides).length > 0) {
+          payload.price_overrides = priceOverrides;
+        }
+      }
+    }
 
     try {
       const res = await fetch('/api/route/plan', {
@@ -5624,6 +6301,16 @@
         body: JSON.stringify(payload)
       });
       const data = await res.json().catch(() => ({}));
+      if (res.status === 401 && data.code === 'auth_required') {
+        STATE.authUser = null;
+        STATE.myQuarantinedReports = [];
+        updateAuthNavButton();
+        setWhatIfMode(false, { announce: false });
+        openAuthModal({
+          reason: data.message || 'Sign in to a registered pilot account to use What-If pricing simulation.'
+        });
+        return;
+      }
       if (!res.ok || !data.success) {
         showToast(`⚠️ ${data.message || data.error || 'Could not compute fuel route'}`);
         return;
@@ -5647,6 +6334,9 @@
       renderRouteOnMap(data);
       renderRouteItinerary(data);
       updateVisiblePillMarkers();
+      if (STATE.selectedAirport) {
+        renderInspector(STATE.selectedAirport, false);
+      }
 
       const btnClear = document.getElementById('btn-clear-route');
       const btnCopy = document.getElementById('btn-copy-route');
@@ -6422,8 +7112,11 @@
     const enduranceBadgeHtml = (isRouteEnduranceLimited && routeMaxLegHrs !== null)
       ? `<div class="route-endurance-pill">⏱️ Endurance-limited (max ${escHtml(formatMaxLegHrsShort(routeMaxLegHrs))}h)</div>`
       : '';
-    const routePillsHtml = enduranceBadgeHtml
-      ? `<div class="route-pills-row">${enduranceBadgeHtml}</div>`
+    const whatIfRouteBadgeHtml = routeData.what_if_active
+      ? `<div class="route-endurance-pill" style="background:rgba(139,92,246,0.22);border-color:rgba(251,191,36,0.65);color:#fde68a;">🧪 What-If Simulated Route</div>`
+      : '';
+    const routePillsHtml = (enduranceBadgeHtml || whatIfRouteBadgeHtml)
+      ? `<div class="route-pills-row">${whatIfRouteBadgeHtml}${enduranceBadgeHtml}</div>`
       : '';
 
     const altTabsHtml = routes.length > 1 ? `
@@ -6524,7 +7217,7 @@
               </div>
             </div>
             <div class="route-stop-price-col">
-              <div class="route-stop-price">${escHtml(priceVal)}</div>
+              <div class="route-stop-price">${s.price_simulated ? '<span class="badge-whatif-icon" title="Simulated What-If price">🧪</span> ' : ''}${escHtml(priceVal)}</div>
               ${buyGal > 0.2 ? `<div class="route-stop-cost">$${Number(s.stop_cost_usd || (buyGal * (s.price_num || 0))).toFixed(0)}</div>` : ''}
             </div>
           </div>
@@ -7009,6 +7702,7 @@
     if (!STATE.routeMaxCeilingCustom) {
       setVal('route-max-ceiling', ac.maxCeilingFt != null ? String(ac.maxCeilingFt) : '');
     }
+    syncWhatIfBannerUI();
 
     const dlg = document.getElementById('airplane-editor-dialog');
     if (!dlg || !dlg.open) {
@@ -8372,9 +9066,29 @@
       STATE.myQuarantinedReports = [];
     }
     updateAuthNavButton();
+    if (isAuthenticatedPilot()) {
+      if (_pendingWhatIfState && _pendingWhatIfState.enabled) {
+        STATE.whatIfMode = true;
+        STATE.whatIfPrices = _pendingWhatIfState.prices || {};
+      }
+      _pendingWhatIfState = null;
+    } else {
+      _pendingWhatIfState = null;
+      if (STATE.whatIfMode || Object.keys(STATE.whatIfPrices).length > 0) {
+        STATE.whatIfMode = false;
+        STATE.whatIfPrices = {};
+      }
+      try { sessionStorage.removeItem(WHATIF_STORAGE_KEY); } catch (_e) {}
+    }
+    syncWhatIfBannerUI();
+    updateMobileMenuUI();
     if (STATE.airports.length > 0) {
       applyPersonalQuarantinedOverlay();
       syncPriorityFuelFromAuthUser(true);
+      if (STATE.whatIfMode) {
+        refreshAllViews();
+        if (STATE.selectedAirport) renderInspector(STATE.selectedAirport, false);
+      }
     } else {
       syncPriorityFuelFromAuthUser(false);
     }
@@ -9182,6 +9896,7 @@
       if (!res.ok || data.status !== 'ok') { setBanner(data.message || 'Delete failed.', 'error'); return; }
       STATE.authUser = null;
       STATE.myQuarantinedReports = [];
+      setWhatIfMode(false, { announce: false });
       applyPersonalQuarantinedOverlay();
       updateAuthNavButton();
       syncPriorityFuelFromAuthUser(true);
@@ -9193,6 +9908,7 @@
       await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } }).catch(() => {});
       STATE.authUser = null;
       STATE.myQuarantinedReports = [];
+      setWhatIfMode(false, { announce: false });
       applyPersonalQuarantinedOverlay();
       updateAuthNavButton();
       syncPriorityFuelFromAuthUser(true);
@@ -9257,6 +9973,18 @@
                 <button type="button" class="btn-hud${!isStatuteUnits() ? ' btn-hud-primary' : ''}" id="btn-ds-unit-nm">NM / kts</button>
                 <button type="button" class="btn-hud${isStatuteUnits() ? ' btn-hud-primary' : ''}" id="btn-ds-unit-mi">mi / mph</button>
               </div>
+            </div>
+          </div>
+
+          <div class="fbo-card" style="border-color:rgba(251,191,36,0.52);background:linear-gradient(135deg,rgba(46,26,78,0.45),rgba(30,20,52,0.55));">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+              <div>
+                <strong>🧪 What-If Pricing Sandbox</strong>
+                <div style="font-size:0.73rem;color:var(--text-muted);">${isAuthenticatedPilot()
+                  ? 'Simulate custom fuel prices, break-even targets &amp; FBO catchment locally (zero server changes)'
+                  : 'Sign in to a free registered account to simulate custom fuel prices, route stops &amp; FBO catchment'}</div>
+              </div>
+              <button type="button" class="btn-hud ${isAuthenticatedPilot() && STATE.whatIfMode ? 'btn-hud-danger' : 'btn-hud-primary'}" id="btn-ds-whatif-toggle">${!isAuthenticatedPilot() ? '🔒 Sign In to Use' : (STATE.whatIfMode ? 'Exit What-If Mode' : 'Enable What-If Mode')}</button>
             </div>
           </div>
 
@@ -9325,6 +10053,16 @@
     };
     dsUnitNm?.addEventListener('click', () => { setUnitSystem('NM', { announce: true }); refreshDsUnitBtns(); });
     dsUnitMi?.addEventListener('click', () => { setUnitSystem('mi', { announce: true }); refreshDsUnitBtns(); });
+    document.getElementById('btn-ds-whatif-toggle')?.addEventListener('click', () => {
+      if (!isAuthenticatedPilot()) {
+        closeDs();
+        setWhatIfMode(true, { announce: true });
+        return;
+      }
+      const enabling = !STATE.whatIfMode;
+      setWhatIfMode(enabling, { announce: true });
+      if (enabling) closeDs();
+    });
 
     document.getElementById('btn-export-csv')?.addEventListener('click', exportRadiusCSV);
     document.getElementById('btn-export-json')?.addEventListener('click', exportRadiusJSON);
@@ -9937,6 +10675,24 @@
     if (unitsBadge) {
       unitsBadge.textContent = isStatuteUnits() ? 'mi / mph' : 'NM / kts';
     }
+
+    const whatIfSub = document.getElementById('mobile-menu-whatif-sub');
+    const whatIfBadge = document.getElementById('mobile-menu-whatif-badge');
+    const whatIfAuthed = isAuthenticatedPilot();
+    const whatIfActive = whatIfAuthed && STATE.whatIfMode;
+    if (whatIfSub) {
+      const ovCount = Object.keys(STATE.whatIfPrices).length;
+      whatIfSub.textContent = !whatIfAuthed
+        ? 'Sign in required to simulate prices'
+        : (whatIfActive
+          ? `ON • ${ovCount === 1 ? '1 simulated price' : `${ovCount} simulated prices`}`
+          : 'Test custom prices & break-even');
+    }
+    if (whatIfBadge) {
+      whatIfBadge.textContent = !whatIfAuthed ? '🔒' : (whatIfActive ? 'ON' : 'OFF');
+      whatIfBadge.classList.toggle('is-on', whatIfActive);
+      whatIfBadge.classList.toggle('is-off', !whatIfActive);
+    }
   }
 
   function setupMobileInterface() {
@@ -10059,6 +10815,11 @@
       setUnitSystem(isStatuteUnits() ? 'NM' : 'mi', { announce: true });
       updateMobileMenuUI();
     });
+    document.getElementById('mobile-menu-whatif')?.addEventListener('click', () => {
+      const enabling = !STATE.whatIfMode;
+      closeAllDrawers();
+      setWhatIfMode(enabling, { announce: true });
+    });
     document.getElementById('mobile-menu-settings')?.addEventListener('click', () => {
       closeAllDrawers();
       openDataSourceModal();
@@ -10088,6 +10849,43 @@
   function setupControls() {
     setupMobileInterface();
     setupAircraftProfilesUI();
+
+    // What-If Sandbox Top Banner Controls (Phase E v4.8.0)
+    const applyWhatIfMissionParam = () => {
+      const buyEl = document.getElementById('whatif-buy-gal');
+      const opEl = document.getElementById('whatif-op-cost');
+      if (buyEl) {
+        const rawBuy = Number(buyEl.value);
+        if (Number.isFinite(rawBuy) && rawBuy >= 1 && rawBuy <= 300) {
+          STATE.aircraft.buyGal = Math.round(rawBuy);
+          const activePlane = getActiveAirplane();
+          if (activePlane) activePlane.buyGal = STATE.aircraft.buyGal;
+        }
+      }
+      if (opEl) {
+        const rawOp = Number(opEl.value);
+        if (Number.isFinite(rawOp) && rawOp >= 0 && rawOp <= 1000) {
+          STATE.aircraft.opCostPerHr = Math.round(rawOp);
+          const activePlane = getActiveAirplane();
+          if (activePlane) activePlane.opCostPerHr = STATE.aircraft.opCostPerHr;
+        }
+      }
+      const nearbySumEl = document.getElementById('nearby-airplane-summary');
+      if (nearbySumEl && STATE.aircraft) {
+        nearbySumEl.textContent = `${STATE.aircraft.name} • ${formatAirplaneFuelLabel(STATE.aircraft.fuelType)} • ${STATE.aircraft.buyGal}g buy`;
+      }
+      refreshAllViews();
+      if (STATE.selectedAirport) {
+        updateInspectorWhatIfLiveUI(STATE.selectedAirport);
+      }
+    };
+    document.getElementById('whatif-buy-gal')?.addEventListener('input', applyWhatIfMissionParam);
+    document.getElementById('whatif-buy-gal')?.addEventListener('change', applyWhatIfMissionParam);
+    document.getElementById('whatif-op-cost')?.addEventListener('input', applyWhatIfMissionParam);
+    document.getElementById('whatif-op-cost')?.addEventListener('change', applyWhatIfMissionParam);
+    document.getElementById('btn-whatif-reset')?.addEventListener('click', () => resetAllWhatIfPrices());
+    document.getElementById('btn-whatif-exit')?.addEventListener('click', () => setWhatIfMode(false));
+    syncWhatIfBannerUI();
 
     // Autocompletes
     bindAirportAutocomplete('airport-search', 'search-dropdown', (apt) => {
@@ -10880,6 +11678,8 @@
     if (STATE.authUser && STATE.authUser.preferences) {
       applyUserPreferences(STATE.authUser.preferences, { refreshUI: false, fromExplicitSave: false });
     }
+    syncWhatIfBannerUI();
+    updateMobileMenuUI();
     refreshAllViews();
 
     window.AeroFuelApp = {
@@ -10897,6 +11697,13 @@
       updateMobileFilterBadge,
       calculateTripFuelCost,
       computeSafeLegNm,
+      computeHomeBaseBreakEvenPrice,
+      computeAirportCatchmentStats,
+      getWhatIfPriceEntry,
+      setWhatIfAirportPrice,
+      clearWhatIfAirportPrice,
+      resetAllWhatIfPrices,
+      setWhatIfMode,
       getEffectiveFuelInfo,
       getAirportDateInfo,
       getAirportQuoteAgeDays,
