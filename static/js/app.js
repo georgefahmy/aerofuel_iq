@@ -199,7 +199,8 @@
   let corridorLayerGroup = null;
   let airportCanvasEl = null;
   let airportCanvasCtx = null;
-  let canvasBounds = null;
+  let canvasOriginLatLng = null;
+  let canvasZoom = null;
   let aeroScaleControl = null;
   let scaleToggleBtn = null;
   let nexradLayer = null;
@@ -1897,22 +1898,15 @@
     map.getPanes().overlayPane.appendChild(airportCanvasEl);
     airportCanvasCtx = airportCanvasEl.getContext('2d');
 
-    let rafPending = false;
-    const schedCanvas = () => {
-      if (rafPending) return;
-      rafPending = true;
-      requestAnimationFrame(() => {
-        rafPending = false;
-        redrawAirportCanvas();
-      });
-    };
-
-    map.on('move', schedCanvas);
-    map.on('drag', schedCanvas);
+    // Draw synchronously on 'move' (when not in a CSS zoomanim) so the canvas stays locked
+    // to the exact same paint frame as map tiles during SmoothWheelZoom and drag panning.
+    map.on('move', () => {
+      if (!map._animatingZoom) redrawAirportCanvas();
+    });
     map.on('zoomanim', (e) => {
-      if (!airportCanvasEl || !canvasBounds || !e) return;
-      const scale = map.getZoomScale(e.zoom, map.getZoom());
-      const offset = map._latLngToNewLayerPoint(canvasBounds.getNorthWest(), e.zoom, e.center);
+      if (!airportCanvasEl || !canvasOriginLatLng || canvasZoom === null || !e) return;
+      const scale = map.getZoomScale(e.zoom, canvasZoom);
+      const offset = map._latLngToNewLayerPoint(canvasOriginLatLng, e.zoom, e.center);
       L.DomUtil.setTransform(airportCanvasEl, offset, scale);
     });
     map.on('zoom', () => {
@@ -1926,23 +1920,21 @@
       syncStateBordersOverlay();
       if (!STATE.ringEnabled) updateNearbyScopeAndList();
       updateVisiblePillMarkers();
-      redrawAirportCanvas();
     });
     map.on('resize viewreset', () => {
-      redrawAirportCanvas();
       updateVisiblePillMarkers();
     });
   }
 
   function redrawAirportCanvas() {
-    if (!airportCanvasCtx || !map || STATE.airports.length === 0) return;
+    if (!airportCanvasCtx || !map || map._animatingZoom || STATE.airports.length === 0) return;
     const size = map.getSize();
     const dpr = window.devicePixelRatio || 1;
     const bounds = map.getBounds();
-    canvasBounds = bounds;
-    const topLeft = map.latLngToLayerPoint(bounds.getNorthWest());
+    const topLeft = map.containerPointToLayerPoint([0, 0]);
+    canvasOriginLatLng = map.layerPointToLatLng(topLeft);
+    canvasZoom = map.getZoom();
 
-    L.DomUtil.setPosition(airportCanvasEl, topLeft);
     L.DomUtil.setTransform(airportCanvasEl, topLeft, 1);
 
     const w = Math.round(size.x * dpr);

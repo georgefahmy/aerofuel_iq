@@ -49,7 +49,7 @@ from aerofuel.auth import get_rotating_file_logger
 from aerofuel.core import DATA_DIR, cache_warmer, prewarm_summary_catalog_async
 from aerofuel.routes import aerofuel_bp, get_client_ip
 
-APP_VERSION = "4.2.8"
+APP_VERSION = "4.2.9"
 _SENSITIVE_QS_KEYS = frozenset({"token", "code", "password", "secret", "key"})
 
 _SCANNER_EXACT_PATHS = frozenset({
@@ -323,7 +323,16 @@ def _write_app_log(line: str) -> None:
 def _shield_scanner_probes():
     """Short-circuit known recon probes and temporarily block aggressive 404/probe scanners."""
     path = request.path or ""
-    if path in ("/api/health", "/robots.txt", "/sitemap.xml", "/favicon.ico", "/manifest.webmanifest", "/sw.js") or path.startswith("/static/"):
+    if path in (
+        "/api/health",
+        "/robots.txt",
+        "/sitemap.xml",
+        "/favicon.ico",
+        "/apple-touch-icon.png",
+        "/apple-touch-icon-precomposed.png",
+        "/manifest.webmanifest",
+        "/sw.js",
+    ) or path.startswith("/static/"):
         return None
 
     remote_ip = get_client_ip()
@@ -368,6 +377,19 @@ def favicon_ico():
         os.path.join(app.static_folder, "icons"),
         "favicon.ico",
         mimetype="image/x-icon",
+    )
+    resp.headers["Cache-Control"] = "public, max-age=86400"
+    return resp
+
+
+@app.route("/apple-touch-icon.png", methods=["GET"])
+@app.route("/apple-touch-icon-precomposed.png", methods=["GET"])
+def apple_touch_icon():
+    """Serve root Apple touch icon probes from iOS/macOS Safari cleanly without 404 log noise."""
+    resp = send_from_directory(
+        os.path.join(app.static_folder, "icons"),
+        "apple-touch-icon.png",
+        mimetype="image/png",
     )
     resp.headers["Cache-Control"] = "public, max-age=86400"
     return resp
@@ -498,6 +520,8 @@ def _log_request(response):
         or path == "/robots.txt"
         or path == "/sitemap.xml"
         or path == "/favicon.ico"
+        or path == "/apple-touch-icon.png"
+        or path == "/apple-touch-icon-precomposed.png"
         or path == "/manifest.webmanifest"
         or path == "/sw.js"
         or path.startswith("/static/")
