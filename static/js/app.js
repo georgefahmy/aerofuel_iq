@@ -309,21 +309,143 @@
   // --- Storage Keys ---
   const PERSISTED_AIRPORTS_KEY = 'AEROFUEL_PERSISTED_AIRPORTS_V2';
   const ORIGIN_STORAGE_KEY = 'AEROFUEL_ORIGIN_AIRPORT';
+  const AIRPLANES_STORAGE_KEY = 'AEROFUEL_AIRPLANES_V1';
   const AIRCRAFT_STORAGE_KEY = 'AEROFUEL_AIRCRAFT_V4';
   const LEGACY_FLIGHT_PARAMS_KEY = 'AEROFUEL_FLIGHT_PARAMS_V1';
   const FAVORITES_STORAGE_KEY = 'AEROFUEL_FAVORITES_V1';
   const MAP_VIEW_STORAGE_KEY = 'AEROFUEL_MAP_VIEW_V1';
+  const UNIT_STORAGE_KEY = 'AEROFUEL_UNIT_SYSTEM_V1';
+  const NM_TO_MI = 1.15078;
   const STALE_QUOTE_DAYS = 30;
+  const MAX_AIRPLANES = 15;
+
+  const VALID_AIRPLANE_FUEL_TYPES = new Set(['all', '100LL', '94UL', '100UL', '100R', 'Mogas', 'Jet-A', 'SAF']);
+  const AIRPLANE_FUEL_CANON_MAP = {
+    all: 'all',
+    '100ll': '100LL',
+    '94ul': '94UL',
+    ul94: '94UL',
+    '100ul': '100UL',
+    g100ul: '100UL',
+    '100r': '100R',
+    mogas: 'Mogas',
+    'jet-a': 'Jet-A',
+    jeta: 'Jet-A',
+    saf: 'SAF'
+  };
+
+  const AIRCRAFT_PRESETS = {
+    // Van's Aircraft RV Series (standard usable tank capacities & ~65% LOP/XC cruise TAS/GPH)
+    rv3: { name: 'RV-3 / RV-3B', fuelType: '100LL', tas: 155, gph: 7.5, usableGal: 30, reserveMin: 45, maxLegHrs: null, buyGal: 20, opCostPerHr: 0, pavedOnly: true },
+    rv4: { name: 'RV-4', fuelType: '100LL', tas: 155, gph: 8.0, usableGal: 32, reserveMin: 45, maxLegHrs: null, buyGal: 22, opCostPerHr: 0, pavedOnly: true },
+    rv6: { name: 'RV-6 / RV-6A', fuelType: '100LL', tas: 155, gph: 8.5, usableGal: 38, reserveMin: 45, maxLegHrs: null, buyGal: 26, opCostPerHr: 0, pavedOnly: true },
+    rv7: { name: 'RV-7 / RV-7A', fuelType: '100LL', tas: 162, gph: 8.5, usableGal: 42, reserveMin: 45, maxLegHrs: null, buyGal: 30, opCostPerHr: 0, pavedOnly: true },
+    rv8: { name: 'RV-8 / RV-8A', fuelType: '100LL', tas: 168, gph: 9.0, usableGal: 42, reserveMin: 45, maxLegHrs: null, buyGal: 30, opCostPerHr: 0, pavedOnly: true },
+    rv9: { name: 'RV-9 / RV-9A', fuelType: '100LL', tas: 150, gph: 7.5, usableGal: 36, reserveMin: 45, maxLegHrs: null, buyGal: 25, opCostPerHr: 0, pavedOnly: true },
+    rv10: { name: 'RV-10', fuelType: '100LL', tas: 165, gph: 12.5, usableGal: 60, reserveMin: 45, maxLegHrs: null, buyGal: 40, opCostPerHr: 0, pavedOnly: true },
+    rv12: { name: 'RV-12 / RV-12iS', fuelType: 'Mogas', tas: 115, gph: 4.5, usableGal: 20, reserveMin: 45, maxLegHrs: null, buyGal: 14, opCostPerHr: 0, pavedOnly: true },
+    rv14: { name: 'RV-14 / RV-14A', fuelType: '100LL', tas: 165, gph: 9.5, usableGal: 50, reserveMin: 45, maxLegHrs: null, buyGal: 35, opCostPerHr: 0, pavedOnly: true },
+    rv15: { name: 'RV-15', fuelType: '100LL', tas: 140, gph: 10.5, usableGal: 60, reserveMin: 45, maxLegHrs: null, buyGal: 40, opCostPerHr: 0, pavedOnly: false },
+    // General Aviation
+    c172s: { name: 'Cessna 172S', fuelType: '100LL', tas: 115, gph: 8.5, usableGal: 53, reserveMin: 45, maxLegHrs: null, buyGal: 35, opCostPerHr: 0, pavedOnly: true },
+    c172: { name: 'Cessna 172N/M', fuelType: '100LL', tas: 110, gph: 8.0, usableGal: 40, reserveMin: 45, maxLegHrs: null, buyGal: 25, opCostPerHr: 0, pavedOnly: true },
+    c182: { name: 'Cessna 182', fuelType: '100LL', tas: 140, gph: 12.5, usableGal: 87, reserveMin: 45, maxLegHrs: null, buyGal: 45, opCostPerHr: 0, pavedOnly: true },
+    sr22: { name: 'Cirrus SR22', fuelType: '100LL', tas: 175, gph: 14.5, usableGal: 92, reserveMin: 45, maxLegHrs: null, buyGal: 50, opCostPerHr: 0, pavedOnly: true },
+    pa28: { name: 'Piper Cherokee 180', fuelType: '100LL', tas: 125, gph: 9.5, usableGal: 48, reserveMin: 45, maxLegHrs: null, buyGal: 30, opCostPerHr: 0, pavedOnly: true },
+    a36: { name: 'Beech Bonanza A36', fuelType: '100LL', tas: 165, gph: 15.0, usableGal: 74, reserveMin: 45, maxLegHrs: null, buyGal: 45, opCostPerHr: 0, pavedOnly: true },
+    m20: { name: 'Mooney M20J', fuelType: '100LL', tas: 160, gph: 10.0, usableGal: 64, reserveMin: 45, maxLegHrs: null, buyGal: 35, opCostPerHr: 0, pavedOnly: true },
+    turboprop: { name: 'Turboprop / Jet-A', fuelType: 'Jet-A', tas: 250, gph: 45.0, usableGal: 250, reserveMin: 45, maxLegHrs: null, buyGal: 120, opCostPerHr: 0, pavedOnly: true },
+    rotax: { name: 'Rotax / Light Sport', fuelType: 'Mogas', tas: 115, gph: 5.0, usableGal: 26, reserveMin: 45, maxLegHrs: null, buyGal: 18, opCostPerHr: 0, pavedOnly: true }
+  };
 
   const DEFAULT_AIRCRAFT = {
+    id: 'plane-default',
+    name: 'My Airplane',
+    fuelType: 'all',
     tas: 155,
     gph: 9.0,
     usableGal: 42,
     reserveMin: 45,
+    maxLegHrs: null,
     buyGal: 30,
     opCostPerHr: 0,
     pavedOnly: true
   };
+
+  function normalizeAirplaneFuelType(val) {
+    if (!val || typeof val !== 'string') return 'all';
+    const key = val.trim().toLowerCase();
+    return AIRPLANE_FUEL_CANON_MAP[key] || 'all';
+  }
+
+  function normalizeMaxLegHrs(val) {
+    if (val === null || val === undefined || val === '' || val === 0 || val === '0') return null;
+    const n = Number(val);
+    if (!Number.isFinite(n) || n < 0.5) return null;
+    return Math.round(Math.min(24, Math.max(0.5, n)) * 100) / 100;
+  }
+
+  function formatMaxLegHrsShort(val) {
+    const n = normalizeMaxLegHrs(val);
+    if (n === null) return '';
+    if (Number.isInteger(n)) return `${n}.0`;
+    return String(Number(n.toFixed(2)));
+  }
+
+  function sanitizeAirplaneId(rawId, fallbackIdx = 1) {
+    const cleaned = String(rawId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40);
+    return cleaned || `plane-${fallbackIdx}`;
+  }
+
+  function sanitizeAirplaneName(rawName, fallback = 'My Airplane') {
+    const cleaned = String(rawName ?? '')
+      .replace(/[\u0000-\u001F\u007F]/g, '')
+      .trim()
+      .slice(0, 48);
+    return cleaned || fallback;
+  }
+
+  function normalizeAirplaneProfile(raw, idx = 1) {
+    const p = (raw && typeof raw === 'object') ? raw : {};
+    const tasVal = Number(p.tas);
+    const gphVal = Number(p.gph);
+    const usableVal = Number(p.usableGal);
+    const resVal = Number(p.reserveMin);
+    const buyVal = Number(p.buyGal);
+    const opVal = Number(p.opCostPerHr);
+    return {
+      id: sanitizeAirplaneId(p.id, idx),
+      name: sanitizeAirplaneName(p.name, idx === 1 ? 'My Airplane' : `Airplane ${idx}`),
+      fuelType: normalizeAirplaneFuelType(p.fuelType ?? p.fuel_type),
+      tas: Number.isFinite(tasVal) ? Math.round(Math.max(40, Math.min(450, tasVal))) : DEFAULT_AIRCRAFT.tas,
+      gph: Number.isFinite(gphVal) ? Math.round(Math.max(2, Math.min(120, gphVal)) * 10) / 10 : DEFAULT_AIRCRAFT.gph,
+      usableGal: Number.isFinite(usableVal) ? Math.round(Math.max(8, Math.min(600, usableVal))) : DEFAULT_AIRCRAFT.usableGal,
+      reserveMin: Number.isFinite(resVal) ? Math.round(Math.max(15, Math.min(180, resVal))) : DEFAULT_AIRCRAFT.reserveMin,
+      maxLegHrs: normalizeMaxLegHrs(p.maxLegHrs ?? p.max_leg_hrs ?? p.max_leg_hours),
+      buyGal: Number.isFinite(buyVal) ? Math.round(Math.max(1, Math.min(300, buyVal))) : DEFAULT_AIRCRAFT.buyGal,
+      opCostPerHr: Number.isFinite(opVal) ? Math.round(Math.max(0, Math.min(1000, opVal))) : DEFAULT_AIRCRAFT.opCostPerHr,
+      pavedOnly: typeof p.pavedOnly === 'boolean' ? p.pavedOnly : (typeof p.paved_only === 'boolean' ? p.paved_only : DEFAULT_AIRCRAFT.pavedOnly)
+    };
+  }
+
+  function normalizeAirplanesList(rawList) {
+    if (!Array.isArray(rawList)) return [];
+    const seen = new Set();
+    const out = [];
+    for (let i = 0; i < rawList.length && out.length < MAX_AIRPLANES; i++) {
+      const plane = normalizeAirplaneProfile(rawList[i], i + 1);
+      let uniqueId = plane.id;
+      let suffix = 2;
+      while (seen.has(uniqueId)) {
+        uniqueId = `${plane.id.slice(0, 35)}-${suffix}`;
+        suffix += 1;
+      }
+      plane.id = uniqueId;
+      seen.add(uniqueId);
+      out.push(plane);
+    }
+    return out;
+  }
 
   function loadInitialAircraft() {
     const ac = Object.assign({}, DEFAULT_AIRCRAFT);
@@ -338,6 +460,9 @@
         if (Number.isFinite(Number(p.buyGal))) ac.buyGal = Math.max(1, Math.min(300, Number(p.buyGal)));
         if (Number.isFinite(Number(p.opCostPerHr))) ac.opCostPerHr = Math.max(0, Math.min(1000, Number(p.opCostPerHr)));
         if (typeof p.pavedOnly === 'boolean') ac.pavedOnly = p.pavedOnly;
+        if (p.fuelType) ac.fuelType = normalizeAirplaneFuelType(p.fuelType);
+        if (p.maxLegHrs !== undefined) ac.maxLegHrs = normalizeMaxLegHrs(p.maxLegHrs);
+        if (p.name) ac.name = sanitizeAirplaneName(p.name, 'My Airplane');
         return ac;
       }
       const rawLegacy = localStorage.getItem(LEGACY_FLIGHT_PARAMS_KEY);
@@ -350,6 +475,39 @@
     } catch (_e) {}
     return ac;
   }
+
+  function loadInitialAirplanesState() {
+    try {
+      const raw = localStorage.getItem(AIRPLANES_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const list = normalizeAirplanesList(parsed?.airplanes);
+        if (list.length > 0) {
+          const defId = list.some(p => p.id === parsed.defaultAirplaneId) ? parsed.defaultAirplaneId : list[0].id;
+          const actId = list.some(p => p.id === parsed.activeAirplaneId) ? parsed.activeAirplaneId : defId;
+          const activePlane = list.find(p => p.id === actId) || list[0];
+          return {
+            airplanes: list,
+            defaultAirplaneId: defId,
+            activeAirplaneId: actId,
+            aircraft: activePlane
+          };
+        }
+      }
+    } catch (_e) {}
+    const migrated = normalizeAirplaneProfile(Object.assign({}, loadInitialAircraft(), {
+      id: 'plane-default',
+      name: 'My Airplane'
+    }), 1);
+    return {
+      airplanes: [migrated],
+      defaultAirplaneId: migrated.id,
+      activeAirplaneId: migrated.id,
+      aircraft: migrated
+    };
+  }
+
+  const _initialAirplanesState = loadInitialAirplanesState();
 
   function loadSavedMapView() {
     try {
@@ -419,11 +577,23 @@
     routePinStops: [],
     routeAvoidStops: [],
     routeSelectedIdx: 0,
+    routeUsableGalCustom: false,
     routeStartGalCustom: false,
+    routeMaxLegHrsCustom: false,
+    routeInputsCollapsed: false,
     ringEnabled: _initialSavedMapView ? _initialSavedMapView.ringEnabled : true,
     radiusValue: _initialSavedMapView ? _initialSavedMapView.radiusValue : 50,
-    radiusUnit: 'NM', // Default NM for GA pilots
-    selectedFuelType: 'all',
+    radiusUnit: (function () {
+      try {
+        const saved = localStorage.getItem(UNIT_STORAGE_KEY);
+        return saved === 'mi' ? 'mi' : 'NM';
+      } catch (_e) {
+        return 'NM';
+      }
+    })(), // 'NM' (NM/kts) | 'mi' (mi/mph)
+    selectedFuelType: VALID_AIRPLANE_FUEL_TYPES.has(_initialAirplanesState.aircraft?.fuelType)
+      ? _initialAirplanesState.aircraft.fuelType
+      : 'all',
     priorityFuel: '100LL',
     selectedService: 'any',
     minRunwayFilter: '0', // '0' | 'paved' | '2500' | '3000' | '4000' | '5000'
@@ -433,7 +603,10 @@
     showEffPriceOnMap: false,
     activeRailTab: 'nearby', // 'nearby' | 'route'
     railCollapsed: false,
-    aircraft: loadInitialAircraft(),
+    airplanes: _initialAirplanesState.airplanes,
+    defaultAirplaneId: _initialAirplanesState.defaultAirplaneId,
+    activeAirplaneId: _initialAirplanesState.activeAirplaneId,
+    aircraft: _initialAirplanesState.aircraft,
     selectedAirport: null,
     lowestAirport: null,
     airportsInScope: [],
@@ -987,15 +1160,14 @@
       if (rwySel) rwySel.value = rwyVal;
     }
 
-    // 4. Distance unit ('NM' | 'mi' | 'km')
-    if (prefs.distance_unit && ['NM', 'mi', 'km'].includes(prefs.distance_unit)) {
+    // 4. Distance & speed unit ('NM' | 'mi')
+    if (prefs.distance_unit && ['NM', 'mi'].includes(prefs.distance_unit)) {
       if (STATE.radiusUnit !== prefs.distance_unit) {
-        STATE.radiusUnit = prefs.distance_unit;
+        setUnitSystem(prefs.distance_unit, { persistRemote: false, skipRefresh: true });
         needsRefresh = true;
+      } else {
+        syncUnitSystemDOM();
       }
-      document.querySelectorAll('.unit-btn').forEach((b) => {
-        b.classList.toggle('active', b.getAttribute('data-unit') === STATE.radiusUnit);
-      });
     }
 
     // 5. Default scan radius (respect per-browser saved map view on boot; always apply on explicit save)
@@ -1034,19 +1206,63 @@
       }
     }
 
-    // 8. Aircraft performance defaults
-    if (prefs.aircraft && typeof prefs.aircraft === 'object') {
+    // 8. Multi-airplane profiles & legacy aircraft performance defaults
+    if (Array.isArray(prefs.airplanes) && prefs.airplanes.length > 0) {
+      const normalizedList = normalizeAirplanesList(prefs.airplanes);
+      if (normalizedList.length > 0) {
+        STATE.airplanes = normalizedList;
+        const defId = prefs.default_airplane_id || prefs.defaultAirplaneId || '';
+        STATE.defaultAirplaneId = STATE.airplanes.some(p => p.id === defId) ? defId : STATE.airplanes[0].id;
+        const actId = prefs.active_airplane_id || prefs.activeAirplaneId || STATE.defaultAirplaneId;
+        STATE.activeAirplaneId = STATE.airplanes.some(p => p.id === actId) ? actId : STATE.defaultAirplaneId;
+        STATE.aircraft = getActiveAirplane();
+        STATE.routeStartGalCustom = false;
+        STATE.routeMaxLegHrsCustom = false;
+        if (VALID_AIRPLANE_FUEL_TYPES.has(STATE.aircraft.fuelType)) {
+          if (STATE.aircraft.fuelType !== 'all' || fromExplicitSave) {
+            if (STATE.selectedFuelType !== STATE.aircraft.fuelType) {
+              STATE.selectedFuelType = STATE.aircraft.fuelType;
+            }
+            const fuelSel = document.getElementById('fuel-type-select');
+            if (fuelSel) fuelSel.value = STATE.selectedFuelType;
+          }
+        }
+        saveAirplanesLocal();
+        syncAircraftUI();
+        needsRefresh = true;
+      }
+    } else if (prefs.aircraft && typeof prefs.aircraft === 'object') {
       const ac = prefs.aircraft;
+      const target = getActiveAirplane();
       let acChanged = false;
       const numericKeys = ['tas', 'gph', 'usableGal', 'reserveMin', 'buyGal', 'opCostPerHr'];
       numericKeys.forEach((k) => {
-        if (Number.isFinite(Number(ac[k])) && STATE.aircraft[k] !== Number(ac[k])) {
-          STATE.aircraft[k] = Number(ac[k]);
+        if (Number.isFinite(Number(ac[k])) && target[k] !== Number(ac[k])) {
+          target[k] = Number(ac[k]);
           acChanged = true;
         }
       });
+      if (ac.maxLegHrs !== undefined) {
+        const normMax = normalizeMaxLegHrs(ac.maxLegHrs);
+        if (target.maxLegHrs !== normMax) {
+          target.maxLegHrs = normMax;
+          acChanged = true;
+        }
+      }
+      if (typeof ac.pavedOnly === 'boolean' && target.pavedOnly !== ac.pavedOnly) {
+        target.pavedOnly = ac.pavedOnly;
+        acChanged = true;
+      }
+      if (ac.fuelType) {
+        const normFt = normalizeAirplaneFuelType(ac.fuelType);
+        if (target.fuelType !== normFt) {
+          target.fuelType = normFt;
+          acChanged = true;
+        }
+      }
       if (acChanged) {
-        saveAircraftProfile();
+        STATE.aircraft = target;
+        saveAirplanesLocal();
         syncAircraftUI();
         needsRefresh = true;
       }
@@ -1087,6 +1303,8 @@
         effBtn.setAttribute('aria-pressed', String(STATE.showEffPriceOnMap));
       }
     }
+
+    updateMobileFilterBadge();
 
     if (refreshUI && needsRefresh && STATE.airports.length > 0) {
       updateRingVisuals();
@@ -1313,12 +1531,170 @@
     };
   }
 
-  function computeSafeLegNm() {
-    const ac = STATE.aircraft;
-    const reserveGal = (ac.reserveMin / 60) * ac.gph;
-    const taxiClimb = Math.max(1.0, 0.2 * ac.gph);
-    const usableTripGal = Math.max(1, ac.usableGal - reserveGal - taxiClimb);
-    return Math.max(40, Math.floor((usableTripGal / ac.gph) * ac.tas));
+  function computeFuelSafeLegNm(acObj = STATE.aircraft) {
+    const ac = acObj || STATE.aircraft;
+    const gph = Math.max(2, Number(ac.gph) || 9.0);
+    const tas = Math.max(40, Number(ac.tas) || 155);
+    const usable = Math.max(8, Number(ac.usableGal) || 42);
+    const resMin = Math.max(15, Number(ac.reserveMin) || 45);
+    const reserveGal = (resMin / 60) * gph;
+    const taxiClimb = Math.max(1.0, 0.2 * gph);
+    const usableTripGal = Math.max(1, usable - reserveGal - taxiClimb);
+    return Math.max(40, Math.floor((usableTripGal / gph) * tas));
+  }
+
+  function computeSafeLegNm(acObj = STATE.aircraft) {
+    const ac = acObj || STATE.aircraft;
+    const fuelNm = computeFuelSafeLegNm(ac);
+    const maxHrs = normalizeMaxLegHrs(ac.maxLegHrs);
+    if (maxHrs !== null) {
+      const tas = Math.max(40, Number(ac.tas) || 155);
+      const endNm = Math.max(40, Math.floor(maxHrs * tas));
+      return Math.min(fuelNm, endNm);
+    }
+    return fuelNm;
+  }
+
+  function isStatuteUnits() {
+    return STATE.radiusUnit === 'mi';
+  }
+
+  function getDistUnitLabel() {
+    return isStatuteUnits() ? 'mi' : 'NM';
+  }
+
+  function getSpeedUnitShort() {
+    return isStatuteUnits() ? 'mph' : 'kt';
+  }
+
+  function getSpeedUnitLong() {
+    return isStatuteUnits() ? 'mph' : 'kts';
+  }
+
+  function knotsToDisplaySpeed(kts) {
+    const val = Number(kts) || 0;
+    return isStatuteUnits() ? Math.round(val * NM_TO_MI) : Math.round(val);
+  }
+
+  function displaySpeedToKnots(displayVal) {
+    const val = Number(displayVal);
+    if (!Number.isFinite(val)) return NaN;
+    return isStatuteUnits() ? Math.round(val / NM_TO_MI) : Math.round(val);
+  }
+
+  function nmToDisplayDist(nm) {
+    const val = Number(nm) || 0;
+    return isStatuteUnits() ? Math.round(val * NM_TO_MI) : Math.round(val);
+  }
+
+  function formatNmDist(nm) {
+    return `${nmToDisplayDist(nm)} ${getDistUnitLabel()}`;
+  }
+
+  function formatSpeedShort(kts) {
+    return `${knotsToDisplaySpeed(kts)}${getSpeedUnitShort()}`;
+  }
+
+  function syncUnitSystemDOM() {
+    const stat = isStatuteUnits();
+    const tasTag = document.getElementById('ac-tas-unit-tag');
+    if (tasTag) tasTag.textContent = getSpeedUnitLong();
+    const tasInput = document.getElementById('ac-tas');
+    if (tasInput) {
+      tasInput.min = stat ? '46' : '40';
+      tasInput.max = stat ? '518' : '450';
+    }
+    const hwTag = document.getElementById('route-headwind-unit-tag');
+    if (hwTag) hwTag.textContent = getSpeedUnitShort();
+    const hwInput = document.getElementById('route-headwind-kts');
+    if (hwInput) {
+      hwInput.min = stat ? '-115' : '-100';
+      hwInput.max = stat ? '115' : '100';
+    }
+    document.querySelectorAll('.unit-btn').forEach((b) => {
+      b.classList.toggle('active', b.getAttribute('data-unit') === STATE.radiusUnit);
+    });
+  }
+
+  let _remoteUnitSyncTimer = null;
+  function syncRemoteUnitDebounced() {
+    if (!STATE.authUser) return;
+    if (_remoteUnitSyncTimer) clearTimeout(_remoteUnitSyncTimer);
+    _remoteUnitSyncTimer = setTimeout(async () => {
+      _remoteUnitSyncTimer = null;
+      if (!STATE.authUser) return;
+      try {
+        await fetch('/api/account/preferences', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+          body: JSON.stringify({ distance_unit: STATE.radiusUnit })
+        });
+      } catch (_e) {}
+    }, 350);
+  }
+
+  function setUnitSystem(nextUnit, opts = {}) {
+    const normalized = nextUnit === 'mi' ? 'mi' : 'NM';
+    const prevUnit = STATE.radiusUnit;
+    const hwEl = document.getElementById('route-headwind-kts');
+    const prevHwKts = hwEl && hwEl.value !== ''
+      ? (prevUnit === 'mi' ? Math.round((Number(hwEl.value) || 0) / NM_TO_MI) : Math.round(Number(hwEl.value) || 0))
+      : null;
+
+    STATE.radiusUnit = normalized;
+    try { localStorage.setItem(UNIT_STORAGE_KEY, normalized); } catch (_e) {}
+    syncUnitSystemDOM();
+
+    if (hwEl && prevHwKts !== null && prevUnit !== normalized) {
+      hwEl.value = String(knotsToDisplaySpeed(prevHwKts));
+    }
+
+    const dlg = document.getElementById('airplane-editor-dialog');
+    if (dlg && dlg.open) {
+      const editingPlane = getAirplaneById(_editingAirplaneId);
+      if (editingPlane) populateAirplaneEditorForm(editingPlane);
+    }
+
+    syncAircraftUI();
+    if (!opts.skipRefresh) {
+      if (map) {
+        updateRingVisuals();
+        STATE.prevSidebarSignature = '';
+        updateNearbyScopeAndList();
+        updateVisiblePillMarkers();
+      }
+      if (STATE.activeRoute) {
+        renderRouteItinerary(STATE.activeRoute);
+      }
+      if (STATE.selectedAirport) {
+        renderInspector(STATE.selectedAirport, false);
+      }
+      if (document.getElementById('profile-airplanes-list')) {
+        renderAccountAirplanesList();
+      }
+    }
+
+    if (opts.persistRemote !== false) {
+      syncRemoteUnitDebounced();
+    }
+    if (opts.announce) {
+      showToast(normalized === 'mi' ? '📏 Units switched to Statute (mi / mph)' : '📏 Units switched to Nautical (NM / kts)');
+    }
+  }
+
+  function formatDerivedRangeBadge(acObj = STATE.aircraft) {
+    const ac = acObj || STATE.aircraft;
+    const fuelNm = computeFuelSafeLegNm(ac);
+    const maxHrs = normalizeMaxLegHrs(ac.maxLegHrs);
+    if (maxHrs !== null) {
+      const tas = Math.max(40, Number(ac.tas) || 155);
+      const endNm = Math.max(40, Math.floor(maxHrs * tas));
+      if (endNm < fuelNm) {
+        return `~${formatNmDist(endNm)} (${formatMaxLegHrsShort(maxHrs)}h cap)`;
+      }
+    }
+    return `~${formatNmDist(fuelNm)} safe leg`;
   }
 
   // --- 3-Tier Avionics Color Metadata ---
@@ -3013,7 +3389,6 @@
     // Click map: inspect clicked airport dot (NEVER teleports scan ring!)
     map.on('click', (e) => {
       if (Date.now() - lastHandleDragEndAt < 180) return;
-      closeAircraftPopover();
       const clickedApt = findAirportNearLatLng(e.latlng, isTouchDevice() ? 30 : 18);
       if (clickedApt) {
         inspectAirport(clickedApt);
@@ -3157,6 +3532,7 @@
       }
       snapBtn.style.display = showSnap ? 'inline-flex' : 'none';
     }
+    updateMobileMenuUI();
   }
 
   // --- Nearby Scope Calculation & Ranked List Rendering ---
@@ -3802,8 +4178,8 @@
               <button type="button" class="btn-hud btn-hud-primary" id="btn-inspector-pin-stop" style="height:26px;font-size:0.70rem;padding:0 8px;">
                 ${isPinned ? 'Unpin Stop' : '📌 Use as Stop'}
               </button>
-              <button type="button" class="btn-hud btn-hud-danger" id="btn-inspector-avoid-stop" style="height:26px;font-size:0.70rem;padding:0 8px;">
-                ${isAvoided ? 'Un-Avoid' : '🚫 Avoid'}
+              <button type="button" class="btn-hud btn-hud-danger" id="btn-inspector-avoid-stop" style="height:26px;font-size:0.70rem;padding:0 8px;" title="Exclude this airport from route planning and replan">
+                ${isAvoided ? 'Allow Stop' : '✕ Skip Stop'}
               </button>
             </div>
           </div>
@@ -4462,6 +4838,34 @@
     }
   }
 
+  function setMobileRouteInputsCollapsed(collapsed) {
+    STATE.routeInputsCollapsed = Boolean(collapsed);
+    const pane = document.getElementById('tab-pane-route');
+    const summaryBar = document.getElementById('route-mobile-summary-bar');
+    const isMobile = window.innerWidth <= 860;
+    const shouldCollapse = Boolean(STATE.routeInputsCollapsed && STATE.activeRoute && isMobile);
+    pane?.classList.toggle('route-inputs-collapsed', shouldCollapse);
+    if (summaryBar) {
+      summaryBar.style.display = shouldCollapse ? 'flex' : 'none';
+    }
+    if (!shouldCollapse && isMobile && pane) {
+      pane.scrollTop = 0;
+    }
+  }
+
+  function updateRouteMobileSummaryBar(originCode, destCode, ac, startGal, usableGal, maxLegHours) {
+    const titleEl = document.getElementById('route-mobile-summary-title');
+    const metaEl = document.getElementById('route-mobile-summary-meta');
+    if (titleEl) {
+      titleEl.textContent = `${originCode} → ${destCode}`;
+    }
+    if (metaEl) {
+      const planeName = ac?.name || 'Airplane';
+      const maxPart = maxLegHours !== null ? ` • Max ${formatMaxLegHrsShort(maxLegHours)}h` : '';
+      metaEl.textContent = `${planeName} • ${Math.round(startGal)}/${Math.round(usableGal)}g${maxPart}`;
+    }
+  }
+
   async function planFuelRoute(selectedIdx = 0) {
     syncTypedRouteEndpoints();
 
@@ -4479,8 +4883,24 @@
     const ac = STATE.aircraft;
     const originCode = STATE.originAirport.icao || STATE.originAirport.faa;
     const destCode = STATE.destinationAirport.icao || STATE.destinationAirport.faa;
-    const startGal = Math.max(5, Number(document.getElementById('route-start-gal')?.value) || ac.usableGal);
-    const headwindKts = Number(document.getElementById('route-headwind-kts')?.value) || 0;
+    const usableEl = document.getElementById('route-usable-gal');
+    const startEl = document.getElementById('route-start-gal');
+    const maxLegEl = document.getElementById('route-max-leg-hrs');
+
+    const usableGal = Math.max(8, Math.min(600, Number(usableEl?.value) || ac.usableGal));
+    const startGal = Math.min(usableGal, Math.max(5, Number(startEl?.value) || usableGal));
+    if (startEl && Number(startEl.value) > usableGal) {
+      startEl.value = String(Math.round(usableGal));
+    }
+
+    const rawMaxLeg = (maxLegEl?.value ?? '').trim();
+    const parsedMaxLeg = rawMaxLeg !== '' ? Number(rawMaxLeg) : NaN;
+    const maxLegHours = (Number.isFinite(parsedMaxLeg) && parsedMaxLeg >= 0.5 && parsedMaxLeg <= 24)
+      ? Math.round(parsedMaxLeg * 100) / 100
+      : null;
+
+    const rawHeadwind = Number(document.getElementById('route-headwind-kts')?.value) || 0;
+    const headwindKts = isStatuteUnits() ? Math.round(rawHeadwind / NM_TO_MI) : Math.round(rawHeadwind);
     const destMode = document.getElementById('route-dest-mode')?.value || 'top_off_at_dest';
     const timeValue = Math.max(0, Number(document.getElementById('route-time-value')?.value) || 0);
     const routeFresh = Boolean(document.getElementById('route-fresh-only')?.checked || STATE.freshOnly);
@@ -4506,7 +4926,7 @@
       destination: destCode,
       fuel_type: STATE.selectedFuelType || 'all',
       service: STATE.selectedService || 'any',
-      usable_gal: ac.usableGal,
+      usable_gal: usableGal,
       reserve_min: ac.reserveMin,
       start_gal: startGal,
       can_fuel_at_origin: true,
@@ -4525,6 +4945,9 @@
       pin_stops: STATE.routePinStops.slice(),
       avoid_stops: STATE.routeAvoidStops.slice()
     };
+    if (maxLegHours !== null) {
+      payload.max_leg_hours = maxLegHours;
+    }
 
     try {
       const res = await fetch('/api/route/plan', {
@@ -4561,8 +4984,15 @@
       renderRouteItinerary(data);
       updateVisiblePillMarkers();
 
-      document.getElementById('btn-clear-route').style.display = 'inline-flex';
-      document.getElementById('btn-copy-route').style.display = 'inline-flex';
+      const btnClear = document.getElementById('btn-clear-route');
+      const btnCopy = document.getElementById('btn-copy-route');
+      if (btnClear) btnClear.style.display = 'inline-flex';
+      if (btnCopy) btnCopy.style.display = 'inline-flex';
+
+      updateRouteMobileSummaryBar(originCode, destCode, ac, startGal, usableGal, maxLegHours);
+      if (window.innerWidth <= 860) {
+        setMobileRouteInputsCollapsed(true);
+      }
       showToast(`✈️ Optimal route: ${data.route_string || `${originCode} → ${destCode}`}`);
     } catch (err) {
       showToast(`⚠️ Route calculation failed (${err.message})`);
@@ -4574,6 +5004,259 @@
     }
   }
 
+  function escXml(val) {
+    return String(val ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&apos;');
+  }
+
+  function getActiveRouteExportWaypoints() {
+    const routeData = STATE.activeRoute;
+    if (!routeData || !Array.isArray(routeData.stops) || routeData.stops.length === 0) {
+      return [];
+    }
+    return routeData.stops.map((s) => {
+      const code = String(s.airport_code || '').toUpperCase().trim();
+      const apt = resolveAirport(code) || {};
+      const lat = Number.isFinite(Number(s.lat)) ? Number(s.lat) : Number(apt.lat);
+      const lon = Number.isFinite(Number(s.lon)) ? Number(s.lon) : Number(apt.lon);
+      return {
+        code,
+        name: String(s.airport_name || apt.name || code).trim(),
+        lat: Number.isFinite(lat) ? lat : 0,
+        lon: Number.isFinite(lon) ? lon : 0,
+        buyGal: Number(s.buy_gal || 0),
+        priceNum: typeof s.price_num === 'number' ? s.price_num : null,
+        arrGal: Number(s.arrival_fuel_gal || 0),
+        depGal: Number(s.departure_fuel_gal || 0),
+        legNm: Number(s.distance_to_next_nm || 0),
+        legTime: s.flight_time_label || (s.leg_time_min ? formatMinutesShort(s.leg_time_min) : '')
+      };
+    }).filter(w => Boolean(w.code));
+  }
+
+  function buildGarminFplXml(waypoints, routeName) {
+    const nowIso = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+    const seen = new Set();
+    const uniqueWpts = [];
+    waypoints.forEach((w) => {
+      if (!seen.has(w.code)) {
+        seen.add(w.code);
+        uniqueWpts.push(w);
+      }
+    });
+
+    const wptXml = uniqueWpts.map((w) => {
+      const note = w.buyGal > 0.2
+        ? `${w.name} (Buy +${w.buyGal.toFixed(1)}g${w.priceNum !== null ? ' @ $' + w.priceNum.toFixed(2) : ''})`
+        : w.name;
+      return [
+        '    <waypoint>',
+        `      <identifier>${escXml(w.code)}</identifier>`,
+        '      <type>AIRPORT</type>',
+        '      <country-code>US</country-code>',
+        `      <lat>${w.lat.toFixed(6)}</lat>`,
+        `      <lon>${w.lon.toFixed(6)}</lon>`,
+        `      <comment>${escXml(note.slice(0, 60))}</comment>`,
+        '    </waypoint>'
+      ].join('\n');
+    }).join('\n');
+
+    const routePtsXml = waypoints.map((w) => [
+      '    <route-point>',
+      `      <waypoint-identifier>${escXml(w.code)}</waypoint-identifier>`,
+      '      <waypoint-type>AIRPORT</waypoint-type>',
+      '      <waypoint-country-code>US</waypoint-country-code>',
+      '    </route-point>'
+    ].join('\n')).join('\n');
+
+    return [
+      '<?xml version="1.0" encoding="utf-8"?>',
+      '<flight-plan xmlns="http://www8.garmin.com/xmlschemas/FlightPlan/v1">',
+      `  <file-description>AvGas Map Optimal Fuel Route: ${escXml(routeName)}</file-description>`,
+      `  <created>${nowIso}</created>`,
+      '  <waypoint-table>',
+      wptXml,
+      '  </waypoint-table>',
+      '  <route>',
+      `    <route-name>${escXml(routeName.slice(0, 24))}</route-name>`,
+      '    <flight-plan-index>1</flight-plan-index>',
+      routePtsXml,
+      '  </route>',
+      '</flight-plan>',
+      ''
+    ].join('\n');
+  }
+
+  function buildUniversalGpxXml(waypoints, routeName) {
+    const nowIso = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+    const wptsXml = waypoints.map((w) => {
+      const desc = w.buyGal > 0.2
+        ? `${w.name} — Buy +${w.buyGal.toFixed(1)} gal${w.priceNum !== null ? ' @ $' + w.priceNum.toFixed(2) + '/gal' : ''}`
+        : w.name;
+      return [
+        `  <wpt lat="${w.lat.toFixed(6)}" lon="${w.lon.toFixed(6)}">`,
+        `    <name>${escXml(w.code)}</name>`,
+        `    <desc>${escXml(desc)}</desc>`,
+        '  </wpt>'
+      ].join('\n');
+    }).join('\n');
+
+    const rtePtsXml = waypoints.map((w) => [
+      `    <rtept lat="${w.lat.toFixed(6)}" lon="${w.lon.toFixed(6)}">`,
+      `      <name>${escXml(w.code)}</name>`,
+      '    </rtept>'
+    ].join('\n')).join('\n');
+
+    return [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<gpx version="1.1" creator="AvGas Map" xmlns="http://www.topografix.com/GPX/1/1">',
+      '  <metadata>',
+      `    <name>${escXml(routeName)}</name>`,
+      `    <time>${nowIso}</time>`,
+      '  </metadata>',
+      wptsXml,
+      '  <rte>',
+      `    <name>${escXml(routeName)}</name>`,
+      rtePtsXml,
+      '  </rte>',
+      '</gpx>',
+      ''
+    ].join('\n');
+  }
+
+  function buildRouteBriefText(waypoints, routeData) {
+    const ac = getActiveAirplane();
+    const routeStr = routeData.route_string || waypoints.map(w => w.code).join(' ');
+    const routes = Array.isArray(routeData.routes) ? routeData.routes : [];
+    const activeSummary = routes[STATE.routeSelectedIdx] || routes[0] || {};
+    const distLbl = activeSummary.total_nm ? formatNmDist(activeSummary.total_nm) : (routeData.total_distance || '--');
+    const timeLbl = activeSummary.total_time_min ? formatMinutesShort(activeSummary.total_time_min) : '--';
+    const costLbl = `$${Number(activeSummary.total_fuel_cost ?? routeData.est_fuel_cost ?? 0).toFixed(0)}`;
+    const lines = [
+      `AvGas Map Route: ${routeStr}`,
+      `Aircraft: ${ac.name} (${formatSpeedShort(ac.tas)}, ${Number(ac.gph).toFixed(1)} gph, ${ac.usableGal}g tank)`,
+      `Summary: ${distLbl} | ${timeLbl} | Est. Fuel ${costLbl}`,
+      ''
+    ];
+    waypoints.forEach((w, idx) => {
+      const prefix = idx === 0 ? 'DEP' : (idx === waypoints.length - 1 ? 'ARR' : `STOP ${idx}`);
+      const fuelNote = w.buyGal > 0.2
+        ? ` — Buy +${w.buyGal.toFixed(1)}g${w.priceNum !== null ? ' @ $' + w.priceNum.toFixed(2) : ''}`
+        : '';
+      const legNote = w.legNm > 0
+        ? ` (Next leg: ${formatNmDist(w.legNm)}${w.legTime ? ', ' + w.legTime : ''})`
+        : '';
+      lines.push(`${prefix}: ${w.code} (${w.name})${fuelNote}${legNote}`);
+    });
+    return lines.join('\n');
+  }
+
+  let _routeExportDialogBound = false;
+  function setupRouteExportDialog() {
+    if (_routeExportDialogBound) return;
+    const dlg = document.getElementById('route-export-dialog');
+    if (!dlg) return;
+    _routeExportDialogBound = true;
+
+    bindDialogLightDismiss(dlg);
+    const closeDlg = () => { if (dlg.open) dlg.close(); };
+    document.getElementById('btn-close-route-export')?.addEventListener('click', closeDlg);
+    document.getElementById('btn-route-export-done')?.addEventListener('click', closeDlg);
+
+    document.getElementById('btn-export-copy-str')?.addEventListener('click', () => {
+      const str = STATE.activeRoute?.route_string;
+      if (!str) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(str).then(() => showToast(`📋 Copied route: ${str}`)).catch(() => showToast(str));
+      } else {
+        showToast(`📋 Route: ${str}`);
+      }
+    });
+
+    document.getElementById('btn-export-copy-brief')?.addEventListener('click', () => {
+      const wpts = getActiveRouteExportWaypoints();
+      if (!wpts.length || !STATE.activeRoute) return;
+      const brief = buildRouteBriefText(wpts, STATE.activeRoute);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(brief).then(() => showToast('📝 Copied full stop-by-stop fuel plan')).catch(() => showToast('Could not access clipboard'));
+      } else {
+        showToast('Clipboard unavailable in this browser');
+      }
+    });
+
+    document.getElementById('btn-export-fpl')?.addEventListener('click', () => {
+      const wpts = getActiveRouteExportWaypoints();
+      if (!wpts.length) return;
+      const orig = wpts[0].code;
+      const dest = wpts[wpts.length - 1].code;
+      const routeName = `${orig} ${dest}`;
+      const xml = buildGarminFplXml(wpts, routeName);
+      const safeFile = `avgas_${orig}_${dest}.fpl`.replace(/[^A-Za-z0-9._-]/g, '_');
+      downloadBlob(xml, safeFile, 'application/xml');
+      showToast(`🛰️ Downloaded ${safeFile} (Garmin Pilot / ForeFlight / Avionics)`);
+    });
+
+    document.getElementById('btn-export-gpx')?.addEventListener('click', () => {
+      const wpts = getActiveRouteExportWaypoints();
+      if (!wpts.length) return;
+      const orig = wpts[0].code;
+      const dest = wpts[wpts.length - 1].code;
+      const routeName = `${orig} to ${dest}`;
+      const xml = buildUniversalGpxXml(wpts, routeName);
+      const safeFile = `avgas_${orig}_${dest}.gpx`.replace(/[^A-Za-z0-9._-]/g, '_');
+      downloadBlob(xml, safeFile, 'application/gpx+xml');
+      showToast(`📍 Downloaded ${safeFile} (Universal GPX)`);
+    });
+  }
+
+  function openRouteExportDialog() {
+    const routeData = STATE.activeRoute;
+    const wpts = getActiveRouteExportWaypoints();
+    if (!routeData || wpts.length === 0) {
+      showToast('✈️ Plan a route first before exporting');
+      return;
+    }
+    setupRouteExportDialog();
+    const dlg = document.getElementById('route-export-dialog');
+    if (!dlg) return;
+
+    const ac = getActiveAirplane();
+    const routeStr = routeData.route_string || wpts.map(w => w.code).join(' ');
+    const strEl = document.getElementById('route-export-string-val');
+    if (strEl) strEl.textContent = routeStr;
+
+    const subEl = document.getElementById('route-export-subtitle');
+    if (subEl) {
+      const stopsCount = Math.max(0, wpts.length - 2);
+      const stopTxt = stopsCount === 0 ? 'Direct nonstop' : `${stopsCount} fuel stop${stopsCount === 1 ? '' : 's'}`;
+      subEl.textContent = `${wpts[0].code} → ${wpts[wpts.length - 1].code} • ${stopTxt} • ${ac.name}`;
+    }
+
+    // ForeFlight Mobile official URL scheme: foreflightmobile://maps/search?q=ORIG+STOP+DEST+162kts+8.5gph
+    const ffBtn = document.getElementById('btn-export-foreflight');
+    if (ffBtn) {
+      const spdToken = `${knotsToDisplaySpeed(ac.tas)}${getSpeedUnitLong()}`;
+      const gphToken = `${Number(ac.gph).toFixed(1)}gph`;
+      const ffTokens = wpts.map(w => encodeURIComponent(w.code)).concat([
+        encodeURIComponent(spdToken),
+        encodeURIComponent(gphToken)
+      ]);
+      ffBtn.setAttribute('href', `foreflightmobile://maps/search?q=${ffTokens.join('+')}`);
+    }
+
+    // SkyVector official web link: https://skyvector.com/?fpl=ORIG%20STOP%20DEST
+    const svBtn = document.getElementById('btn-export-skyvector');
+    if (svBtn) {
+      svBtn.setAttribute('href', `https://skyvector.com/?fpl=${encodeURIComponent(wpts.map(w => w.code).join(' '))}`);
+    }
+
+    if (!dlg.open) dlg.showModal();
+  }
+
   function clearFuelRoute() {
     STATE.activeRoute = null;
     STATE.routePinStops = [];
@@ -4581,6 +5264,7 @@
     STATE.corridorCandidateMap.clear();
     corridorLayerGroup?.clearLayers();
     routeLayerGroup?.clearLayers();
+    setMobileRouteInputsCollapsed(false);
 
     renderRouteConstraintsBar();
     const hud = document.getElementById('route-itinerary-hud');
@@ -4608,8 +5292,8 @@
       bar.innerHTML = '';
       return;
     }
-    const pins = STATE.routePinStops.map(c => `<span class="constraint-chip is-pin">📌 ${escHtml(c)} <button type="button" data-unpin="${escHtml(c)}" aria-label="Remove pin">&times;</button></span>`);
-    const avoids = STATE.routeAvoidStops.map(c => `<span class="constraint-chip is-avoid">🚫 ${escHtml(c)} <button type="button" data-unavoid="${escHtml(c)}" aria-label="Remove avoid">&times;</button></span>`);
+    const pins = STATE.routePinStops.map(c => `<span class="constraint-chip is-pin">📌 Stop: ${escHtml(c)} <button type="button" data-unpin="${escHtml(c)}" aria-label="Remove pinned stop">&times;</button></span>`);
+    const avoids = STATE.routeAvoidStops.map(c => `<span class="constraint-chip is-avoid">Skipped: ${escHtml(c)} <button type="button" data-unavoid="${escHtml(c)}" aria-label="Allow stop again">&times;</button></span>`);
     bar.style.display = 'flex';
     bar.innerHTML = pins.concat(avoids).join('');
 
@@ -4726,7 +5410,7 @@
       const extraNm = Math.max(0, Math.round((optCost.total_nm || 0) - (directOpt.total_nm || 0)));
       bannerHtml = `
         <div class="route-decision-banner">
-          💰 Fuel stop saves <strong>$${optCost.savings_vs_direct.toFixed(0)} net</strong> vs Direct ($${Number(directOpt.total_fuel_cost || 0).toFixed(0)}) • <strong>+${extraMin} min</strong>, +${extraNm} NM detour
+          💰 Fuel stop saves <strong>$${optCost.savings_vs_direct.toFixed(0)} net</strong> vs Direct ($${Number(directOpt.total_fuel_cost || 0).toFixed(0)}) • <strong>+${extraMin} min</strong>, +${formatNmDist(extraNm)} detour
         </div>
       `;
     } else if (activeSummary.kind === 'direct') {
@@ -4745,14 +5429,26 @@
 
     const totalCostNum = Number(activeSummary.total_fuel_cost ?? routeData.est_fuel_cost ?? 0);
     const totalTimeMin = activeSummary.total_time_min ? formatMinutesShort(activeSummary.total_time_min) : '--';
-    const distDisplay = routeData.total_distance || (activeSummary.total_nm ? `${Math.round(activeSummary.total_nm)} NM` : '--');
+    const distDisplay = activeSummary.total_nm
+      ? formatNmDist(activeSummary.total_nm)
+      : (routeData.total_distance || '--');
+    const isRouteEnduranceLimited = Boolean(activeSummary.endurance_limited || routeData.aircraft?.endurance_limited);
+    const routeMaxLegHrs = normalizeMaxLegHrs(
+      activeSummary.max_leg_hours ?? routeData.aircraft?.max_leg_hours ?? routeData.mission?.max_leg_hours
+    );
+    const enduranceBadgeHtml = (isRouteEnduranceLimited && routeMaxLegHrs !== null)
+      ? `<div class="route-endurance-pill">⏱️ Endurance-limited (max ${escHtml(formatMaxLegHrsShort(routeMaxLegHrs))}h)</div>`
+      : '';
 
     const altTabsHtml = routes.length > 1 ? `
       <div class="route-alt-chips">
         ${routes.map(r => {
           const isAct = Number(r.idx) === activeIdx;
           const lbl = r.label || (r.kind === 'direct' ? 'Direct — Nonstop' : (r.kind === 'optimal_cost' ? 'Cheapest Total' : (r.kind === 'fastest' ? 'Fastest' : `Alt #${Number(r.idx) + 1}`)));
-          const meta = `$${Number(r.total_fuel_cost || 0).toFixed(0)} • ${r.distance || Math.round(r.total_nm || 0) + ' NM'}${r.total_time_min ? ' • ' + formatMinutesShort(r.total_time_min) : ''}`;
+          const rMaxH = normalizeMaxLegHrs(r.max_leg_hours);
+          const endTag = (r.endurance_limited && rMaxH !== null) ? ` • ⏱️≤${formatMaxLegHrsShort(rMaxH)}h` : '';
+          const rDistLabel = r.total_nm ? formatNmDist(r.total_nm) : (r.distance || '--');
+          const meta = `$${Number(r.total_fuel_cost || 0).toFixed(0)} • ${rDistLabel}${r.total_time_min ? ' • ' + formatMinutesShort(r.total_time_min) : ''}${endTag}`;
           return `
             <button type="button" class="route-alt-chip ${isAct ? 'active' : ''}" data-route-idx="${Number(r.idx)}">
               <span class="route-alt-label">${escHtml(lbl)}</span>
@@ -4762,6 +5458,10 @@
         }).join('')}
       </div>
     ` : '';
+
+    const activeLegs = Array.isArray(activeSummary.legs)
+      ? activeSummary.legs
+      : (Array.isArray(routeData.legs) ? routeData.legs : []);
 
     const stopsHtml = stops.map((s, idx) => {
       const isFirst = idx === 0;
@@ -4785,8 +5485,17 @@
         ? `<span class="ops-chip ${s.price_age_days > 30 ? 'is-stale' : 'is-fresh'}">${s.price_age_days > 30 ? '⚠ ' : ''}${Math.round(s.price_age_days)}d${s.confirm_count > 0 ? ' ✓' : ''}</span>`
         : (s.price_estimated ? '<span class="ops-chip is-stale">Est. Price</span>' : '');
 
+      const legObj = !isLast ? (activeLegs[idx] || null) : null;
+      const legTimeLabel = !isLast
+        ? (legObj?.flight_time_label || s.flight_time_label || (s.leg_time_min ? formatMinutesShort(s.leg_time_min) : ''))
+        : '';
+      const isLegEnduranceCapped = Boolean(!isLast && (legObj?.endurance_capped || s.endurance_capped));
+      const legTimeBadgeHtml = legTimeLabel
+        ? `<span class="route-leg-time-badge${isLegEnduranceCapped ? ' is-capped' : ''}" title="${isLegEnduranceCapped ? 'Leg capped near max endurance limit' : 'Estimated airborne leg time'}">⏱️ ${escHtml(legTimeLabel)}${isLegEnduranceCapped ? ' Max' : ''}</span>`
+        : '';
+
       const legText = s.distance_to_next_nm
-        ? `Next leg: ${Math.round(s.distance_to_next_nm)} NM${s.leg_time_min ? ' (' + formatMinutesShort(s.leg_time_min) + ')' : ''}${s.leg_burn_gal ? ' · ' + Number(s.leg_burn_gal).toFixed(1) + 'g' : ''}`
+        ? `Next leg: ${formatNmDist(s.distance_to_next_nm)}${s.leg_burn_gal ? ' · ' + Number(s.leg_burn_gal).toFixed(1) + 'g' : ''}`
         : (isLast ? 'Final Destination' : (s.distance_to_next || ''));
 
       return `
@@ -4814,7 +5523,7 @@
           ${(arrGal > 0 || buyGal > 0 || depGal > 0) ? `
             <div class="tanker-bar-wrap">
               <div class="tanker-bar-text">
-                <span>Arr ${arrGal.toFixed(1)}g → Buy +${buyGal.toFixed(1)}g → Dep ${depGal.toFixed(1)}g</span>
+                <span><span class="tanker-lbl-arr">Arr ${arrGal.toFixed(1)}g</span> → <span class="tanker-lbl-buy">Buy +${buyGal.toFixed(1)}g</span> → Dep ${depGal.toFixed(1)}g</span>
                 <span class="tanker-action-pill">${escHtml(actionLabel)}</span>
               </div>
               <div class="tanker-bar-track">
@@ -4825,10 +5534,10 @@
           ` : ''}
 
           <div class="route-stop-footer">
-            <span>${escHtml(legText)}</span>
+            <span class="route-stop-leg-meta">${escHtml(legText)} ${legTimeBadgeHtml}</span>
             ${(!isFirst && !isLast) ? `
               <div class="route-stop-actions">
-                <button type="button" class="btn-stop-mini is-avoid" data-avoid-stop="${escHtml(s.airport_code)}" title="Avoid this stop and re-optimize">🚫 Avoid</button>
+                <button type="button" class="btn-stop-mini is-avoid" data-avoid-stop="${escHtml(s.airport_code)}" title="Exclude this airport from route planning and re-optimize" aria-label="Skip ${escHtml(s.airport_code)} as a fuel stop">✕ Skip Stop</button>
               </div>
             ` : ''}
           </div>
@@ -4838,6 +5547,7 @@
 
     hud.innerHTML = `
       ${bannerHtml}
+      ${enduranceBadgeHtml}
       <div class="route-summary-stats">
         <div class="route-stat-box">
           <div class="route-stat-k">Distance</div>
@@ -5032,100 +5742,565 @@
     clearFuelRoute();
   }
 
-  // --- Unified Aircraft Profile Chip & Popover ---
+  // --- Multi-Airplane Profile Engine & Native <dialog> Editor ---
+  let _airplanesRemoteSyncTimer = null;
+  let _editingAirplaneId = '';
+  let _airplaneDialogBound = false;
+
+  function ensureAirplanesNonEmpty() {
+    if (!Array.isArray(STATE.airplanes) || STATE.airplanes.length === 0) {
+      const fallback = normalizeAirplaneProfile(DEFAULT_AIRCRAFT, 1);
+      STATE.airplanes = [fallback];
+      STATE.defaultAirplaneId = fallback.id;
+      STATE.activeAirplaneId = fallback.id;
+      STATE.aircraft = fallback;
+    }
+    if (!STATE.airplanes.some(p => p.id === STATE.defaultAirplaneId)) {
+      STATE.defaultAirplaneId = STATE.airplanes[0].id;
+    }
+    if (!STATE.airplanes.some(p => p.id === STATE.activeAirplaneId)) {
+      STATE.activeAirplaneId = STATE.defaultAirplaneId;
+    }
+  }
+
+  function getAirplaneById(id) {
+    ensureAirplanesNonEmpty();
+    return STATE.airplanes.find(p => p.id === id) || null;
+  }
+
+  function getActiveAirplane() {
+    ensureAirplanesNonEmpty();
+    const active = STATE.airplanes.find(p => p.id === STATE.activeAirplaneId) || STATE.airplanes[0];
+    STATE.activeAirplaneId = active.id;
+    STATE.aircraft = active;
+    return active;
+  }
+
+  function generateUniqueAirplaneId(base = 'plane') {
+    ensureAirplanesNonEmpty();
+    const existing = new Set(STATE.airplanes.map(p => p.id));
+    const prefix = sanitizeAirplaneId(base, 1).slice(0, 28);
+    for (let i = 1; i <= 999; i++) {
+      const cand = `${prefix}-${i}`;
+      if (!existing.has(cand)) return cand;
+    }
+    return `plane-${Date.now()}`;
+  }
+
+  function saveAirplanesLocal() {
+    ensureAirplanesNonEmpty();
+    const active = getActiveAirplane();
+    try {
+      localStorage.setItem(AIRPLANES_STORAGE_KEY, JSON.stringify({
+        airplanes: STATE.airplanes,
+        defaultAirplaneId: STATE.defaultAirplaneId,
+        activeAirplaneId: STATE.activeAirplaneId
+      }));
+    } catch (_e) {}
+    try {
+      localStorage.setItem(AIRCRAFT_STORAGE_KEY, JSON.stringify(active));
+    } catch (_e) {}
+  }
+
   function saveAircraftProfile() {
-    try { localStorage.setItem(AIRCRAFT_STORAGE_KEY, JSON.stringify(STATE.aircraft)); } catch (_e) {}
+    saveAirplanesLocal();
+  }
+
+  async function syncAirplanesToServerNow() {
+    if (!STATE.authUser) return;
+    if (_airplanesRemoteSyncTimer) {
+      clearTimeout(_airplanesRemoteSyncTimer);
+      _airplanesRemoteSyncTimer = null;
+    }
+    ensureAirplanesNonEmpty();
+    const active = getActiveAirplane();
+    try {
+      const res = await fetch('/api/account/preferences', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest'
+        },
+        body: JSON.stringify({
+          airplanes: STATE.airplanes,
+          default_airplane_id: STATE.defaultAirplaneId,
+          active_airplane_id: STATE.activeAirplaneId,
+          aircraft: active
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.status === 'ok' && data.user) {
+        STATE.authUser = data.user;
+      }
+    } catch (_err) {}
+  }
+
+  function scheduleAirplanesRemoteSync() {
+    if (!STATE.authUser) return;
+    if (_airplanesRemoteSyncTimer) clearTimeout(_airplanesRemoteSyncTimer);
+    _airplanesRemoteSyncTimer = setTimeout(() => {
+      _airplanesRemoteSyncTimer = null;
+      syncAirplanesToServerNow();
+    }, 650);
+  }
+
+  function formatAirplaneFuelLabel(fuelType) {
+    const ft = normalizeAirplaneFuelType(fuelType);
+    return ft === 'all' ? 'All Avgas' : ft;
+  }
+
+  function selectActiveAirplane(id, opts = {}) {
+    const plane = getAirplaneById(id);
+    if (!plane) return null;
+    STATE.activeAirplaneId = plane.id;
+    STATE.aircraft = plane;
+    STATE.routeUsableGalCustom = false;
+    STATE.routeStartGalCustom = false;
+    STATE.routeMaxLegHrsCustom = false;
+
+    if (opts.applyFuel !== false && VALID_AIRPLANE_FUEL_TYPES.has(plane.fuelType)) {
+      STATE.selectedFuelType = plane.fuelType;
+      const fuelSel = document.getElementById('fuel-type-select');
+      if (fuelSel) fuelSel.value = plane.fuelType;
+    }
+
+    saveAirplanesLocal();
+    if (opts.persistRemote !== false && STATE.authUser) {
+      scheduleAirplanesRemoteSync();
+    }
+    syncAircraftUI();
+    updateMobileFilterBadge();
+
+    if (opts.refreshUI !== false) {
+      refreshAllViews();
+      if (STATE.selectedAirport) renderInspector(STATE.selectedAirport, false);
+    }
+    if (!opts.silent) {
+      const fuelSuffix = plane.fuelType && plane.fuelType !== 'all' ? ` • ${plane.fuelType}` : '';
+      showToast(`✈️ Active airplane: ${plane.name}${fuelSuffix}`);
+    }
+    return plane;
   }
 
   function syncAircraftUI() {
-    const ac = STATE.aircraft;
+    const ac = getActiveAirplane();
+    const fuelLbl = formatAirplaneFuelLabel(ac.fuelType);
+
     const summaryEl = document.getElementById('aircraft-chip-summary');
     if (summaryEl) {
-      summaryEl.textContent = `${ac.tas}kt • ${ac.gph.toFixed(1)}gph • ${ac.usableGal}gal • ${ac.reserveMin}m`;
+      summaryEl.textContent = `${formatSpeedShort(ac.tas)} • ${Number(ac.gph).toFixed(1)}gph • ${ac.usableGal}gal • ${ac.reserveMin}m`;
     }
-    const rangeBadge = document.getElementById('ac-derived-range');
-    if (rangeBadge) {
-      rangeBadge.textContent = `~${computeSafeLegNm()} NM safe leg`;
+
+    const nearbySumEl = document.getElementById('nearby-airplane-summary');
+    if (nearbySumEl) {
+      nearbySumEl.textContent = `${ac.name} • ${fuelLbl} • ${ac.buyGal}g buy`;
     }
+
+    const hasRouteOverride = Boolean(STATE.routeUsableGalCustom || STATE.routeStartGalCustom || STATE.routeMaxLegHrsCustom);
+    const routeSel = document.getElementById('route-airplane-select');
+    if (routeSel) {
+      routeSel.innerHTML = '';
+      STATE.airplanes.forEach((p) => {
+        const opt = document.createElement('option');
+        opt.value = p.id;
+        const star = p.id === STATE.defaultAirplaneId ? '⭐ ' : '';
+        const ftTag = p.fuelType && p.fuelType !== 'all' ? ` (${p.fuelType})` : '';
+        opt.textContent = `${star}${p.name}${ftTag}`;
+        routeSel.appendChild(opt);
+      });
+      if (hasRouteOverride) {
+        const resetOpt = document.createElement('option');
+        resetOpt.value = '__reset__';
+        resetOpt.textContent = `↺ Reload ${ac.name} defaults`;
+        routeSel.appendChild(resetOpt);
+      }
+      routeSel.value = STATE.activeAirplaneId;
+    }
+
+    const resetOvBtn = document.getElementById('btn-route-reset-overrides');
+    if (resetOvBtn) {
+      resetOvBtn.style.display = hasRouteOverride ? 'inline-flex' : 'none';
+    }
+
+    const specsPill = document.getElementById('route-airplane-specs-pill');
+    if (specsPill) {
+      const maxPart = ac.maxLegHrs != null ? ` • Max ${formatMaxLegHrsShort(ac.maxLegHrs)}h` : '';
+      specsPill.textContent = `${formatSpeedShort(ac.tas)} • ${Number(ac.gph).toFixed(1)}gph • ${ac.usableGal}g tank • ${ac.reserveMin}m res${maxPart}`;
+    }
+
     const setVal = (id, v) => {
       const el = document.getElementById(id);
       if (el && document.activeElement !== el) el.value = v;
     };
-    setVal('ac-tas', ac.tas);
-    setVal('ac-gph', ac.gph);
-    setVal('ac-usable', ac.usableGal);
-    setVal('ac-reserve', ac.reserveMin);
-    setVal('ac-gallons', ac.buyGal);
-    setVal('ac-op-cost', ac.opCostPerHr);
-    const pavedEl = document.getElementById('ac-paved-only');
-    if (pavedEl) pavedEl.checked = Boolean(ac.pavedOnly);
+
+    const usableEl = document.getElementById('route-usable-gal');
+    if (!STATE.routeUsableGalCustom) {
+      setVal('route-usable-gal', ac.usableGal);
+    }
+    const activeRouteUsable = STATE.routeUsableGalCustom && usableEl
+      ? Math.max(8, Math.min(600, Math.round(Number(usableEl.value) || ac.usableGal)))
+      : ac.usableGal;
     if (!STATE.routeStartGalCustom) {
-      setVal('route-start-gal', ac.usableGal);
+      setVal('route-start-gal', activeRouteUsable);
+    } else {
+      const startEl = document.getElementById('route-start-gal');
+      if (startEl && Number(startEl.value) > activeRouteUsable && document.activeElement !== startEl) {
+        startEl.value = String(activeRouteUsable);
+      }
+    }
+    if (!STATE.routeMaxLegHrsCustom) {
+      setVal('route-max-leg-hrs', ac.maxLegHrs != null ? String(ac.maxLegHrs) : '');
+    }
+
+    const dlg = document.getElementById('airplane-editor-dialog');
+    if (!dlg || !dlg.open) {
+      const rangeBadge = document.getElementById('ac-derived-range');
+      if (rangeBadge) rangeBadge.textContent = formatDerivedRangeBadge(ac);
+    }
+
+    updateMobileMenuUI();
+  }
+
+  function readAirplaneEditorFormValues(basePlane) {
+    const base = basePlane || getActiveAirplane();
+    const rawName = document.getElementById('ac-name')?.value;
+    const rawFuel = document.getElementById('ac-fuel-type')?.value;
+    const rawTasDisplay = Number(document.getElementById('ac-tas')?.value);
+    const rawTas = displaySpeedToKnots(rawTasDisplay);
+    const rawGph = Number(document.getElementById('ac-gph')?.value);
+    const rawUsable = Number(document.getElementById('ac-usable')?.value);
+    const rawReserve = Number(document.getElementById('ac-reserve')?.value);
+    const rawMaxLeg = document.getElementById('ac-max-leg-hrs')?.value;
+    const rawBuy = Number(document.getElementById('ac-gallons')?.value);
+    const rawOp = Number(document.getElementById('ac-op-cost')?.value);
+    const pavedEl = document.getElementById('ac-paved-only');
+
+    return normalizeAirplaneProfile({
+      id: base.id,
+      name: (rawName !== undefined && rawName.trim()) ? rawName : base.name,
+      fuelType: rawFuel !== undefined ? rawFuel : base.fuelType,
+      tas: Number.isFinite(rawTas) && rawTas > 0 ? rawTas : base.tas,
+      gph: Number.isFinite(rawGph) && rawGph > 0 ? rawGph : base.gph,
+      usableGal: Number.isFinite(rawUsable) && rawUsable > 0 ? rawUsable : base.usableGal,
+      reserveMin: Number.isFinite(rawReserve) && rawReserve > 0 ? rawReserve : base.reserveMin,
+      maxLegHrs: rawMaxLeg !== undefined ? rawMaxLeg : base.maxLegHrs,
+      buyGal: Number.isFinite(rawBuy) && rawBuy > 0 ? rawBuy : base.buyGal,
+      opCostPerHr: Number.isFinite(rawOp) && rawOp >= 0 ? rawOp : base.opCostPerHr,
+      pavedOnly: pavedEl ? Boolean(pavedEl.checked) : base.pavedOnly
+    });
+  }
+
+  function commitAirplaneEditorFormToPlane(planeId) {
+    const plane = getAirplaneById(planeId);
+    if (!plane) return null;
+    const updated = readAirplaneEditorFormValues(plane);
+    Object.assign(plane, updated);
+    saveAirplanesLocal();
+    return plane;
+  }
+
+  function renderAirplaneDialogList() {
+    const listEl = document.getElementById('airplane-dialog-list');
+    if (!listEl) return;
+    ensureAirplanesNonEmpty();
+    listEl.innerHTML = STATE.airplanes.map((p) => {
+      const isEditing = p.id === _editingAirplaneId;
+      const isDefault = p.id === STATE.defaultAirplaneId;
+      const ftShort = p.fuelType && p.fuelType !== 'all' ? p.fuelType : 'Any';
+      return `
+        <button type="button" class="airplane-pill${isEditing ? ' active' : ''}" data-plane-id="${escHtml(p.id)}">
+          ${isDefault ? '<span class="airplane-pill-star" aria-hidden="true">⭐</span>' : ''}
+          <span class="airplane-pill-name">${escHtml(p.name)}</span>
+          <span class="airplane-pill-fuel">${escHtml(ftShort)}</span>
+        </button>
+      `;
+    }).join('');
+
+    listEl.querySelectorAll('[data-plane-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextId = btn.getAttribute('data-plane-id');
+        if (!nextId || nextId === _editingAirplaneId) return;
+        commitAirplaneEditorFormToPlane(_editingAirplaneId);
+        _editingAirplaneId = nextId;
+        renderAirplaneDialogList();
+        const nextPlane = getAirplaneById(_editingAirplaneId);
+        if (nextPlane) populateAirplaneEditorForm(nextPlane);
+      });
+    });
+
+    const addBtn = document.getElementById('btn-airplane-add');
+    if (addBtn) addBtn.disabled = STATE.airplanes.length >= MAX_AIRPLANES;
+  }
+
+  function populateAirplaneEditorForm(plane) {
+    if (!plane) return;
+    const setVal = (id, v) => {
+      const el = document.getElementById(id);
+      if (el) el.value = v;
+    };
+    setVal('ac-name', plane.name);
+    setVal('ac-fuel-type', plane.fuelType || 'all');
+    syncUnitSystemDOM();
+    setVal('ac-tas', knotsToDisplaySpeed(plane.tas));
+    setVal('ac-gph', plane.gph);
+    setVal('ac-usable', plane.usableGal);
+    setVal('ac-reserve', plane.reserveMin);
+    setVal('ac-max-leg-hrs', plane.maxLegHrs != null ? String(plane.maxLegHrs) : '');
+    setVal('ac-gallons', plane.buyGal);
+    setVal('ac-op-cost', plane.opCostPerHr);
+    const pavedEl = document.getElementById('ac-paved-only');
+    if (pavedEl) pavedEl.checked = Boolean(plane.pavedOnly);
+    const presetSel = document.getElementById('airplane-preset-select');
+    if (presetSel) presetSel.value = '';
+
+    const rangeBadge = document.getElementById('ac-derived-range');
+    if (rangeBadge) rangeBadge.textContent = formatDerivedRangeBadge(plane);
+
+    const defBtn = document.getElementById('btn-ac-set-default');
+    if (defBtn) {
+      const isDef = plane.id === STATE.defaultAirplaneId;
+      defBtn.disabled = isDef;
+      defBtn.textContent = isDef ? '⭐ Default' : '⭐ Set Default';
+    }
+    const delBtn = document.getElementById('btn-ac-delete');
+    if (delBtn) delBtn.disabled = STATE.airplanes.length <= 1;
+    const dupBtn = document.getElementById('btn-ac-duplicate');
+    if (dupBtn) dupBtn.disabled = STATE.airplanes.length >= MAX_AIRPLANES;
+    const addBtn = document.getElementById('btn-airplane-add');
+    if (addBtn) addBtn.disabled = STATE.airplanes.length >= MAX_AIRPLANES;
+  }
+
+  function openAirplaneEditorDialog(planeId = null) {
+    if (typeof window.closeAllMobileDrawers === 'function') window.closeAllMobileDrawers();
+    const dlg = document.getElementById('airplane-editor-dialog');
+    if (!dlg) return;
+    setupAirplaneEditorDialog();
+    ensureAirplanesNonEmpty();
+    const target = (planeId && getAirplaneById(planeId)) ? getAirplaneById(planeId) : getActiveAirplane();
+    _editingAirplaneId = target.id;
+    renderAirplaneDialogList();
+    populateAirplaneEditorForm(target);
+    if (!dlg.open) {
+      if (typeof dlg.showModal === 'function') {
+        dlg.showModal();
+      } else {
+        dlg.setAttribute('open', '');
+      }
     }
   }
 
-  function closeAircraftPopover() {
-    const pop = document.getElementById('aircraft-profile-popover');
-    const btn = document.getElementById('btn-aircraft-profile');
-    pop?.classList.remove('open');
-    btn?.setAttribute('aria-expanded', 'false');
-  }
+  function setupAirplaneEditorDialog() {
+    if (_airplaneDialogBound) return;
+    const dlg = document.getElementById('airplane-editor-dialog');
+    if (!dlg) return;
+    _airplaneDialogBound = true;
 
-  function setupAircraftPopover() {
-    const btn = document.getElementById('btn-aircraft-profile');
-    const pop = document.getElementById('aircraft-profile-popover');
-    if (!btn || !pop) return;
-
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const willOpen = !pop.classList.contains('open');
-      pop.classList.toggle('open', willOpen);
-      btn.setAttribute('aria-expanded', String(willOpen));
-    });
-
-    document.addEventListener('click', (e) => {
-      if (!pop.contains(e.target) && !btn.contains(e.target)) {
-        closeAircraftPopover();
-      }
-    });
-
-    let acInspectorDebounceTimer = null;
-    const onAcChange = () => {
-      const ac = STATE.aircraft;
-      ac.tas = Math.max(40, Math.min(450, Number(document.getElementById('ac-tas')?.value) || DEFAULT_AIRCRAFT.tas));
-      ac.gph = Math.max(2, Math.min(120, Number(document.getElementById('ac-gph')?.value) || DEFAULT_AIRCRAFT.gph));
-      ac.usableGal = Math.max(8, Math.min(600, Number(document.getElementById('ac-usable')?.value) || DEFAULT_AIRCRAFT.usableGal));
-      ac.reserveMin = Math.max(15, Math.min(180, Number(document.getElementById('ac-reserve')?.value) || DEFAULT_AIRCRAFT.reserveMin));
-      ac.buyGal = Math.max(1, Math.min(300, Number(document.getElementById('ac-gallons')?.value) || DEFAULT_AIRCRAFT.buyGal));
-      ac.opCostPerHr = Math.max(0, Math.min(1000, Number(document.getElementById('ac-op-cost')?.value) || 0));
-      ac.pavedOnly = Boolean(document.getElementById('ac-paved-only')?.checked);
-      saveAircraftProfile();
+    bindDialogLightDismiss(dlg);
+    dlg.addEventListener('close', () => {
       syncAircraftUI();
-      refreshAllViews();
-      if (STATE.selectedAirport) {
-        if (acInspectorDebounceTimer) clearTimeout(acInspectorDebounceTimer);
-        acInspectorDebounceTimer = setTimeout(() => {
-          acInspectorDebounceTimer = null;
-          if (STATE.selectedAirport) renderInspector(STATE.selectedAirport, false);
-        }, 250);
+      if (document.getElementById('profile-airplanes-list')) {
+        renderAccountAirplanesList();
       }
+    });
+
+    const presetSel = document.getElementById('airplane-preset-select');
+    if (presetSel && presetSel.options.length <= 1) {
+      presetSel.innerHTML = '';
+      const defOpt = document.createElement('option');
+      defOpt.value = '';
+      defOpt.textContent = 'Load Preset...';
+      presetSel.appendChild(defOpt);
+      Object.entries(AIRCRAFT_PRESETS).forEach(([key, preset]) => {
+        const opt = document.createElement('option');
+        opt.value = key;
+        opt.textContent = `${preset.name} (${preset.fuelType})`;
+        presetSel.appendChild(opt);
+      });
+    }
+
+    const onFormEdit = () => {
+      const plane = getAirplaneById(_editingAirplaneId);
+      if (!plane) return;
+      const preview = readAirplaneEditorFormValues(plane);
+      Object.assign(plane, preview);
+      const rangeBadge = document.getElementById('ac-derived-range');
+      if (rangeBadge) rangeBadge.textContent = formatDerivedRangeBadge(plane);
+      const pill = document.querySelector(`#airplane-dialog-list [data-plane-id="${CSS.escape(plane.id)}"]`);
+      if (pill) {
+        const nameSpan = pill.querySelector('.airplane-pill-name');
+        const fuelSpan = pill.querySelector('.airplane-pill-fuel');
+        if (nameSpan) nameSpan.textContent = plane.name;
+        if (fuelSpan) fuelSpan.textContent = plane.fuelType && plane.fuelType !== 'all' ? plane.fuelType : 'Any';
+      }
+      saveAirplanesLocal();
     };
 
-    ['ac-tas', 'ac-gph', 'ac-usable', 'ac-reserve', 'ac-gallons', 'ac-op-cost', 'ac-paved-only'].forEach(id => {
-      document.getElementById(id)?.addEventListener('change', onAcChange);
-      document.getElementById(id)?.addEventListener('input', onAcChange);
+    ['ac-name', 'ac-fuel-type', 'ac-tas', 'ac-gph', 'ac-usable', 'ac-reserve', 'ac-max-leg-hrs', 'ac-gallons', 'ac-op-cost', 'ac-paved-only'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('input', onFormEdit);
+      el.addEventListener('change', onFormEdit);
+    });
+
+    presetSel?.addEventListener('change', () => {
+      const key = presetSel.value;
+      if (key === 'custom') {
+        const nameInput = document.getElementById('ac-name');
+        nameInput?.focus();
+        nameInput?.select();
+        return;
+      }
+      const preset = AIRCRAFT_PRESETS[key];
+      if (!preset) return;
+      const plane = getAirplaneById(_editingAirplaneId);
+      if (!plane) return;
+      Object.assign(plane, normalizeAirplaneProfile(Object.assign({}, preset, { id: plane.id })));
+      saveAirplanesLocal();
+      renderAirplaneDialogList();
+      populateAirplaneEditorForm(plane);
+      showToast(`✈️ Loaded preset: ${preset.name}`);
+    });
+
+    document.getElementById('btn-airplane-add')?.addEventListener('click', () => {
+      commitAirplaneEditorFormToPlane(_editingAirplaneId);
+      if (STATE.airplanes.length >= MAX_AIRPLANES) {
+        showToast(`⚠️ Maximum ${MAX_AIRPLANES} airplanes saved`);
+        return;
+      }
+      const newPlane = normalizeAirplaneProfile(Object.assign({}, DEFAULT_AIRCRAFT, {
+        id: generateUniqueAirplaneId('plane'),
+        name: `Airplane ${STATE.airplanes.length + 1}`,
+        fuelType: '100LL'
+      }), STATE.airplanes.length + 1);
+      STATE.airplanes.push(newPlane);
+      _editingAirplaneId = newPlane.id;
+      saveAirplanesLocal();
+      renderAirplaneDialogList();
+      populateAirplaneEditorForm(newPlane);
+      const nameInput = document.getElementById('ac-name');
+      nameInput?.focus();
+      nameInput?.select();
+    });
+
+    document.getElementById('btn-ac-set-default')?.addEventListener('click', () => {
+      const plane = commitAirplaneEditorFormToPlane(_editingAirplaneId);
+      if (!plane) return;
+      STATE.defaultAirplaneId = plane.id;
+      saveAirplanesLocal();
+      renderAirplaneDialogList();
+      populateAirplaneEditorForm(plane);
+      syncAircraftUI();
+      scheduleAirplanesRemoteSync();
+      showToast(`⭐ Default airplane: ${plane.name}`);
+    });
+
+    document.getElementById('btn-ac-duplicate')?.addEventListener('click', () => {
+      const plane = commitAirplaneEditorFormToPlane(_editingAirplaneId);
+      if (!plane) return;
+      if (STATE.airplanes.length >= MAX_AIRPLANES) {
+        showToast(`⚠️ Maximum ${MAX_AIRPLANES} airplanes saved`);
+        return;
+      }
+      const copy = normalizeAirplaneProfile(Object.assign({}, plane, {
+        id: generateUniqueAirplaneId('plane'),
+        name: `${plane.name.slice(0, 41)} (Copy)`
+      }), STATE.airplanes.length + 1);
+      STATE.airplanes.push(copy);
+      _editingAirplaneId = copy.id;
+      saveAirplanesLocal();
+      renderAirplaneDialogList();
+      populateAirplaneEditorForm(copy);
+      showToast(`📋 Duplicated ${plane.name}`);
+    });
+
+    document.getElementById('btn-ac-delete')?.addEventListener('click', () => {
+      if (STATE.airplanes.length <= 1) {
+        showToast('⚠️ Keep at least 1 airplane profile');
+        return;
+      }
+      const delId = _editingAirplaneId;
+      const delPlane = getAirplaneById(delId);
+      STATE.airplanes = STATE.airplanes.filter(p => p.id !== delId);
+      if (STATE.defaultAirplaneId === delId) {
+        STATE.defaultAirplaneId = STATE.airplanes[0].id;
+      }
+      if (STATE.activeAirplaneId === delId) {
+        STATE.activeAirplaneId = STATE.defaultAirplaneId;
+        STATE.aircraft = getActiveAirplane();
+        STATE.routeStartGalCustom = false;
+        STATE.routeMaxLegHrsCustom = false;
+      }
+      _editingAirplaneId = STATE.activeAirplaneId;
+      saveAirplanesLocal();
+      renderAirplaneDialogList();
+      populateAirplaneEditorForm(getAirplaneById(_editingAirplaneId));
+      syncAircraftUI();
+      scheduleAirplanesRemoteSync();
+      refreshAllViews();
+      showToast(`🗑️ Deleted ${delPlane?.name || 'airplane'}`);
     });
 
     document.getElementById('btn-ac-reset')?.addEventListener('click', () => {
-      STATE.aircraft = Object.assign({}, DEFAULT_AIRCRAFT);
-      STATE.routeStartGalCustom = false;
-      saveAircraftProfile();
-      syncAircraftUI();
-      refreshAllViews();
-      showToast('✈️ Aircraft profile reset to defaults');
+      const plane = getAirplaneById(_editingAirplaneId);
+      if (!plane) return;
+      Object.assign(plane, normalizeAirplaneProfile(Object.assign({}, DEFAULT_AIRCRAFT, {
+        id: plane.id,
+        name: plane.name
+      })));
+      saveAirplanesLocal();
+      renderAirplaneDialogList();
+      populateAirplaneEditorForm(plane);
+      showToast('↺ Airplane specs reset to defaults');
     });
 
-    document.getElementById('btn-ac-done')?.addEventListener('click', closeAircraftPopover);
+    document.getElementById('btn-ac-done')?.addEventListener('click', () => {
+      const plane = commitAirplaneEditorFormToPlane(_editingAirplaneId);
+      if (plane) {
+        selectActiveAirplane(plane.id, { persistRemote: false, refreshUI: true, applyFuel: true, silent: false });
+        if (STATE.authUser) syncAirplanesToServerNow();
+      }
+      if (dlg.open) dlg.close();
+    });
+
+    document.getElementById('btn-close-airplane-dialog')?.addEventListener('click', () => {
+      if (dlg.open) dlg.close();
+    });
+  }
+
+  function setupAircraftProfilesUI() {
+    setupAirplaneEditorDialog();
+
+    document.getElementById('btn-route-edit-airplane')?.addEventListener('click', () => {
+      openAirplaneEditorDialog(STATE.activeAirplaneId);
+    });
+    document.getElementById('btn-nearby-airplane')?.addEventListener('click', () => {
+      openAirplaneEditorDialog(STATE.activeAirplaneId);
+    });
+    const reloadActiveRouteOverrides = () => {
+      const ac = getActiveAirplane();
+      STATE.routeUsableGalCustom = false;
+      STATE.routeStartGalCustom = false;
+      STATE.routeMaxLegHrsCustom = false;
+      syncAircraftUI();
+      showToast(`↺ Reloaded ${ac.name} fuel & endurance defaults`);
+    };
+
+    document.getElementById('btn-route-reset-overrides')?.addEventListener('click', reloadActiveRouteOverrides);
+    document.getElementById('route-airplane-select')?.addEventListener('change', function () {
+      if (this.value === '__reset__') {
+        reloadActiveRouteOverrides();
+        return;
+      }
+      if (this.value) {
+        selectActiveAirplane(this.value, { persistRemote: true, refreshUI: true, applyFuel: true });
+      }
+    });
+
+    const fuelSel = document.getElementById('fuel-type-select');
+    if (fuelSel && VALID_AIRPLANE_FUEL_TYPES.has(STATE.selectedFuelType)) {
+      fuelSel.value = STATE.selectedFuelType;
+    }
     syncAircraftUI();
   }
 
@@ -5944,16 +7119,18 @@
 
   function updateAuthNavButton() {
     const btn = document.getElementById('btn-auth-account');
-    if (!btn) return;
-    if (STATE.authUser && STATE.authUser.email) {
-      const isAdmin = Boolean(STATE.authUser.is_admin);
-      btn.classList.add('is-signed-in');
-      btn.classList.toggle('is-admin-user', isAdmin);
-      btn.innerHTML = `<span class="auth-btn-label">${isAdmin ? '🛡️' : '🧑‍✈️'} ${escHtml(STATE.authUser.email)}</span>`;
-    } else {
-      btn.classList.remove('is-signed-in', 'is-admin-user');
-      btn.innerHTML = '<span class="auth-btn-label">👤 Sign In</span>';
+    if (btn) {
+      if (STATE.authUser && STATE.authUser.email) {
+        const isAdmin = Boolean(STATE.authUser.is_admin);
+        btn.classList.add('is-signed-in');
+        btn.classList.toggle('is-admin-user', isAdmin);
+        btn.innerHTML = `<span class="auth-btn-label">${isAdmin ? '🛡️' : '🧑‍✈️'} ${escHtml(STATE.authUser.email)}</span>`;
+      } else {
+        btn.classList.remove('is-signed-in', 'is-admin-user');
+        btn.innerHTML = '<span class="auth-btn-label">👤 Sign In</span>';
+      }
     }
+    updateMobileMenuUI();
   }
 
   async function loadAuthStatus() {
@@ -6326,6 +7503,95 @@
     });
   }
 
+  function renderAccountAirplanesList() {
+    const listEl = document.getElementById('profile-airplanes-list');
+    if (!listEl) return;
+    ensureAirplanesNonEmpty();
+    listEl.innerHTML = STATE.airplanes.map((p) => {
+      const isActive = p.id === STATE.activeAirplaneId;
+      const isDef = p.id === STATE.defaultAirplaneId;
+      const maxPart = p.maxLegHrs != null ? ` • Max ${formatMaxLegHrsShort(p.maxLegHrs)}h` : '';
+      const specs = `${formatSpeedShort(p.tas)} • ${Number(p.gph).toFixed(1)}gph • ${p.usableGal}g • ${p.reserveMin}m${maxPart}`;
+      return `
+        <div class="account-airplane-card${isActive ? ' is-active' : ''}">
+          <div class="account-airplane-header">
+            <span class="account-airplane-name">${escHtml(p.name)}</span>
+            <div class="account-airplane-badges">
+              <span class="account-airplane-fuel-badge">${escHtml(formatAirplaneFuelLabel(p.fuelType))}</span>
+              ${isDef ? '<span class="account-airplane-default-badge">⭐ Default</span>' : ''}
+            </div>
+          </div>
+          <div class="account-airplane-specs">${escHtml(specs)}</div>
+          <div class="account-airplane-actions">
+            <button type="button" class="btn-hud btn-hud-subtle" data-acc-use="${escHtml(p.id)}"${isActive ? ' disabled' : ''}>${isActive ? 'Active' : 'Use'}</button>
+            <button type="button" class="btn-hud btn-hud-subtle" data-acc-default="${escHtml(p.id)}"${isDef ? ' disabled' : ''}>${isDef ? '⭐ Default' : 'Set Default'}</button>
+            <button type="button" class="btn-hud btn-hud-subtle" data-acc-edit="${escHtml(p.id)}">Edit</button>
+            <button type="button" class="btn-hud btn-hud-danger" data-acc-delete="${escHtml(p.id)}"${STATE.airplanes.length <= 1 ? ' disabled' : ''}>Delete</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    listEl.querySelectorAll('[data-acc-use]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-acc-use');
+        if (!id) return;
+        selectActiveAirplane(id, { persistRemote: true, refreshUI: true, applyFuel: true });
+        renderAccountAirplanesList();
+      });
+    });
+
+    listEl.querySelectorAll('[data-acc-default]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-acc-default');
+        const plane = getAirplaneById(id);
+        if (!plane) return;
+        STATE.defaultAirplaneId = plane.id;
+        saveAirplanesLocal();
+        syncAircraftUI();
+        scheduleAirplanesRemoteSync();
+        renderAccountAirplanesList();
+        showToast(`⭐ Default airplane: ${plane.name}`);
+      });
+    });
+
+    listEl.querySelectorAll('[data-acc-edit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-acc-edit');
+        if (id) openAirplaneEditorDialog(id);
+      });
+    });
+
+    listEl.querySelectorAll('[data-acc-delete]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (STATE.airplanes.length <= 1) {
+          showToast('⚠️ Keep at least 1 airplane profile');
+          return;
+        }
+        const id = btn.getAttribute('data-acc-delete');
+        const delPlane = getAirplaneById(id);
+        if (!delPlane) return;
+        STATE.airplanes = STATE.airplanes.filter(p => p.id !== id);
+        if (STATE.defaultAirplaneId === id) STATE.defaultAirplaneId = STATE.airplanes[0].id;
+        if (STATE.activeAirplaneId === id) {
+          STATE.activeAirplaneId = STATE.defaultAirplaneId;
+          STATE.aircraft = getActiveAirplane();
+          STATE.routeStartGalCustom = false;
+          STATE.routeMaxLegHrsCustom = false;
+        }
+        saveAirplanesLocal();
+        syncAircraftUI();
+        scheduleAirplanesRemoteSync();
+        refreshAllViews();
+        renderAccountAirplanesList();
+        showToast(`🗑️ Deleted ${delPlane.name}`);
+      });
+    });
+
+    const addBtn = document.getElementById('btn-profile-add-airplane');
+    if (addBtn) addBtn.disabled = STATE.airplanes.length >= MAX_AIRPLANES;
+  }
+
   function renderProfileModal(backdrop) {
     const user = STATE.authUser;
     const isAdmin = Boolean(user.is_admin);
@@ -6411,7 +7677,7 @@
               <div class="prefs-field">
                 <label class="pilot-report-label" for="profile-distance-unit">Units</label>
                 <select id="profile-distance-unit" class="hud-select auth-text-input">
-                  ${[['NM', 'NM'], ['mi', 'Miles'], ['km', 'km']].map(([v, l]) => `<option value="${v}"${curUnit === v ? ' selected' : ''}>${l}</option>`).join('')}
+                  ${[['NM', 'Nautical (NM / kts)'], ['mi', 'Statute (mi / mph)']].map(([v, l]) => `<option value="${v}"${curUnit === v ? ' selected' : ''}>${l}</option>`).join('')}
                 </select>
               </div>
               <div class="prefs-field">
@@ -6436,33 +7702,11 @@
               </label>
             </div>
 
-            <div class="prefs-section-heading">✈️ Default Aircraft</div>
-            <div class="prefs-grid-3">
-              <div class="prefs-field">
-                <label class="pilot-report-label" for="profile-ac-tas">Cruise (kt)</label>
-                <input type="number" id="profile-ac-tas" class="auth-text-input" min="40" max="450" step="1" value="${Number(ac.tas ?? 155)}" />
-              </div>
-              <div class="prefs-field">
-                <label class="pilot-report-label" for="profile-ac-gph">Burn (GPH)</label>
-                <input type="number" id="profile-ac-gph" class="auth-text-input" min="2" max="120" step="0.1" value="${Number(ac.gph ?? 9.0)}" />
-              </div>
-              <div class="prefs-field">
-                <label class="pilot-report-label" for="profile-ac-usable">Usable (gal)</label>
-                <input type="number" id="profile-ac-usable" class="auth-text-input" min="8" max="600" step="1" value="${Number(ac.usableGal ?? 42)}" />
-              </div>
-              <div class="prefs-field">
-                <label class="pilot-report-label" for="profile-ac-reserve">Reserve (min)</label>
-                <input type="number" id="profile-ac-reserve" class="auth-text-input" min="15" max="180" step="1" value="${Number(ac.reserveMin ?? 45)}" />
-              </div>
-              <div class="prefs-field">
-                <label class="pilot-report-label" for="profile-ac-buy">Typical Fill (gal)</label>
-                <input type="number" id="profile-ac-buy" class="auth-text-input" min="1" max="300" step="1" value="${Number(ac.buyGal ?? 30)}" />
-              </div>
-              <div class="prefs-field">
-                <label class="pilot-report-label" for="profile-ac-opcost">Op Cost ($/hr)</label>
-                <input type="number" id="profile-ac-opcost" class="auth-text-input" min="0" max="1000" step="1" value="${Number(ac.opCostPerHr ?? 0)}" />
-              </div>
+            <div class="prefs-section-heading-row" style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;">
+              <div class="prefs-section-heading" style="margin:0;">✈️ My Airplanes</div>
+              <button type="button" class="btn-hud btn-hud-subtle" id="btn-profile-add-airplane">+ Add Airplane</button>
             </div>
+            <div id="profile-airplanes-list" class="account-airplanes-list"></div>
 
             <button type="submit" class="btn-hud btn-hud-primary" style="width:100%;">💾 Save Preferences</button>
               `;
@@ -6608,6 +7852,23 @@
         });
       }).catch(() => {});
 
+    renderAccountAirplanesList();
+    document.getElementById('btn-profile-add-airplane')?.addEventListener('click', () => {
+      if (STATE.airplanes.length >= MAX_AIRPLANES) {
+        showToast(`⚠️ Maximum ${MAX_AIRPLANES} airplanes saved`);
+        return;
+      }
+      const newPlane = normalizeAirplaneProfile(Object.assign({}, DEFAULT_AIRCRAFT, {
+        id: generateUniqueAirplaneId('plane'),
+        name: `Airplane ${STATE.airplanes.length + 1}`,
+        fuelType: '100LL'
+      }), STATE.airplanes.length + 1);
+      STATE.airplanes.push(newPlane);
+      saveAirplanesLocal();
+      renderAccountAirplanesList();
+      openAirplaneEditorDialog(newPlane.id);
+    });
+
     document.getElementById('btn-prefs-pull-current')?.addEventListener('click', () => {
       const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = String(v); };
       const setChk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = Boolean(v); };
@@ -6620,17 +7881,14 @@
       setVal('profile-nearby-sort', STATE.nearbySort || 'eff_price');
       setChk('profile-fresh-only', STATE.freshOnly);
       setChk('profile-show-eff-map', STATE.showEffPriceOnMap);
-      setVal('profile-ac-tas', STATE.aircraft.tas);
-      setVal('profile-ac-gph', STATE.aircraft.gph);
-      setVal('profile-ac-usable', STATE.aircraft.usableGal);
-      setVal('profile-ac-reserve', STATE.aircraft.reserveMin);
-      setVal('profile-ac-buy', STATE.aircraft.buyGal);
-      setVal('profile-ac-opcost', STATE.aircraft.opCostPerHr);
-      setBanner('Copied current map & aircraft settings — click Save Preferences to store them.', 'info');
+      renderAccountAirplanesList();
+      setBanner('Copied current map & airplane settings — click Save Preferences to store them.', 'info');
     });
 
     document.getElementById('profile-pane-preferences')?.addEventListener('submit', async (ev) => {
       ev.preventDefault();
+      ensureAirplanesNonEmpty();
+      const activePlane = getActiveAirplane();
       const payload = {
         home_airport: (document.getElementById('profile-home-airport')?.value || '').trim().toUpperCase(),
         priority_fuel: document.getElementById('profile-priority-fuel')?.value || '100LL',
@@ -6641,14 +7899,10 @@
         nearby_sort: document.getElementById('profile-nearby-sort')?.value || 'eff_price',
         fresh_only: Boolean(document.getElementById('profile-fresh-only')?.checked),
         show_eff_price_on_map: Boolean(document.getElementById('profile-show-eff-map')?.checked),
-        aircraft: {
-          tas: Number(document.getElementById('profile-ac-tas')?.value || 155),
-          gph: Number(document.getElementById('profile-ac-gph')?.value || 9.0),
-          usableGal: Number(document.getElementById('profile-ac-usable')?.value || 42),
-          reserveMin: Number(document.getElementById('profile-ac-reserve')?.value || 45),
-          buyGal: Number(document.getElementById('profile-ac-buy')?.value || 30),
-          opCostPerHr: Number(document.getElementById('profile-ac-opcost')?.value || 0),
-        },
+        airplanes: STATE.airplanes,
+        default_airplane_id: STATE.defaultAirplaneId,
+        active_airplane_id: STATE.activeAirplaneId,
+        aircraft: activePlane
       };
       const res = await fetch('/api/account/preferences', {
         method: 'PATCH', credentials: 'same-origin',
@@ -6663,6 +7917,7 @@
         const homeEl = document.getElementById('profile-home-airport');
         if (homeEl) homeEl.value = canonHome;
         applyUserPreferences(data.user.preferences || payload, { refreshUI: true, fromExplicitSave: true });
+        renderAccountAirplanesList();
       } else {
         applyUserPreferences(payload, { refreshUI: true, fromExplicitSave: true });
       }
@@ -6760,6 +8015,19 @@
           <button type="button" class="modal-close-btn" id="ds-modal-close">&times;</button>
         </div>
         <div class="modal-body">
+          <div class="fbo-card" style="border-color:rgba(56,189,248,0.35);">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+              <div>
+                <strong>📏 Distance &amp; Speed Units</strong>
+                <div style="font-size:0.73rem;color:var(--text-muted);">Applies to airspeed, winds, range, scan ring &amp; routes</div>
+              </div>
+              <div style="display:flex;gap:6px;">
+                <button type="button" class="btn-hud${!isStatuteUnits() ? ' btn-hud-primary' : ''}" id="btn-ds-unit-nm">NM / kts</button>
+                <button type="button" class="btn-hud${isStatuteUnits() ? ' btn-hud-primary' : ''}" id="btn-ds-unit-mi">mi / mph</button>
+              </div>
+            </div>
+          </div>
+
           <div class="fbo-card" style="border-color:rgba(16,185,129,0.45);">
             <div style="display:flex;align-items:center;gap:8px;margin-bottom:5px;">
               <strong>🛫 FAA 28-Day NASR Directory</strong>
@@ -6817,6 +8085,14 @@
     document.getElementById('ds-modal-close')?.addEventListener('click', closeDs);
     document.getElementById('ds-modal-done')?.addEventListener('click', closeDs);
     backdrop.onclick = (e) => { if (e.target === backdrop) closeDs(); };
+    const dsUnitNm = document.getElementById('btn-ds-unit-nm');
+    const dsUnitMi = document.getElementById('btn-ds-unit-mi');
+    const refreshDsUnitBtns = () => {
+      dsUnitNm?.classList.toggle('btn-hud-primary', !isStatuteUnits());
+      dsUnitMi?.classList.toggle('btn-hud-primary', isStatuteUnits());
+    };
+    dsUnitNm?.addEventListener('click', () => { setUnitSystem('NM', { announce: true }); refreshDsUnitBtns(); });
+    dsUnitMi?.addEventListener('click', () => { setUnitSystem('mi', { announce: true }); refreshDsUnitBtns(); });
 
     document.getElementById('btn-export-csv')?.addEventListener('click', exportRadiusCSV);
     document.getElementById('btn-export-json')?.addEventListener('click', exportRadiusJSON);
@@ -7361,7 +8637,75 @@
     }, 2900);
   }
 
-  // --- Mobile Drawer Architecture ---
+  // --- Mobile Drawer Architecture, Menu Drawer & Filter Badge ---
+  function updateMobileFilterBadge() {
+    let activeCount = 0;
+    if (STATE.selectedFuelType && STATE.selectedFuelType !== 'all') activeCount += 1;
+    if (STATE.selectedService && STATE.selectedService !== 'any') activeCount += 1;
+    if (STATE.minRunwayFilter && STATE.minRunwayFilter !== '0') activeCount += 1;
+    if (STATE.freshOnly) activeCount += 1;
+    const badge = document.getElementById('mobile-filters-badge');
+    if (badge) {
+      badge.textContent = String(activeCount);
+      badge.style.display = activeCount > 0 ? 'inline-flex' : 'none';
+    }
+  }
+
+  function updateMobileMenuUI() {
+    const ac = STATE.aircraft || DEFAULT_AIRCRAFT;
+    const planesSub = document.getElementById('mobile-menu-airplanes-sub');
+    if (planesSub) {
+      const countSuffix = Array.isArray(STATE.airplanes) && STATE.airplanes.length > 1
+        ? ` (${STATE.airplanes.length} saved)`
+        : '';
+      planesSub.textContent = `${ac.name || 'My Airplane'} • ${formatAirplaneFuelLabel(ac.fuelType)}${countSuffix}`;
+    }
+
+    const accIcon = document.getElementById('mobile-menu-account-icon');
+    const accTitle = document.getElementById('mobile-menu-account-title');
+    const accSub = document.getElementById('mobile-menu-account-sub');
+    const adminRow = document.getElementById('mobile-menu-admin-fbos');
+    const user = STATE.authUser;
+    if (user && user.email) {
+      if (accIcon) accIcon.textContent = user.is_admin ? '🛡️' : '🧑‍✈️';
+      if (accTitle) accTitle.textContent = user.email;
+      if (accSub) accSub.textContent = 'Profile, synced airplanes & activity';
+    } else {
+      if (accIcon) accIcon.textContent = '👤';
+      if (accTitle) accTitle.textContent = 'Sign In / Account';
+      if (accSub) accSub.textContent = 'Sync airplanes & report fuel prices';
+    }
+    if (adminRow) {
+      const isAdmin = Boolean(user && user.is_admin);
+      adminRow.style.display = isAdmin ? 'flex' : 'none';
+      if (isAdmin) {
+        adminRow.setAttribute('href', '/admin/fbos');
+      } else {
+        adminRow.setAttribute('href', '#');
+      }
+    }
+
+    const ringSub = document.getElementById('mobile-menu-ring-sub');
+    const ringBadge = document.getElementById('mobile-menu-ring-badge');
+    if (ringSub) {
+      ringSub.textContent = `${STATE.ringEnabled ? 'ON' : 'OFF'} • ${STATE.radiusValue} ${STATE.radiusUnit}`;
+    }
+    if (ringBadge) {
+      ringBadge.textContent = STATE.ringEnabled ? 'ON' : 'OFF';
+      ringBadge.classList.toggle('is-on', Boolean(STATE.ringEnabled));
+      ringBadge.classList.toggle('is-off', !STATE.ringEnabled);
+    }
+
+    const unitsSub = document.getElementById('mobile-menu-units-sub');
+    const unitsBadge = document.getElementById('mobile-menu-units-badge');
+    if (unitsSub) {
+      unitsSub.textContent = isStatuteUnits() ? 'Statute (mi / mph)' : 'Nautical (NM / kts)';
+    }
+    if (unitsBadge) {
+      unitsBadge.textContent = isStatuteUnits() ? 'mi / mph' : 'NM / kts';
+    }
+  }
+
   function setupMobileInterface() {
     const backdrop = document.getElementById('mobile-drawer-backdrop');
     const topNav = document.getElementById('top-nav');
@@ -7369,12 +8713,14 @@
     const navControls = document.getElementById('nav-controls');
     const taskRail = document.getElementById('task-rail');
     const legendHud = document.getElementById('fuel-legend-hud');
+    const mobileMenuDrawer = document.getElementById('mobile-menu-drawer');
 
     const btnNearby = document.getElementById('mobile-btn-nearby');
     const btnRoute = document.getElementById('mobile-btn-route');
     const btnFilters = document.getElementById('mobile-btn-filters');
     const btnRing = document.getElementById('mobile-btn-ring');
     const btnLegend = document.getElementById('mobile-btn-legend');
+    const btnMenu = document.getElementById('mobile-btn-menu');
 
     function syncNavPlacement() {
       if (window.innerWidth <= 860) {
@@ -7393,8 +8739,9 @@
       taskRail?.classList.remove('mobile-open');
       navControls?.classList.remove('mobile-open');
       legendHud?.classList.remove('mobile-open');
+      mobileMenuDrawer?.classList.remove('mobile-open');
       backdrop?.classList.remove('active');
-      [btnNearby, btnRoute, btnFilters, btnLegend].forEach(b => b?.classList.remove('active-tab'));
+      [btnNearby, btnRoute, btnFilters, btnLegend, btnMenu].forEach(b => b?.classList.remove('active-tab'));
     }
     window.closeAllMobileDrawers = closeAllDrawers;
 
@@ -7410,6 +8757,19 @@
         if (backdrop && el !== legendHud) backdrop.classList.add('active');
       }
     }
+
+    btnMenu?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const alreadyOpen = mobileMenuDrawer?.classList.contains('mobile-open');
+      closeAllDrawers();
+      closeInspector();
+      if (!alreadyOpen && mobileMenuDrawer) {
+        updateMobileMenuUI();
+        mobileMenuDrawer.classList.add('mobile-open');
+        btnMenu.classList.add('active-tab');
+        backdrop?.classList.add('active');
+      }
+    });
 
     btnNearby?.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -7446,6 +8806,36 @@
       showToast(STATE.ringEnabled ? '📡 Scan Ring ON' : '🗺️ Viewport Mode (Ring OFF)');
     });
 
+    document.getElementById('mobile-menu-airplanes')?.addEventListener('click', () => {
+      closeAllDrawers();
+      openAirplaneEditorDialog(STATE.activeAirplaneId);
+    });
+    document.getElementById('mobile-menu-account')?.addEventListener('click', () => {
+      closeAllDrawers();
+      openAuthModal();
+    });
+    document.getElementById('mobile-menu-ring')?.addEventListener('click', () => {
+      STATE.ringEnabled = !STATE.ringEnabled;
+      updateRingVisuals();
+      updateNearbyScopeAndList();
+      updateVisiblePillMarkers();
+      updateMobileMenuUI();
+      showToast(STATE.ringEnabled ? '📡 Scan Ring ON' : '🗺️ Viewport Mode (Ring OFF)');
+    });
+    document.getElementById('mobile-menu-units')?.addEventListener('click', () => {
+      setUnitSystem(isStatuteUnits() ? 'NM' : 'mi', { announce: true });
+      updateMobileMenuUI();
+    });
+    document.getElementById('mobile-menu-settings')?.addEventListener('click', () => {
+      closeAllDrawers();
+      openDataSourceModal();
+    });
+    document.getElementById('mobile-menu-help')?.addEventListener('click', () => {
+      closeAllDrawers();
+      openShortcutsModal('shortcuts');
+    });
+
+    document.getElementById('btn-close-mobile-menu')?.addEventListener('click', closeAllDrawers);
     document.getElementById('btn-close-mobile-filters')?.addEventListener('click', closeAllDrawers);
     document.getElementById('btn-close-mobile-rail')?.addEventListener('click', closeAllDrawers);
     document.getElementById('btn-close-mobile-inspector')?.addEventListener('click', closeInspector);
@@ -7453,14 +8843,18 @@
 
     window.addEventListener('resize', () => {
       syncNavPlacement();
+      setMobileRouteInputsCollapsed(STATE.routeInputsCollapsed);
       if (window.innerWidth > 860) closeAllDrawers();
     });
+
+    updateMobileMenuUI();
+    updateMobileFilterBadge();
   }
 
   // --- Controls, Filters & Keyboard Wiring ---
   function setupControls() {
     setupMobileInterface();
-    setupAircraftPopover();
+    setupAircraftProfilesUI();
 
     // Autocompletes
     bindAirportAutocomplete('airport-search', 'search-dropdown', (apt) => {
@@ -7528,22 +8922,47 @@
     // Top Nav Filters
     document.getElementById('fuel-type-select')?.addEventListener('change', function () {
       STATE.selectedFuelType = this.value;
+      updateMobileFilterBadge();
       refreshAllViews();
       if (STATE.selectedAirport) renderInspector(STATE.selectedAirport, false);
     });
     document.getElementById('service-type-select')?.addEventListener('change', function () {
       STATE.selectedService = this.value;
+      updateMobileFilterBadge();
       refreshAllViews();
     });
     document.getElementById('min-runway-select')?.addEventListener('change', function () {
       STATE.minRunwayFilter = this.value;
+      updateMobileFilterBadge();
       refreshAllViews();
     });
     document.getElementById('btn-fresh-toggle')?.addEventListener('click', function () {
       STATE.freshOnly = !STATE.freshOnly;
       this.classList.toggle('active', STATE.freshOnly);
       this.setAttribute('aria-pressed', String(STATE.freshOnly));
+      updateMobileFilterBadge();
       refreshAllViews();
+    });
+    document.getElementById('btn-reset-mobile-filters')?.addEventListener('click', () => {
+      STATE.selectedFuelType = 'all';
+      STATE.selectedService = 'any';
+      STATE.minRunwayFilter = '0';
+      STATE.freshOnly = false;
+      const fuelSel = document.getElementById('fuel-type-select');
+      const svcSel = document.getElementById('service-type-select');
+      const rwySel = document.getElementById('min-runway-select');
+      const freshBtn = document.getElementById('btn-fresh-toggle');
+      if (fuelSel) fuelSel.value = 'all';
+      if (svcSel) svcSel.value = 'any';
+      if (rwySel) rwySel.value = '0';
+      if (freshBtn) {
+        freshBtn.classList.remove('active');
+        freshBtn.setAttribute('aria-pressed', 'false');
+      }
+      updateMobileFilterBadge();
+      refreshAllViews();
+      if (STATE.selectedAirport) renderInspector(STATE.selectedAirport, false);
+      showToast('↺ Filters reset to defaults');
     });
 
     // Ring Toggle, Units, Slider, Presets & Snap Home
@@ -7570,13 +8989,10 @@
     });
     document.querySelectorAll('.unit-btn').forEach(btn => {
       btn.addEventListener('click', function () {
-        STATE.radiusUnit = this.getAttribute('data-unit') || 'NM';
-        updateRingVisuals();
-        STATE.prevSidebarSignature = '';
-        updateNearbyScopeAndList();
-        updateVisiblePillMarkers();
+        setUnitSystem(this.getAttribute('data-unit') || 'NM', { announce: false });
       });
     });
+    syncUnitSystemDOM();
     document.getElementById('btn-snap-origin')?.addEventListener('click', () => {
       if (!STATE.originAirport) return;
       STATE.circleCenter = { lat: STATE.originAirport.lat, lng: STATE.originAirport.lon };
@@ -7606,18 +9022,54 @@
       showToast(STATE.showEffPriceOnMap ? '💰 Map pills showing effective round-trip $/gal' : '⛽ Map pills showing pump $/gal');
     });
 
-    // Route Planner Buttons
-    document.getElementById('route-start-gal')?.addEventListener('change', () => { STATE.routeStartGalCustom = true; });
+    // Route Planner Inputs & Buttons (Usable Fuel in Route A→B is a per-trip override; does NOT mutate saved airplane profile)
+    const onRouteUsableEdit = () => {
+      const usableEl = document.getElementById('route-usable-gal');
+      if (!usableEl) return;
+      const raw = Number(usableEl.value);
+      if (!Number.isFinite(raw) || raw < 8) return;
+      const clamped = Math.round(Math.max(8, Math.min(600, raw)));
+      const ac = getActiveAirplane();
+      STATE.routeUsableGalCustom = (clamped !== Math.round(Number(ac.usableGal)));
+      const startEl = document.getElementById('route-start-gal');
+      if (startEl) {
+        if (!STATE.routeStartGalCustom) {
+          startEl.value = String(clamped);
+        } else if (Number(startEl.value) > clamped) {
+          startEl.value = String(clamped);
+        }
+      }
+      syncAircraftUI();
+    };
+    document.getElementById('route-usable-gal')?.addEventListener('input', onRouteUsableEdit);
+    document.getElementById('route-usable-gal')?.addEventListener('change', onRouteUsableEdit);
+
+    document.getElementById('btn-route-full-fuel')?.addEventListener('click', () => {
+      const usable = Math.max(8, Math.min(600, Math.round(Number(document.getElementById('route-usable-gal')?.value) || STATE.aircraft.usableGal)));
+      const startEl = document.getElementById('route-start-gal');
+      if (startEl) startEl.value = String(usable);
+      STATE.routeStartGalCustom = false;
+      syncAircraftUI();
+      showToast(`⛽ Start fuel set to full tank (${usable} gal)`);
+    });
+
+    document.getElementById('route-start-gal')?.addEventListener('change', () => { STATE.routeStartGalCustom = true; syncAircraftUI(); });
+    document.getElementById('route-max-leg-hrs')?.addEventListener('input', () => { STATE.routeMaxLegHrsCustom = true; syncAircraftUI(); });
+    document.getElementById('route-max-leg-hrs')?.addEventListener('change', () => { STATE.routeMaxLegHrsCustom = true; syncAircraftUI(); });
+
     document.getElementById('btn-plan-route')?.addEventListener('click', () => planFuelRoute(0));
     document.getElementById('btn-clear-route')?.addEventListener('click', clearFuelRoute);
     document.getElementById('btn-copy-route')?.addEventListener('click', () => {
-      const str = STATE.activeRoute?.route_string;
-      if (!str) return;
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(str).then(() => showToast(`📋 Copied: ${str}`)).catch(() => showToast(str));
-      } else {
-        showToast(`📋 Route: ${str}`);
-      }
+      openRouteExportDialog();
+    });
+    document.getElementById('btn-route-mobile-edit')?.addEventListener('click', () => {
+      setMobileRouteInputsCollapsed(false);
+    });
+    document.getElementById('btn-route-mobile-copy')?.addEventListener('click', () => {
+      document.getElementById('btn-copy-route')?.click();
+    });
+    document.getElementById('btn-route-mobile-clear')?.addEventListener('click', () => {
+      document.getElementById('btn-clear-route')?.click();
     });
 
     // Compact Legend Toggle & Tier Filtering
@@ -7649,11 +9101,12 @@
       if (e.key === 'Escape') {
         if (
           document.getElementById('legal-modal-dialog')?.open ||
-          document.getElementById('report-submitted-dialog')?.open
+          document.getElementById('report-submitted-dialog')?.open ||
+          document.getElementById('airplane-editor-dialog')?.open ||
+          document.getElementById('route-export-dialog')?.open
         ) {
           return;
         }
-        closeAircraftPopover();
         closeAuthModal();
         closeLocationHelpModal();
         document.getElementById('data-source-modal-backdrop')?.classList.remove('open');
@@ -8149,6 +9602,10 @@
       clearDestinationAirport,
       planFuelRoute,
       clearFuelRoute,
+      selectActiveAirplane,
+      openAirplaneEditorDialog,
+      setMobileRouteInputsCollapsed,
+      updateMobileFilterBadge,
       calculateTripFuelCost,
       computeSafeLegNm,
       getEffectiveFuelInfo,

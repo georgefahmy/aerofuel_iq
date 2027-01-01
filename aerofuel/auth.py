@@ -13,6 +13,7 @@ import hashlib
 import hmac
 import json
 import logging
+import math
 import os
 import re
 import secrets
@@ -91,9 +92,25 @@ DEFAULT_AIRCRAFT_PREFS = {
     "gph": 9.0,
     "usableGal": 42,
     "reserveMin": 45,
+    "maxLegHrs": None,
     "buyGal": 30,
     "opCostPerHr": 0,
+    "pavedOnly": True,
+    "fuelType": "all",
 }
+VALID_AIRPLANE_FUELS = ("all", "100LL", "94UL", "100UL", "100R", "Mogas", "Jet-A", "SAF")
+_AIRPLANE_FUEL_LOOKUP = {f.lower(): f for f in VALID_AIRPLANE_FUELS}
+_AIRPLANE_FUEL_LOOKUP.update({
+    "any": "all",
+    "none": "all",
+    "ul94": "94UL",
+    "g100ul": "100UL",
+    "jeta": "Jet-A",
+    "jet a": "Jet-A",
+})
+_AIRPLANE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]+")
+MAX_AIRPLANE_PROFILES = 15
 _PRIORITY_FUEL_LOOKUP = {f.lower(): f for f in VALID_PRIORITY_FUELS}
 _PRIORITY_FUEL_LOOKUP.update({
     "ul94": "94UL",
@@ -112,6 +129,13 @@ def normalize_priority_fuel(raw: Any) -> Optional[str]:
     return _PRIORITY_FUEL_LOOKUP.get(raw.strip().lower())
 
 
+def normalize_airplane_fuel(raw: Any) -> Optional[str]:
+    """Normalize airplane fuelType preference, returning None when invalid."""
+    if raw is None or not isinstance(raw, str):
+        return None
+    return _AIRPLANE_FUEL_LOOKUP.get(raw.strip().lower())
+
+
 def default_user_preferences(priority_fuel: str = DEFAULT_PRIORITY_FUEL) -> Dict[str, Any]:
     pf = normalize_priority_fuel(priority_fuel) or DEFAULT_PRIORITY_FUEL
     return {
@@ -125,6 +149,9 @@ def default_user_preferences(priority_fuel: str = DEFAULT_PRIORITY_FUEL) -> Dict
         "fresh_only": False,
         "show_eff_price_on_map": False,
         "aircraft": dict(DEFAULT_AIRCRAFT_PREFS),
+        "airplanes": [],
+        "default_airplane_id": "",
+        "active_airplane_id": "",
     }
 
 
@@ -160,6 +187,159 @@ def _parse_bool_pref(val: Any) -> Optional[bool]:
     return None
 
 
+def _parse_max_leg_hrs_pref(raw: Any, *, lenient: bool = False) -> Tuple[bool, str, Optional[float]]:
+    """Validate optional maxLegHrs (None/''/0 -> None, otherwise float 0.5..24.0 rounded to 2 decimals)."""
+    if raw is None:
+        return True, "ok", None
+    if isinstance(raw, bool):
+        if lenient:
+            return True, "ok", None
+        return False, "Invalid aircraft value for maxLegHrs.", None
+    if isinstance(raw, str):
+        stripped = raw.strip()
+        if not stripped:
+            return True, "ok", None
+        raw = stripped
+    try:
+        num = float(raw)
+    except (TypeError, ValueError):
+        if lenient:
+            return True, "ok", None
+        return False, "Invalid aircraft value for maxLegHrs.", None
+    if not math.isfinite(num):
+        if lenient:
+            return True, "ok", None
+        return False, "Invalid aircraft value for maxLegHrs.", None
+    if num == 0.0:
+        return True, "ok", None
+    if not (0.5 <= num <= 24.0):
+        if lenient:
+            return True, "ok", None
+        return False, "Aircraft maxLegHrs must be between 0.5 and 24 hours (or blank).", None
+    return True, "ok", round(num, 2)
+
+
+def _validate_airplane_profile(
+    raw_item: Any,
+    idx: int,
+    seen_ids: set[str],
+    *,
+    lenient: bool = False,
+) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
+    """Validate and normalize a single saved airplane profile dict."""
+    if not isinstance(raw_item, dict):
+        if lenient:
+            return True, "skip", None
+        return False, f"Airplane profile #{idx + 1} must be an object.", None
+
+    raw_id = str(raw_item.get("id") or "").strip()
+    if not raw_id or not _AIRPLANE_ID_RE.match(raw_id) or raw_id in seen_ids:
+        if not lenient:
+            if not raw_id or not _AIRPLANE_ID_RE.match(raw_id):
+                return False, f"Airplane #{idx + 1} id must be 1–40 alphanumeric, '-', or '_' characters.", None
+            return False, f"Duplicate airplane id '{raw_id}'.", None
+        base_idx = idx + 1
+        cand_id = f"plane-{base_idx}"
+        while cand_id in seen_ids:
+            base_idx += 1
+            cand_id = f"plane-{base_idx}"
+        clean_id = cand_id
+    else:
+        clean_id = raw_id
+    seen_ids.add(clean_id)
+
+    raw_name = raw_item.get("name")
+    clean_name = _CONTROL_CHARS_RE.sub("", str(raw_name if raw_name is not None else "")).strip()
+    if not clean_name or len(clean_name) > 48:
+        if not lenient:
+            return False, f"Airplane '{clean_id}' name must be between 1 and 48 characters.", None
+        clean_name = (clean_name[:48].strip() if clean_name else f"Airplane {idx + 1}")
+
+    raw_ft = raw_item.get("fuelType")
+    if raw_ft is None or (isinstance(raw_ft, str) and not raw_ft.strip()):
+        clean_ft = "all"
+    else:
+        norm_ft = normalize_airplane_fuel(raw_ft)
+        if not norm_ft:
+            if not lenient:
+                return False, f"Invalid airplane fuelType '{raw_ft}'. Choose one of: {', '.join(VALID_AIRPLANE_FUELS)}.", None
+            clean_ft = "all"
+        else:
+            clean_ft = norm_ft
+
+    profile: Dict[str, Any] = {
+        "id": clean_id,
+        "name": clean_name,
+        "fuelType": clean_ft,
+        "tas": DEFAULT_AIRCRAFT_PREFS["tas"],
+        "gph": DEFAULT_AIRCRAFT_PREFS["gph"],
+        "usableGal": DEFAULT_AIRCRAFT_PREFS["usableGal"],
+        "reserveMin": DEFAULT_AIRCRAFT_PREFS["reserveMin"],
+        "maxLegHrs": DEFAULT_AIRCRAFT_PREFS["maxLegHrs"],
+        "buyGal": DEFAULT_AIRCRAFT_PREFS["buyGal"],
+        "opCostPerHr": DEFAULT_AIRCRAFT_PREFS["opCostPerHr"],
+        "pavedOnly": DEFAULT_AIRCRAFT_PREFS["pavedOnly"],
+    }
+
+    numeric_bounds = (
+        ("tas", 40.0, 450.0, True),
+        ("gph", 2.0, 120.0, False),
+        ("usableGal", 8.0, 600.0, True),
+        ("reserveMin", 15.0, 180.0, True),
+        ("buyGal", 1.0, 300.0, True),
+        ("opCostPerHr", 0.0, 1000.0, True),
+    )
+    for field, lo, hi, as_int in numeric_bounds:
+        if field not in raw_item or raw_item[field] is None or raw_item[field] == "":
+            continue
+        if isinstance(raw_item[field], bool):
+            if not lenient:
+                return False, f"Invalid airplane value for {field}.", None
+            continue
+        try:
+            num = float(raw_item[field])
+        except (TypeError, ValueError):
+            if not lenient:
+                return False, f"Invalid airplane value for {field}.", None
+            continue
+        if not math.isfinite(num) or not (lo <= num <= hi):
+            if not lenient:
+                return False, f"Airplane {field} must be between {int(lo)} and {int(hi)}.", None
+            continue
+        profile[field] = int(round(num)) if as_int else round(num, 1)
+
+    if "maxLegHrs" in raw_item:
+        ok_ml, err_ml, ml_val = _parse_max_leg_hrs_pref(raw_item["maxLegHrs"], lenient=lenient)
+        if not ok_ml:
+            return False, err_ml, None
+        profile["maxLegHrs"] = ml_val
+
+    if "pavedOnly" in raw_item and raw_item["pavedOnly"] is not None:
+        parsed_paved = _parse_bool_pref(raw_item["pavedOnly"])
+        if parsed_paved is None:
+            if not lenient:
+                return False, "Airplane pavedOnly must be a boolean.", None
+        else:
+            profile["pavedOnly"] = parsed_paved
+
+    return True, "ok", profile
+
+
+def _aircraft_dict_from_airplane(plane: Dict[str, Any]) -> Dict[str, Any]:
+    """Extract legacy aircraft dict fields from a normalized airplane profile."""
+    return {
+        "tas": plane["tas"],
+        "gph": plane["gph"],
+        "usableGal": plane["usableGal"],
+        "reserveMin": plane["reserveMin"],
+        "maxLegHrs": plane.get("maxLegHrs"),
+        "buyGal": plane["buyGal"],
+        "opCostPerHr": plane["opCostPerHr"],
+        "pavedOnly": bool(plane.get("pavedOnly", True)),
+        "fuelType": plane.get("fuelType", "all"),
+    }
+
+
 def validate_and_merge_preferences(
     existing: Dict[str, Any],
     updates: Dict[str, Any],
@@ -186,6 +366,12 @@ def validate_and_merge_preferences(
     if isinstance(existing.get("aircraft"), dict):
         merged["aircraft"] = dict(DEFAULT_AIRCRAFT_PREFS)
         merged["aircraft"].update(existing["aircraft"])
+    if isinstance(existing.get("airplanes"), list):
+        merged["airplanes"] = [dict(p) for p in existing["airplanes"] if isinstance(p, dict)]
+    if isinstance(existing.get("default_airplane_id"), str):
+        merged["default_airplane_id"] = existing["default_airplane_id"]
+    if isinstance(existing.get("active_airplane_id"), str):
+        merged["active_airplane_id"] = existing["active_airplane_id"]
 
     def _pick(*keys: str):
         for k in keys:
@@ -277,6 +463,57 @@ def validate_and_merge_preferences(
         else:
             merged["show_eff_price_on_map"] = parsed_b
 
+    has_airplanes, raw_airplanes = _pick("airplanes")
+    if has_airplanes and raw_airplanes is not None:
+        if not isinstance(raw_airplanes, list):
+            if not lenient:
+                return False, "airplanes must be a list of airplane profiles.", None
+        else:
+            if len(raw_airplanes) > MAX_AIRPLANE_PROFILES:
+                if not lenient:
+                    return False, f"You can save at most {MAX_AIRPLANE_PROFILES} airplane profiles.", None
+                raw_airplanes = raw_airplanes[:MAX_AIRPLANE_PROFILES]
+            validated_planes: List[Dict[str, Any]] = []
+            seen_ids: set[str] = set()
+            for idx, item in enumerate(raw_airplanes):
+                ok_p, err_p, clean_p = _validate_airplane_profile(item, idx, seen_ids, lenient=lenient)
+                if not ok_p:
+                    return False, err_p, None
+                if clean_p is not None:
+                    validated_planes.append(clean_p)
+            merged["airplanes"] = validated_planes
+
+    valid_plane_ids = {p["id"] for p in merged["airplanes"]}
+    first_plane_id = merged["airplanes"][0]["id"] if merged["airplanes"] else ""
+
+    has_def_ap, raw_def_ap = _pick("default_airplane_id", "defaultAirplaneId")
+    if has_def_ap:
+        clean_def_ap = str(raw_def_ap or "").strip()
+        if clean_def_ap and clean_def_ap not in valid_plane_ids:
+            if not lenient:
+                return False, "default_airplane_id must match one of your saved airplanes.", None
+            merged["default_airplane_id"] = first_plane_id
+        else:
+            merged["default_airplane_id"] = clean_def_ap
+    elif merged["default_airplane_id"] and merged["default_airplane_id"] not in valid_plane_ids:
+        merged["default_airplane_id"] = first_plane_id
+    elif lenient and not merged["default_airplane_id"] and first_plane_id:
+        merged["default_airplane_id"] = first_plane_id
+
+    has_act_ap, raw_act_ap = _pick("active_airplane_id", "activeAirplaneId")
+    if has_act_ap:
+        clean_act_ap = str(raw_act_ap or "").strip()
+        if clean_act_ap and clean_act_ap not in valid_plane_ids:
+            if not lenient:
+                return False, "active_airplane_id must match one of your saved airplanes.", None
+            merged["active_airplane_id"] = merged["default_airplane_id"] or first_plane_id
+        else:
+            merged["active_airplane_id"] = clean_act_ap
+    elif merged["active_airplane_id"] and merged["active_airplane_id"] not in valid_plane_ids:
+        merged["active_airplane_id"] = merged["default_airplane_id"] or first_plane_id
+    elif lenient and not merged["active_airplane_id"] and first_plane_id:
+        merged["active_airplane_id"] = merged["default_airplane_id"] or first_plane_id
+
     has_ac, raw_ac = _pick("aircraft")
     if has_ac and raw_ac is not None:
         if not isinstance(raw_ac, dict):
@@ -295,18 +532,54 @@ def validate_and_merge_preferences(
             for field, lo, hi, as_int in ac_bounds:
                 if field not in raw_ac or raw_ac[field] is None or raw_ac[field] == "":
                     continue
+                if isinstance(raw_ac[field], bool):
+                    if not lenient:
+                        return False, f"Invalid aircraft value for {field}.", None
+                    continue
                 try:
                     num = float(raw_ac[field])
                 except (TypeError, ValueError):
                     if not lenient:
                         return False, f"Invalid aircraft value for {field}.", None
                     continue
-                if not (lo <= num <= hi):
+                if not math.isfinite(num) or not (lo <= num <= hi):
                     if not lenient:
                         return False, f"Aircraft {field} must be between {int(lo)} and {int(hi)}.", None
                     continue
                 next_ac[field] = int(round(num)) if as_int else round(num, 1)
+
+            if "maxLegHrs" in raw_ac:
+                ok_ml, err_ml, ml_val = _parse_max_leg_hrs_pref(raw_ac["maxLegHrs"], lenient=lenient)
+                if not ok_ml:
+                    return False, err_ml, None
+                next_ac["maxLegHrs"] = ml_val
+
+            if "pavedOnly" in raw_ac and raw_ac["pavedOnly"] is not None:
+                parsed_paved = _parse_bool_pref(raw_ac["pavedOnly"])
+                if parsed_paved is None:
+                    if not lenient:
+                        return False, "Aircraft pavedOnly must be a boolean.", None
+                else:
+                    next_ac["pavedOnly"] = parsed_paved
+
+            if "fuelType" in raw_ac:
+                raw_ac_ft = raw_ac["fuelType"]
+                if raw_ac_ft is None or (isinstance(raw_ac_ft, str) and not raw_ac_ft.strip()):
+                    next_ac["fuelType"] = "all"
+                else:
+                    norm_ac_ft = normalize_airplane_fuel(raw_ac_ft)
+                    if not norm_ac_ft:
+                        if not lenient:
+                            return False, f"Invalid aircraft fuelType '{raw_ac_ft}'.", None
+                    else:
+                        next_ac["fuelType"] = norm_ac_ft
+
             merged["aircraft"] = next_ac
+    elif (has_airplanes or has_act_ap or has_def_ap) and merged["airplanes"]:
+        # Sync legacy `aircraft` dict from active (or default/first) airplane when `aircraft` wasn't explicitly sent
+        target_id = merged["active_airplane_id"] or merged["default_airplane_id"] or first_plane_id
+        selected_plane = next((p for p in merged["airplanes"] if p["id"] == target_id), merged["airplanes"][0])
+        merged["aircraft"] = _aircraft_dict_from_airplane(selected_plane)
 
     return True, "ok", merged
 
@@ -1711,7 +1984,7 @@ class AuthStore:
             return False, email_or_err, None
 
         email = email_or_err
-        code_clean = re.sub(r"\s+", "", str(raw_code or ""))
+        code_clean = re.sub(r"[\s-]+", "", str(raw_code or ""))
         if not re.fullmatch(r"\d{6}", code_clean):
             return False, "Please enter the 6-digit verification code.", None
 
@@ -1797,7 +2070,7 @@ class AuthStore:
         if not ok_email:
             return False, email_or_err, None
 
-        code_clean = re.sub(r"\s+", "", str(raw_code or ""))
+        code_clean = re.sub(r"[\s-]+", "", str(raw_code or ""))
         if not re.fullmatch(r"\d{6}", code_clean):
             return False, "Please enter the 6-digit verification code.", None
 

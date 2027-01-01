@@ -277,6 +277,33 @@ def _cardinal_dir(deg: int) -> str:
     return _CARDINALS[idx]
 
 
+def _normalize_max_leg_hours(raw: Any) -> Optional[float]:
+    """Normalize optional airborne max leg endurance in hours (0.5..24.0, 2 dec) or None."""
+    if raw is None or isinstance(raw, bool):
+        return None
+    if isinstance(raw, str) and not raw.strip():
+        return None
+    try:
+        val = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(val) or val <= 0.0:
+        return None
+    return round(max(0.5, min(val, 24.0)), 2)
+
+
+def _format_flight_time_label(hours: float) -> str:
+    """Format airborne duration in hours as e.g. '2h 48m' or '42m'."""
+    total_min = max(0, int(round(float(hours) * 60.0)))
+    h = total_min // 60
+    m = total_min % 60
+    if h <= 0:
+        return f"{m}m"
+    if m == 0:
+        return f"{h}h"
+    return f"{h}h {m:02d}m"
+
+
 def _is_paved_surface(surface: Any) -> bool:
     if not surface:
         return True
@@ -901,6 +928,7 @@ def _solve_tankering_dag(
     mode: str = "cost",
     excluded_nodes: Optional[Set[int]] = None,
     required_seq: Optional[List[int]] = None,
+    max_leg_nm: Optional[float] = None,
 ) -> Optional[Dict[str, Any]]:
     """
     Exact Pareto Tankering DP on the forward corridor DAG (or along a fixed/pinned stop sequence).
@@ -926,7 +954,7 @@ def _solve_tankering_dag(
             v = required_seq[idx + 1]
             found = None
             for nb, d_nm, b_gal in adj[u]:
-                if nb == v:
+                if nb == v and (max_leg_nm is None or d_nm <= max_leg_nm + 1e-6):
                     found = (v, d_nm, b_gal)
                     break
             if found is None:
@@ -982,6 +1010,8 @@ def _solve_tankering_dag(
 
         for v, leg_nm, leg_burn in edges_u:
             if v != dest_idx and v in excl:
+                continue
+            if max_leg_nm is not None and leg_nm > max_leg_nm + 1e-6:
                 continue
             if leg_burn > max_leg_fuel + 1e-6:
                 continue
@@ -1178,6 +1208,7 @@ def _solve_pinned_sequence(
     gs_kts: float,
     mode: str = "cost",
     excluded_nodes: Optional[Set[int]] = None,
+    max_leg_nm: Optional[float] = None,
 ) -> Optional[Dict[str, Any]]:
     """
     Solve optimal tankering while forcing passage through ordered pinned node indices.
@@ -1190,6 +1221,7 @@ def _solve_pinned_sequence(
             n_nodes, adj, pump_prices, solver_prices, usable_gal, reserve_gal,
             start_gal, can_fuel_at_origin, dest_fuel_mode, stop_overhead_min,
             time_value_per_hr, gs_kts, mode=mode, excluded_nodes=excluded_nodes,
+            max_leg_nm=max_leg_nm,
         )
 
     # Filter adjacency so edges cannot skip past a pinned node in along-track order
@@ -1199,6 +1231,7 @@ def _solve_pinned_sequence(
             n_nodes, adj, pump_prices, solver_prices, usable_gal, reserve_gal,
             start_gal, can_fuel_at_origin, dest_fuel_mode, stop_overhead_min,
             time_value_per_hr, gs_kts, mode=mode, excluded_nodes=excluded_nodes,
+            max_leg_nm=max_leg_nm,
         )
 
     # Restrict edges so each segment u in [seg_start, seg_end) only transitions to v <= seg_end
@@ -1214,13 +1247,14 @@ def _solve_pinned_sequence(
     for u in range(dest_idx):
         hi = seg_end_for_node[u]
         for v, d_nm, b_gal in adj[u]:
-            if v <= hi:
+            if v <= hi and (max_leg_nm is None or d_nm <= max_leg_nm + 1e-6):
                 pin_adj[u].append((v, d_nm, b_gal))
 
     return _solve_tankering_dag(
         n_nodes, pin_adj, pump_prices, solver_prices, usable_gal, reserve_gal,
         start_gal, can_fuel_at_origin, dest_fuel_mode, stop_overhead_min,
         time_value_per_hr, gs_kts, mode=mode, excluded_nodes=excluded_nodes,
+        max_leg_nm=max_leg_nm,
     )
 
 
@@ -1254,12 +1288,14 @@ def compute_local_route(
     corridor_nm: Optional[float] = None,
     pin_stops: Optional[Sequence[str]] = None,
     avoid_stops: Optional[Sequence[str]] = None,
+    max_leg_hours: Optional[float] = None,
 ) -> Dict[str, Any]:
     """
     Compute optimal multi-stop fuel & tankering routes purely from local catalog & cached data.
     Results are cached in a thread-safe bounded short-TTL LRU cache keyed by all mission inputs
     and a lightweight catalog fingerprint.
     """
+    eff_max_leg_hours = _normalize_max_leg_hours(max_leg_hours)
     max_entries = _get_route_cache_max()
     ttl_seconds = _get_route_cache_ttl_seconds()
     cache_enabled = max_entries > 0 and ttl_seconds > 0.0
@@ -1297,6 +1333,7 @@ def compute_local_route(
             corridor_nm,
             norm_pins,
             norm_avoids,
+            eff_max_leg_hours,
         )
         hit_result: Optional[Dict[str, Any]] = None
         now_mono = time.monotonic()
@@ -1341,6 +1378,7 @@ def compute_local_route(
         corridor_nm=corridor_nm,
         pin_stops=pin_stops,
         avoid_stops=avoid_stops,
+        max_leg_hours=eff_max_leg_hours,
     )
 
     if cache_enabled and cache_key is not None:
@@ -1385,6 +1423,7 @@ def _compute_local_route_uncached(
     corridor_nm: Optional[float] = None,
     pin_stops: Optional[Sequence[str]] = None,
     avoid_stops: Optional[Sequence[str]] = None,
+    max_leg_hours: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Uncached implementation of compute_local_route()."""
     now_ts = time.time()
@@ -1433,17 +1472,31 @@ def _compute_local_route_uncached(
     eff_time_val = max(0.0, min(float(time_value_per_hr or 0.0), 500.0))
 
     if usable_gal is not None:
-        eff_usable = max(reserve_gal + eff_taxi_climb + 2.0, min(float(usable_gal), 500.0))
+        eff_usable = max(reserve_gal + eff_taxi_climb + 2.0, min(float(usable_gal), 600.0))
         safe_leg_fuel = eff_usable - reserve_gal
-        safe_leg_nm = max(25.0, ((safe_leg_fuel - eff_taxi_climb) / eff_gph) * gs_kts)
+        fuel_safe_leg_nm = max(25.0, ((safe_leg_fuel - eff_taxi_climb) / eff_gph) * gs_kts)
     elif range_nm is not None:
-        safe_leg_nm = max(25.0, min(float(range_nm), 3000.0))
-        eff_usable = round((safe_leg_nm / gs_kts) * eff_gph + eff_taxi_climb + reserve_gal, 2)
+        fuel_safe_leg_nm = max(25.0, min(float(range_nm), 3000.0))
+        eff_usable = round((fuel_safe_leg_nm / gs_kts) * eff_gph + eff_taxi_climb + reserve_gal, 2)
         safe_leg_fuel = eff_usable - reserve_gal
     else:
         eff_usable = 42.0
         safe_leg_fuel = max(2.0, eff_usable - reserve_gal)
-        safe_leg_nm = max(25.0, ((safe_leg_fuel - eff_taxi_climb) / eff_gph) * gs_kts)
+        fuel_safe_leg_nm = max(25.0, ((safe_leg_fuel - eff_taxi_climb) / eff_gph) * gs_kts)
+
+    eff_max_leg_hours = _normalize_max_leg_hours(max_leg_hours)
+    max_leg_nm_endurance: Optional[float] = (
+        round(gs_kts * eff_max_leg_hours, 2) if eff_max_leg_hours is not None else None
+    )
+    effective_safe_leg_nm = (
+        min(fuel_safe_leg_nm, max_leg_nm_endurance)
+        if max_leg_nm_endurance is not None
+        else fuel_safe_leg_nm
+    )
+    safe_leg_nm = effective_safe_leg_nm
+    aircraft_endurance_limited = bool(
+        max_leg_nm_endurance is not None and max_leg_nm_endurance < fuel_safe_leg_nm
+    )
 
     if start_gal is not None:
         eff_start_gal = max(0.0, min(float(start_gal), eff_usable))
@@ -1757,7 +1810,7 @@ def _compute_local_route_uncached(
         pump_prices.append(round(p_real, 2))
         solver_prices.append(round(p_solv, 3))
 
-    # Build sparse forward DAG adjacency list (only pairs with forward progress & within safe_leg_nm)
+    # Build sparse forward DAG adjacency list (only pairs with forward progress & within effective_safe_leg_nm)
     adj: List[List[Tuple[int, float, float]]] = [[] for _ in range(n_nodes)]
     vecs = [nd["vec"] for nd in nodes]
     alongs = [nd["along_nm"] for nd in nodes]
@@ -1770,12 +1823,14 @@ def _compute_local_route_uncached(
         for j in range(i + 1, n_nodes):
             # Fast along-track filter before vector distance
             da = alongs[j] - ai
-            if da > safe_leg_nm + 15.0:
+            if da > effective_safe_leg_nm + 15.0:
                 break
             if j != dest_idx and da < 5.0 and not (nodes[i]["is_pinned"] or nodes[j]["is_pinned"]):
                 continue
             d_nm = _vec_dist_nm(xi, yi, zi, *vecs[j])
             if d_nm <= 0.5:
+                continue
+            if max_leg_nm_endurance is not None and d_nm > max_leg_nm_endurance + 1e-6:
                 continue
             leg_burn = d_nm * burn_per_nm + eff_taxi_climb
             if leg_burn <= safe_leg_fuel + 1e-5:
@@ -1801,18 +1856,23 @@ def _compute_local_route_uncached(
         pin_indices, n_nodes, adj, pump_prices, solver_prices,
         eff_usable, reserve_gal, eff_start_gal, can_fuel_at_origin,
         eff_dest_mode, eff_stop_min, eff_time_val, gs_kts, mode="cost",
+        max_leg_nm=max_leg_nm_endurance,
     )
     _add_solution("optimal_cost", "Cheapest Total", sol_opt)
 
     # 2. Direct Nonstop (ALWAYS compute & include when feasible and no pins force a stop!)
     sol_direct: Optional[Dict[str, Any]] = None
     direct_burn = direct_nm * burn_per_nm + eff_taxi_climb
-    if not pin_indices and direct_burn <= safe_leg_fuel + 1e-5:
+    direct_within_endurance = (
+        max_leg_nm_endurance is None or direct_nm <= max_leg_nm_endurance + 1e-6
+    )
+    if not pin_indices and direct_within_endurance and direct_burn <= safe_leg_fuel + 1e-5:
         sol_direct = _solve_tankering_dag(
             n_nodes, adj, pump_prices, solver_prices,
             eff_usable, reserve_gal, eff_start_gal, can_fuel_at_origin,
             eff_dest_mode, eff_stop_min, eff_time_val, gs_kts,
             mode="cost", required_seq=[0, dest_idx],
+            max_leg_nm=max_leg_nm_endurance,
         )
         _add_solution("direct", "Direct — Nonstop", sol_direct)
 
@@ -1821,6 +1881,7 @@ def _compute_local_route_uncached(
         pin_indices, n_nodes, adj, pump_prices, solver_prices,
         eff_usable, reserve_gal, eff_start_gal, can_fuel_at_origin,
         eff_dest_mode, eff_stop_min, eff_time_val, gs_kts, mode="fastest",
+        max_leg_nm=max_leg_nm_endurance,
     )
     _add_solution("fastest", "Fastest / Shortest", sol_fastest)
 
@@ -1833,6 +1894,7 @@ def _compute_local_route_uncached(
                 eff_usable, reserve_gal, eff_start_gal, can_fuel_at_origin,
                 eff_dest_mode, eff_stop_min, eff_time_val, gs_kts,
                 mode="cost", required_seq=[0, mid, dest_idx],
+                max_leg_nm=max_leg_nm_endurance,
             )
             if cand_sol and cand_sol["total_nm"] <= direct_nm * 1.18 + 20.0:
                 if best_stop_sol is None or cand_sol["total_fuel_cost"] < best_stop_sol["total_fuel_cost"]:
@@ -1852,6 +1914,7 @@ def _compute_local_route_uncached(
             eff_usable, reserve_gal, eff_start_gal, can_fuel_at_origin,
             eff_dest_mode, eff_stop_min, eff_time_val, gs_kts,
             mode="cost", excluded_nodes={mid_to_skip},
+            max_leg_nm=max_leg_nm_endurance,
         )
         if alt_sol and alt_sol["total_nm"] <= max_alt_nm:
             _add_solution(f"alt_{alt_idx}", f"Alt Corridor #{alt_idx}", alt_sol)
@@ -1865,6 +1928,7 @@ def _compute_local_route_uncached(
             eff_usable, reserve_gal, eff_start_gal, can_fuel_at_origin,
             eff_dest_mode, eff_stop_min, eff_time_val, gs_kts,
             mode="cost", excluded_nodes=excl_accum,
+            max_leg_nm=max_leg_nm_endurance,
         )
         if alt_sol and alt_sol["total_nm"] <= max_alt_nm:
             _add_solution(f"alt_{alt_idx}", f"Alt Corridor #{alt_idx}", alt_sol)
@@ -1881,6 +1945,7 @@ def _compute_local_route_uncached(
                 eff_usable, reserve_gal, eff_start_gal, can_fuel_at_origin,
                 eff_dest_mode, eff_stop_min, eff_time_val, gs_kts,
                 mode="cost", required_seq=[0, mid, dest_idx],
+                max_leg_nm=max_leg_nm_endurance,
             )
             if cand_sol and cand_sol["total_nm"] <= max_alt_nm:
                 one_stops.append(cand_sol)
@@ -1892,9 +1957,14 @@ def _compute_local_route_uncached(
             alt_idx += 1
 
     if not solutions:
+        endur_note = (
+            f" ({eff_max_leg_hours:g}h max leg)"
+            if aircraft_endurance_limited and eff_max_leg_hours is not None
+            else ""
+        )
         return {
             "success": False,
-            "error": f"No reachable fuel route found within {int(round(safe_leg_nm))} nm safe leg range with current filters.",
+            "error": f"No reachable fuel route found within {int(round(effective_safe_leg_nm))} nm safe leg range{endur_note} with current filters.",
             "engine": "local_v2",
             "routes": [],
             "stops": [],
@@ -1936,6 +2006,34 @@ def _compute_local_route_uncached(
         # Legacy `savings` field: honest positive savings vs fastest/direct
         legacy_savings = max(0.0, sav_direct if sav_direct is not None else sav_fastest)
 
+        legs_out: List[Dict[str, Any]] = []
+        for li in range(len(sol["path"]) - 1):
+            u_id = sol["path"][li]
+            v_id = sol["path"][li + 1]
+            leg_nm_f = sol["leg_nms"][li]
+            leg_burn_f = sol["leg_burns"][li]
+            leg_hr_exact = leg_nm_f / gs_kts
+            legs_out.append({
+                "leg_index": li,
+                "from_icao": nodes[u_id]["icao"],
+                "to_icao": nodes[v_id]["icao"],
+                "distance_nm": int(round(leg_nm_f)),
+                "burn_gal": round(leg_burn_f, 1),
+                "flight_time_min": int(round(leg_hr_exact * 60.0)),
+                "flight_time_hr": round(leg_hr_exact, 2),
+                "flight_time_label": _format_flight_time_label(leg_hr_exact),
+                "endurance_capped": bool(
+                    eff_max_leg_hours is not None and leg_hr_exact >= eff_max_leg_hours * 0.90
+                ),
+            })
+        longest_leg_hours = round(max((lg["flight_time_hr"] for lg in legs_out), default=0.0), 2)
+        route_endurance_limited = bool(
+            eff_max_leg_hours is not None
+            and max_leg_nm_endurance is not None
+            and max_leg_nm_endurance < fuel_safe_leg_nm
+            and (sol["stops_count"] > 0 or direct_nm > max_leg_nm_endurance)
+        )
+
         formatted_routes.append({
             "idx": idx,
             "tag": tag,
@@ -1947,6 +2045,10 @@ def _compute_local_route_uncached(
             "detour_nm": int(round(detour_nm)),
             "detour_pct": detour_pct,
             "longest_leg_nm": int(round(sol["max_leg_nm"])),
+            "longest_leg_hours": longest_leg_hours,
+            "max_leg_hours": eff_max_leg_hours,
+            "endurance_limited": route_endurance_limited,
+            "legs": legs_out,
             "flight_time_min": sol["flight_time_min"],
             "stop_time_min": sol["stop_time_min"],
             "total_time_min": sol["total_time_min"],
@@ -2015,16 +2117,25 @@ def _compute_local_route_uncached(
         heading_next: Optional[str] = None
         leg_time_min: Optional[int] = None
         leg_burn_gal: Optional[float] = None
+        leg_flight_time_hr: Optional[float] = None
+        leg_flight_time_label: Optional[str] = None
+        leg_endurance_capped = False
         if not is_last:
             next_nd = nodes[chosen_path[stop_i + 1]]
             leg_nm_f = chosen["leg_nms"][stop_i]
             leg_burn_f = chosen["leg_burns"][stop_i]
+            leg_hr_exact = leg_nm_f / gs_kts
             deg = _initial_bearing_deg(nd["lat"], nd["lon"], next_nd["lat"], next_nd["lon"])
             dist_next_nm = int(round(leg_nm_f))
             dist_next_str = f"{dist_next_nm} nm"
             heading_next = f"{deg:03d}° {_cardinal_dir(deg)}"
-            leg_time_min = int(round((leg_nm_f / gs_kts) * 60.0))
+            leg_time_min = int(round(leg_hr_exact * 60.0))
             leg_burn_gal = round(leg_burn_f, 1)
+            leg_flight_time_hr = round(leg_hr_exact, 2)
+            leg_flight_time_label = _format_flight_time_label(leg_hr_exact)
+            leg_endurance_capped = bool(
+                eff_max_leg_hours is not None and leg_hr_exact >= eff_max_leg_hours * 0.90
+            )
 
         # Compute detour break-even gallons for intermediate stops
         detour_be_gal: Optional[float] = None
@@ -2071,6 +2182,9 @@ def _compute_local_route_uncached(
             "distance_to_next": dist_next_str,
             "heading_to_next": heading_next,
             "leg_time_min": leg_time_min,
+            "flight_time_hr": leg_flight_time_hr,
+            "flight_time_label": leg_flight_time_label,
+            "endurance_capped": leg_endurance_capped,
             "leg_burn_gal": leg_burn_gal,
             "detour_breakeven_gal": detour_be_gal,
         })
@@ -2112,6 +2226,9 @@ def _compute_local_route_uncached(
         for si in range(len(swapped_seq) - 1):
             u, v = swapped_seq[si], swapped_seq[si + 1]
             d_uv = _vec_dist_nm(*vecs[u], *vecs[v])
+            if max_leg_nm_endurance is not None and d_uv > max_leg_nm_endurance + 1e-6:
+                feasible = False
+                break
             b_uv = d_uv * burn_per_nm + eff_taxi_climb
             if b_uv > safe_leg_fuel + 1e-5:
                 feasible = False
@@ -2126,6 +2243,7 @@ def _compute_local_route_uncached(
             eff_usable, reserve_gal, eff_start_gal, can_fuel_at_origin,
             eff_dest_mode, eff_stop_min, eff_time_val, gs_kts,
             mode="cost", required_seq=swapped_seq,
+            max_leg_nm=max_leg_nm_endurance,
         )
         if not swap_sol:
             continue
@@ -2158,14 +2276,43 @@ def _compute_local_route_uncached(
     corridor_cands_out = corridor_cands_out[:24]
 
     leg0_avail_fuel = eff_usable if can_fuel_at_origin else eff_start_gal
-    leg0_max_nm = max(25.0, ((max(0.0, leg0_avail_fuel - reserve_gal - eff_taxi_climb)) / eff_gph) * gs_kts)
-    corridor_geometry = _build_corridor_geometry(
-        o_vec, n_vec, t_vec, direct_nm, eff_corridor_nm, safe_leg_nm, leg0_max_nm,
+    leg0_fuel_max_nm = max(25.0, ((max(0.0, leg0_avail_fuel - reserve_gal - eff_taxi_climb)) / eff_gph) * gs_kts)
+    leg0_max_nm = (
+        min(leg0_fuel_max_nm, max_leg_nm_endurance)
+        if max_leg_nm_endurance is not None
+        else leg0_fuel_max_nm
     )
+    corridor_geometry = _build_corridor_geometry(
+        o_vec, n_vec, t_vec, direct_nm, eff_corridor_nm, effective_safe_leg_nm, leg0_max_nm,
+    )
+
+    max_leg_nm_endurance_out = (
+        round(max_leg_nm_endurance, 1) if max_leg_nm_endurance is not None else None
+    )
+
+    aircraft_out = {
+        "usable_gal": round(eff_usable, 1),
+        "start_gal": round(eff_start_gal, 1),
+        "reserve_gal": round(reserve_gal, 1),
+        "reserve_min": int(round(eff_res_min)),
+        "tas_kts": int(round(eff_tas)),
+        "gs_kts": int(round(gs_kts)),
+        "gph": round(eff_gph, 1),
+        "headwind_kts": int(round(eff_hw)),
+        "fuel_safe_leg_nm": int(round(fuel_safe_leg_nm)),
+        "safe_leg_nm": int(round(effective_safe_leg_nm)),
+        "max_leg_hours": eff_max_leg_hours,
+        "max_leg_nm_endurance": max_leg_nm_endurance_out,
+        "endurance_limited": aircraft_endurance_limited,
+    }
 
     mission_out = {
         "direct_nm": round(direct_nm, 1),
-        "safe_leg_nm": int(round(safe_leg_nm)),
+        "safe_leg_nm": int(round(effective_safe_leg_nm)),
+        "fuel_safe_leg_nm": int(round(fuel_safe_leg_nm)),
+        "max_leg_hours": eff_max_leg_hours,
+        "max_leg_nm_endurance": max_leg_nm_endurance_out,
+        "endurance_limited": aircraft_endurance_limited,
         "usable_gal": round(eff_usable, 1),
         "start_gal": round(eff_start_gal, 1),
         "reserve_gal": round(reserve_gal, 1),
@@ -2195,6 +2342,7 @@ def _compute_local_route_uncached(
         "from_cache": True,
         "origin": origin_icao,
         "destination": dest_icao,
+        "aircraft": aircraft_out,
         "mission": mission_out,
         "selected_route_idx": sel_idx,
         "routes": formatted_routes,
@@ -2202,7 +2350,7 @@ def _compute_local_route_uncached(
         "corridor_geometry": corridor_geometry,
         "corridor_candidates": corridor_cands_out,
         # Legacy top-level fields preserved for compatibility
-        "range_nm": int(round(safe_leg_nm)),
+        "range_nm": int(round(effective_safe_leg_nm)),
         "speed_kts": int(round(gs_kts)),
         "gph": round(eff_gph, 1),
         "fuel_type": req_fuel,

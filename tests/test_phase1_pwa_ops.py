@@ -47,7 +47,7 @@ class TestOpenGraphAndSitemap:
             assert '<link rel="canonical" href="https://avgas-map.com/">' in html
             assert 'property="og:title"' in html
             assert 'property="og:description"' in html
-            assert 'property="og:image" content="https://avgas-map.com/static/icons/og-card.png?v=4.3.2"' in html
+            assert 'property="og:image" content="https://avgas-map.com/static/icons/og-card.png?v=4.4.0"' in html
             assert "tanker" not in html.lower()
             assert 'property="og:url" content="https://avgas-map.com/"' in html
             assert 'property="og:type" content="website"' in html
@@ -80,7 +80,7 @@ class TestServiceWorkerAndLocateMe:
             assert r_sw.headers.get("Cache-Control") == "no-cache"
 
             sw_js = r_sw.get_data(as_text=True)
-            assert "4.3.2" in sw_js
+            assert "4.4.0" in sw_js
             assert "/api/airports" in sw_js
             for sensitive in ("/api/auth/", "/api/account", "/api/admin/", "/api/feedback"):
                 assert sensitive in sw_js
@@ -587,6 +587,27 @@ class TestDedicatedWarmerAndAdminLockdown:
             assert "Unsearched" not in html
             assert client.get("/apple-touch-icon.png").status_code == 200
             assert client.get("/apple-touch-icon-precomposed.png").status_code == 200
+            for icon_path in (
+                "/apple-touch-icon-120x120.png",
+                "/apple-touch-icon-120x120-precomposed.png",
+                "/apple-touch-icon-152x152.png",
+                "/apple-touch-icon-152x152-precomposed.png",
+                "/apple-touch-icon-167x167.png",
+                "/apple-touch-icon-167x167-precomposed.png",
+                "/apple-touch-icon-180x180.png",
+                "/apple-touch-icon-180x180-precomposed.png",
+            ):
+                assert client.get(icon_path).status_code == 200
+            sec_resp = client.get("/.well-known/security.txt")
+            assert sec_resp.status_code == 200
+            sec_body = sec_resp.get_data(as_text=True)
+            assert "Contact: https://avgas-map.com/" in sec_body
+            assert "@" not in sec_body
+            sec_redir = client.get("/security.txt")
+            assert sec_redir.status_code == 301
+            assert sec_redir.headers.get("Location") == "/.well-known/security.txt"
+            for meta_404 in ("/ads.txt", "/humans.txt", "/.well-known/ucp"):
+                assert client.get(meta_404).status_code == 404
             assert ">Unknown " in html
 
         js = open(os.path.join(PROJECT_ROOT, "static", "js", "app.js"), "r", encoding="utf-8").read()

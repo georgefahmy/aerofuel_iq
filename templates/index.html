@@ -19,20 +19,20 @@
   <meta property="og:url" content="https://avgas-map.com/">
   <meta property="og:title" content="AvGas Map — US Aviation Fuel Prices &amp; Optimal Route Planner">
   <meta property="og:description" content="Compare live 100LL, unleaded avgas, and Jet-A prices across 5,200+ US public airports and plan optimal cross-country fuel stops.">
-  <meta property="og:image" content="https://avgas-map.com/static/icons/og-card.png?v=4.3.2">
+  <meta property="og:image" content="https://avgas-map.com/static/icons/og-card.png?v=4.4.0">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="AvGas Map — US Aviation Fuel Prices and Optimal Route Planner">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="AvGas Map — US Aviation Fuel Prices &amp; Optimal Route Planner">
   <meta name="twitter:description" content="Compare live 100LL, unleaded avgas, and Jet-A prices across 5,200+ US public airports and plan optimal cross-country fuel stops.">
-  <meta name="twitter:image" content="https://avgas-map.com/static/icons/og-card.png?v=4.3.2">
+  <meta name="twitter:image" content="https://avgas-map.com/static/icons/og-card.png?v=4.4.0">
 
   <!-- Web App Manifest & App Icons (Chrome App / PWA / iOS / Favicons) -->
-  <link rel="manifest" href="/manifest.webmanifest?v=4.3.2">
-  <link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png?v=4.3.2">
-  <link rel="icon" type="image/png" sizes="16x16" href="/static/icons/favicon-16.png?v=4.3.2">
-  <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png?v=4.3.2">
+  <link rel="manifest" href="/manifest.webmanifest?v=4.4.0">
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png?v=4.4.0">
+  <link rel="icon" type="image/png" sizes="16x16" href="/static/icons/favicon-16.png?v=4.4.0">
+  <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png?v=4.4.0">
 
   <!-- Early network hints & airport catalog preload (eliminates JS/Leaflet boot waterfall) -->
   <link rel="preload" href="/api/airports" as="fetch" crossorigin="anonymous">
@@ -42,7 +42,7 @@
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css?v=1.9.4">
 
   <!-- Application CSS -->
-  <link rel="stylesheet" href="/static/css/style.css?v=4.3.2">
+  <link rel="stylesheet" href="/static/css/style.css?v=4.4.0">
   {% if turnstile_site_key %}
   <!-- Cloudflare Turnstile (explicit render; zero inline handlers for strict CSP) -->
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
@@ -56,7 +56,7 @@
     <header id="top-nav">
       <!-- Brand Section -->
       <div class="brand-section">
-        <img src="/static/icons/icon-192.png?v=4.3.2" alt="" class="brand-logo-img" width="28" height="28" aria-hidden="true" />
+        <img src="/static/icons/icon-192.png?v=4.4.0" alt="" class="brand-logo-img" width="28" height="28" aria-hidden="true" />
         <div class="brand-text">
           <h1>AvGas Map</h1>
         </div>
@@ -77,147 +77,92 @@
         <div id="search-dropdown" class="search-results-dropdown"></div>
       </div>
 
-      <!-- Filters, Aircraft Profile & Utility Actions (Moves to bottom sheet on mobile) -->
+      <!-- Mobile-only Menu Trigger (Airplanes, Account, Ring, Settings & Help) -->
+      <button type="button" id="mobile-btn-menu" class="mobile-header-menu-btn" aria-label="Open Menu" title="Menu, Airplanes &amp; Account"><span aria-hidden="true">☰</span></button>
+
+      <!-- Filters & Desktop Utility Actions (Filters move to dedicated bottom sheet on mobile) -->
       <div class="nav-controls" id="nav-controls">
         <div class="mobile-sheet-header">
           <div class="mobile-sheet-handle"></div>
           <div class="mobile-sheet-title-row">
-            <span class="mobile-sheet-title">🎛️ Filters, Aircraft &amp; Account</span>
+            <span class="mobile-sheet-title">🎛️ Filters</span>
             <button type="button" class="mobile-sheet-close" id="btn-close-mobile-filters" aria-label="Close Filters">&times;</button>
           </div>
         </div>
 
-        <!-- Fuel Grade Selector -->
-        <div class="filter-group">
-          <div class="select-wrapper">
-            <select id="fuel-type-select" class="hud-select" title="Filter Fuel Grade" aria-label="Fuel Grade">
-              <option value="all">⛽ All Avgas (100LL Priority)</option>
-              <option value="100LL">100LL (Low Lead)</option>
-              <option value="94UL">94UL / UL94</option>
-              <option value="100UL">100UL (G100UL)</option>
-              <option value="100R">100R (Swift)</option>
-              <option value="Mogas">Mogas (Ethanol-Free)</option>
-              <option value="Jet-A">Jet-A (Turbine)</option>
-              <option value="SAF">SAF (Sustainable)</option>
-            </select>
+        <div class="nav-filters-grid">
+          <!-- Fuel Grade Selector -->
+          <div class="filter-group">
+            <label for="fuel-type-select" class="mobile-filter-label">Fuel Grade</label>
+            <div class="select-wrapper">
+              <select id="fuel-type-select" class="hud-select" title="Filter Fuel Grade" aria-label="Fuel Grade">
+                <option value="all">⛽ All Avgas (100LL Priority)</option>
+                <option value="100LL">100LL (Low Lead)</option>
+                <option value="94UL">94UL / UL94</option>
+                <option value="100UL">100UL (G100UL)</option>
+                <option value="100R">100R (Swift)</option>
+                <option value="Mogas">Mogas (Ethanol-Free)</option>
+                <option value="Jet-A">Jet-A (Turbine)</option>
+                <option value="SAF">SAF (Sustainable)</option>
+              </select>
+            </div>
           </div>
+
+          <!-- Service Mode Selector -->
+          <div class="filter-group">
+            <label for="service-type-select" class="mobile-filter-label">Service</label>
+            <div class="select-wrapper">
+              <select id="service-type-select" class="hud-select" title="Filter Fuel Service Type" aria-label="Service Type">
+                <option value="any">Any Service</option>
+                <option value="self">Self-Serve (SS)</option>
+                <option value="full">Full-Serve (FS)</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Global Min Runway Filter -->
+          <div class="filter-group">
+            <label for="min-runway-select" class="mobile-filter-label">Min Runway</label>
+            <div class="select-wrapper">
+              <select id="min-runway-select" class="hud-select" title="Minimum Runway Length &amp; Surface" aria-label="Minimum Runway">
+                <option value="0">Any Runway</option>
+                <option value="paved">Paved Only</option>
+                <option value="2500">2,500'+ Paved</option>
+                <option value="3000">3,000'+ Paved</option>
+                <option value="4000">4,000'+ Paved</option>
+                <option value="5000">5,000'+ Paved</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Fresh <=30d Quick Toggle -->
+          <div class="filter-group filter-group-fresh">
+            <span class="mobile-filter-label">Freshness</span>
+            <button type="button" id="btn-fresh-toggle" class="btn-hud btn-filter-pill" aria-pressed="false" title="Show only quotes updated within 30 days">
+              <span>⏱️ Fresh ≤30d</span>
+            </button>
+          </div>
+
+          <!-- Mobile-Only Filter Reset Action -->
+          <button type="button" id="btn-reset-mobile-filters" class="btn-hud btn-hud-subtle mobile-filter-reset-btn">↺ Reset Filters</button>
         </div>
 
-        <!-- Service Mode Selector -->
-        <div class="filter-group">
-          <div class="select-wrapper">
-            <select id="service-type-select" class="hud-select" title="Filter Fuel Service Type" aria-label="Service Type">
-              <option value="any">Any Service</option>
-              <option value="self">Self-Serve (SS)</option>
-              <option value="full">Full-Serve (FS)</option>
-            </select>
-          </div>
-        </div>
-
-        <!-- Global Min Runway Filter -->
-        <div class="filter-group">
-          <div class="select-wrapper">
-            <select id="min-runway-select" class="hud-select" title="Minimum Runway Length &amp; Surface" aria-label="Minimum Runway">
-              <option value="0">Any Runway</option>
-              <option value="paved">Paved Only</option>
-              <option value="2500">2,500'+ Paved</option>
-              <option value="3000">3,000'+ Paved</option>
-              <option value="4000">4,000'+ Paved</option>
-              <option value="5000">5,000'+ Paved</option>
-            </select>
-          </div>
-        </div>
-
-        <!-- Fresh <=30d Quick Toggle -->
-        <button type="button" id="btn-fresh-toggle" class="btn-hud btn-filter-pill" aria-pressed="false" title="Show only quotes updated within 30 days">
-          <span>⏱️ Fresh ≤30d</span>
-        </button>
-
-        <!-- Unified Aircraft Profile Chip + Popover -->
-        <div class="aircraft-chip-wrapper">
-          <button type="button" id="btn-aircraft-profile" class="btn-hud btn-aircraft-chip" aria-expanded="false" aria-controls="aircraft-profile-popover" title="Configure aircraft speed, burn, usable fuel, reserve, and operating cost">
-            <span class="aircraft-chip-icon" aria-hidden="true">✈️</span>
-            <span id="aircraft-chip-summary">155kt • 9.0gph • 42gal • 45m</span>
-            <span class="aircraft-chip-caret" aria-hidden="true">▾</span>
+        <div class="nav-desktop-utilities">
+          <!-- Pilot Account / Sign In Button -->
+          <button type="button" id="btn-auth-account" class="btn-hud" title="Sign in with your email to update fuel prices">
+            <span class="auth-btn-label">👤 Sign In</span>
           </button>
 
-          <div id="aircraft-profile-popover" class="aircraft-popover" role="dialog" aria-label="Aircraft Performance Profile">
-            <div class="aircraft-popover-header">
-              <span class="aircraft-popover-title">✈️ Aircraft Profile</span>
-              <span id="ac-derived-range" class="aircraft-range-badge" title="Computed safe leg range after reserve &amp; taxi/climb">~560 NM safe leg</span>
-            </div>
-            <div class="aircraft-params-grid">
-              <div class="ac-field">
-                <label for="ac-tas">Cruise TAS</label>
-                <div class="param-input-group">
-                  <input type="number" id="ac-tas" class="hud-number-input" value="155" min="40" max="450" step="1" />
-                  <span class="param-unit-tag">kts</span>
-                </div>
-              </div>
-              <div class="ac-field">
-                <label for="ac-gph">Fuel Burn</label>
-                <div class="param-input-group">
-                  <input type="number" id="ac-gph" class="hud-number-input" value="9.0" min="2" max="120" step="0.1" />
-                  <span class="param-unit-tag">gph</span>
-                </div>
-              </div>
-              <div class="ac-field">
-                <label for="ac-usable">Usable Fuel</label>
-                <div class="param-input-group">
-                  <input type="number" id="ac-usable" class="hud-number-input" value="42" min="8" max="600" step="1" />
-                  <span class="param-unit-tag">gal</span>
-                </div>
-              </div>
-              <div class="ac-field">
-                <label for="ac-reserve">Reserve</label>
-                <div class="param-input-group">
-                  <input type="number" id="ac-reserve" class="hud-number-input" value="45" min="15" max="180" step="1" />
-                  <span class="param-unit-tag">min</span>
-                </div>
-              </div>
-              <div class="ac-field">
-                <label for="ac-gallons" title="Target gallons to buy on a local fuel run">Fuel Run Buy</label>
-                <div class="param-input-group">
-                  <input type="number" id="ac-gallons" class="hud-number-input" value="30" min="1" max="300" step="1" />
-                  <span class="param-unit-tag">gal</span>
-                </div>
-              </div>
-              <div class="ac-field">
-                <label for="ac-op-cost" title="Optional variable aircraft operating/Hobbs cost per hour ($0 for fuel-only)">Operating $/hr</label>
-                <div class="param-input-group">
-                  <span class="param-unit-prefix">$</span>
-                  <input type="number" id="ac-op-cost" class="hud-number-input" value="0" min="0" max="1000" step="1" />
-                  <span class="param-unit-tag">/hr</span>
-                </div>
-              </div>
-            </div>
-            <div class="aircraft-popover-checks">
-              <label class="hud-check-label">
-                <input type="checkbox" id="ac-paved-only" class="hud-checkbox" checked />
-                <span>Paved runways only for route stops</span>
-              </label>
-            </div>
-            <div class="aircraft-popover-footer">
-              <button type="button" id="btn-ac-reset" class="btn-hud btn-hud-subtle">Reset Defaults</button>
-              <button type="button" id="btn-ac-done" class="btn-hud btn-hud-primary">Done</button>
-            </div>
-          </div>
+          <!-- Settings & Data Status Button -->
+          <button type="button" id="btn-load-prices" class="btn-hud btn-icon-only" title="Settings, Data Status &amp; Export" aria-label="Settings and Data Status">
+            <span aria-hidden="true">⛭</span>
+          </button>
+
+          <!-- Help, Keyboard Shortcuts & Feedback Button -->
+          <button type="button" id="btn-shortcuts-help" class="btn-hud btn-icon-only" title="Help, Shortcuts &amp; Feedback (?)" aria-label="Help, Shortcuts, and Feedback">
+            <span>?</span>
+          </button>
         </div>
-
-        <!-- Pilot Account / Sign In Button -->
-        <button type="button" id="btn-auth-account" class="btn-hud" title="Sign in with your email to update fuel prices">
-          <span class="auth-btn-label">👤 Sign In</span>
-        </button>
-
-        <!-- Settings & Data Status Button -->
-        <button type="button" id="btn-load-prices" class="btn-hud btn-icon-only" title="Settings, Data Status &amp; Export" aria-label="Settings and Data Status">
-          <span aria-hidden="true">⛭</span>
-        </button>
-
-        <!-- Help, Keyboard Shortcuts & Feedback Button -->
-        <button type="button" id="btn-shortcuts-help" class="btn-hud btn-icon-only" title="Help, Shortcuts &amp; Feedback (?)" aria-label="Help, Shortcuts, and Feedback">
-          <span>?</span>
-        </button>
       </div>
     </header>
 
@@ -254,6 +199,15 @@
 
         <!-- TAB 1: NEARBY DEALS & FUEL RUN -->
         <div id="tab-pane-nearby" class="rail-tab-pane active" role="tabpanel">
+          <!-- Active Airplane Switcher Bar -->
+          <div id="nearby-airplane-bar" class="nearby-airplane-bar">
+            <button type="button" id="btn-nearby-airplane" class="nearby-airplane-btn" title="Switch or edit active airplane profile">
+              <span class="nearby-airplane-icon" aria-hidden="true">✈️</span>
+              <span id="nearby-airplane-summary" class="nearby-airplane-summary">Default Airplane • 100LL • 30g buy</span>
+              <span class="nearby-airplane-edit-tag">Switch ▾</span>
+            </button>
+          </div>
+
           <!-- Home Base Selector -->
           <div class="rail-section home-base-section">
             <div class="field-label-row">
@@ -342,7 +296,35 @@
 
         <!-- TAB 2: OPTIMAL FUEL ROUTE A→B -->
         <div id="tab-pane-route" class="rail-tab-pane" role="tabpanel">
+          <!-- Sticky Mobile Compact Route Summary Bar (shown when route inputs auto-collapse on mobile) -->
+          <div id="route-mobile-summary-bar" class="route-mobile-summary-bar" style="display: none;">
+            <div class="route-mobile-summary-info">
+              <div id="route-mobile-summary-title" class="route-mobile-summary-title">Origin → Dest</div>
+              <div id="route-mobile-summary-meta" class="route-mobile-summary-meta">Default Airplane • 42/42g</div>
+            </div>
+            <div class="route-mobile-summary-actions">
+              <button type="button" id="btn-route-mobile-edit" class="btn-hud btn-route-summary-edit" title="Edit route inputs">✎ Edit</button>
+              <button type="button" id="btn-route-mobile-copy" class="btn-hud btn-route-summary-icon" title="Export flight plan (ForeFlight, Garmin Pilot, SkyVector, FPL, GPX)" aria-label="Export flight plan">📤</button>
+              <button type="button" id="btn-route-mobile-clear" class="btn-hud btn-route-summary-icon btn-route-summary-clear" title="Clear active route" aria-label="Clear route">✕</button>
+            </div>
+          </div>
+
           <div class="rail-section route-inputs-section">
+            <!-- Airplane Profile Selector -->
+            <div class="route-airplane-row">
+              <label for="route-airplane-select" class="field-label">✈️ Airplane Profile</label>
+              <div class="route-airplane-controls">
+                <div class="select-wrapper route-airplane-select-wrap">
+                  <select id="route-airplane-select" class="hud-select compact-select" aria-label="Select Airplane Profile"></select>
+                </div>
+                <button type="button" id="btn-route-edit-airplane" class="btn-hud btn-route-plane-edit" title="Edit or add airplane profiles" aria-label="Edit airplane profiles">⚙️</button>
+              </div>
+              <div class="route-airplane-specs-row">
+                <div id="route-airplane-specs-pill" class="route-airplane-specs-pill">155kt • 9.0gph • 42g tank • 45m res</div>
+                <button type="button" id="btn-route-reset-overrides" class="btn-inline-chip" style="display: none;" title="Restore Usable Tank, Start Fuel &amp; Max Leg from active airplane profile">↺ Reset</button>
+              </div>
+            </div>
+
             <div class="route-endpoint-field">
               <label for="route-origin-input" class="field-label">🛫 Origin Airport</label>
               <div class="origin-input-wrapper">
@@ -366,17 +348,34 @@
             <!-- Mission Options -->
             <div class="route-mission-grid">
               <div class="ac-field">
-                <label for="route-start-gal" title="Fuel on board at takeoff">Start Fuel</label>
+                <label for="route-usable-gal" title="Total usable tank capacity of active airplane">Usable Tank</label>
+                <div class="param-input-group">
+                  <input type="number" id="route-usable-gal" class="hud-number-input" value="42" min="8" max="600" step="1" title="Total usable tank capacity of active airplane" />
+                  <span class="param-unit-tag">gal</span>
+                </div>
+              </div>
+              <div class="ac-field">
+                <div class="ac-field-label-row">
+                  <label for="route-start-gal" title="Fuel on board at takeoff">Start Fuel</label>
+                  <button type="button" id="btn-route-full-fuel" class="btn-inline-chip" title="Fill start fuel to usable tank capacity">Full</button>
+                </div>
                 <div class="param-input-group">
                   <input type="number" id="route-start-gal" class="hud-number-input" value="42" min="5" max="600" step="1" />
                   <span class="param-unit-tag">gal</span>
                 </div>
               </div>
               <div class="ac-field">
+                <label for="route-max-leg-hrs" title="Optional max airborne time per leg (e.g. 3.0 hr)">Max Leg</label>
+                <div class="param-input-group">
+                  <input type="number" id="route-max-leg-hrs" class="hud-number-input" min="0.5" max="24" step="0.25" placeholder="Fuel limit" title="Optional max airborne time per leg (e.g. 3.0 hr)" />
+                  <span class="param-unit-tag">hr</span>
+                </div>
+              </div>
+              <div class="ac-field">
                 <label for="route-headwind-kts" title="Positive = headwind, negative = tailwind">Headwind</label>
                 <div class="param-input-group">
                   <input type="number" id="route-headwind-kts" class="hud-number-input" value="0" min="-100" max="100" step="1" />
-                  <span class="param-unit-tag">kt</span>
+                  <span id="route-headwind-unit-tag" class="param-unit-tag">kt</span>
                 </div>
               </div>
               <div class="ac-field">
@@ -412,8 +411,8 @@
               <button type="button" id="btn-plan-route" class="btn-hud btn-hud-primary btn-plan-route" title="Compute optimal fuel stops &amp; fuel purchase quantities (P)">
                 <span>✈️ Plan Optimal Route</span>
               </button>
-              <button type="button" id="btn-copy-route" class="btn-hud btn-route-util" title="Copy route string for EFB/ForeFlight" style="display: none;">
-                <span>📋 Copy</span>
+              <button type="button" id="btn-copy-route" class="btn-hud btn-route-util" title="Export flight plan to ForeFlight, Garmin Pilot, SkyVector, FPL, or GPX" style="display: none;">
+                <span>📤 Export</span>
               </button>
               <button type="button" id="btn-clear-route" class="btn-hud btn-clear-route" title="Clear active route (X)" style="display: none;">
                 <span>✕</span>
@@ -543,9 +542,10 @@
           <span class="bar-icon" aria-hidden="true">✈️</span>
           <span class="bar-label">Route</span>
         </button>
-        <button type="button" id="mobile-btn-filters" class="mobile-bar-btn" title="Filters &amp; Aircraft">
+        <button type="button" id="mobile-btn-filters" class="mobile-bar-btn" title="Fuel &amp; Runway Filters">
           <span class="bar-icon" aria-hidden="true">🎛️</span>
           <span class="bar-label">Filters</span>
+          <span id="mobile-filters-badge" class="mobile-pill-badge" style="display: none;">0</span>
         </button>
         <button type="button" id="mobile-btn-ring" class="mobile-bar-btn active" title="Toggle Scan Ring">
           <span class="bar-icon" aria-hidden="true">📡</span>
@@ -556,6 +556,81 @@
           <span class="bar-label">Tiers</span>
         </button>
       </nav>
+
+      <!-- Dedicated Mobile Main Menu Bottom Sheet (Airplanes, Account, Ring, Settings & Help) -->
+      <aside id="mobile-menu-drawer" class="mobile-menu-drawer" aria-label="Main Menu">
+        <div class="mobile-sheet-header">
+          <div class="mobile-sheet-handle"></div>
+          <div class="mobile-sheet-title-row">
+            <span class="mobile-sheet-title">☰ Menu</span>
+            <button type="button" class="mobile-sheet-close" id="btn-close-mobile-menu" aria-label="Close Menu">&times;</button>
+          </div>
+        </div>
+        <div class="mobile-menu-list">
+          <button type="button" id="mobile-menu-airplanes" class="mobile-menu-item">
+            <span class="mobile-menu-item-icon" aria-hidden="true">✈️</span>
+            <span class="mobile-menu-item-text">
+              <span class="mobile-menu-item-title">My Airplanes</span>
+              <span id="mobile-menu-airplanes-sub" class="mobile-menu-item-sub">Default Airplane • 100LL</span>
+            </span>
+            <span class="mobile-menu-item-chevron" aria-hidden="true">›</span>
+          </button>
+
+          <button type="button" id="mobile-menu-account" class="mobile-menu-item">
+            <span id="mobile-menu-account-icon" class="mobile-menu-item-icon" aria-hidden="true">👤</span>
+            <span class="mobile-menu-item-text">
+              <span id="mobile-menu-account-title" class="mobile-menu-item-title">Sign In / Account</span>
+              <span id="mobile-menu-account-sub" class="mobile-menu-item-sub">Sync airplanes &amp; report fuel prices</span>
+            </span>
+            <span class="mobile-menu-item-chevron" aria-hidden="true">›</span>
+          </button>
+
+          <button type="button" id="mobile-menu-ring" class="mobile-menu-item">
+            <span class="mobile-menu-item-icon" aria-hidden="true">📡</span>
+            <span class="mobile-menu-item-text">
+              <span class="mobile-menu-item-title">Scan Ring</span>
+              <span id="mobile-menu-ring-sub" class="mobile-menu-item-sub">ON • 50 NM</span>
+            </span>
+            <span id="mobile-menu-ring-badge" class="mobile-menu-ring-badge is-on">ON</span>
+          </button>
+
+          <button type="button" id="mobile-menu-units" class="mobile-menu-item">
+            <span class="mobile-menu-item-icon" aria-hidden="true">📏</span>
+            <span class="mobile-menu-item-text">
+              <span class="mobile-menu-item-title">Distance &amp; Speed Units</span>
+              <span id="mobile-menu-units-sub" class="mobile-menu-item-sub">Nautical (NM / kts)</span>
+            </span>
+            <span id="mobile-menu-units-badge" class="mobile-menu-ring-badge is-on">NM / kts</span>
+          </button>
+
+          <button type="button" id="mobile-menu-settings" class="mobile-menu-item">
+            <span class="mobile-menu-item-icon" aria-hidden="true">⛭</span>
+            <span class="mobile-menu-item-text">
+              <span class="mobile-menu-item-title">Settings &amp; Data Status</span>
+              <span class="mobile-menu-item-sub">Fuel feeds, cache &amp; export</span>
+            </span>
+            <span class="mobile-menu-item-chevron" aria-hidden="true">›</span>
+          </button>
+
+          <button type="button" id="mobile-menu-help" class="mobile-menu-item">
+            <span class="mobile-menu-item-icon" aria-hidden="true">❓</span>
+            <span class="mobile-menu-item-text">
+              <span class="mobile-menu-item-title">Help, Shortcuts &amp; Feedback</span>
+              <span class="mobile-menu-item-sub">Guide, shortcuts &amp; send feedback</span>
+            </span>
+            <span class="mobile-menu-item-chevron" aria-hidden="true">›</span>
+          </button>
+
+          <a id="mobile-menu-admin-fbos" href="#" class="mobile-menu-item mobile-menu-admin" style="display: none;">
+            <span class="mobile-menu-item-icon" aria-hidden="true">🛡️</span>
+            <span class="mobile-menu-item-text">
+              <span class="mobile-menu-item-title">Admin FBO Manager</span>
+              <span class="mobile-menu-item-sub">Manage FBOs &amp; server insights</span>
+            </span>
+            <span class="mobile-menu-item-chevron" aria-hidden="true">›</span>
+          </a>
+        </div>
+      </aside>
 
       <!-- Mobile Drawer Backdrop Overlay -->
       <div id="mobile-drawer-backdrop" class="mobile-drawer-backdrop"></div>
@@ -579,20 +654,239 @@
     <!-- Pilot Price Report Confirmation Notice Dialog -->
     <dialog id="report-submitted-dialog" class="legal-dialog report-notice-dialog" closedby="any" aria-labelledby="report-notice-title"></dialog>
 
+    <!-- Multi-Airplane Profile Manager Native Top-Layer Dialog -->
+    <dialog id="airplane-editor-dialog" class="legal-dialog airplane-dialog" closedby="any" aria-labelledby="airplane-dialog-title">
+      <div class="legal-dialog-surface airplane-dialog-surface">
+        <div class="modal-header airplane-dialog-header">
+          <div class="airplane-dialog-title-group">
+            <h2 id="airplane-dialog-title" class="legal-dialog-title">✈️ Airplane Profiles</h2>
+            <span id="ac-derived-range" class="aircraft-range-badge" title="Computed safe leg range after reserve &amp; taxi/climb">~560 NM safe leg</span>
+          </div>
+          <button type="button" id="btn-close-airplane-dialog" class="modal-close-btn" aria-label="Close Airplane Profiles">&times;</button>
+        </div>
+
+        <div class="airplane-dialog-body">
+          <div class="airplane-selector-bar">
+            <div id="airplane-dialog-list" class="airplane-dialog-list" aria-label="Saved Airplanes"></div>
+            <div class="airplane-selector-tools">
+              <button type="button" id="btn-airplane-add" class="btn-hud btn-hud-subtle">+ Add Airplane</button>
+              <div class="select-wrapper airplane-preset-wrap">
+                <select id="airplane-preset-select" class="hud-select compact-select" aria-label="Load Aircraft Preset">
+                  <option value="">Load Preset...</option>
+                  <optgroup label="Van's RV Series">
+                    <option value="rv3">RV-3 / RV-3B (30g)</option>
+                    <option value="rv4">RV-4 (32g)</option>
+                    <option value="rv6">RV-6 / RV-6A (38g)</option>
+                    <option value="rv7">RV-7 / RV-7A (42g)</option>
+                    <option value="rv8">RV-8 / RV-8A (42g)</option>
+                    <option value="rv9">RV-9 / RV-9A (36g)</option>
+                    <option value="rv10">RV-10 (60g)</option>
+                    <option value="rv12">RV-12 / RV-12iS (20g • Mogas)</option>
+                    <option value="rv14">RV-14 / RV-14A (50g)</option>
+                    <option value="rv15">RV-15 (60g • Backcountry)</option>
+                  </optgroup>
+                  <optgroup label="General Aviation">
+                    <option value="c172s">Cessna 172S (53g)</option>
+                    <option value="c172">Cessna 172N/M (40g)</option>
+                    <option value="c182">Cessna 182 (87g)</option>
+                    <option value="sr22">Cirrus SR22 (92g)</option>
+                    <option value="pa28">Piper Cherokee 180 / Archer (48g)</option>
+                    <option value="a36">Beech Bonanza A36 (74g)</option>
+                    <option value="m20">Mooney M20J (64g)</option>
+                    <option value="turboprop">Turboprop / Jet-A (250g)</option>
+                    <option value="rotax">Rotax / Light Sport (Mogas)</option>
+                  </optgroup>
+                  <option value="custom">Custom</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="airplane-form-grid">
+            <div class="ac-field ac-field-name">
+              <label for="ac-name">Airplane Name</label>
+              <input type="text" id="ac-name" class="hud-text-input" maxlength="48" placeholder="e.g. RV-7 (N890GF)" autocomplete="off" />
+            </div>
+
+            <div class="ac-field ac-field-fuel">
+              <label for="ac-fuel-type">Preferred Fuel</label>
+              <div class="select-wrapper">
+                <select id="ac-fuel-type" class="hud-select compact-select" aria-label="Preferred Fuel">
+                  <option value="all">All Avgas (100LL Priority)</option>
+                  <option value="100LL">100LL (Low Lead)</option>
+                  <option value="94UL">94UL / UL94</option>
+                  <option value="100UL">100UL (G100UL)</option>
+                  <option value="100R">100R (Swift)</option>
+                  <option value="Mogas">Mogas (Ethanol-Free)</option>
+                  <option value="Jet-A">Jet-A (Turbine)</option>
+                  <option value="SAF">SAF (Sustainable)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="ac-field">
+              <label for="ac-tas">Cruise TAS</label>
+              <div class="param-input-group">
+                <input type="number" id="ac-tas" class="hud-number-input" value="155" min="40" max="450" step="1" />
+                <span id="ac-tas-unit-tag" class="param-unit-tag">kts</span>
+              </div>
+            </div>
+
+            <div class="ac-field">
+              <label for="ac-gph">Fuel Burn</label>
+              <div class="param-input-group">
+                <input type="number" id="ac-gph" class="hud-number-input" value="9.0" min="2" max="120" step="0.1" />
+                <span class="param-unit-tag">gph</span>
+              </div>
+            </div>
+
+            <div class="ac-field">
+              <label for="ac-usable">Usable Fuel</label>
+              <div class="param-input-group">
+                <input type="number" id="ac-usable" class="hud-number-input" value="42" min="8" max="600" step="1" />
+                <span class="param-unit-tag">gal</span>
+              </div>
+            </div>
+
+            <div class="ac-field">
+              <label for="ac-reserve">Reserve</label>
+              <div class="param-input-group">
+                <input type="number" id="ac-reserve" class="hud-number-input" value="45" min="15" max="180" step="1" />
+                <span class="param-unit-tag">min</span>
+              </div>
+            </div>
+
+            <div class="ac-field">
+              <label for="ac-max-leg-hrs" title="Optional personal endurance limit per leg">Max Leg Time</label>
+              <div class="param-input-group">
+                <input type="number" id="ac-max-leg-hrs" class="hud-number-input" min="0.5" max="24" step="0.25" placeholder="Fuel limit" />
+                <span class="param-unit-tag">hr</span>
+              </div>
+            </div>
+
+            <div class="ac-field">
+              <label for="ac-gallons" title="Target gallons to buy on a local fuel run">Fuel Run Buy</label>
+              <div class="param-input-group">
+                <input type="number" id="ac-gallons" class="hud-number-input" value="30" min="1" max="300" step="1" />
+                <span class="param-unit-tag">gal</span>
+              </div>
+            </div>
+
+            <div class="ac-field">
+              <label for="ac-op-cost" title="Optional variable aircraft operating/Hobbs cost per hour ($0 for fuel-only)">Operating $/hr</label>
+              <div class="param-input-group">
+                <span class="param-unit-prefix">$</span>
+                <input type="number" id="ac-op-cost" class="hud-number-input" value="0" min="0" max="1000" step="1" />
+                <span class="param-unit-tag">/hr</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="airplane-dialog-checks">
+            <label class="hud-check-label">
+              <input type="checkbox" id="ac-paved-only" class="hud-checkbox" checked />
+              <span>Paved runways only for route stops</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="modal-footer airplane-dialog-footer">
+          <div class="airplane-footer-secondary">
+            <button type="button" id="btn-ac-set-default" class="btn-hud btn-hud-subtle">⭐ Set Default</button>
+            <button type="button" id="btn-ac-duplicate" class="btn-hud btn-hud-subtle">Duplicate</button>
+            <button type="button" id="btn-ac-delete" class="btn-hud btn-hud-danger">Delete</button>
+            <button type="button" id="btn-ac-reset" class="btn-hud btn-hud-subtle">Reset</button>
+          </div>
+          <button type="button" id="btn-ac-done" class="btn-hud btn-hud-primary">Save &amp; Use</button>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- Flight Plan EFB Export Native Top-Layer Dialog -->
+    <dialog id="route-export-dialog" class="legal-dialog route-export-dialog" closedby="any" aria-labelledby="route-export-title">
+      <div class="legal-dialog-surface route-export-surface">
+        <div class="modal-header">
+          <div class="modal-title-wrap">
+            <h2 id="route-export-title" class="legal-dialog-title">📤 Export Flight Plan</h2>
+            <div id="route-export-subtitle" class="modal-subtitle">Send to ForeFlight, Garmin Pilot, SkyVector, or avionics</div>
+          </div>
+          <button type="button" id="btn-close-route-export" class="modal-close-btn" aria-label="Close Export Dialog">&times;</button>
+        </div>
+
+        <div class="route-export-body">
+          <div class="route-export-string-box">
+            <div class="route-export-string-label">ROUTE STRING</div>
+            <div class="route-export-string-row">
+              <code id="route-export-string-val" class="route-export-string-code">--</code>
+              <button type="button" id="btn-export-copy-str" class="btn-hud btn-hud-primary">📋 Copy</button>
+            </div>
+          </div>
+
+          <div class="route-export-grid">
+            <a id="btn-export-foreflight" href="#" class="route-export-card route-export-foreflight">
+              <span class="route-export-card-icon" aria-hidden="true">✈️</span>
+              <span class="route-export-card-text">
+                <span class="route-export-card-title">Open in ForeFlight</span>
+                <span class="route-export-card-sub">iPad/iPhone direct link with speed &amp; burn</span>
+              </span>
+              <span class="route-export-card-badge">iOS / iPadOS</span>
+            </a>
+
+            <button type="button" id="btn-export-fpl" class="route-export-card route-export-garmin">
+              <span class="route-export-card-icon" aria-hidden="true">🛰️</span>
+              <span class="route-export-card-text">
+                <span class="route-export-card-title">Garmin Pilot &amp; Avionics (.fpl)</span>
+                <span class="route-export-card-sub">Garmin Pilot, GTN/G1000/G3X, ForeFlight, Avidyne</span>
+              </span>
+              <span class="route-export-card-badge">.FPL XML</span>
+            </button>
+
+            <a id="btn-export-skyvector" href="#" target="_blank" rel="noopener noreferrer" class="route-export-card route-export-skyvector">
+              <span class="route-export-card-icon" aria-hidden="true">🗺️</span>
+              <span class="route-export-card-text">
+                <span class="route-export-card-title">Open in SkyVector</span>
+                <span class="route-export-card-sub">View route on VFR Sectionals &amp; IFR charts</span>
+              </span>
+              <span class="route-export-card-badge">Web ↗</span>
+            </a>
+
+            <button type="button" id="btn-export-gpx" class="route-export-card route-export-gpx">
+              <span class="route-export-card-icon" aria-hidden="true">📍</span>
+              <span class="route-export-card-text">
+                <span class="route-export-card-title">Universal EFB / GPS (.gpx)</span>
+                <span class="route-export-card-sub">FlyQ, FltPlan Go, WingX, Avare, SkyDemon</span>
+              </span>
+              <span class="route-export-card-badge">.GPX</span>
+            </button>
+          </div>
+
+          <button type="button" id="btn-export-copy-brief" class="btn-hud btn-hud-subtle route-export-brief-btn">
+            <span>📝 Copy Full Stop-by-Stop Fuel Plan</span>
+          </button>
+
+          <p class="route-export-note">Tip: On desktop, download the <strong>.fpl</strong> or <strong>.gpx</strong> file to AirDrop, email, or upload to ForeFlight / Garmin Pilot / FltPlan.com.</p>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" id="btn-route-export-done" class="btn-hud btn-hud-primary">Done</button>
+        </div>
+      </div>
+    </dialog>
+
     <!-- Toast Notifications Container -->
     <div id="toast-container"></div>
 
   </div>
 
   <!-- Immediate pre-render placement for mobile filter drawer to prevent layout flash -->
-  <script src="/static/js/duo_init.js?v=4.3.2"></script>
+  <script src="/static/js/duo_init.js?v=4.4.0"></script>
 
   <!-- Leaflet Map JS (Self-Hosted 1.9.4) -->
   <script src="/static/vendor/leaflet/leaflet.js?v=1.9.4"></script>
 
   <!-- Application JS -->
-  <script src="/static/js/app.js?v=4.3.2"></script>
-  <script src="/static/js/duo_layout.js?v=4.3.2"></script>
+  <script src="/static/js/app.js?v=4.4.0"></script>
+  <script src="/static/js/duo_layout.js?v=4.4.0"></script>
 
 </body>
 </html>

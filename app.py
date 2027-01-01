@@ -59,7 +59,7 @@ from aerofuel.core import DATA_DIR, cache_warmer, prewarm_summary_catalog_async
 from aerofuel.db import connect_db, get_default_db_path, write_tx
 from aerofuel.routes import aerofuel_bp, get_client_ip
 
-APP_VERSION = "4.3.2"
+APP_VERSION = "4.4.0"
 _DEFAULT_DATA_DIR = os.path.abspath(DATA_DIR)
 _DEFAULT_CORE_DB_PATH = os.path.abspath(getattr(_aerofuel_core, "DB_PATH", get_default_db_path(DATA_DIR)))
 _SENSITIVE_QS_KEYS = frozenset({"token", "code", "password", "secret", "key"})
@@ -780,20 +780,47 @@ def _block_direct_admin_static_assets():
     return None
 
 
+_APPLE_TOUCH_ICON_PATHS = frozenset({
+    "/apple-touch-icon.png",
+    "/apple-touch-icon-precomposed.png",
+    "/apple-touch-icon-120x120.png",
+    "/apple-touch-icon-120x120-precomposed.png",
+    "/apple-touch-icon-152x152.png",
+    "/apple-touch-icon-152x152-precomposed.png",
+    "/apple-touch-icon-167x167.png",
+    "/apple-touch-icon-167x167-precomposed.png",
+    "/apple-touch-icon-180x180.png",
+    "/apple-touch-icon-180x180-precomposed.png",
+})
+_BENIGN_METADATA_404_PATHS = frozenset({
+    "/ads.txt",
+    "/humans.txt",
+    "/.well-known/ucp",
+})
+_SECURITY_TXT_PATHS = frozenset({
+    "/.well-known/security.txt",
+    "/security.txt",
+})
+
+
 @app.before_request
 def _shield_scanner_probes():
     """Short-circuit known recon probes and temporarily block aggressive 404/probe scanners."""
     path = request.path or ""
-    if path in (
-        "/api/health",
-        "/robots.txt",
-        "/sitemap.xml",
-        "/favicon.ico",
-        "/apple-touch-icon.png",
-        "/apple-touch-icon-precomposed.png",
-        "/manifest.webmanifest",
-        "/sw.js",
-    ) or path.startswith("/static/"):
+    if (
+        path in (
+            "/api/health",
+            "/robots.txt",
+            "/sitemap.xml",
+            "/favicon.ico",
+            "/manifest.webmanifest",
+            "/sw.js",
+        )
+        or path in _APPLE_TOUCH_ICON_PATHS
+        or path in _SECURITY_TXT_PATHS
+        or path in _BENIGN_METADATA_404_PATHS
+        or path.startswith("/static/")
+    ):
         return None
 
     remote_ip = get_client_ip()
@@ -851,13 +878,44 @@ def favicon_ico():
 
 @app.route("/apple-touch-icon.png", methods=["GET"])
 @app.route("/apple-touch-icon-precomposed.png", methods=["GET"])
+@app.route("/apple-touch-icon-120x120.png", methods=["GET"])
+@app.route("/apple-touch-icon-120x120-precomposed.png", methods=["GET"])
+@app.route("/apple-touch-icon-152x152.png", methods=["GET"])
+@app.route("/apple-touch-icon-152x152-precomposed.png", methods=["GET"])
+@app.route("/apple-touch-icon-167x167.png", methods=["GET"])
+@app.route("/apple-touch-icon-167x167-precomposed.png", methods=["GET"])
+@app.route("/apple-touch-icon-180x180.png", methods=["GET"])
+@app.route("/apple-touch-icon-180x180-precomposed.png", methods=["GET"])
 def apple_touch_icon():
-    """Serve root Apple touch icon probes from iOS/macOS Safari cleanly without 404 log noise."""
+    """Serve root Apple touch icon probes (unsized & iOS/iPadOS sizes) without 404 log noise."""
     resp = send_from_directory(
         os.path.join(app.static_folder, "icons"),
         "apple-touch-icon.png",
         mimetype="image/png",
     )
+    resp.headers["Cache-Control"] = "public, max-age=86400"
+    return resp
+
+
+@app.route("/.well-known/security.txt", methods=["GET"])
+def security_txt():
+    """Serve RFC 9116 security.txt metadata without exposing personal contact emails."""
+    body = (
+        "Contact: https://avgas-map.com/\n"
+        "Canonical: https://avgas-map.com/.well-known/security.txt\n"
+        "Preferred-Languages: en\n"
+        "Expires: 2028-01-01T00:00:00Z\n"
+    )
+    resp = Response(body, status=200, mimetype="text/plain; charset=utf-8")
+    resp.headers["Cache-Control"] = "public, max-age=86400"
+    return resp
+
+
+@app.route("/security.txt", methods=["GET"])
+def legacy_security_txt_redirect():
+    """Redirect legacy /security.txt probes to the canonical RFC 9116 path."""
+    resp = Response("", status=301)
+    resp.headers["Location"] = "/.well-known/security.txt"
     resp.headers["Cache-Control"] = "public, max-age=86400"
     return resp
 
@@ -1009,6 +1067,8 @@ def _log_request(response):
 
     if (
         response.status_code in (404, 405)
+        and path != "/api/route/plan"
+        and path not in _BENIGN_METADATA_404_PATHS
         and not getattr(g, "_scanner_probe_counted", False)
         and not getattr(g, "_suppress_access_log", False)
         and not _aerofuel_routes._is_admin_request()
@@ -1030,8 +1090,9 @@ def _log_request(response):
         or path == "/robots.txt"
         or path == "/sitemap.xml"
         or path == "/favicon.ico"
-        or path == "/apple-touch-icon.png"
-        or path == "/apple-touch-icon-precomposed.png"
+        or path in _APPLE_TOUCH_ICON_PATHS
+        or path in _SECURITY_TXT_PATHS
+        or (path in _BENIGN_METADATA_404_PATHS and response.status_code == 404)
         or path == "/manifest.webmanifest"
         or path == "/sw.js"
         or path.startswith("/static/")

@@ -709,3 +709,182 @@ class TestRoutePlanAPI:
                 assert r_other.status_code == 200
         finally:
             routes._LOCAL_ROUTE_IP_BUCKETS.clear()
+
+
+class TestAirborneMaxLegEndurance:
+    """Phase B (v4.4.0) tests for airborne max_leg_hours enforcement, wind physics, cache separation, and API."""
+
+    def test_direct_flight_within_fuel_forced_to_one_stop_by_max_leg_hours(self):
+        """A ~400 NM flight that fits ~500+ NM fuel range is forced to 1-stop when max_leg_hours=2.0 (310 NM @ 155 kt)."""
+        from aerofuel.local_router import clear_route_plan_cache
+
+        clear_route_plan_cache()
+        # At lat 38N, 1 deg lon ~= 47.28 NM -> 8.46 deg ~= 400 NM; midpoint at 4.23 deg ~= 200 NM each leg
+        orig = _make_airport("KORG", lat=38.0, lon=-120.0, price=6.50)
+        mid = _make_airport("KMID", lat=38.0, lon=-115.77, price=6.50)
+        dest = _make_airport("KDST", lat=38.0, lon=-111.54, price=6.50)
+        catalog = [orig, mid, dest]
+
+        # Baseline without max_leg_hours: ~400 NM fits well within ~576 NM fuel range -> nonstop direct
+        unlimited = compute_local_route(
+            orig, dest, catalog,
+            usable_gal=42.0, reserve_min=45.0, tas_kts=155.0, gph=9.0,
+            dest_fuel_mode="min_reserve",
+            max_leg_hours=None,
+        )
+        assert unlimited["success"] is True
+        assert unlimited["aircraft"]["max_leg_hours"] is None
+        assert unlimited["aircraft"]["max_leg_nm_endurance"] is None
+        assert unlimited["aircraft"]["endurance_limited"] is False
+        assert any(r["stops_count"] == 0 for r in unlimited["routes"])
+        assert unlimited["routes"][0]["stops_count"] == 0
+        assert unlimited["routes"][0]["endurance_limited"] is False
+        assert len(unlimited["routes"][0]["legs"]) == 1
+        assert unlimited["routes"][0]["legs"][0]["flight_time_hr"] > 2.4
+        assert "h" in unlimited["routes"][0]["legs"][0]["flight_time_label"]
+
+        # With max_leg_hours=2.0 (155 kt -> 310 NM max leg < ~400 NM direct < ~576 NM fuel range)
+        capped = compute_local_route(
+            orig, dest, catalog,
+            usable_gal=42.0, reserve_min=45.0, tas_kts=155.0, gph=9.0,
+            dest_fuel_mode="min_reserve",
+            max_leg_hours=2.0,
+        )
+        assert capped["success"] is True
+        assert capped["aircraft"]["max_leg_hours"] == 2.0
+        assert capped["aircraft"]["max_leg_nm_endurance"] == pytest.approx(310.0, abs=0.1)
+        assert capped["aircraft"]["endurance_limited"] is True
+        assert capped["mission"]["endurance_limited"] is True
+        assert capped["mission"]["safe_leg_nm"] == 310
+
+        # Nonstop direct MUST NOT appear in any route option
+        assert all(r["stops_count"] >= 1 for r in capped["routes"])
+        best = capped["routes"][0]
+        assert best["route"] == "KORG KMID KDST"
+        assert best["max_leg_hours"] == 2.0
+        assert best["endurance_limited"] is True
+        assert best["longest_leg_hours"] <= 2.0
+        assert len(best["legs"]) == 2
+        for leg in best["legs"]:
+            assert leg["flight_time_hr"] <= 2.0
+            assert leg["flight_time_label"]
+            assert isinstance(leg["endurance_capped"], bool)
+
+        # Stops metadata also exposes flight time fields
+        assert capped["stops"][0]["flight_time_hr"] <= 2.0
+        assert capped["stops"][0]["flight_time_label"]
+        assert capped["stops"][-1]["flight_time_hr"] is None
+
+    def test_headwind_reduces_endurance_leg_nm_by_groundspeed(self):
+        """Headwind (35 kt) drops GS from 155 kt to 120 kt, capping 2.0 hr endurance at 240 NM vs 310 NM calm."""
+        from aerofuel.local_router import clear_route_plan_cache
+
+        clear_route_plan_cache()
+        # ~280 NM direct (5.92 deg lon at lat 38N): fits 2.0 hr @ 155 kt (310 NM), exceeds 2.0 hr @ 120 kt (240 NM)
+        orig = _make_airport("KORG", lat=38.0, lon=-120.0, price=6.20)
+        mid = _make_airport("KMID", lat=38.0, lon=-117.04, price=6.20)
+        dest = _make_airport("KDST", lat=38.0, lon=-114.08, price=6.20)
+        catalog = [orig, mid, dest]
+
+        calm = compute_local_route(
+            orig, dest, catalog,
+            usable_gal=50.0, reserve_min=45.0, tas_kts=155.0, gph=9.0,
+            headwind_kts=0.0, dest_fuel_mode="min_reserve", max_leg_hours=2.0,
+        )
+        assert calm["success"] is True
+        assert calm["aircraft"]["max_leg_nm_endurance"] == pytest.approx(310.0, abs=0.1)
+        assert calm["routes"][0]["stops_count"] == 0
+        assert calm["routes"][0]["legs"][0]["endurance_capped"] is True  # ~1.81h >= 1.80h (90% of 2.0h)
+
+        windy = compute_local_route(
+            orig, dest, catalog,
+            usable_gal=50.0, reserve_min=45.0, tas_kts=155.0, gph=9.0,
+            headwind_kts=35.0, dest_fuel_mode="min_reserve", max_leg_hours=2.0,
+        )
+        assert windy["success"] is True
+        assert windy["mission"]["gs_kts"] == 120
+        assert windy["aircraft"]["max_leg_nm_endurance"] == pytest.approx(240.0, abs=0.1)
+        assert windy["aircraft"]["endurance_limited"] is True
+        # Forced to stop at KMID because 280 NM > 240 NM endurance limit at 120 kt GS
+        assert all(r["stops_count"] >= 1 for r in windy["routes"])
+        assert windy["routes"][0]["route"] == "KORG KMID KDST"
+        assert windy["routes"][0]["longest_leg_hours"] <= 2.0
+        assert all(lg["distance_nm"] <= 240 for lg in windy["routes"][0]["legs"])
+
+    def test_route_cache_key_separates_max_leg_hours_values(self):
+        """Calling compute_local_route with max_leg_hours=None vs max_leg_hours=2.0 hits distinct cache keys."""
+        from aerofuel.local_router import clear_route_plan_cache
+
+        clear_route_plan_cache()
+        orig = _make_airport("KORG", lat=38.0, lon=-120.0, price=6.50)
+        mid = _make_airport("KMID", lat=38.0, lon=-115.77, price=6.50)
+        dest = _make_airport("KDST", lat=38.0, lon=-111.54, price=6.50)
+        catalog = [orig, mid, dest]
+
+        res_none = compute_local_route(
+            orig, dest, catalog,
+            usable_gal=42.0, tas_kts=155.0, gph=9.0,
+            dest_fuel_mode="min_reserve", max_leg_hours=None,
+        )
+        res_2h = compute_local_route(
+            orig, dest, catalog,
+            usable_gal=42.0, tas_kts=155.0, gph=9.0,
+            dest_fuel_mode="min_reserve", max_leg_hours=2.0,
+        )
+        res_none_again = compute_local_route(
+            orig, dest, catalog,
+            usable_gal=42.0, tas_kts=155.0, gph=9.0,
+            dest_fuel_mode="min_reserve", max_leg_hours=None,
+        )
+
+        assert res_none["routes"][0]["stops_count"] == 0
+        assert res_2h["routes"][0]["stops_count"] == 1
+        assert res_2h["aircraft"]["max_leg_hours"] == 2.0
+        assert res_none_again["routes"][0]["stops_count"] == 0
+        assert res_none_again["aircraft"]["max_leg_hours"] is None
+
+    def test_api_route_plan_with_max_leg_hours_and_wide_usable_gal(self, app, client):
+        """POST and GET /api/route/plan honor max_leg_hours, max_endurance_hours, and 8-600 gal usable_gal."""
+        from aerofuel import routes
+        from aerofuel.local_router import clear_route_plan_cache
+
+        routes._LOCAL_ROUTE_IP_BUCKETS.clear()
+        clear_route_plan_cache()
+
+        with app.app_context():
+            # KSQL -> KSAN is ~390 NM: fits fuel on 550 gal turboprop, but max_leg_hours=1.5 @ 155 kt (~232 NM) forces a stop
+            r_post = client.post(
+                "/api/route/plan",
+                json={
+                    "origin": "KSQL",
+                    "destination": "KSAN",
+                    "usable_gal": 550,
+                    "start_gal": 550,
+                    "tas_kts": 155,
+                    "gph": 9.0,
+                    "dest_fuel_mode": "min_reserve",
+                    "max_leg_hours": 1.5,
+                },
+                headers={"X-Requested-With": "XMLHttpRequest"},
+            )
+            assert r_post.status_code == 200, r_post.get_json()
+            d = r_post.get_json()
+            assert d["success"] is True
+            assert d["aircraft"]["usable_gal"] == 550.0
+            assert d["aircraft"]["max_leg_hours"] == 1.5
+            assert d["aircraft"]["endurance_limited"] is True
+            assert all(rt["stops_count"] >= 1 for rt in d["routes"])
+            assert d["routes"][0]["longest_leg_hours"] <= 1.5
+            assert d["routes"][0]["endurance_limited"] is True
+            assert all(lg["flight_time_hr"] <= 1.5 for lg in d["routes"][0]["legs"])
+
+            # GET alias max_endurance_hours also works
+            r_get = client.get(
+                "/api/route/plan?origin=KSQL&destination=KSAN&usable_gal=42&tas_kts=155&gph=9.0&max_endurance_hours=1.75"
+            )
+            assert r_get.status_code == 200
+            dg = r_get.get_json()
+            assert dg["aircraft"]["max_leg_hours"] == 1.75
+            assert all(rt["longest_leg_hours"] <= 1.75 for rt in dg["routes"])
+
+        routes._LOCAL_ROUTE_IP_BUCKETS.clear()

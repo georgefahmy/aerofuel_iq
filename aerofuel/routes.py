@@ -2879,9 +2879,10 @@ def api_route_plan():
             return resp
 
     selected_idx = _parse_opt_int_param(_p("selected", "selected_route", default=0), 0, 9, default=0)
-    usable_gal = _parse_opt_float_param(_p("usable_gal", default=None), 10.0, 500.0, default=None)
+    usable_gal = _parse_opt_float_param(_p("usable_gal", default=None), 8.0, 600.0, default=None)
     reserve_min = _parse_opt_float_param(_p("reserve_min", default=45.0), 15.0, 180.0, default=45.0)
-    start_gal = _parse_opt_float_param(_p("start_gal", default=None), 0.0, 500.0, default=None)
+    start_gal = _parse_opt_float_param(_p("start_gal", default=None), 0.0, 600.0, default=None)
+    max_leg_hours = _parse_opt_float_param(_p("max_leg_hours", "max_endurance_hours", default=None), 0.5, 24.0, default=None)
     can_fuel_at_origin = _parse_bool_param(_p("can_fuel_at_origin", default=True), default=True)
     dest_fuel_mode = str(_p("dest_fuel_mode", default="top_off_at_dest") or "top_off_at_dest").strip().lower()
     if dest_fuel_mode not in ("top_off_at_dest", "min_reserve"):
@@ -2932,6 +2933,7 @@ def api_route_plan():
         corridor_nm=corridor_nm,
         pin_stops=pin_stops,
         avoid_stops=avoid_stops,
+        max_leg_hours=max_leg_hours,
     )
     if route_res.get("success"):
         resp = jsonify({"status": "ok", **route_res})
