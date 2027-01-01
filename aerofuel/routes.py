@@ -2987,6 +2987,9 @@ def api_route_plan():
     paved_only = _parse_bool_param(_p("paved_only", default=True), default=True)
     lighted_only = _parse_bool_param(_p("lighted_only", default=False), default=False)
     exclude_mil_sea = _parse_bool_param(_p("exclude_military_seaplane", default=True), default=True)
+    avoid_restricted = _parse_bool_param(_p("avoid_restricted", default=True), default=True)
+    avoid_moa = _parse_bool_param(_p("avoid_moa", default=False), default=False)
+    cruise_alt_ft = _parse_opt_int_param(_p("cruise_alt_ft", "cruise_alt", default=None), 1000, 45000, default=None)
     max_price_age_days = _parse_opt_int_param(_p("max_price_age_days", default=None), 1, 365, default=None)
     corridor_nm = _parse_opt_float_param(_p("corridor_nm", default=None), 15.0, 250.0, default=None)
     fuel_type = str(_p("fuel_type", default="all") or "all").strip()
@@ -3045,6 +3048,9 @@ def api_route_plan():
         pin_stops=pin_stops,
         avoid_stops=avoid_stops,
         max_leg_hours=max_leg_hours,
+        avoid_restricted=avoid_restricted,
+        avoid_moa=avoid_moa,
+        cruise_alt_ft=cruise_alt_ft,
     )
     if route_res.get("success"):
         resp = jsonify({"status": "ok", **route_res})

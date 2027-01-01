@@ -1120,3 +1120,383 @@ class TestPrivateAirportRoutingGuardrails:
                 core._private_ident_index = priv_idx
             routes._LOCAL_ROUTE_IP_BUCKETS.clear()
             clear_route_plan_cache()
+
+
+def _make_sua_box(
+    name: str,
+    type_code: str,
+    min_lat: float,
+    min_lon: float,
+    max_lat: float,
+    max_lon: float,
+    *,
+    lower_ft: int = 0,
+    upper_ft: int = 18000,
+    lower_is_agl: bool = False,
+    altitude_label: Optional[str] = None,
+    state: str = "NV",
+) -> Dict[str, Any]:
+    """Construct a synthetic FAA SUA polygon record matching faa_sua.json schema."""
+    ring = [
+        [min_lat, min_lon],
+        [min_lat, max_lon],
+        [max_lat, max_lon],
+        [max_lat, min_lon],
+        [min_lat, min_lon],
+    ]
+    if altitude_label is None:
+        lo_str = "SFC" if lower_ft == 0 else f"{lower_ft:,}' {'AGL' if lower_is_agl else 'MSL'}"
+        hi_str = "UNL" if upper_ft >= 60000 else f"{upper_ft:,}' MSL"
+        altitude_label = f"{lo_str} – {hi_str}"
+    return {
+        "name": name,
+        "type_code": type_code,
+        "lower_ft": lower_ft,
+        "upper_ft": upper_ft,
+        "lower_is_agl": lower_is_agl,
+        "altitude_label": altitude_label,
+        "state": state,
+        "times_of_use": "CONT",
+        "bbox": [min_lat, min_lon, max_lat, max_lon],
+        "rings": [ring],
+    }
+
+
+class TestAirspaceSUARouting:
+    """Phase D1 (v4.6.0) tests for FAA SUA altitude parsing, 3D filtering, dogleg rerouting, and /api/route/plan."""
+
+    def test_parse_sua_altitude_ft_and_filter_suas_for_flight(self):
+        """Unit test parse_sua_altitude_ft() and 3D altitude/type filtering in filter_suas_for_flight()."""
+        from aerofuel.faa_sua import filter_suas_for_flight, parse_sua_altitude_ft
+
+        def _unpack_alt(val):
+            if isinstance(val, tuple):
+                return val[0], bool(val[1])
+            return val, None
+
+        sfc_ft, _ = _unpack_alt(parse_sua_altitude_ft("SFC", None, None))
+        assert sfc_ft == 0
+        zero_ft, _ = _unpack_alt(parse_sua_altitude_ft(0, "FT", "MSL"))
+        assert zero_ft == 0
+        msl_ft, msl_agl = _unpack_alt(parse_sua_altitude_ft("8500", "FT", "MSL"))
+        assert msl_ft == 8500
+        if msl_agl is not None:
+            assert msl_agl is False
+        fl_uom_ft, _ = _unpack_alt(parse_sua_altitude_ft("180", "FL", "STD"))
+        assert fl_uom_ft == 18000
+        fl_str_ft, _ = _unpack_alt(parse_sua_altitude_ft("FL180", None, None))
+        assert fl_str_ft == 18000
+        unl_ft, _ = _unpack_alt(parse_sua_altitude_ft("UNL", None, None))
+        assert unl_ft == 60000
+        agl_ft, is_agl = _unpack_alt(parse_sua_altitude_ft("500", "FT", "AGL"))
+        assert agl_ft == 500
+        if is_agl is not None:
+            assert is_agl is True
+
+        sua_low_r = _make_sua_box("R-LOW", "R", 37.5, -118.5, 38.5, -117.5, lower_ft=0, upper_ft=18000)
+        sua_mid_r = _make_sua_box("R-MID", "R", 37.5, -118.5, 38.5, -117.5, lower_ft=14000, upper_ft=24000)
+        sua_high_r = _make_sua_box("R-HIGH", "R", 37.5, -118.5, 38.5, -117.5, lower_ft=18000, upper_ft=60000)
+        sua_agl_r = _make_sua_box(
+            "R-AGL", "R", 37.5, -118.5, 38.5, -117.5, lower_ft=500, upper_ft=12000, lower_is_agl=True
+        )
+        sua_p = _make_sua_box("P-40", "P", 37.5, -118.5, 38.5, -117.5, lower_ft=0, upper_ft=5000)
+        sua_moa = _make_sua_box("MOA-1", "MOA", 37.5, -118.5, 38.5, -117.5, lower_ft=1000, upper_ft=17999)
+        all_suas = [sua_low_r, sua_mid_r, sua_high_r, sua_agl_r, sua_p, sua_moa]
+
+        # 1. cruise_alt_ft=8500, avoid_restricted=True, avoid_moa=False:
+        #    skips 14000-24000 (floor > 9500), skips 18000-60000, skips P-40 (ceiling 5000 < 7500), skips MOA-1;
+        #    includes 0-18000 and 500 AGL-12000.
+        f_8500 = filter_suas_for_flight(all_suas, avoid_restricted=True, avoid_moa=False, cruise_alt_ft=8500)
+        names_8500 = {s["name"] for s in f_8500}
+        assert "R-LOW" in names_8500
+        assert "R-AGL" in names_8500
+        assert "R-MID" not in names_8500
+        assert "R-HIGH" not in names_8500
+        assert "P-40" not in names_8500
+        assert "MOA-1" not in names_8500
+
+        # 2. cruise_alt_ft=None: conservative GA default includes lower_ft < 18000, skips >= 18000
+        f_auto = filter_suas_for_flight(all_suas, avoid_restricted=True, avoid_moa=False, cruise_alt_ft=None)
+        names_auto = {s["name"] for s in f_auto}
+        assert {"R-LOW", "R-MID", "R-AGL", "P-40"} == names_auto
+        assert "R-HIGH" not in names_auto
+        assert "MOA-1" not in names_auto
+
+        # 3. avoid_moa=True includes MOA-1 as well
+        f_moa = filter_suas_for_flight(all_suas, avoid_restricted=True, avoid_moa=True, cruise_alt_ft=8500)
+        names_moa = {s["name"] for s in f_moa}
+        assert "MOA-1" in names_moa
+        assert "R-LOW" in names_moa
+        assert "R-MID" not in names_moa
+
+        # 4. avoid_restricted=False, avoid_moa=True includes only MOA-1
+        f_moa_only = filter_suas_for_flight(all_suas, avoid_restricted=False, avoid_moa=True, cruise_alt_ft=8500)
+        assert [s["name"] for s in f_moa_only] == ["MOA-1"]
+
+        # 5. Both False -> empty
+        assert filter_suas_for_flight(all_suas, avoid_restricted=False, avoid_moa=False, cruise_alt_ft=8500) == []
+
+    def test_route_leg_around_suas_avoids_blocking_square_cleanly(self):
+        """route_leg_around_suas() doglegs cleanly around a synthetic R-9999 square without intersecting its interior."""
+        from aerofuel.faa_sua import point_in_ring, route_leg_around_suas, segment_intersects_ring
+        from aerofuel.local_router import _ecef_to_latlon, _latlon_to_ecef, _vec_dist_nm
+
+        # ~200 NM east-west leg at 38.0N (-120.0 -> -115.77)
+        lat1, lon1 = 38.0, -120.0
+        lat2, lon2 = 38.0, -115.77
+        direct_nm = _vec_dist_nm(*_latlon_to_ecef(lat1, lon1), *_latlon_to_ecef(lat2, lon2))
+        assert 195.0 <= direct_nm <= 205.0
+
+        # Square Restricted polygon R-9999 directly across the leg midpoint (~30 NM x 30 NM)
+        r9999 = _make_sua_box("R-9999", "R", 37.75, -118.20, 38.25, -117.57, lower_ft=0, upper_ft=18000)
+        ring = r9999["rings"][0]
+        assert segment_intersects_ring(lat1, lon1, lat2, lon2, ring) is True
+
+        res = route_leg_around_suas(lat1, lon1, lat2, lon2, [r9999], buffer_nm=2.0)
+        assert res["rerouted"] is True
+        assert len(res["dogleg_waypoints"]) >= 1
+        assert res["distance_nm"] > direct_nm
+        assert res["detour_nm"] > 0.0
+        assert res["avoided_names"] == ["R-9999"]
+
+        path = res["path_coords"]
+        assert len(path) >= 3
+        assert path[0][0] == pytest.approx(lat1, abs=1e-4)
+        assert path[0][1] == pytest.approx(lon1, abs=1e-4)
+        assert path[-1][0] == pytest.approx(lat2, abs=1e-4)
+        assert path[-1][1] == pytest.approx(lon2, abs=1e-4)
+
+        # Verify NO vertex lies inside and NO segment of path_coords intersects the polygon interior
+        for pt in path:
+            assert point_in_ring(pt[0], pt[1], ring) is False, f"Waypoint {pt} lies inside R-9999"
+        for i in range(len(path) - 1):
+            p_a, p_b = path[i], path[i + 1]
+            assert segment_intersects_ring(p_a[0], p_a[1], p_b[0], p_b[1], ring) is False, (
+                f"Segment {p_a} -> {p_b} intersects R-9999 interior"
+            )
+
+    def test_compute_local_route_with_synthetic_suas_toggles_altitude_and_cache(self):
+        """Full compute_local_route() test with synthetic [R-9999, MOA-1]: toggles, 3D altitude, and LRU cache separation."""
+        from aerofuel.faa_sua import segment_intersects_ring
+        from aerofuel.local_router import clear_route_plan_cache
+
+        clear_route_plan_cache()
+        orig = _make_airport("KORG", lat=38.0, lon=-120.0, price=6.50)
+        dest = _make_airport("KDST", lat=38.0, lon=-115.77, price=6.50)
+        catalog = [orig, dest]
+
+        # Two separated polygons directly on the 200 NM leg: R-9999 west, MOA-1 east
+        r9999 = _make_sua_box("R-9999", "R", 37.75, -118.70, 38.25, -118.10, lower_ft=0, upper_ft=18000)
+        moa1 = _make_sua_box("MOA-1", "MOA", 37.75, -117.30, 38.25, -116.70, lower_ft=0, upper_ft=18000)
+        suas = [r9999, moa1]
+
+        # 1. avoid_restricted=False, avoid_moa=False -> direct baseline (no detour)
+        direct_res = compute_local_route(
+            orig, dest, catalog,
+            usable_gal=42.0, tas_kts=155.0, gph=9.0,
+            dest_fuel_mode="min_reserve",
+            avoid_restricted=False,
+            avoid_moa=False,
+            sua_airspaces=suas,
+        )
+        assert direct_res["success"] is True
+        assert direct_res["avoid_restricted"] is False
+        assert direct_res["avoid_moa"] is False
+        assert direct_res["airspace_rerouted"] is False
+        assert direct_res["airspace_avoided_names"] == []
+        direct_rt = direct_res["routes"][0]
+        direct_leg = direct_rt["legs"][0]
+        assert direct_leg["dogleg_waypoints"] == []
+        direct_total_nm = direct_rt["total_nm"]
+        direct_leg_nm = direct_leg["distance_nm"]
+        direct_flight_hr = direct_leg["flight_time_hr"]
+
+        # 2. avoid_restricted=True, avoid_moa=False -> avoids R-9999 only, updates distances/time/doglegs
+        r_only = compute_local_route(
+            orig, dest, catalog,
+            usable_gal=42.0, tas_kts=155.0, gph=9.0,
+            dest_fuel_mode="min_reserve",
+            avoid_restricted=True,
+            avoid_moa=False,
+            sua_airspaces=suas,
+        )
+        assert r_only["success"] is True
+        assert r_only["avoid_restricted"] is True
+        assert r_only["avoid_moa"] is False
+        assert r_only["airspace_rerouted"] is True
+        assert "R-9999" in r_only["airspace_avoided_names"]
+        assert "MOA-1" not in r_only["airspace_avoided_names"]
+        assert len(r_only["corridor_suas"]) >= 1
+        assert any(s["name"] == "R-9999" and s["avoided_by_route"] is True for s in r_only["corridor_suas"])
+
+        r_only_rt = r_only["routes"][0]
+        r_only_leg = r_only_rt["legs"][0]
+        assert r_only_rt["airspace_rerouted"] is True
+        assert r_only_leg["airspace_rerouted"] is True
+        assert len(r_only_leg["dogleg_waypoints"]) >= 1
+        assert r_only_rt["total_nm"] > direct_total_nm
+        assert r_only_leg["distance_nm"] > direct_leg_nm
+        assert r_only_leg["flight_time_hr"] > direct_flight_hr
+        for i in range(len(r_only_leg["path_coords"]) - 1):
+            p_a, p_b = r_only_leg["path_coords"][i], r_only_leg["path_coords"][i + 1]
+            assert segment_intersects_ring(p_a[0], p_a[1], p_b[0], p_b[1], r9999["rings"][0]) is False
+
+        # 3. Verify LRU cache key separation: repeat avoid_restricted=False still returns un-rerouted direct
+        direct_again = compute_local_route(
+            orig, dest, catalog,
+            usable_gal=42.0, tas_kts=155.0, gph=9.0,
+            dest_fuel_mode="min_reserve",
+            avoid_restricted=False,
+            avoid_moa=False,
+            sua_airspaces=suas,
+        )
+        assert direct_again["airspace_rerouted"] is False
+        assert direct_again["routes"][0]["total_nm"] == direct_total_nm
+
+        # 4. avoid_restricted=True, avoid_moa=True -> avoids BOTH R-9999 and MOA-1
+        both_res = compute_local_route(
+            orig, dest, catalog,
+            usable_gal=42.0, tas_kts=155.0, gph=9.0,
+            dest_fuel_mode="min_reserve",
+            avoid_restricted=True,
+            avoid_moa=True,
+            sua_airspaces=suas,
+        )
+        assert both_res["success"] is True
+        assert both_res["avoid_moa"] is True
+        assert both_res["airspace_rerouted"] is True
+        assert "R-9999" in both_res["airspace_avoided_names"]
+        assert "MOA-1" in both_res["airspace_avoided_names"]
+        both_path = both_res["routes"][0]["legs"][0]["path_coords"]
+        for i in range(len(both_path) - 1):
+            p_a, p_b = both_path[i], both_path[i + 1]
+            assert segment_intersects_ring(p_a[0], p_a[1], p_b[0], p_b[1], r9999["rings"][0]) is False
+            assert segment_intersects_ring(p_a[0], p_a[1], p_b[0], p_b[1], moa1["rings"][0]) is False
+
+        # 5. 3D altitude check: cruise_alt_ft=8500 flies cleanly underneath R-9999 with floor 14,000'
+        clear_route_plan_cache()
+        r_high_floor = _make_sua_box(
+            "R-9999", "R", 37.75, -118.70, 38.25, -118.10, lower_ft=14000, upper_ft=24000
+        )
+        under_res = compute_local_route(
+            orig, dest, catalog,
+            usable_gal=42.0, tas_kts=155.0, gph=9.0,
+            dest_fuel_mode="min_reserve",
+            avoid_restricted=True,
+            avoid_moa=False,
+            cruise_alt_ft=8500,
+            sua_airspaces=[r_high_floor],
+        )
+        assert under_res["success"] is True
+        assert under_res["cruise_alt_ft"] == 8500
+        assert under_res["airspace_rerouted"] is False
+        assert under_res["airspace_avoided_names"] == []
+        assert under_res["routes"][0]["legs"][0]["dogleg_waypoints"] == []
+        assert under_res["routes"][0]["total_nm"] == direct_total_nm
+
+        # Climbing into its altitude band (15,500') triggers avoidance (and tests cruise_alt_ft cache separation!)
+        inside_alt_res = compute_local_route(
+            orig, dest, catalog,
+            usable_gal=42.0, tas_kts=155.0, gph=9.0,
+            dest_fuel_mode="min_reserve",
+            avoid_restricted=True,
+            avoid_moa=False,
+            cruise_alt_ft=15500,
+            sua_airspaces=[r_high_floor],
+        )
+        assert inside_alt_res["success"] is True
+        assert inside_alt_res["cruise_alt_ft"] == 15500
+        assert inside_alt_res["airspace_rerouted"] is True
+        assert "R-9999" in inside_alt_res["airspace_avoided_names"]
+        clear_route_plan_cache()
+
+    def test_api_route_plan_honors_sua_parameters_post_and_get(self, app, client, monkeypatch):
+        """POST and GET /api/route/plan honor avoid_restricted, avoid_moa, and cruise_alt_ft and return them in JSON."""
+        from aerofuel import faa_sua, local_router, routes
+        from aerofuel.local_router import clear_route_plan_cache
+
+        # Place synthetic R-TEST and MOA-TEST right across the KSQL (37.51,-122.25) -> KSAN (32.73,-117.19) track
+        r_mid = _make_sua_box("R-TEST1", "R", 34.85, -120.00, 35.40, -119.45, lower_ft=0, upper_ft=18000)
+        moa_mid = _make_sua_box("MOA-TEST1", "MOA", 33.75, -118.85, 34.25, -118.30, lower_ft=0, upper_ft=18000)
+        fake_sua_data = {"airspaces": [r_mid, moa_mid]}
+
+        monkeypatch.setattr(faa_sua, "load_sua_data", lambda *a, **kw: fake_sua_data)
+        if hasattr(local_router, "load_sua_data"):
+            monkeypatch.setattr(local_router, "load_sua_data", lambda *a, **kw: fake_sua_data)
+
+        routes._LOCAL_ROUTE_IP_BUCKETS.clear()
+        clear_route_plan_cache()
+        try:
+            with app.app_context():
+                # 1. POST with avoid_restricted=True, avoid_moa=False, cruise_alt_ft=8500
+                r_post = client.post(
+                    "/api/route/plan",
+                    json={
+                        "origin": "KSQL",
+                        "destination": "KSAN",
+                        "usable_gal": 42,
+                        "tas_kts": 155,
+                        "gph": 9.0,
+                        "dest_fuel_mode": "min_reserve",
+                        "avoid_restricted": True,
+                        "avoid_moa": False,
+                        "cruise_alt_ft": 8500,
+                    },
+                    headers={"X-Requested-With": "XMLHttpRequest"},
+                )
+                assert r_post.status_code == 200, r_post.get_json()
+                dp = r_post.get_json()
+                assert dp["success"] is True
+                assert dp["avoid_restricted"] is True
+                assert dp["avoid_moa"] is False
+                assert dp["cruise_alt_ft"] == 8500
+                assert dp["airspace_rerouted"] is True
+                assert "R-TEST1" in dp["airspace_avoided_names"]
+                assert "MOA-TEST1" not in dp["airspace_avoided_names"]
+                assert len(dp["corridor_suas"]) >= 1
+
+                # 2. POST with avoid_restricted=False disables restricted rerouting
+                r_post_off = client.post(
+                    "/api/route/plan",
+                    json={
+                        "origin": "KSQL",
+                        "destination": "KSAN",
+                        "usable_gal": 42,
+                        "tas_kts": 155,
+                        "gph": 9.0,
+                        "dest_fuel_mode": "min_reserve",
+                        "avoid_restricted": False,
+                        "avoid_moa": False,
+                        "cruise_alt_ft": 8500,
+                    },
+                    headers={"X-Requested-With": "XMLHttpRequest"},
+                )
+                assert r_post_off.status_code == 200
+                dp_off = r_post_off.get_json()
+                assert dp_off["avoid_restricted"] is False
+                assert dp_off["avoid_moa"] is False
+                assert dp_off["cruise_alt_ft"] == 8500
+                assert dp_off["airspace_rerouted"] is False
+
+                # 3. GET with avoid_restricted=1&avoid_moa=1&cruise_alt_ft=10500
+                r_get = client.get(
+                    "/api/route/plan?origin=KSQL&destination=KSAN&usable_gal=42&tas_kts=155&gph=9.0"
+                    "&dest_fuel_mode=min_reserve&avoid_restricted=1&avoid_moa=1&cruise_alt_ft=10500"
+                )
+                assert r_get.status_code == 200, r_get.get_json()
+                dg = r_get.get_json()
+                assert dg["avoid_restricted"] is True
+                assert dg["avoid_moa"] is True
+                assert dg["cruise_alt_ft"] == 10500
+                assert dg["airspace_rerouted"] is True
+                assert "R-TEST1" in dg["airspace_avoided_names"]
+
+                # 4. GET cruise_alt alias works too
+                r_alias = client.get(
+                    "/api/route/plan?origin=KSQL&destination=KSAN&dest_fuel_mode=min_reserve&cruise_alt=7500"
+                )
+                assert r_alias.status_code == 200
+                assert r_alias.get_json()["cruise_alt_ft"] == 7500
+        finally:
+            routes._LOCAL_ROUTE_IP_BUCKETS.clear()
+            clear_route_plan_cache()

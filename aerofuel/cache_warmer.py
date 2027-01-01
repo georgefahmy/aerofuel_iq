@@ -53,6 +53,11 @@ except ImportError:
         get_local_nasr_meta,
         refresh_faa_nasr_if_due,
     )
+try:
+    from .faa_sua import get_local_sua_meta, sync_faa_sua_data
+except ImportError:
+    from faa_sua import get_local_sua_meta, sync_faa_sua_data
+_DEFAULT_SYNC_FAA_SUA_DATA = sync_faa_sua_data
 DEFAULT_WARMER_HOME_AIRPORTS = tuple(
     c.strip().upper()
     for c in os.environ.get(
@@ -1258,6 +1263,35 @@ class AirNavCacheWarmer:
                     self.guard._set_kv(conn, "faa_nasr_last_check_at", f"{time.time():.3f}")
                     self.guard._set_kv(conn, "faa_nasr_last_status", status_str[:120])
                     self.guard._set_kv(conn, "faa_nasr_consecutive_failures", "0")
+
+                # Non-fatal 28-day FAA SUA polygon sync alongside NASR freshness check.
+                # Skips live network calls under pytest unless sync_faa_sua_data is monkeypatched.
+                try:
+                    in_pytest = bool(os.environ.get("PYTEST_CURRENT_TEST"))
+                    sua_is_mocked = sync_faa_sua_data is not _DEFAULT_SYNC_FAA_SUA_DATA
+                    if not in_pytest or sua_is_mocked:
+                        sua_res = sync_faa_sua_data(
+                            data_dir=self.data_dir,
+                            force=bool(force or res.get("updated")),
+                        )
+                        sua_cnt = int((sua_res or {}).get("count") or 0)
+                        sua_eff = (sua_res or {}).get("effective_date") or eff
+                        sua_status = (
+                            f"updated ({sua_eff}, {sua_cnt} SUAs)"
+                            if (sua_res or {}).get("updated")
+                            else f"current ({sua_eff}, {sua_cnt} SUAs)"
+                        )
+                        with self.guard._write_tx() as conn:
+                            self.guard._set_kv(conn, "faa_sua_last_check_at", f"{time.time():.3f}")
+                            self.guard._set_kv(conn, "faa_sua_last_status", sua_status[:120])
+                except Exception as sua_exc:
+                    try:
+                        with self.guard._write_tx() as conn:
+                            self.guard._set_kv(conn, "faa_sua_last_check_at", f"{time.time():.3f}")
+                            self.guard._set_kv(conn, "faa_sua_last_status", f"error ({str(sua_exc)[:80]})")
+                    except Exception:
+                        pass
+
                 return res
             except Exception as exc:
                 with self.guard._write_tx() as conn:
@@ -1339,6 +1373,7 @@ class AirNavCacheWarmer:
                 flagged_count = 0
             kv = dict(conn.execute("SELECT key, value FROM kv_state WHERE key LIKE 'warmer_%'").fetchall())
             nasr_kv = dict(conn.execute("SELECT key, value FROM kv_state WHERE key LIKE 'faa_nasr_%'").fetchall())
+            sua_kv = dict(conn.execute("SELECT key, value FROM kv_state WHERE key LIKE 'faa_sua_%'").fetchall())
         finally:
             conn.close()
 
@@ -1373,6 +1408,9 @@ class AirNavCacheWarmer:
         nasr_meta = get_local_nasr_meta(self.data_dir)
         nasr_check_ts = float(nasr_kv.get("faa_nasr_last_check_at", "0") or nasr_meta.get("last_checked_at") or 0)
         nasr_check_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(nasr_check_ts)) if nasr_check_ts > 0 else None
+        sua_meta = get_local_sua_meta(self.data_dir)
+        sua_check_ts = float(sua_kv.get("faa_sua_last_check_at", "0") or 0)
+        sua_check_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(sua_check_ts)) if sua_check_ts > 0 else None
 
         hubs_count = len(self._grid_cells) if self._grid_cells is not None else 0
         unsearched_faa_fuel = 0
@@ -1454,5 +1492,13 @@ class AirNavCacheWarmer:
                 "synced_at_human": nasr_meta.get("synced_at_human"),
                 "last_check_at": nasr_check_at,
                 "last_status": nasr_kv.get("faa_nasr_last_status") or ("current" if nasr_meta.get("effective_date") else "idle"),
+            },
+            "faa_sua": {
+                "auto_sync": DEFAULT_FAA_NASR_AUTO_SYNC,
+                "effective_date": sua_meta.get("effective_date"),
+                "fetched_at": sua_meta.get("fetched_at"),
+                "count": sua_meta.get("count", 0),
+                "last_check_at": sua_check_at,
+                "last_status": sua_kv.get("faa_sua_last_status") or ("current" if sua_meta.get("count") else "idle"),
             },
         }

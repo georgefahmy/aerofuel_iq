@@ -21,6 +21,23 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
+try:
+    from .faa_sua import (
+        filter_suas_for_flight,
+        find_intersecting_suas,
+        format_sua_altitude_label,
+        load_sua_data,
+        route_leg_around_suas,
+    )
+except ImportError:
+    from faa_sua import (
+        filter_suas_for_flight,
+        find_intersecting_suas,
+        format_sua_altitude_label,
+        load_sua_data,
+        route_leg_around_suas,
+    )
+
 PISTON_FUELS = ("100LL", "94UL", "100UL", "100R", "Mogas")
 _EARTH_RADIUS_NM = 3440.065
 _CARDINALS = (
@@ -291,6 +308,93 @@ def _normalize_max_leg_hours(raw: Any) -> Optional[float]:
     if not math.isfinite(val) or val <= 0.0:
         return None
     return round(max(0.5, min(val, 24.0)), 2)
+
+
+def _normalize_cruise_alt_ft(raw: Any) -> Optional[int]:
+    """Normalize optional cruise altitude in feet (1000..45000) or None."""
+    if raw is None or isinstance(raw, bool):
+        return None
+    if isinstance(raw, str) and not raw.strip():
+        return None
+    try:
+        val = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(val) or val <= 0.0:
+        return None
+    return int(round(max(1000.0, min(val, 45000.0))))
+
+
+def _sua_airspaces_fingerprint(sua_airspaces: Optional[List[Dict[str, Any]]]) -> Tuple[Any, ...]:
+    """Build a compact cache key fingerprint for SUA polygons (auto-loaded or injected)."""
+    if sua_airspaces is None:
+        data = load_sua_data() or {}
+        return (
+            "auto",
+            data.get("effective_date"),
+            data.get("fetched_at"),
+            int(data.get("count") or len(data.get("airspaces") or ())),
+        )
+    sigs: List[Tuple[Any, ...]] = []
+    for s in sua_airspaces:
+        if not isinstance(s, dict):
+            continue
+        rings = s.get("rings") or ()
+        first_pt = tuple(rings[0][0]) if (rings and rings[0]) else ()
+        sigs.append((
+            s.get("name"),
+            s.get("type_code"),
+            s.get("lower_ft"),
+            s.get("upper_ft"),
+            bool(s.get("lower_is_agl", False)),
+            tuple(s.get("bbox") or ()),
+            len(rings),
+            first_pt,
+        ))
+    return ("custom", len(sigs), tuple(sigs))
+
+
+def _sua_bbox_tuple(sua: Dict[str, Any]) -> Optional[Tuple[float, float, float, float]]:
+    bb = sua.get("bbox")
+    if isinstance(bb, (list, tuple)) and len(bb) == 4:
+        try:
+            return float(bb[0]), float(bb[1]), float(bb[2]), float(bb[3])
+        except (TypeError, ValueError):
+            pass
+    min_lat = float("inf")
+    min_lon = float("inf")
+    max_lat = float("-inf")
+    max_lon = float("-inf")
+    found = False
+    for ring in sua.get("rings") or ():
+        for pt in ring:
+            if len(pt) < 2:
+                continue
+            la, lo = float(pt[0]), float(pt[1])
+            if la < min_lat:
+                min_lat = la
+            if la > max_lat:
+                max_lat = la
+            if lo < min_lon:
+                min_lon = lo
+            if lo > max_lon:
+                max_lon = lo
+            found = True
+    return (min_lat, min_lon, max_lat, max_lon) if found else None
+
+
+def _estimate_sua_crossing_detour_nm(hits: Sequence[Dict[str, Any]], cos_mid: float) -> float:
+    """Fast Stage-1 detour penalty estimate (NM) for a graph edge crossing active SUAs."""
+    est = 0.0
+    for s in hits:
+        bb = _sua_bbox_tuple(s)
+        if bb is None:
+            est += 8.0
+            continue
+        lat_nm = max(2.0, (bb[2] - bb[0]) * 60.0)
+        lon_nm = max(2.0, (bb[3] - bb[1]) * 60.0 * cos_mid)
+        est += min(lat_nm, lon_nm) * 0.45 + 4.0
+    return max(6.0, min(90.0, est))
 
 
 def _format_flight_time_label(hours: float) -> str:
@@ -1294,6 +1398,10 @@ def compute_local_route(
     pin_stops: Optional[Sequence[str]] = None,
     avoid_stops: Optional[Sequence[str]] = None,
     max_leg_hours: Optional[float] = None,
+    avoid_restricted: bool = True,
+    avoid_moa: bool = False,
+    cruise_alt_ft: Optional[int] = None,
+    sua_airspaces: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """
     Compute optimal multi-stop fuel & tankering routes purely from local catalog & cached data.
@@ -1301,6 +1409,9 @@ def compute_local_route(
     and a lightweight catalog fingerprint.
     """
     eff_max_leg_hours = _normalize_max_leg_hours(max_leg_hours)
+    eff_cruise_alt_ft = _normalize_cruise_alt_ft(cruise_alt_ft)
+    eff_avoid_restricted = bool(avoid_restricted)
+    eff_avoid_moa = bool(avoid_moa)
     max_entries = _get_route_cache_max()
     ttl_seconds = _get_route_cache_ttl_seconds()
     cache_enabled = max_entries > 0 and ttl_seconds > 0.0
@@ -1339,6 +1450,10 @@ def compute_local_route(
             norm_pins,
             norm_avoids,
             eff_max_leg_hours,
+            eff_avoid_restricted,
+            eff_avoid_moa,
+            eff_cruise_alt_ft,
+            _sua_airspaces_fingerprint(sua_airspaces),
         )
         hit_result: Optional[Dict[str, Any]] = None
         now_mono = time.monotonic()
@@ -1384,6 +1499,10 @@ def compute_local_route(
         pin_stops=pin_stops,
         avoid_stops=avoid_stops,
         max_leg_hours=eff_max_leg_hours,
+        avoid_restricted=eff_avoid_restricted,
+        avoid_moa=eff_avoid_moa,
+        cruise_alt_ft=eff_cruise_alt_ft,
+        sua_airspaces=sua_airspaces,
     )
 
     if cache_enabled and cache_key is not None:
@@ -1429,6 +1548,10 @@ def _compute_local_route_uncached(
     pin_stops: Optional[Sequence[str]] = None,
     avoid_stops: Optional[Sequence[str]] = None,
     max_leg_hours: Optional[float] = None,
+    avoid_restricted: bool = True,
+    avoid_moa: bool = False,
+    cruise_alt_ft: Optional[int] = None,
+    sua_airspaces: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Uncached implementation of compute_local_route()."""
     now_ts = time.time()
@@ -1822,15 +1945,79 @@ def _compute_local_route_uncached(
         solver_prices.append(round(p_solv, 3))
 
     # Build sparse forward DAG adjacency list (only pairs with forward progress & within effective_safe_leg_nm)
+    eff_avoid_restricted = bool(avoid_restricted)
+    eff_avoid_moa = bool(avoid_moa)
+    eff_cruise_alt_ft = _normalize_cruise_alt_ft(cruise_alt_ft)
+
+    # Pre-filter FAA SUA polygons once for the corridor bbox (+80 NM margin) and flight altitude/type prefs
+    raw_suas = (
+        list(sua_airspaces)
+        if sua_airspaces is not None
+        else list((load_sua_data() or {}).get("airspaces") or ())
+    )
+    bbox_suas: List[Dict[str, Any]] = []
+    if raw_suas:
+        sua_pad_deg = (eff_corridor_nm + 80.0) / 60.0
+        sua_min_lat = min(o_lat_f, d_lat_f) - sua_pad_deg
+        sua_max_lat = max(o_lat_f, d_lat_f) + sua_pad_deg
+        sua_lon_pad = sua_pad_deg / cos_mid
+        sua_min_lon = min(o_lon_f, d_lon_f) - sua_lon_pad
+        sua_max_lon = max(o_lon_f, d_lon_f) + sua_lon_pad
+        for s in raw_suas:
+            if not isinstance(s, dict):
+                continue
+            bb = _sua_bbox_tuple(s)
+            if bb is None:
+                continue
+            if not crosses_dateline:
+                if bb[2] < sua_min_lat or bb[0] > sua_max_lat or bb[3] < sua_min_lon or bb[1] > sua_max_lon:
+                    continue
+            bbox_suas.append(s)
+
+    corridor_suas = filter_suas_for_flight(
+        bbox_suas,
+        avoid_restricted=eff_avoid_restricted,
+        avoid_moa=eff_avoid_moa,
+        cruise_alt_ft=eff_cruise_alt_ft,
+    )
+
+    sua_leg_cache: Dict[Tuple[int, int], Dict[str, Any]] = {}
+
+    def _get_exact_sua_leg(u_id: int, v_id: int) -> Dict[str, Any]:
+        key = (u_id, v_id)
+        cached = sua_leg_cache.get(key)
+        if cached is not None:
+            return cached
+        nu = nodes[u_id]
+        nv = nodes[v_id]
+        lat_u, lon_u = nu["lat"], nu["lon"]
+        lat_v, lon_v = nv["lat"], nv["lon"]
+        if not corridor_suas:
+            straight_nm = _vec_dist_nm(*vecs[u_id], *vecs[v_id])
+            res = {
+                "rerouted": False,
+                "path_coords": [[round(lat_u, 5), round(lon_u, 5)], [round(lat_v, 5), round(lon_v, 5)]],
+                "dogleg_waypoints": [],
+                "distance_nm": round(straight_nm, 2),
+                "detour_nm": 0.0,
+                "avoided_names": [],
+            }
+        else:
+            res = route_leg_around_suas(lat_u, lon_u, lat_v, lon_v, corridor_suas)
+        sua_leg_cache[key] = res
+        return res
+
     adj: List[List[Tuple[int, float, float]]] = [[] for _ in range(n_nodes)]
     vecs = [nd["vec"] for nd in nodes]
     alongs = [nd["along_nm"] for nd in nodes]
     burn_per_nm = eff_gph / gs_kts
 
+    direct_edge_nm = direct_nm
     for i in range(dest_idx):
         xi, yi, zi = vecs[i]
         ai = alongs[i]
         adj_i = adj[i]
+        lat_i, lon_i = nodes[i]["lat"], nodes[i]["lon"]
         for j in range(i + 1, n_nodes):
             # Fast along-track filter before vector distance
             da = alongs[j] - ai
@@ -1843,9 +2030,39 @@ def _compute_local_route_uncached(
                 continue
             if max_leg_nm_endurance is not None and d_nm > max_leg_nm_endurance + 1e-6:
                 continue
+            if d_nm * burn_per_nm + eff_taxi_climb > safe_leg_fuel + 1e-5:
+                continue
+
+            # Stage 1: SUA crossing detour penalty / exact check on direct or range-boundary edges
+            if corridor_suas:
+                lat_j, lon_j = nodes[j]["lat"], nodes[j]["lon"]
+                hits = find_intersecting_suas(lat_i, lon_i, lat_j, lon_j, corridor_suas)
+                if hits:
+                    if i == 0 and j == dest_idx:
+                        exact_res = _get_exact_sua_leg(i, j)
+                        if exact_res["rerouted"]:
+                            d_nm = float(exact_res["distance_nm"])
+                    else:
+                        est_detour = _estimate_sua_crossing_detour_nm(hits, cos_mid)
+                        d_est = d_nm + est_detour
+                        b_est = d_est * burn_per_nm + eff_taxi_climb
+                        if (
+                            (max_leg_nm_endurance is not None and d_est > max_leg_nm_endurance + 1e-6)
+                            or b_est > safe_leg_fuel + 1e-5
+                        ):
+                            exact_res = _get_exact_sua_leg(i, j)
+                            if exact_res["rerouted"]:
+                                d_nm = float(exact_res["distance_nm"])
+                        else:
+                            d_nm = d_est
+
+            if max_leg_nm_endurance is not None and d_nm > max_leg_nm_endurance + 1e-6:
+                continue
             leg_burn = d_nm * burn_per_nm + eff_taxi_climb
             if leg_burn <= safe_leg_fuel + 1e-5:
                 adj_i.append((j, d_nm, leg_burn))
+                if i == 0 and j == dest_idx:
+                    direct_edge_nm = d_nm
 
     # Solve semantic route options
     solutions: List[Tuple[str, str, Dict[str, Any]]] = []
@@ -1873,9 +2090,9 @@ def _compute_local_route_uncached(
 
     # 2. Direct Nonstop (ALWAYS compute & include when feasible and no pins force a stop!)
     sol_direct: Optional[Dict[str, Any]] = None
-    direct_burn = direct_nm * burn_per_nm + eff_taxi_climb
+    direct_burn = direct_edge_nm * burn_per_nm + eff_taxi_climb
     direct_within_endurance = (
-        max_leg_nm_endurance is None or direct_nm <= max_leg_nm_endurance + 1e-6
+        max_leg_nm_endurance is None or direct_edge_nm <= max_leg_nm_endurance + 1e-6
     )
     if not pin_indices and direct_within_endurance and direct_burn <= safe_leg_fuel + 1e-5:
         sol_direct = _solve_tankering_dag(
@@ -1982,6 +2199,84 @@ def _compute_local_route_uncached(
             "route_string": "",
         }
 
+    # Stage 2: Exact SUA dogleg geometry, fuel/endurance verification, and tankering re-solve on final routes
+    refined_solutions: List[Tuple[str, str, Dict[str, Any]]] = []
+    fallback_capped: List[Tuple[str, str, Dict[str, Any]]] = []
+    for tag, label, sol in solutions:
+        path = sol["path"]
+        leg_suas: List[Dict[str, Any]] = []
+        exact_leg_nms: List[float] = []
+        exact_leg_burns: List[float] = []
+        exceeds_cap = False
+        exact_adj: List[List[Tuple[int, float, float]]] = [[] for _ in range(n_nodes)]
+
+        for li in range(len(path) - 1):
+            u_id = path[li]
+            v_id = path[li + 1]
+            ls = _get_exact_sua_leg(u_id, v_id)
+            leg_suas.append(ls)
+            exact_nm = float(ls["distance_nm"]) if ls["rerouted"] else _vec_dist_nm(*vecs[u_id], *vecs[v_id])
+            exact_burn = exact_nm * burn_per_nm + eff_taxi_climb
+            exact_leg_nms.append(exact_nm)
+            exact_leg_burns.append(exact_burn)
+            if (
+                (max_leg_nm_endurance is not None and exact_nm > max_leg_nm_endurance + 1e-6)
+                or exact_burn > safe_leg_fuel + 1e-5
+            ):
+                exceeds_cap = True
+            exact_adj[u_id].append((v_id, exact_nm, exact_burn))
+
+        need_resync = any(ls["rerouted"] for ls in leg_suas) or any(
+            abs(exact_leg_nms[li] - sol["leg_nms"][li]) > 0.05 for li in range(len(exact_leg_nms))
+        )
+        if need_resync:
+            re_sol = None
+            if not exceeds_cap:
+                re_sol = _solve_tankering_dag(
+                    n_nodes, exact_adj, pump_prices, solver_prices,
+                    eff_usable, reserve_gal, eff_start_gal, can_fuel_at_origin,
+                    eff_dest_mode, eff_stop_min, eff_time_val, gs_kts,
+                    mode="cost", required_seq=path,
+                    max_leg_nm=max_leg_nm_endurance,
+                )
+            if re_sol is not None:
+                for k in (
+                    "arr_fuels", "buy_gals", "leg_nms", "leg_burns",
+                    "total_nm", "max_leg_nm", "flight_time_min", "stop_time_min",
+                    "total_time_min", "total_burn_gal", "total_fuel_bought_gal",
+                    "total_fuel_cost", "pump_cash_cost", "effective_price_per_gal",
+                ):
+                    sol[k] = re_sol[k]
+            else:
+                tot_nm = sum(exact_leg_nms)
+                sol["leg_nms"] = exact_leg_nms
+                sol["leg_burns"] = exact_leg_burns
+                sol["total_nm"] = tot_nm
+                sol["max_leg_nm"] = max(exact_leg_nms, default=0.0)
+                sol["flight_time_min"] = int(round((tot_nm / gs_kts) * 60.0))
+                sol["total_time_min"] = sol["flight_time_min"] + sol["stop_time_min"]
+                sol["total_burn_gal"] = round(sum(exact_leg_burns), 1)
+
+        route_avoided_names: List[str] = []
+        seen_av: Set[str] = set()
+        for ls in leg_suas:
+            for nm in ls.get("avoided_names") or ():
+                if nm and nm not in seen_av:
+                    seen_av.add(nm)
+                    route_avoided_names.append(nm)
+
+        sol["leg_suas"] = leg_suas
+        sol["airspace_rerouted"] = any(bool(ls.get("rerouted")) for ls in leg_suas)
+        sol["airspace_detour_nm"] = round(sum(float(ls.get("detour_nm") or 0.0) for ls in leg_suas), 1)
+        sol["airspace_avoided_names"] = route_avoided_names
+
+        if exceeds_cap:
+            fallback_capped.append((tag, label, sol))
+        else:
+            refined_solutions.append((tag, label, sol))
+
+    solutions = refined_solutions if refined_solutions else fallback_capped
+
     # Sort returned routes: Cheapest Total first (with 100LL priority in "all" mode), then cost, then NM
     def _route_sort_key(item: Tuple[str, str, Dict[str, Any]]) -> Tuple[int, int, float, float]:
         tag, _lbl, sol = item
@@ -2018,12 +2313,22 @@ def _compute_local_route_uncached(
         legacy_savings = max(0.0, sav_direct if sav_direct is not None else sav_fastest)
 
         legs_out: List[Dict[str, Any]] = []
+        sol_leg_suas = sol.get("leg_suas") or []
         for li in range(len(sol["path"]) - 1):
             u_id = sol["path"][li]
             v_id = sol["path"][li + 1]
             leg_nm_f = sol["leg_nms"][li]
             leg_burn_f = sol["leg_burns"][li]
             leg_hr_exact = leg_nm_f / gs_kts
+            ls = sol_leg_suas[li] if li < len(sol_leg_suas) else None
+            path_coords = (
+                ls["path_coords"]
+                if ls
+                else [
+                    [round(nodes[u_id]["lat"], 5), round(nodes[u_id]["lon"], 5)],
+                    [round(nodes[v_id]["lat"], 5), round(nodes[v_id]["lon"], 5)],
+                ]
+            )
             legs_out.append({
                 "leg_index": li,
                 "from_icao": nodes[u_id]["icao"],
@@ -2036,6 +2341,11 @@ def _compute_local_route_uncached(
                 "endurance_capped": bool(
                     eff_max_leg_hours is not None and leg_hr_exact >= eff_max_leg_hours * 0.90
                 ),
+                "path_coords": path_coords,
+                "dogleg_waypoints": list(ls["dogleg_waypoints"]) if ls else [],
+                "airspace_avoided": list(ls["avoided_names"]) if ls else [],
+                "airspace_detour_nm": round(float(ls["detour_nm"]), 1) if ls else 0.0,
+                "airspace_rerouted": bool(ls["rerouted"]) if ls else False,
             })
         longest_leg_hours = round(max((lg["flight_time_hr"] for lg in legs_out), default=0.0), 2)
         route_endurance_limited = bool(
@@ -2059,6 +2369,9 @@ def _compute_local_route_uncached(
             "longest_leg_hours": longest_leg_hours,
             "max_leg_hours": eff_max_leg_hours,
             "endurance_limited": route_endurance_limited,
+            "airspace_rerouted": bool(sol.get("airspace_rerouted", False)),
+            "airspace_detour_nm": round(float(sol.get("airspace_detour_nm") or 0.0), 1),
+            "airspace_avoided_names": list(sol.get("airspace_avoided_names") or []),
             "legs": legs_out,
             "flight_time_min": sol["flight_time_min"],
             "stop_time_min": sol["stop_time_min"],
@@ -2131,12 +2444,26 @@ def _compute_local_route_uncached(
         leg_flight_time_hr: Optional[float] = None
         leg_flight_time_label: Optional[str] = None
         leg_endurance_capped = False
+        leg_path_coords: Optional[List[List[float]]] = None
+        leg_dogleg_wps: List[Dict[str, Any]] = []
+        leg_airspace_avoided: List[str] = []
+        leg_airspace_detour_nm: float = 0.0
+        leg_airspace_rerouted = False
         if not is_last:
             next_nd = nodes[chosen_path[stop_i + 1]]
             leg_nm_f = chosen["leg_nms"][stop_i]
             leg_burn_f = chosen["leg_burns"][stop_i]
             leg_hr_exact = leg_nm_f / gs_kts
-            deg = _initial_bearing_deg(nd["lat"], nd["lon"], next_nd["lat"], next_nd["lon"])
+            chosen_ls = (
+                chosen["leg_suas"][stop_i]
+                if chosen.get("leg_suas") and stop_i < len(chosen["leg_suas"])
+                else None
+            )
+            if chosen_ls and chosen_ls.get("rerouted") and len(chosen_ls.get("path_coords") or ()) >= 2:
+                first_wp = chosen_ls["path_coords"][1]
+                deg = _initial_bearing_deg(nd["lat"], nd["lon"], first_wp[0], first_wp[1])
+            else:
+                deg = _initial_bearing_deg(nd["lat"], nd["lon"], next_nd["lat"], next_nd["lon"])
             dist_next_nm = int(round(leg_nm_f))
             dist_next_str = f"{dist_next_nm} nm"
             heading_next = f"{deg:03d}° {_cardinal_dir(deg)}"
@@ -2147,6 +2474,12 @@ def _compute_local_route_uncached(
             leg_endurance_capped = bool(
                 eff_max_leg_hours is not None and leg_hr_exact >= eff_max_leg_hours * 0.90
             )
+            if chosen_ls:
+                leg_path_coords = chosen_ls["path_coords"]
+                leg_dogleg_wps = list(chosen_ls["dogleg_waypoints"])
+                leg_airspace_avoided = list(chosen_ls["avoided_names"])
+                leg_airspace_detour_nm = round(float(chosen_ls["detour_nm"]), 1)
+                leg_airspace_rerouted = bool(chosen_ls["rerouted"])
 
         # Compute detour break-even gallons for intermediate stops
         detour_be_gal: Optional[float] = None
@@ -2203,6 +2536,11 @@ def _compute_local_route_uncached(
             "endurance_capped": leg_endurance_capped,
             "leg_burn_gal": leg_burn_gal,
             "detour_breakeven_gal": detour_be_gal,
+            "path_coords": leg_path_coords,
+            "dogleg_waypoints": leg_dogleg_wps,
+            "airspace_avoided": leg_airspace_avoided,
+            "airspace_detour_nm": leg_airspace_detour_nm,
+            "airspace_rerouted": leg_airspace_rerouted,
         })
 
     # Score top ~25 corridor alternate stops with exact 1D tankering swap deltas
@@ -2306,6 +2644,68 @@ def _compute_local_route_uncached(
         round(max_leg_nm_endurance, 1) if max_leg_nm_endurance is not None else None
     )
 
+    # Build simplified corridor SUAs overlay (capped at 40 closest/most relevant to the route corridor)
+    chosen_avoided_set: Set[str] = set(chosen_meta.get("airspace_avoided_names") or ())
+    corridor_suas_scored: List[Tuple[int, int, float, Dict[str, Any]]] = []
+    for sua in bbox_suas:
+        tcode = str(sua.get("type_code") or "").strip().upper()
+        name = str(sua.get("name") or "").strip()
+        rings = sua.get("rings") or []
+        if not name or not rings:
+            continue
+        is_avoided = name in chosen_avoided_set
+        lower_ft = int(sua.get("lower_ft") or 0)
+        raw_upper = sua.get("upper_ft")
+        upper_ft = int(raw_upper) if raw_upper is not None else 60000
+        lower_is_agl = bool(sua.get("lower_is_agl", False))
+
+        # Keep altitude-relevant SUAs (and always keep SUAs actively avoided by this route)
+        if not is_avoided:
+            if eff_cruise_alt_ft is None:
+                if lower_ft >= 18000:
+                    continue
+            else:
+                eff_floor = 0 if lower_is_agl else lower_ft
+                if eff_floor > eff_cruise_alt_ft + 1000 or upper_ft < eff_cruise_alt_ft - 1000:
+                    continue
+
+        bb = _sua_bbox_tuple(sua)
+        if bb is not None:
+            c_lat = 0.5 * (bb[0] + bb[2])
+            c_lon = 0.5 * (bb[1] + bb[3])
+            c_vec = _latlon_to_ecef(c_lat, c_lon)
+            c_along, c_cross = _project_onto_track(c_vec, o_vec, n_vec, t_vec)
+            if not is_avoided:
+                if abs(c_cross) > eff_corridor_nm + 80.0:
+                    continue
+                if c_along < -80.0 or c_along > direct_nm + 80.0:
+                    continue
+            dist_score = abs(c_cross) + max(0.0, -c_along) + max(0.0, c_along - direct_nm)
+        else:
+            dist_score = 9999.0
+
+        alt_label = str(sua.get("altitude_label") or "").strip() or format_sua_altitude_label(
+            lower_ft, upper_ft, lower_is_agl=lower_is_agl
+        )
+        type_prio = 0 if tcode in ("P", "R") else (1 if tcode == "MOA" else 2)
+        corridor_suas_scored.append((
+            0 if is_avoided else 1,
+            type_prio,
+            dist_score,
+            {
+                "name": name,
+                "type_code": tcode,
+                "lower_ft": lower_ft,
+                "upper_ft": upper_ft,
+                "altitude_label": alt_label,
+                "avoided_by_route": is_avoided,
+                "rings": rings,
+            },
+        ))
+
+    corridor_suas_scored.sort(key=lambda item: (item[0], item[1], item[2], item[3]["name"]))
+    corridor_suas_out: List[Dict[str, Any]] = [item[3] for item in corridor_suas_scored[:40]]
+
     aircraft_out = {
         "usable_gal": round(eff_usable, 1),
         "start_gal": round(eff_start_gal, 1),
@@ -2320,6 +2720,7 @@ def _compute_local_route_uncached(
         "max_leg_hours": eff_max_leg_hours,
         "max_leg_nm_endurance": max_leg_nm_endurance_out,
         "endurance_limited": aircraft_endurance_limited,
+        "cruise_alt_ft": eff_cruise_alt_ft,
     }
 
     mission_out = {
@@ -2349,6 +2750,9 @@ def _compute_local_route_uncached(
         "corridor_nm": int(round(eff_corridor_nm)),
         "pin_stops": sorted(pin_set),
         "avoid_stops": sorted(avoid_set),
+        "avoid_restricted": eff_avoid_restricted,
+        "avoid_moa": eff_avoid_moa,
+        "cruise_alt_ft": eff_cruise_alt_ft,
     }
 
     return {
@@ -2365,6 +2769,13 @@ def _compute_local_route_uncached(
         "stops": stops_out,
         "corridor_geometry": corridor_geometry,
         "corridor_candidates": corridor_cands_out,
+        "corridor_suas": corridor_suas_out,
+        "avoid_restricted": eff_avoid_restricted,
+        "avoid_moa": eff_avoid_moa,
+        "cruise_alt_ft": eff_cruise_alt_ft,
+        "airspace_rerouted": bool(chosen_meta["airspace_rerouted"]),
+        "airspace_detour_nm": chosen_meta["airspace_detour_nm"],
+        "airspace_avoided_names": list(chosen_meta["airspace_avoided_names"]),
         # Legacy top-level fields preserved for compatibility
         "range_nm": int(round(effective_safe_leg_nm)),
         "speed_kts": int(round(gs_kts)),

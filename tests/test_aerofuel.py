@@ -44,7 +44,7 @@ class TestAeroFuelStandalone:
             data = json.loads(response.data.decode("utf-8"))
             assert data["status"] == "ok"
             assert data["service"] == "AvGas Map"
-            assert data["version"] == "4.5.0"
+            assert data["version"] == "4.6.0"
             assert data["total_airports"] > 4000
             assert data["cached_airports"] >= 3000
 
@@ -57,12 +57,12 @@ class TestAeroFuelStandalone:
             assert "AvGas Map" in html
             assert "viewport-fit=cover" in html
             assert 'rel="preload" href="/api/airports" as="fetch" crossorigin="anonymous"' in html
-            assert 'rel="manifest" href="/manifest.webmanifest?v=4.5.0"' in html
-            assert "/static/icons/apple-touch-icon.png?v=4.5.0" in html
-            assert "/static/css/style.css?v=4.5.0" in html
-            assert "/static/js/duo_init.js?v=4.5.0" in html
-            assert "/static/js/app.js?v=4.5.0" in html
-            assert "/static/js/duo_layout.js?v=4.5.0" in html
+            assert 'rel="manifest" href="/manifest.webmanifest?v=4.6.0"' in html
+            assert "/static/icons/apple-touch-icon.png?v=4.6.0" in html
+            assert "/static/css/style.css?v=4.6.0" in html
+            assert "/static/js/duo_init.js?v=4.6.0" in html
+            assert "/static/js/app.js?v=4.6.0" in html
+            assert "/static/js/duo_layout.js?v=4.6.0" in html
             assert 'id="task-rail"' in html
             assert 'id="airport-inspector"' in html
             assert "N890GF Tracker" not in html
@@ -738,7 +738,12 @@ class TestAeroFuelStandalone:
             assert 'id="mobile-btn-menu"' in html
             assert 'id="route-airplane-select"' in html
             assert 'id="route-max-leg-hrs"' in html
+            assert 'id="route-cruise-alt"' in html
+            assert 'id="route-avoid-restricted"' in html
+            assert 'id="route-avoid-moa"' in html
             assert 'id="airplane-editor-dialog"' in html
+            assert 'id="ac-cruise-alt"' in html
+            assert 'id="chk-export-include-doglegs"' in html
             assert 'id="mobile-drawer-backdrop"' in html
             assert 'class="mobile-sheet-header"' in html
             assert 'id="task-rail"' in html
@@ -4700,7 +4705,7 @@ class TestSummaryStaleWhileRevalidate:
 
 
 class TestMultiAirplanePreferences:
-    """Phase A (v4.4.0) tests for multi-airplane profiles, normalization, limits, and legacy aircraft sync."""
+    """Phase A (v4.4.0) & Phase D1 (v4.6.0) tests for multi-airplane profiles, cruiseAltFt, normalization, limits, and legacy aircraft sync."""
 
     def test_validate_and_merge_multi_airplane_profiles_and_normalization(self):
         from aerofuel.auth import (
@@ -4714,6 +4719,7 @@ class TestMultiAirplanePreferences:
         assert base["default_airplane_id"] == ""
         assert base["active_airplane_id"] == ""
         assert DEFAULT_AIRCRAFT_PREFS["maxLegHrs"] is None
+        assert DEFAULT_AIRCRAFT_PREFS["cruiseAltFt"] is None
         assert DEFAULT_AIRCRAFT_PREFS["pavedOnly"] is True
         assert DEFAULT_AIRCRAFT_PREFS["fuelType"] == "all"
 
@@ -4730,6 +4736,7 @@ class TestMultiAirplanePreferences:
                         "usableGal": 42,
                         "reserveMin": 45,
                         "maxLegHrs": 3.256,
+                        "cruiseAltFt": 8500,
                         "buyGal": 30,
                         "opCostPerHr": 45,
                         "pavedOnly": True,
@@ -4743,6 +4750,7 @@ class TestMultiAirplanePreferences:
                         "usableGal": 402,
                         "reserveMin": 60,
                         "maxLegHrs": "",
+                        "cruiseAltFt": "",
                         "buyGal": 200,
                         "opCostPerHr": 550,
                         "pavedOnly": False,
@@ -4756,6 +4764,7 @@ class TestMultiAirplanePreferences:
                         "usableGal": 24,
                         "reserveMin": 30,
                         "maxLegHrs": 0,
+                        "cruiseAltFt": 0,
                         "buyGal": 18,
                         "opCostPerHr": 15,
                         "pavedOnly": False,
@@ -4773,12 +4782,15 @@ class TestMultiAirplanePreferences:
         assert p0["fuelType"] == "94UL"
         assert p0["gph"] == 8.6
         assert p0["maxLegHrs"] == 3.26
+        assert p0["cruiseAltFt"] == 8500
         assert p1["fuelType"] == "Jet-A"
         assert p1["usableGal"] == 402
         assert p1["maxLegHrs"] is None
+        assert p1["cruiseAltFt"] is None
         assert p1["pavedOnly"] is False
         assert p2["fuelType"] == "Mogas"
         assert p2["maxLegHrs"] is None
+        assert p2["cruiseAltFt"] is None
         assert merged["default_airplane_id"] == "rv7-n890gf"
         assert merged["active_airplane_id"] == "pc12_fleet"
 
@@ -4789,11 +4801,13 @@ class TestMultiAirplanePreferences:
         assert merged["aircraft"]["fuelType"] == "Jet-A"
         assert merged["aircraft"]["pavedOnly"] is False
         assert merged["aircraft"]["maxLegHrs"] is None
+        assert merged["aircraft"]["cruiseAltFt"] is None
 
         # Partial update of unrelated field preserves airplanes & active/default ids
         ok2, _msg2, merged2 = validate_and_merge_preferences(merged, {"default_radius": 80})
         assert ok2 is True and merged2 is not None
         assert len(merged2["airplanes"]) == 3
+        assert merged2["airplanes"][0]["cruiseAltFt"] == 8500
         assert merged2["default_airplane_id"] == "rv7-n890gf"
         assert merged2["active_airplane_id"] == "pc12_fleet"
         assert merged2["default_radius"] == 80
@@ -4841,7 +4855,7 @@ class TestMultiAirplanePreferences:
                 headers=headers,
             ).status_code == 200
 
-            # 1. Valid multi-airplane save via PATCH /api/account/preferences
+            # 1. Valid multi-airplane save via PATCH /api/account/preferences (including cruiseAltFt)
             r_save = client.patch(
                 "/api/account/preferences",
                 json={
@@ -4855,6 +4869,7 @@ class TestMultiAirplanePreferences:
                             "usableGal": 42,
                             "reserveMin": 45,
                             "maxLegHrs": 2.75,
+                            "cruiseAltFt": 8500,
                             "buyGal": 30,
                             "opCostPerHr": 0,
                             "pavedOnly": True,
@@ -4868,6 +4883,7 @@ class TestMultiAirplanePreferences:
                             "usableGal": 92,
                             "reserveMin": 45,
                             "maxLegHrs": 3.5,
+                            "cruiseAltFt": "",
                             "buyGal": 50,
                             "opCostPerHr": 85,
                             "pavedOnly": True,
@@ -4883,16 +4899,21 @@ class TestMultiAirplanePreferences:
             assert len(prefs["airplanes"]) == 2
             assert prefs["airplanes"][0]["fuelType"] == "100LL"
             assert prefs["airplanes"][0]["maxLegHrs"] == 2.75
+            assert prefs["airplanes"][0]["cruiseAltFt"] == 8500
+            assert prefs["airplanes"][1]["cruiseAltFt"] is None
             assert prefs["default_airplane_id"] == "plane-rv7"
             assert prefs["active_airplane_id"] == "plane-sr22"
             # Legacy aircraft dict mirrors active airplane
             assert prefs["aircraft"]["tas"] == 175
             assert prefs["aircraft"]["maxLegHrs"] == 3.5
+            assert prefs["aircraft"]["cruiseAltFt"] is None
             assert prefs["aircraft"]["fuelType"] == "100UL"
 
             # Persisted across /api/auth/me
             me_prefs = client.get("/api/auth/me").get_json()["user"]["preferences"]
             assert len(me_prefs["airplanes"]) == 2
+            assert me_prefs["airplanes"][0]["cruiseAltFt"] == 8500
+            assert me_prefs["airplanes"][1]["cruiseAltFt"] is None
             assert me_prefs["active_airplane_id"] == "plane-sr22"
 
             # 2. Invalid payloads rejected with 400
@@ -4921,6 +4942,27 @@ class TestMultiAirplanePreferences:
                 json={"airplanes": [{"id": "p1", "name": "A", "maxLegHrs": 30}]},
                 headers=headers,
             ).status_code == 400
+            # Invalid cruiseAltFt (<1000 or >45000)
+            assert client.patch(
+                "/api/account/preferences",
+                json={"airplanes": [{"id": "p1", "name": "A", "cruiseAltFt": 500}]},
+                headers=headers,
+            ).status_code == 400
+            assert client.patch(
+                "/api/account/preferences",
+                json={"airplanes": [{"id": "p1", "name": "A", "cruiseAltFt": 50000}]},
+                headers=headers,
+            ).status_code == 400
+            assert client.patch(
+                "/api/account/preferences",
+                json={"aircraft": {"cruiseAltFt": 999}},
+                headers=headers,
+            ).status_code == 400
+            assert client.patch(
+                "/api/account/preferences",
+                json={"aircraft": {"cruiseAltFt": 46000}},
+                headers=headers,
+            ).status_code == 400
             # Invalid default_airplane_id
             assert client.patch(
                 "/api/account/preferences",
@@ -4934,7 +4976,7 @@ class TestMultiAirplanePreferences:
                 headers=headers,
             ).status_code == 400
 
-            # 3. Legacy `aircraft`-only update remains backwards-compatible and accepts new fields
+            # 3. Legacy `aircraft`-only update remains backwards-compatible and accepts new fields (incl. cruiseAltFt)
             r_leg = client.patch(
                 "/api/account/preferences",
                 json={
@@ -4944,6 +4986,7 @@ class TestMultiAirplanePreferences:
                         "usableGal": 50,
                         "reserveMin": 45,
                         "maxLegHrs": 2.5,
+                        "cruiseAltFt": 8500,
                         "pavedOnly": False,
                         "fuelType": "saf",
                     }
@@ -4955,8 +4998,18 @@ class TestMultiAirplanePreferences:
             assert leg_ac["tas"] == 150
             assert leg_ac["usableGal"] == 50
             assert leg_ac["maxLegHrs"] == 2.5
+            assert leg_ac["cruiseAltFt"] == 8500
             assert leg_ac["pavedOnly"] is False
             assert leg_ac["fuelType"] == "SAF"
+
+            # Blank or 0 clears cruiseAltFt back to None
+            r_clr = client.patch(
+                "/api/account/preferences",
+                json={"aircraft": {"cruiseAltFt": 0}},
+                headers=headers,
+            )
+            assert r_clr.status_code == 200
+            assert r_clr.get_json()["user"]["preferences"]["aircraft"]["cruiseAltFt"] is None
 
     def test_disk_gz_sidecar_reused_without_recompressing(self, tmp_path, monkeypatch):
         import gzip as gzip_mod
@@ -5004,7 +5057,7 @@ class TestMultiAirplanePreferences:
 
 
 class TestMultiAirplanePreferences:
-    """Phase A (v4.4.0) tests for multi-airplane profiles, normalization, limits, and legacy aircraft sync."""
+    """Phase A (v4.4.0) & Phase D1 (v4.6.0) tests for multi-airplane profiles, cruiseAltFt, normalization, limits, and legacy aircraft sync."""
 
     def test_validate_and_merge_multi_airplane_profiles_and_normalization(self):
         from aerofuel.auth import (
@@ -5018,6 +5071,7 @@ class TestMultiAirplanePreferences:
         assert base["default_airplane_id"] == ""
         assert base["active_airplane_id"] == ""
         assert DEFAULT_AIRCRAFT_PREFS["maxLegHrs"] is None
+        assert DEFAULT_AIRCRAFT_PREFS["cruiseAltFt"] is None
         assert DEFAULT_AIRCRAFT_PREFS["pavedOnly"] is True
         assert DEFAULT_AIRCRAFT_PREFS["fuelType"] == "all"
 
@@ -5034,6 +5088,7 @@ class TestMultiAirplanePreferences:
                         "usableGal": 42,
                         "reserveMin": 45,
                         "maxLegHrs": 3.256,
+                        "cruiseAltFt": 8500,
                         "buyGal": 30,
                         "opCostPerHr": 45,
                         "pavedOnly": True,
@@ -5047,6 +5102,7 @@ class TestMultiAirplanePreferences:
                         "usableGal": 402,
                         "reserveMin": 60,
                         "maxLegHrs": "",
+                        "cruiseAltFt": "",
                         "buyGal": 200,
                         "opCostPerHr": 550,
                         "pavedOnly": False,
@@ -5060,6 +5116,7 @@ class TestMultiAirplanePreferences:
                         "usableGal": 24,
                         "reserveMin": 30,
                         "maxLegHrs": 0,
+                        "cruiseAltFt": 0,
                         "buyGal": 18,
                         "opCostPerHr": 15,
                         "pavedOnly": False,
@@ -5077,12 +5134,15 @@ class TestMultiAirplanePreferences:
         assert p0["fuelType"] == "94UL"
         assert p0["gph"] == 8.6
         assert p0["maxLegHrs"] == 3.26
+        assert p0["cruiseAltFt"] == 8500
         assert p1["fuelType"] == "Jet-A"
         assert p1["usableGal"] == 402
         assert p1["maxLegHrs"] is None
+        assert p1["cruiseAltFt"] is None
         assert p1["pavedOnly"] is False
         assert p2["fuelType"] == "Mogas"
         assert p2["maxLegHrs"] is None
+        assert p2["cruiseAltFt"] is None
         assert merged["default_airplane_id"] == "rv7-n890gf"
         assert merged["active_airplane_id"] == "pc12_fleet"
 
@@ -5093,11 +5153,13 @@ class TestMultiAirplanePreferences:
         assert merged["aircraft"]["fuelType"] == "Jet-A"
         assert merged["aircraft"]["pavedOnly"] is False
         assert merged["aircraft"]["maxLegHrs"] is None
+        assert merged["aircraft"]["cruiseAltFt"] is None
 
         # Partial update of unrelated field preserves airplanes & active/default ids
         ok2, _msg2, merged2 = validate_and_merge_preferences(merged, {"default_radius": 80})
         assert ok2 is True and merged2 is not None
         assert len(merged2["airplanes"]) == 3
+        assert merged2["airplanes"][0]["cruiseAltFt"] == 8500
         assert merged2["default_airplane_id"] == "rv7-n890gf"
         assert merged2["active_airplane_id"] == "pc12_fleet"
         assert merged2["default_radius"] == 80
@@ -5145,7 +5207,7 @@ class TestMultiAirplanePreferences:
                 headers=headers,
             ).status_code == 200
 
-            # 1. Valid multi-airplane save via PATCH /api/account/preferences
+            # 1. Valid multi-airplane save via PATCH /api/account/preferences (including cruiseAltFt)
             r_save = client.patch(
                 "/api/account/preferences",
                 json={
@@ -5159,6 +5221,7 @@ class TestMultiAirplanePreferences:
                             "usableGal": 42,
                             "reserveMin": 45,
                             "maxLegHrs": 2.75,
+                            "cruiseAltFt": 8500,
                             "buyGal": 30,
                             "opCostPerHr": 0,
                             "pavedOnly": True,
@@ -5172,6 +5235,7 @@ class TestMultiAirplanePreferences:
                             "usableGal": 92,
                             "reserveMin": 45,
                             "maxLegHrs": 3.5,
+                            "cruiseAltFt": "",
                             "buyGal": 50,
                             "opCostPerHr": 85,
                             "pavedOnly": True,
@@ -5187,16 +5251,21 @@ class TestMultiAirplanePreferences:
             assert len(prefs["airplanes"]) == 2
             assert prefs["airplanes"][0]["fuelType"] == "100LL"
             assert prefs["airplanes"][0]["maxLegHrs"] == 2.75
+            assert prefs["airplanes"][0]["cruiseAltFt"] == 8500
+            assert prefs["airplanes"][1]["cruiseAltFt"] is None
             assert prefs["default_airplane_id"] == "plane-rv7"
             assert prefs["active_airplane_id"] == "plane-sr22"
             # Legacy aircraft dict mirrors active airplane
             assert prefs["aircraft"]["tas"] == 175
             assert prefs["aircraft"]["maxLegHrs"] == 3.5
+            assert prefs["aircraft"]["cruiseAltFt"] is None
             assert prefs["aircraft"]["fuelType"] == "100UL"
 
             # Persisted across /api/auth/me
             me_prefs = client.get("/api/auth/me").get_json()["user"]["preferences"]
             assert len(me_prefs["airplanes"]) == 2
+            assert me_prefs["airplanes"][0]["cruiseAltFt"] == 8500
+            assert me_prefs["airplanes"][1]["cruiseAltFt"] is None
             assert me_prefs["active_airplane_id"] == "plane-sr22"
 
             # 2. Invalid payloads rejected with 400
@@ -5225,6 +5294,27 @@ class TestMultiAirplanePreferences:
                 json={"airplanes": [{"id": "p1", "name": "A", "maxLegHrs": 30}]},
                 headers=headers,
             ).status_code == 400
+            # Invalid cruiseAltFt (<1000 or >45000)
+            assert client.patch(
+                "/api/account/preferences",
+                json={"airplanes": [{"id": "p1", "name": "A", "cruiseAltFt": 500}]},
+                headers=headers,
+            ).status_code == 400
+            assert client.patch(
+                "/api/account/preferences",
+                json={"airplanes": [{"id": "p1", "name": "A", "cruiseAltFt": 50000}]},
+                headers=headers,
+            ).status_code == 400
+            assert client.patch(
+                "/api/account/preferences",
+                json={"aircraft": {"cruiseAltFt": 999}},
+                headers=headers,
+            ).status_code == 400
+            assert client.patch(
+                "/api/account/preferences",
+                json={"aircraft": {"cruiseAltFt": 46000}},
+                headers=headers,
+            ).status_code == 400
             # Invalid default_airplane_id
             assert client.patch(
                 "/api/account/preferences",
@@ -5238,7 +5328,7 @@ class TestMultiAirplanePreferences:
                 headers=headers,
             ).status_code == 400
 
-            # 3. Legacy `aircraft`-only update remains backwards-compatible and accepts new fields
+            # 3. Legacy `aircraft`-only update remains backwards-compatible and accepts new fields (incl. cruiseAltFt)
             r_leg = client.patch(
                 "/api/account/preferences",
                 json={
@@ -5248,6 +5338,7 @@ class TestMultiAirplanePreferences:
                         "usableGal": 50,
                         "reserveMin": 45,
                         "maxLegHrs": 2.5,
+                        "cruiseAltFt": 8500,
                         "pavedOnly": False,
                         "fuelType": "saf",
                     }
@@ -5259,8 +5350,18 @@ class TestMultiAirplanePreferences:
             assert leg_ac["tas"] == 150
             assert leg_ac["usableGal"] == 50
             assert leg_ac["maxLegHrs"] == 2.5
+            assert leg_ac["cruiseAltFt"] == 8500
             assert leg_ac["pavedOnly"] is False
             assert leg_ac["fuelType"] == "SAF"
+
+            # Blank or 0 clears cruiseAltFt back to None
+            r_clr = client.patch(
+                "/api/account/preferences",
+                json={"aircraft": {"cruiseAltFt": 0}},
+                headers=headers,
+            )
+            assert r_clr.status_code == 200
+            assert r_clr.get_json()["user"]["preferences"]["aircraft"]["cruiseAltFt"] is None
 
 
 class TestPrivateAirportsAndAirparks:

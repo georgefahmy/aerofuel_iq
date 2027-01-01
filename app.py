@@ -59,7 +59,7 @@ from aerofuel.core import DATA_DIR, cache_warmer, prewarm_summary_catalog_async
 from aerofuel.db import connect_db, get_default_db_path, write_tx
 from aerofuel.routes import aerofuel_bp, get_client_ip
 
-APP_VERSION = "4.5.0"
+APP_VERSION = "4.6.0"
 _DEFAULT_DATA_DIR = os.path.abspath(DATA_DIR)
 _DEFAULT_CORE_DB_PATH = os.path.abspath(getattr(_aerofuel_core, "DB_PATH", get_default_db_path(DATA_DIR)))
 _SENSITIVE_QS_KEYS = frozenset({"token", "code", "password", "secret", "key"})

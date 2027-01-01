@@ -367,6 +367,7 @@
     usableGal: 42,
     reserveMin: 45,
     maxLegHrs: null,
+    cruiseAltFt: null,
     buyGal: 30,
     opCostPerHr: 0,
     pavedOnly: true
@@ -390,6 +391,19 @@
     if (n === null) return '';
     if (Number.isInteger(n)) return `${n}.0`;
     return String(Number(n.toFixed(2)));
+  }
+
+  function normalizeCruiseAltFt(val) {
+    if (val === null || val === undefined || val === '' || val === 0 || val === '0') return null;
+    const n = Number(val);
+    if (!Number.isFinite(n) || n < 1000) return null;
+    return Math.round(Math.min(45000, Math.max(1000, n)));
+  }
+
+  function formatCruiseAltShort(val) {
+    const n = normalizeCruiseAltFt(val);
+    if (n === null) return '';
+    return `${n.toLocaleString()}'`;
   }
 
   function sanitizeAirplaneId(rawId, fallbackIdx = 1) {
@@ -422,6 +436,7 @@
       usableGal: Number.isFinite(usableVal) ? Math.round(Math.max(8, Math.min(600, usableVal))) : DEFAULT_AIRCRAFT.usableGal,
       reserveMin: Number.isFinite(resVal) ? Math.round(Math.max(15, Math.min(180, resVal))) : DEFAULT_AIRCRAFT.reserveMin,
       maxLegHrs: normalizeMaxLegHrs(p.maxLegHrs ?? p.max_leg_hrs ?? p.max_leg_hours),
+      cruiseAltFt: normalizeCruiseAltFt(p.cruiseAltFt ?? p.cruise_alt_ft),
       buyGal: Number.isFinite(buyVal) ? Math.round(Math.max(1, Math.min(300, buyVal))) : DEFAULT_AIRCRAFT.buyGal,
       opCostPerHr: Number.isFinite(opVal) ? Math.round(Math.max(0, Math.min(1000, opVal))) : DEFAULT_AIRCRAFT.opCostPerHr,
       pavedOnly: typeof p.pavedOnly === 'boolean' ? p.pavedOnly : (typeof p.paved_only === 'boolean' ? p.paved_only : DEFAULT_AIRCRAFT.pavedOnly)
@@ -462,6 +477,9 @@
         if (typeof p.pavedOnly === 'boolean') ac.pavedOnly = p.pavedOnly;
         if (p.fuelType) ac.fuelType = normalizeAirplaneFuelType(p.fuelType);
         if (p.maxLegHrs !== undefined) ac.maxLegHrs = normalizeMaxLegHrs(p.maxLegHrs);
+        if (p.cruiseAltFt !== undefined || p.cruise_alt_ft !== undefined) {
+          ac.cruiseAltFt = normalizeCruiseAltFt(p.cruiseAltFt ?? p.cruise_alt_ft);
+        }
         if (p.name) ac.name = sanitizeAirplaneName(p.name, 'My Airplane');
         return ac;
       }
@@ -584,6 +602,7 @@
     routeUsableGalCustom: false,
     routeStartGalCustom: false,
     routeMaxLegHrsCustom: false,
+    routeCruiseAltCustom: false,
     routeInputsCollapsed: false,
     ringEnabled: _initialSavedMapView ? _initialSavedMapView.ringEnabled : true,
     radiusValue: _initialSavedMapView ? _initialSavedMapView.radiusValue : 50,
@@ -842,6 +861,7 @@
   let originVectorLabel = null;
   let markersLayerGroup = null;
   let routeLayerGroup = null;
+  let suaLayerGroup = null;
   let corridorLayerGroup = null;
   let airportCanvasEl = null;
   let airportCanvasCtx = null;
@@ -1407,6 +1427,7 @@
         STATE.aircraft = getActiveAirplane();
         STATE.routeStartGalCustom = false;
         STATE.routeMaxLegHrsCustom = false;
+        STATE.routeCruiseAltCustom = false;
         if (VALID_AIRPLANE_FUEL_TYPES.has(STATE.aircraft.fuelType)) {
           if (STATE.aircraft.fuelType !== 'all' || fromExplicitSave) {
             if (STATE.selectedFuelType !== STATE.aircraft.fuelType) {
@@ -1435,6 +1456,13 @@
         const normMax = normalizeMaxLegHrs(ac.maxLegHrs);
         if (target.maxLegHrs !== normMax) {
           target.maxLegHrs = normMax;
+          acChanged = true;
+        }
+      }
+      if (ac.cruiseAltFt !== undefined || ac.cruise_alt_ft !== undefined) {
+        const normAlt = normalizeCruiseAltFt(ac.cruiseAltFt ?? ac.cruise_alt_ft);
+        if (target.cruiseAltFt !== normAlt) {
+          target.cruiseAltFt = normAlt;
           acChanged = true;
         }
       }
@@ -2624,6 +2652,7 @@
     new LocateMeControl().addTo(map);
 
     corridorLayerGroup = L.layerGroup().addTo(map);
+    suaLayerGroup = L.layerGroup().addTo(map);
     routeLayerGroup = L.layerGroup().addTo(map);
     markersLayerGroup = L.layerGroup().addTo(map);
 
@@ -5268,6 +5297,14 @@
     const timeValue = Math.max(0, Number(document.getElementById('route-time-value')?.value) || 0);
     const routeFresh = Boolean(document.getElementById('route-fresh-only')?.checked || STATE.freshOnly);
     const lightedOnly = Boolean(document.getElementById('route-lighted-only')?.checked);
+    const avoidResEl = document.getElementById('route-avoid-restricted');
+    const avoidRestricted = avoidResEl ? Boolean(avoidResEl.checked) : true;
+    const avoidMoa = Boolean(document.getElementById('route-avoid-moa')?.checked);
+    const rawCruiseAlt = (document.getElementById('route-cruise-alt')?.value ?? '').trim();
+    const parsedCruiseAlt = rawCruiseAlt !== '' ? Number(rawCruiseAlt) : NaN;
+    const cruiseAltFt = (Number.isFinite(parsedCruiseAlt) && parsedCruiseAlt >= 1000 && parsedCruiseAlt <= 45000)
+      ? Math.round(parsedCruiseAlt)
+      : null;
 
     let minRwyFt = 0;
     let pavedOnly = Boolean(ac.pavedOnly);
@@ -5281,7 +5318,28 @@
     const btnPlan = document.getElementById('btn-plan-route');
     if (btnPlan) {
       btnPlan.disabled = true;
-      btnPlan.innerHTML = '<span>⏳ Optimizing...</span>';
+      btnPlan.innerHTML = '<span class="route-spinner" aria-hidden="true"></span><span>Optimizing...</span>';
+    }
+
+    const hudEl = document.getElementById('route-itinerary-hud');
+    if (hudEl) {
+      hudEl.classList.add('is-loading');
+      hudEl.querySelectorAll('.route-alt-chip').forEach((chip) => {
+        chip.disabled = true;
+        const cIdx = parseInt(chip.getAttribute('data-route-idx'), 10);
+        if (cIdx === Number(selectedIdx)) {
+          chip.classList.add('is-loading');
+          const lblEl = chip.querySelector('.route-alt-label');
+          if (lblEl && !lblEl.querySelector('.route-spinner')) {
+            const chipSpin = document.createElement('span');
+            chipSpin.className = 'route-spinner';
+            chipSpin.setAttribute('aria-hidden', 'true');
+            chipSpin.style.marginRight = '6px';
+            chipSpin.style.verticalAlign = '-1px';
+            lblEl.prepend(chipSpin);
+          }
+        }
+      });
     }
 
     const payload = {
@@ -5302,6 +5360,8 @@
       min_runway_ft: minRwyFt,
       paved_only: pavedOnly,
       lighted_only: lightedOnly,
+      avoid_restricted: avoidRestricted,
+      avoid_moa: avoidMoa,
       exclude_military_seaplane: true,
       max_price_age_days: routeFresh ? 30 : null,
       selected: selectedIdx,
@@ -5310,6 +5370,9 @@
     };
     if (maxLegHours !== null) {
       payload.max_leg_hours = maxLegHours;
+    }
+    if (cruiseAltFt !== null) {
+      payload.cruise_alt_ft = cruiseAltFt;
     }
 
     try {
@@ -5364,6 +5427,14 @@
         btnPlan.disabled = false;
         btnPlan.innerHTML = '<span>✈️ Plan Optimal Route</span>';
       }
+      if (hudEl) {
+        hudEl.classList.remove('is-loading');
+        hudEl.querySelectorAll('.route-alt-chip').forEach((chip) => {
+          chip.disabled = false;
+          chip.classList.remove('is-loading');
+          chip.querySelector('.route-alt-label .route-spinner')?.remove();
+        });
+      }
     }
   }
 
@@ -5376,17 +5447,91 @@
       .replace(/'/g, '&apos;');
   }
 
-  function getActiveRouteExportWaypoints() {
+  function getActiveRouteSummary(routeData) {
+    if (!routeData) return {};
+    const routes = Array.isArray(routeData.routes) ? routeData.routes : [];
+    const activeIdx = Number(routeData.selected_route_idx ?? STATE.routeSelectedIdx ?? 0);
+    return routes.find(r => Number(r.idx) === activeIdx) || routes[0] || {};
+  }
+
+  function getActiveRouteLegs(routeData) {
+    if (!routeData) return [];
+    const activeSummary = getActiveRouteSummary(routeData);
+    if (Array.isArray(activeSummary.legs)) return activeSummary.legs;
+    if (Array.isArray(routeData.legs)) return routeData.legs;
+    return [];
+  }
+
+  function countActiveRouteDoglegs(routeData) {
+    let count = 0;
+    getActiveRouteLegs(routeData).forEach((leg) => {
+      if (Array.isArray(leg?.dogleg_waypoints)) {
+        leg.dogleg_waypoints.forEach((wp) => {
+          if (wp && Number.isFinite(Number(wp.lat)) && Number.isFinite(Number(wp.lon))) {
+            count += 1;
+          }
+        });
+      }
+    });
+    return count;
+  }
+
+  function formatForeFlightCoordToken(lat, lon) {
+    const la = Number(lat) || 0;
+    const lo = Number(lon) || 0;
+    return `${Math.abs(la).toFixed(4)}${la >= 0 ? 'N' : 'S'}/${Math.abs(lo).toFixed(4)}${lo >= 0 ? 'E' : 'W'}`;
+  }
+
+  function formatDmsCoordPart(val, degWidth, posHem, negHem) {
+    const num = Number(val) || 0;
+    const hem = num >= 0 ? posHem : negHem;
+    const totalSec = Math.round(Math.abs(num) * 3600);
+    const deg = Math.floor(totalSec / 3600);
+    const min = Math.floor((totalSec % 3600) / 60);
+    const sec = totalSec % 60;
+    const pad2 = (n) => String(n).padStart(2, '0');
+    return `${String(deg).padStart(degWidth, '0')}${pad2(min)}${pad2(sec)}${hem}`;
+  }
+
+  function formatSkyVectorCoordToken(lat, lon) {
+    return `${formatDmsCoordPart(lat, 2, 'N', 'S')}${formatDmsCoordPart(lon, 3, 'E', 'W')}`;
+  }
+
+  function formatAirspaceAvoidBadgeText(names, detourNm) {
+    const cleanNames = Array.isArray(names)
+      ? [...new Set(names.map(n => String(n || '').trim()).filter(Boolean))]
+      : [];
+    const displayNames = cleanNames.length > 2
+      ? `${cleanNames.slice(0, 2).join(', ')} +${cleanNames.length - 2}`
+      : (cleanNames.length > 0 ? cleanNames.join(', ') : 'Restricted Airspace');
+    const detVal = Number(detourNm || 0);
+    const detSuffix = detVal >= 0.5 ? ` (+${formatNmDist(Math.round(detVal))})` : '';
+    return `🛡️ Avoided ${displayNames}${detSuffix}`;
+  }
+
+  function isExportDoglegsEnabled() {
+    if (countActiveRouteDoglegs(STATE.activeRoute) <= 0) return false;
+    const chk = document.getElementById('chk-export-include-doglegs');
+    return chk ? Boolean(chk.checked) : true;
+  }
+
+  function getActiveRouteExportWaypoints({ includeDoglegs = false } = {}) {
     const routeData = STATE.activeRoute;
     if (!routeData || !Array.isArray(routeData.stops) || routeData.stops.length === 0) {
       return [];
     }
-    return routeData.stops.map((s) => {
+    const activeLegs = getActiveRouteLegs(routeData);
+    const out = [];
+    let suaSeq = 1;
+
+    routeData.stops.forEach((s, idx) => {
       const code = String(s.airport_code || '').toUpperCase().trim();
+      if (!code) return;
       const apt = resolveAirport(code) || {};
       const lat = Number.isFinite(Number(s.lat)) ? Number(s.lat) : Number(apt.lat);
       const lon = Number.isFinite(Number(s.lon)) ? Number(s.lon) : Number(apt.lon);
-      return {
+      out.push({
+        isDogleg: false,
         code,
         name: String(s.airport_name || apt.name || code).trim(),
         lat: Number.isFinite(lat) ? lat : 0,
@@ -5397,8 +5542,46 @@
         depGal: Number(s.departure_fuel_gal || 0),
         legNm: Number(s.distance_to_next_nm || 0),
         legTime: s.flight_time_label || (s.leg_time_min ? formatMinutesShort(s.leg_time_min) : '')
-      };
-    }).filter(w => Boolean(w.code));
+      });
+
+      if (includeDoglegs && idx < routeData.stops.length - 1) {
+        const leg = activeLegs[idx];
+        const doglegs = Array.isArray(leg?.dogleg_waypoints) ? leg.dogleg_waypoints : [];
+        doglegs.forEach((wp) => {
+          if (!wp || !Number.isFinite(Number(wp.lat)) || !Number.isFinite(Number(wp.lon))) return;
+          const suaId = `SUA${String(suaSeq).padStart(2, '0')}`;
+          suaSeq += 1;
+          const reason = String(wp.reason || 'Avoid Restricted Airspace').trim();
+          out.push({
+            isDogleg: true,
+            code: suaId,
+            label: String(wp.label || suaId).trim(),
+            reason,
+            name: reason,
+            lat: Number(wp.lat),
+            lon: Number(wp.lon),
+            buyGal: 0,
+            priceNum: null,
+            arrGal: 0,
+            depGal: 0,
+            legNm: 0,
+            legTime: ''
+          });
+        });
+      }
+    });
+
+    return out;
+  }
+
+  function buildRouteExportString(waypoints, includeDoglegs) {
+    if (!waypoints.length) return '';
+    if (!includeDoglegs) {
+      return STATE.activeRoute?.route_string || waypoints.map(w => w.code).join(' ');
+    }
+    return waypoints.map((w) => (
+      w.isDogleg ? formatForeFlightCoordToken(w.lat, w.lon) : w.code
+    )).join(' ');
   }
 
   function buildGarminFplXml(waypoints, routeName) {
@@ -5406,13 +5589,26 @@
     const seen = new Set();
     const uniqueWpts = [];
     waypoints.forEach((w) => {
-      if (!seen.has(w.code)) {
-        seen.add(w.code);
+      const key = `${w.isDogleg ? 'U' : 'A'}:${w.code}`;
+      if (!seen.has(key)) {
+        seen.add(key);
         uniqueWpts.push(w);
       }
     });
 
     const wptXml = uniqueWpts.map((w) => {
+      if (w.isDogleg) {
+        return [
+          '    <waypoint>',
+          `      <identifier>${escXml(w.code)}</identifier>`,
+          '      <type>USER WAYPOINT</type>',
+          '      <country-code></country-code>',
+          `      <lat>${w.lat.toFixed(6)}</lat>`,
+          `      <lon>${w.lon.toFixed(6)}</lon>`,
+          `      <comment>${escXml((w.reason || 'Avoid Restricted Airspace').slice(0, 60))}</comment>`,
+          '    </waypoint>'
+        ].join('\n');
+      }
       const note = w.buyGal > 0.2
         ? `${w.name} (Buy +${w.buyGal.toFixed(1)}g${w.priceNum !== null ? ' @ $' + w.priceNum.toFixed(2) : ''})`
         : w.name;
@@ -5428,13 +5624,24 @@
       ].join('\n');
     }).join('\n');
 
-    const routePtsXml = waypoints.map((w) => [
-      '    <route-point>',
-      `      <waypoint-identifier>${escXml(w.code)}</waypoint-identifier>`,
-      '      <waypoint-type>AIRPORT</waypoint-type>',
-      '      <waypoint-country-code>US</waypoint-country-code>',
-      '    </route-point>'
-    ].join('\n')).join('\n');
+    const routePtsXml = waypoints.map((w) => {
+      if (w.isDogleg) {
+        return [
+          '    <route-point>',
+          `      <waypoint-identifier>${escXml(w.code)}</waypoint-identifier>`,
+          '      <waypoint-type>USER WAYPOINT</waypoint-type>',
+          '      <waypoint-country-code></waypoint-country-code>',
+          '    </route-point>'
+        ].join('\n');
+      }
+      return [
+        '    <route-point>',
+        `      <waypoint-identifier>${escXml(w.code)}</waypoint-identifier>`,
+        '      <waypoint-type>AIRPORT</waypoint-type>',
+        '      <waypoint-country-code>US</waypoint-country-code>',
+        '    </route-point>'
+      ].join('\n');
+    }).join('\n');
 
     return [
       '<?xml version="1.0" encoding="utf-8"?>',
@@ -5457,9 +5664,11 @@
   function buildUniversalGpxXml(waypoints, routeName) {
     const nowIso = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
     const wptsXml = waypoints.map((w) => {
-      const desc = w.buyGal > 0.2
-        ? `${w.name} — Buy +${w.buyGal.toFixed(1)} gal${w.priceNum !== null ? ' @ $' + w.priceNum.toFixed(2) + '/gal' : ''}`
-        : w.name;
+      const desc = w.isDogleg
+        ? (w.reason || 'Avoid Restricted Airspace')
+        : (w.buyGal > 0.2
+          ? `${w.name} — Buy +${w.buyGal.toFixed(1)} gal${w.priceNum !== null ? ' @ $' + w.priceNum.toFixed(2) + '/gal' : ''}`
+          : w.name);
       return [
         `  <wpt lat="${w.lat.toFixed(6)}" lon="${w.lon.toFixed(6)}">`,
         `    <name>${escXml(w.code)}</name>`,
@@ -5468,11 +5677,21 @@
       ].join('\n');
     }).join('\n');
 
-    const rtePtsXml = waypoints.map((w) => [
-      `    <rtept lat="${w.lat.toFixed(6)}" lon="${w.lon.toFixed(6)}">`,
-      `      <name>${escXml(w.code)}</name>`,
-      '    </rtept>'
-    ].join('\n')).join('\n');
+    const rtePtsXml = waypoints.map((w) => {
+      if (w.isDogleg) {
+        return [
+          `    <rtept lat="${w.lat.toFixed(6)}" lon="${w.lon.toFixed(6)}">`,
+          `      <name>${escXml(w.code)}</name>`,
+          `      <desc>${escXml(w.reason || 'Avoid Restricted Airspace')}</desc>`,
+          '    </rtept>'
+        ].join('\n');
+      }
+      return [
+        `    <rtept lat="${w.lat.toFixed(6)}" lon="${w.lon.toFixed(6)}">`,
+        `      <name>${escXml(w.code)}</name>`,
+        '    </rtept>'
+      ].join('\n');
+    }).join('\n');
 
     return [
       '<?xml version="1.0" encoding="UTF-8"?>',
@@ -5491,11 +5710,10 @@
     ].join('\n');
   }
 
-  function buildRouteBriefText(waypoints, routeData) {
+  function buildRouteBriefText(waypoints, routeData, includeDoglegs = false) {
     const ac = getActiveAirplane();
-    const routeStr = routeData.route_string || waypoints.map(w => w.code).join(' ');
-    const routes = Array.isArray(routeData.routes) ? routeData.routes : [];
-    const activeSummary = routes[STATE.routeSelectedIdx] || routes[0] || {};
+    const routeStr = buildRouteExportString(waypoints, includeDoglegs) || routeData.route_string || '';
+    const activeSummary = getActiveRouteSummary(routeData);
     const distLbl = activeSummary.total_nm ? formatNmDist(activeSummary.total_nm) : (routeData.total_distance || '--');
     const timeLbl = activeSummary.total_time_min ? formatMinutesShort(activeSummary.total_time_min) : '--';
     const costLbl = `$${Number(activeSummary.total_fuel_cost ?? routeData.est_fuel_cost ?? 0).toFixed(0)}`;
@@ -5505,8 +5723,16 @@
       `Summary: ${distLbl} | ${timeLbl} | Est. Fuel ${costLbl}`,
       ''
     ];
-    waypoints.forEach((w, idx) => {
-      const prefix = idx === 0 ? 'DEP' : (idx === waypoints.length - 1 ? 'ARR' : `STOP ${idx}`);
+    const airportWpts = waypoints.filter(w => !w.isDogleg);
+    let airportIdx = 0;
+    waypoints.forEach((w) => {
+      if (w.isDogleg) {
+        const coordToken = formatForeFlightCoordToken(w.lat, w.lon);
+        lines.push(`  TURN ${w.code}: ${coordToken} — ${w.reason}`);
+        return;
+      }
+      const prefix = airportIdx === 0 ? 'DEP' : (airportIdx === airportWpts.length - 1 ? 'ARR' : `STOP ${airportIdx}`);
+      airportIdx += 1;
       const fuelNote = w.buyGal > 0.2
         ? ` — Buy +${w.buyGal.toFixed(1)}g${w.priceNum !== null ? ' @ $' + w.priceNum.toFixed(2) : ''}`
         : '';
@@ -5516,6 +5742,40 @@
       lines.push(`${prefix}: ${w.code} (${w.name})${fuelNote}${legNote}`);
     });
     return lines.join('\n');
+  }
+
+  function refreshRouteExportDialogState() {
+    const routeData = STATE.activeRoute;
+    if (!routeData) return;
+    const includeDoglegs = isExportDoglegsEnabled();
+    const wpts = getActiveRouteExportWaypoints({ includeDoglegs });
+    if (!wpts.length) return;
+
+    const ac = getActiveAirplane();
+    const routeStr = buildRouteExportString(wpts, includeDoglegs);
+    const strEl = document.getElementById('route-export-string-val');
+    if (strEl) strEl.textContent = routeStr;
+
+    const ffBtn = document.getElementById('btn-export-foreflight');
+    if (ffBtn) {
+      const spdToken = `${knotsToDisplaySpeed(ac.tas)}${getSpeedUnitLong()}`;
+      const gphToken = `${Number(ac.gph).toFixed(1)}gph`;
+      const ffTokens = wpts
+        .map(w => encodeURIComponent(w.isDogleg ? formatForeFlightCoordToken(w.lat, w.lon) : w.code))
+        .concat([
+          encodeURIComponent(spdToken),
+          encodeURIComponent(gphToken)
+        ]);
+      ffBtn.setAttribute('href', `foreflightmobile://maps/search?q=${ffTokens.join('+')}`);
+    }
+
+    const svBtn = document.getElementById('btn-export-skyvector');
+    if (svBtn) {
+      const svRoute = wpts
+        .map(w => (w.isDogleg ? formatSkyVectorCoordToken(w.lat, w.lon) : w.code))
+        .join(' ');
+      svBtn.setAttribute('href', `https://skyvector.com/?fpl=${encodeURIComponent(svRoute)}`);
+    }
   }
 
   let _routeExportDialogBound = false;
@@ -5530,8 +5790,14 @@
     document.getElementById('btn-close-route-export')?.addEventListener('click', closeDlg);
     document.getElementById('btn-route-export-done')?.addEventListener('click', closeDlg);
 
+    document.getElementById('chk-export-include-doglegs')?.addEventListener('change', () => {
+      refreshRouteExportDialogState();
+    });
+
     document.getElementById('btn-export-copy-str')?.addEventListener('click', () => {
-      const str = STATE.activeRoute?.route_string;
+      const includeDoglegs = isExportDoglegsEnabled();
+      const wpts = getActiveRouteExportWaypoints({ includeDoglegs });
+      const str = buildRouteExportString(wpts, includeDoglegs) || STATE.activeRoute?.route_string;
       if (!str) return;
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(str).then(() => showToast(`📋 Copied route: ${str}`)).catch(() => showToast(str));
@@ -5541,9 +5807,10 @@
     });
 
     document.getElementById('btn-export-copy-brief')?.addEventListener('click', () => {
-      const wpts = getActiveRouteExportWaypoints();
+      const includeDoglegs = isExportDoglegsEnabled();
+      const wpts = getActiveRouteExportWaypoints({ includeDoglegs });
       if (!wpts.length || !STATE.activeRoute) return;
-      const brief = buildRouteBriefText(wpts, STATE.activeRoute);
+      const brief = buildRouteBriefText(wpts, STATE.activeRoute, includeDoglegs);
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(brief).then(() => showToast('📝 Copied full stop-by-stop fuel plan')).catch(() => showToast('Could not access clipboard'));
       } else {
@@ -5552,10 +5819,12 @@
     });
 
     document.getElementById('btn-export-fpl')?.addEventListener('click', () => {
-      const wpts = getActiveRouteExportWaypoints();
+      const includeDoglegs = isExportDoglegsEnabled();
+      const wpts = getActiveRouteExportWaypoints({ includeDoglegs });
       if (!wpts.length) return;
-      const orig = wpts[0].code;
-      const dest = wpts[wpts.length - 1].code;
+      const airportWpts = wpts.filter(w => !w.isDogleg);
+      const orig = (airportWpts[0] || wpts[0]).code;
+      const dest = (airportWpts[airportWpts.length - 1] || wpts[wpts.length - 1]).code;
       const routeName = `${orig} ${dest}`;
       const xml = buildGarminFplXml(wpts, routeName);
       const safeFile = `avgas_${orig}_${dest}.fpl`.replace(/[^A-Za-z0-9._-]/g, '_');
@@ -5564,10 +5833,12 @@
     });
 
     document.getElementById('btn-export-gpx')?.addEventListener('click', () => {
-      const wpts = getActiveRouteExportWaypoints();
+      const includeDoglegs = isExportDoglegsEnabled();
+      const wpts = getActiveRouteExportWaypoints({ includeDoglegs });
       if (!wpts.length) return;
-      const orig = wpts[0].code;
-      const dest = wpts[wpts.length - 1].code;
+      const airportWpts = wpts.filter(w => !w.isDogleg);
+      const orig = (airportWpts[0] || wpts[0]).code;
+      const dest = (airportWpts[airportWpts.length - 1] || wpts[wpts.length - 1]).code;
       const routeName = `${orig} to ${dest}`;
       const xml = buildUniversalGpxXml(wpts, routeName);
       const safeFile = `avgas_${orig}_${dest}.gpx`.replace(/[^A-Za-z0-9._-]/g, '_');
@@ -5578,8 +5849,8 @@
 
   function openRouteExportDialog() {
     const routeData = STATE.activeRoute;
-    const wpts = getActiveRouteExportWaypoints();
-    if (!routeData || wpts.length === 0) {
+    const baseWpts = getActiveRouteExportWaypoints({ includeDoglegs: false });
+    if (!routeData || baseWpts.length === 0) {
       showToast('✈️ Plan a route first before exporting');
       return;
     }
@@ -5588,35 +5859,32 @@
     if (!dlg) return;
 
     const ac = getActiveAirplane();
-    const routeStr = routeData.route_string || wpts.map(w => w.code).join(' ');
-    const strEl = document.getElementById('route-export-string-val');
-    if (strEl) strEl.textContent = routeStr;
+    const doglegCount = countActiveRouteDoglegs(routeData);
+    const doglegWrap = document.getElementById('route-export-dogleg-wrap');
+    const doglegChk = document.getElementById('chk-export-include-doglegs');
+    const doglegLbl = document.getElementById('route-export-dogleg-label');
+
+    if (doglegWrap && doglegChk) {
+      if (doglegCount >= 1) {
+        doglegWrap.style.display = 'block';
+        doglegChk.checked = true;
+        if (doglegLbl) {
+          doglegLbl.textContent = `Include airspace turning waypoints (${doglegCount})`;
+        }
+      } else {
+        doglegWrap.style.display = 'none';
+        doglegChk.checked = false;
+      }
+    }
 
     const subEl = document.getElementById('route-export-subtitle');
     if (subEl) {
-      const stopsCount = Math.max(0, wpts.length - 2);
+      const stopsCount = Math.max(0, baseWpts.length - 2);
       const stopTxt = stopsCount === 0 ? 'Direct nonstop' : `${stopsCount} fuel stop${stopsCount === 1 ? '' : 's'}`;
-      subEl.textContent = `${wpts[0].code} → ${wpts[wpts.length - 1].code} • ${stopTxt} • ${ac.name}`;
+      subEl.textContent = `${baseWpts[0].code} → ${baseWpts[baseWpts.length - 1].code} • ${stopTxt} • ${ac.name}`;
     }
 
-    // ForeFlight Mobile official URL scheme: foreflightmobile://maps/search?q=ORIG+STOP+DEST+162kts+8.5gph
-    const ffBtn = document.getElementById('btn-export-foreflight');
-    if (ffBtn) {
-      const spdToken = `${knotsToDisplaySpeed(ac.tas)}${getSpeedUnitLong()}`;
-      const gphToken = `${Number(ac.gph).toFixed(1)}gph`;
-      const ffTokens = wpts.map(w => encodeURIComponent(w.code)).concat([
-        encodeURIComponent(spdToken),
-        encodeURIComponent(gphToken)
-      ]);
-      ffBtn.setAttribute('href', `foreflightmobile://maps/search?q=${ffTokens.join('+')}`);
-    }
-
-    // SkyVector official web link: https://skyvector.com/?fpl=ORIG%20STOP%20DEST
-    const svBtn = document.getElementById('btn-export-skyvector');
-    if (svBtn) {
-      svBtn.setAttribute('href', `https://skyvector.com/?fpl=${encodeURIComponent(wpts.map(w => w.code).join(' '))}`);
-    }
-
+    refreshRouteExportDialogState();
     if (!dlg.open) dlg.showModal();
   }
 
@@ -5626,6 +5894,7 @@
     STATE.routeAvoidStops = [];
     STATE.corridorCandidateMap.clear();
     corridorLayerGroup?.clearLayers();
+    suaLayerGroup?.clearLayers();
     routeLayerGroup?.clearLayers();
     setMobileRouteInputsCollapsed(false);
 
@@ -5681,6 +5950,7 @@
   function renderRouteOnMap(routeData) {
     if (!map || !routeLayerGroup || !corridorLayerGroup) return;
     corridorLayerGroup.clearLayers();
+    suaLayerGroup?.clearLayers();
     routeLayerGroup.clearLayers();
 
     const geom = routeData.corridor_geometry || {};
@@ -5720,9 +5990,70 @@
       }
     }
 
-    // 3. Active Route Polyline
-    const latLngs = [];
-    for (const stop of (routeData.stops || [])) {
+    // 2b. Special Use Airspace (SUA) Corridor Polygons (visible only while route is active)
+    const corridorSuas = Array.isArray(routeData.corridor_suas) ? routeData.corridor_suas : [];
+    if (suaLayerGroup && corridorSuas.length > 0) {
+      corridorSuas.forEach((s) => {
+        if (!s) return;
+        const typeCode = String(s.type_code || '').toUpperCase().trim();
+        const avoided = Boolean(s.avoided_by_route);
+        let style;
+        if (typeCode === 'P') {
+          style = {
+            color: '#ef4444',
+            weight: avoided ? 2.2 : 1.4,
+            opacity: avoided ? 0.92 : 0.65,
+            fillColor: '#ef4444',
+            fillOpacity: avoided ? 0.28 : 0.14
+          };
+        } else if (typeCode === 'R') {
+          style = {
+            color: '#f43f5e',
+            weight: avoided ? 2.0 : 1.2,
+            opacity: avoided ? 0.9 : 0.55,
+            dashArray: avoided ? null : '5, 5',
+            fillColor: '#f43f5e',
+            fillOpacity: avoided ? 0.24 : 0.10
+          };
+        } else if (typeCode === 'MOA') {
+          style = {
+            color: '#a855f7',
+            weight: avoided ? 1.8 : 1.2,
+            opacity: avoided ? 0.85 : 0.5,
+            dashArray: '5, 5',
+            fillColor: '#a855f7',
+            fillOpacity: avoided ? 0.20 : 0.08
+          };
+        } else {
+          style = {
+            color: '#f59e0b',
+            weight: avoided ? 1.8 : 1.2,
+            opacity: avoided ? 0.85 : 0.5,
+            dashArray: '5, 5',
+            fillColor: '#f59e0b',
+            fillOpacity: avoided ? 0.18 : 0.08
+          };
+        }
+        const typeLabel = typeCode === 'P' ? 'Prohibited'
+          : (typeCode === 'R' ? 'Restricted'
+          : (typeCode === 'MOA' ? 'MOA'
+          : (typeCode === 'W' ? 'Warning' : (typeCode || 'SUA'))));
+        const altLabel = s.altitude_label ? String(s.altitude_label) : '';
+        const tipHtml = `<strong>${escHtml(s.name || 'SUA')}</strong><br>${escHtml(typeLabel)}${altLabel ? ` • ${escHtml(altLabel)}` : ''}`;
+        const rings = Array.isArray(s.rings) ? s.rings : (Array.isArray(s.ring) ? [s.ring] : []);
+        rings.forEach((ring) => {
+          if (!Array.isArray(ring) || ring.length < 3) return;
+          const poly = L.polygon(ring, style).addTo(suaLayerGroup);
+          poly.bindTooltip(tipHtml, { sticky: true, direction: 'top', className: 'sua-map-tooltip' });
+        });
+      });
+    }
+
+    // 3. Active Route Polyline (using leg.path_coords when available for SUA doglegs)
+    const stops = Array.isArray(routeData.stops) ? routeData.stops : [];
+    const activeLegs = getActiveRouteLegs(routeData);
+    const resolveStopCoord = (stop) => {
+      if (!stop) return null;
       let lat = stop.lat;
       let lon = stop.lon;
       if (lat == null || lon == null) {
@@ -5730,14 +6061,65 @@
         if (apt) { lat = apt.lat; lon = apt.lon; }
       }
       if (lat != null && lon != null && !isNaN(lat) && !isNaN(lon)) {
-        latLngs.push([Number(lat), Number(lon)]);
+        return [Number(lat), Number(lon)];
       }
+      return null;
+    };
+
+    const latLngs = [];
+    const pushCoord = (coord) => {
+      if (!coord || coord.length < 2) return;
+      const lat = Number(coord[0]);
+      const lon = Number(coord[1]);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+      const prev = latLngs[latLngs.length - 1];
+      if (prev && Math.abs(prev[0] - lat) < 1e-6 && Math.abs(prev[1] - lon) < 1e-6) return;
+      latLngs.push([lat, lon]);
+    };
+
+    if (stops.length >= 2) {
+      for (let i = 0; i < stops.length - 1; i++) {
+        const leg = activeLegs[i];
+        if (Array.isArray(leg?.path_coords) && leg.path_coords.length >= 2) {
+          leg.path_coords.forEach(pushCoord);
+        } else {
+          pushCoord(resolveStopCoord(stops[i]));
+          pushCoord(resolveStopCoord(stops[i + 1]));
+        }
+      }
+    } else if (stops.length === 1) {
+      pushCoord(resolveStopCoord(stops[0]));
     }
 
     if (latLngs.length >= 2) {
       const glow = L.polyline(latLngs, { color: '#38bdf8', weight: 6, opacity: 0.35, interactive: false }).addTo(routeLayerGroup);
       L.polyline(latLngs, { color: '#0284c7', weight: 3, opacity: 0.95, interactive: false }).addTo(routeLayerGroup);
       L.polyline(latLngs, { color: '#e0f2fe', weight: 1.5, opacity: 0.8, dashArray: '7, 10', interactive: false }).addTo(routeLayerGroup);
+
+      // 4. Dogleg Turning-Point Markers
+      let doglegIdx = 1;
+      activeLegs.forEach((leg) => {
+        const doglegs = Array.isArray(leg?.dogleg_waypoints) ? leg.dogleg_waypoints : [];
+        doglegs.forEach((wp) => {
+          if (!wp || !Number.isFinite(Number(wp.lat)) || !Number.isFinite(Number(wp.lon))) return;
+          const lat = Number(wp.lat);
+          const lon = Number(wp.lon);
+          const label = String(wp.label || `WP${doglegIdx}`);
+          const reason = String(wp.reason || 'Airspace detour');
+          doglegIdx += 1;
+          const marker = L.circleMarker([lat, lon], {
+            radius: 4.5,
+            color: '#fbbf24',
+            weight: 2,
+            fillColor: '#38bdf8',
+            fillOpacity: 0.95
+          }).addTo(routeLayerGroup);
+          marker.bindTooltip(
+            `${escHtml(label)}: ${escHtml(reason)} (${lat.toFixed(3)}, ${lon.toFixed(3)})`,
+            { direction: 'top', offset: [0, -6], className: 'sua-map-tooltip' }
+          );
+        });
+      });
 
       let padLeft = 48;
       if (window.innerWidth > 860 && !STATE.railCollapsed) {
@@ -5802,6 +6184,9 @@
     const enduranceBadgeHtml = (isRouteEnduranceLimited && routeMaxLegHrs !== null)
       ? `<div class="route-endurance-pill">⏱️ Endurance-limited (max ${escHtml(formatMaxLegHrsShort(routeMaxLegHrs))}h)</div>`
       : '';
+    const routePillsHtml = enduranceBadgeHtml
+      ? `<div class="route-pills-row">${enduranceBadgeHtml}</div>`
+      : '';
 
     const altTabsHtml = routes.length > 1 ? `
       <div class="route-alt-chips">
@@ -5856,6 +6241,12 @@
       const legTimeBadgeHtml = legTimeLabel
         ? `<span class="route-leg-time-badge${isLegEnduranceCapped ? ' is-capped' : ''}" title="${isLegEnduranceCapped ? 'Leg capped near max endurance limit' : 'Estimated airborne leg time'}">⏱️ ${escHtml(legTimeLabel)}${isLegEnduranceCapped ? ' Max' : ''}</span>`
         : '';
+      const isLegAirspaceRerouted = Boolean(!isLast && legObj && legObj.airspace_rerouted);
+      const legAvoidNames = legObj?.airspace_avoided || legObj?.airspace_avoided_names || legObj?.avoided_names || [];
+      const legAirspaceDetourNm = Number(legObj?.airspace_detour_nm ?? 0);
+      const legAirspaceBadgeHtml = isLegAirspaceRerouted
+        ? `<div class="route-leg-airspace-badge">${escHtml(formatAirspaceAvoidBadgeText(legAvoidNames, legAirspaceDetourNm))}</div>`
+        : '';
 
       const legText = s.distance_to_next_nm
         ? `Next leg: ${formatNmDist(s.distance_to_next_nm)}${s.leg_burn_gal ? ' · ' + Number(s.leg_burn_gal).toFixed(1) + 'g' : ''}`
@@ -5896,6 +6287,8 @@
             </div>
           ` : ''}
 
+          ${legAirspaceBadgeHtml}
+
           <div class="route-stop-footer">
             <span class="route-stop-leg-meta">${escHtml(legText)} ${legTimeBadgeHtml}</span>
             ${(!isFirst && !isLast) ? `
@@ -5910,7 +6303,7 @@
 
     hud.innerHTML = `
       ${bannerHtml}
-      ${enduranceBadgeHtml}
+      ${routePillsHtml}
       <div class="route-summary-stats">
         <div class="route-stat-box">
           <div class="route-stat-k">Distance</div>
@@ -5927,8 +6320,8 @@
       </div>
       ${altTabsHtml}
       <div class="route-stops-list">${stopsHtml}</div>
-      <div class="price-disclaimer-note">
-        ⓘ For flight planning only — verify pump prices, FBO hours, runway conditions, and NOTAMs prior to departure.
+      <div class="price-disclaimer-note route-airspace-disclaimer">
+        ⚠️ Planning use only — static FAA SUA boundaries. Verify live TFRs and active airspace status via official briefing or EFB before flight.
       </div>
     `;
 
@@ -6249,6 +6642,7 @@
     STATE.routeUsableGalCustom = false;
     STATE.routeStartGalCustom = false;
     STATE.routeMaxLegHrsCustom = false;
+    STATE.routeCruiseAltCustom = false;
 
     if (opts.applyFuel !== false && VALID_AIRPLANE_FUEL_TYPES.has(plane.fuelType)) {
       STATE.selectedFuelType = plane.fuelType;
@@ -6288,7 +6682,9 @@
       nearbySumEl.textContent = `${ac.name} • ${fuelLbl} • ${ac.buyGal}g buy`;
     }
 
-    const hasRouteOverride = Boolean(STATE.routeUsableGalCustom || STATE.routeStartGalCustom || STATE.routeMaxLegHrsCustom);
+    const hasRouteOverride = Boolean(
+      STATE.routeUsableGalCustom || STATE.routeStartGalCustom || STATE.routeMaxLegHrsCustom || STATE.routeCruiseAltCustom
+    );
     const routeSel = document.getElementById('route-airplane-select');
     if (routeSel) {
       routeSel.innerHTML = '';
@@ -6317,7 +6713,8 @@
     const specsPill = document.getElementById('route-airplane-specs-pill');
     if (specsPill) {
       const maxPart = ac.maxLegHrs != null ? ` • Max ${formatMaxLegHrsShort(ac.maxLegHrs)}h` : '';
-      specsPill.textContent = `${formatSpeedShort(ac.tas)} • ${Number(ac.gph).toFixed(1)}gph • ${ac.usableGal}g tank • ${ac.reserveMin}m res${maxPart}`;
+      const altPart = ac.cruiseAltFt != null ? ` • ${formatCruiseAltShort(ac.cruiseAltFt)}` : '';
+      specsPill.textContent = `${formatSpeedShort(ac.tas)} • ${Number(ac.gph).toFixed(1)}gph • ${ac.usableGal}g tank • ${ac.reserveMin}m res${maxPart}${altPart}`;
     }
 
     const setVal = (id, v) => {
@@ -6343,6 +6740,9 @@
     if (!STATE.routeMaxLegHrsCustom) {
       setVal('route-max-leg-hrs', ac.maxLegHrs != null ? String(ac.maxLegHrs) : '');
     }
+    if (!STATE.routeCruiseAltCustom) {
+      setVal('route-cruise-alt', ac.cruiseAltFt != null ? String(ac.cruiseAltFt) : '');
+    }
 
     const dlg = document.getElementById('airplane-editor-dialog');
     if (!dlg || !dlg.open) {
@@ -6363,6 +6763,7 @@
     const rawUsable = Number(document.getElementById('ac-usable')?.value);
     const rawReserve = Number(document.getElementById('ac-reserve')?.value);
     const rawMaxLeg = document.getElementById('ac-max-leg-hrs')?.value;
+    const rawCruiseAlt = document.getElementById('ac-cruise-alt')?.value;
     const rawBuy = Number(document.getElementById('ac-gallons')?.value);
     const rawOp = Number(document.getElementById('ac-op-cost')?.value);
     const pavedEl = document.getElementById('ac-paved-only');
@@ -6376,6 +6777,7 @@
       usableGal: Number.isFinite(rawUsable) && rawUsable > 0 ? rawUsable : base.usableGal,
       reserveMin: Number.isFinite(rawReserve) && rawReserve > 0 ? rawReserve : base.reserveMin,
       maxLegHrs: rawMaxLeg !== undefined ? rawMaxLeg : base.maxLegHrs,
+      cruiseAltFt: rawCruiseAlt !== undefined ? rawCruiseAlt : base.cruiseAltFt,
       buyGal: Number.isFinite(rawBuy) && rawBuy > 0 ? rawBuy : base.buyGal,
       opCostPerHr: Number.isFinite(rawOp) && rawOp >= 0 ? rawOp : base.opCostPerHr,
       pavedOnly: pavedEl ? Boolean(pavedEl.checked) : base.pavedOnly
@@ -6438,6 +6840,7 @@
     setVal('ac-usable', plane.usableGal);
     setVal('ac-reserve', plane.reserveMin);
     setVal('ac-max-leg-hrs', plane.maxLegHrs != null ? String(plane.maxLegHrs) : '');
+    setVal('ac-cruise-alt', plane.cruiseAltFt != null ? String(plane.cruiseAltFt) : '');
     setVal('ac-gallons', plane.buyGal);
     setVal('ac-op-cost', plane.opCostPerHr);
     const pavedEl = document.getElementById('ac-paved-only');
@@ -6527,7 +6930,7 @@
       saveAirplanesLocal();
     };
 
-    ['ac-name', 'ac-fuel-type', 'ac-tas', 'ac-gph', 'ac-usable', 'ac-reserve', 'ac-max-leg-hrs', 'ac-gallons', 'ac-op-cost', 'ac-paved-only'].forEach((id) => {
+    ['ac-name', 'ac-fuel-type', 'ac-tas', 'ac-gph', 'ac-usable', 'ac-reserve', 'ac-max-leg-hrs', 'ac-cruise-alt', 'ac-gallons', 'ac-op-cost', 'ac-paved-only'].forEach((id) => {
       const el = document.getElementById(id);
       if (!el) return;
       el.addEventListener('input', onFormEdit);
@@ -6621,6 +7024,7 @@
         STATE.aircraft = getActiveAirplane();
         STATE.routeStartGalCustom = false;
         STATE.routeMaxLegHrsCustom = false;
+        STATE.routeCruiseAltCustom = false;
       }
       _editingAirplaneId = STATE.activeAirplaneId;
       saveAirplanesLocal();
@@ -6673,8 +7077,9 @@
       STATE.routeUsableGalCustom = false;
       STATE.routeStartGalCustom = false;
       STATE.routeMaxLegHrsCustom = false;
+      STATE.routeCruiseAltCustom = false;
       syncAircraftUI();
-      showToast(`↺ Reloaded ${ac.name} fuel & endurance defaults`);
+      showToast(`↺ Reloaded ${ac.name} fuel, endurance & cruise altitude defaults`);
     };
 
     document.getElementById('btn-route-reset-overrides')?.addEventListener('click', reloadActiveRouteOverrides);
@@ -7418,7 +7823,7 @@
     document.getElementById('tab-pane-nearby')?.classList.toggle('active', STATE.activeRailTab === 'nearby');
     document.getElementById('tab-pane-route')?.classList.toggle('active', STATE.activeRailTab === 'route');
     const mobTitle = document.getElementById('mobile-rail-title');
-    if (mobTitle) mobTitle.textContent = STATE.activeRailTab === 'route' ? '✈️ Route A→B' : '⛽ Nearby Deals';
+    if (mobTitle) mobTitle.textContent = STATE.activeRailTab === 'route' ? '✈️ Route Planner' : '⛽ Nearby';
   }
 
   function setRailCollapsed(collapsed) {
@@ -8044,7 +8449,8 @@
       const isActive = p.id === STATE.activeAirplaneId;
       const isDef = p.id === STATE.defaultAirplaneId;
       const maxPart = p.maxLegHrs != null ? ` • Max ${formatMaxLegHrsShort(p.maxLegHrs)}h` : '';
-      const specs = `${formatSpeedShort(p.tas)} • ${Number(p.gph).toFixed(1)}gph • ${p.usableGal}g • ${p.reserveMin}m${maxPart}`;
+      const altPart = p.cruiseAltFt != null ? ` • ${formatCruiseAltShort(p.cruiseAltFt)}` : '';
+      const specs = `${formatSpeedShort(p.tas)} • ${Number(p.gph).toFixed(1)}gph • ${p.usableGal}g • ${p.reserveMin}m${maxPart}${altPart}`;
       return `
         <div class="account-airplane-card${isActive ? ' is-active' : ''}">
           <div class="account-airplane-header">
@@ -8111,6 +8517,7 @@
           STATE.aircraft = getActiveAirplane();
           STATE.routeStartGalCustom = false;
           STATE.routeMaxLegHrsCustom = false;
+          STATE.routeCruiseAltCustom = false;
         }
         saveAirplanesLocal();
         syncAircraftUI();
@@ -9621,6 +10028,8 @@
     document.getElementById('route-start-gal')?.addEventListener('change', () => { STATE.routeStartGalCustom = true; syncAircraftUI(); });
     document.getElementById('route-max-leg-hrs')?.addEventListener('input', () => { STATE.routeMaxLegHrsCustom = true; syncAircraftUI(); });
     document.getElementById('route-max-leg-hrs')?.addEventListener('change', () => { STATE.routeMaxLegHrsCustom = true; syncAircraftUI(); });
+    document.getElementById('route-cruise-alt')?.addEventListener('input', () => { STATE.routeCruiseAltCustom = true; syncAircraftUI(); });
+    document.getElementById('route-cruise-alt')?.addEventListener('change', () => { STATE.routeCruiseAltCustom = true; syncAircraftUI(); });
 
     document.getElementById('btn-plan-route')?.addEventListener('click', () => planFuelRoute(0));
     document.getElementById('btn-clear-route')?.addEventListener('click', clearFuelRoute);

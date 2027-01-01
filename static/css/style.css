@@ -1775,10 +1775,71 @@ html, body {
   color: #fde68a;
 }
 
+/* Special Use Airspace (SUA) Avoidance Pills, Leg Badges & Map Tooltips */
+.route-pills-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.route-airspace-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(244, 63, 94, 0.16);
+  border: 1px solid rgba(251, 113, 133, 0.45);
+  color: #fecdd3;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+}
+
+.route-leg-airspace-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 5px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(244, 63, 94, 0.14);
+  border: 1px solid rgba(251, 113, 133, 0.38);
+  color: #fecdd3;
+  font-family: var(--font-mono);
+  font-size: 0.63rem;
+  font-weight: 700;
+}
+
+.route-airspace-disclaimer {
+  border-color: rgba(245, 158, 11, 0.28);
+  background: rgba(30, 41, 59, 0.62);
+  color: var(--text-muted);
+}
+
+.leaflet-tooltip.sua-map-tooltip {
+  background: rgba(15, 23, 42, 0.94);
+  border: 1px solid rgba(244, 63, 94, 0.55);
+  border-radius: 7px;
+  color: #f8fafc;
+  font-size: 0.72rem;
+  line-height: 1.35;
+  padding: 5px 8px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+
+.leaflet-tooltip.sua-map-tooltip::before {
+  border-top-color: rgba(244, 63, 94, 0.55);
+}
+
 .route-toggles-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
+  row-gap: 6px;
+  column-gap: 12px;
   margin-top: 8px;
 }
 
@@ -1961,6 +2022,39 @@ html, body {
   background: rgba(2, 132, 199, 0.25);
   border-color: var(--accent-cyan);
   color: #ffffff;
+}
+
+.route-alt-chip.is-loading {
+  border-color: var(--accent-cyan);
+  background: rgba(56, 189, 248, 0.18);
+  color: #e0f2fe;
+}
+
+.route-alt-chip:disabled {
+  cursor: wait;
+  opacity: 0.72;
+}
+
+@keyframes routeSpin {
+  to { transform: rotate(360deg); }
+}
+
+.route-spinner {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border: 2px solid rgba(56, 189, 248, 0.28);
+  border-top-color: #38bdf8;
+  border-radius: 50%;
+  animation: routeSpin 0.65s linear infinite;
+  flex-shrink: 0;
+}
+
+.route-itinerary-scroll.is-loading .route-stops-list,
+.route-itinerary-scroll.is-loading .route-stats-strip {
+  opacity: 0.55;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
 }
 
 .route-alt-label {
@@ -6049,6 +6143,19 @@ dialog.route-export-dialog {
   letter-spacing: 0.04em;
   word-break: break-word;
   flex: 1;
+}
+
+.route-export-dogleg-wrap {
+  background: rgba(244, 63, 94, 0.09);
+  border: 1px solid rgba(251, 113, 133, 0.30);
+  border-radius: 8px;
+  padding: 8px 11px;
+}
+
+.route-export-dogleg-toggle {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #fecdd3;
 }
 
 .route-export-grid {

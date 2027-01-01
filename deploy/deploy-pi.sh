@@ -105,6 +105,11 @@ if [ -d "${PROJECT_DIR}/data/faa_nasr" ]; then
   rsync -avz "${PROJECT_DIR}/data/faa_nasr/" "${HOST}:${REMOTE_DIR}/data/faa_nasr/"
 fi
 
+if [ -f "${PROJECT_DIR}/data/faa_sua.json" ]; then
+  echo "🛡️  Syncing FAA Special Use Airspace (SUA) polygons..."
+  rsync -avz "${PROJECT_DIR}/data/faa_sua.json" "${HOST}:${REMOTE_DIR}/data/faa_sua.json"
+fi
+
 if [ -d "${PROJECT_DIR}/data" ]; then
   echo "🗂️  Seeding missing airport reference CSVs (preserving existing Pi database)..."
   rsync -avz --ignore-existing \
