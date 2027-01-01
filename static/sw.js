@@ -1,7 +1,7 @@
-/* AvGas Map Offline-Ready PWA Service Worker (v4.4.0) */
+/* AvGas Map Offline-Ready PWA Service Worker (v4.5.0) */
 'use strict';
 
-const CACHE_VERSION = '4.4.0';
+const CACHE_VERSION = '4.5.0';
 const SHELL_CACHE = `avgas-shell-v${CACHE_VERSION}`;
 const DATA_CACHE = `avgas-data-v${CACHE_VERSION}`;
 const EXPECTED_CACHES = [SHELL_CACHE, DATA_CACHE];
@@ -106,8 +106,8 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (isNetworkOnlyPath(url.pathname)) return;
 
-  // 1. Stale-while-revalidate for nationwide airport fuel catalog (/api/airports)
-  if (url.pathname === '/api/airports') {
+  // 1. Stale-while-revalidate for nationwide public airport fuel catalog (/api/airports)
+  if (url.pathname === '/api/airports' && !url.search) {
     event.respondWith(
       caches.open(DATA_CACHE).then(async (cache) => {
         const cacheKey = new Request('/api/airports', { credentials: 'omit' });

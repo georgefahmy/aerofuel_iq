@@ -888,3 +888,235 @@ class TestAirborneMaxLegEndurance:
             assert all(rt["longest_leg_hours"] <= 1.75 for rt in dg["routes"])
 
         routes._LOCAL_ROUTE_IP_BUCKETS.clear()
+
+
+class TestPrivateAirportRoutingGuardrails:
+    """Phase C (v4.5.0) tests for private airparks as origin/dest while never auto-picking private fuel stops."""
+
+    def test_private_origin_dest_succeeds_and_never_auto_picks_private_fuel_stop(self):
+        """compute_local_route allows private origin/dest, never auto-picks cheap private intermediate unless pinned."""
+        from aerofuel.local_router import clear_route_plan_cache
+
+        clear_route_plan_cache()
+        # ~640 NM total (~320 NM per leg at lat 38N -> requires 1 intermediate stop for 42 gal RV-7)
+        pr_orig = _make_airport(
+            "CA99", lat=38.0, lon=-120.0, price=None, facility_type="private", faa_reports_fuel=False
+        )
+        pr_orig["is_private"] = True
+        pr_orig["facility_use_code"] = "PR"
+
+        pr_cheap_mid = _make_airport(
+            "PRCH", lat=38.0, lon=-113.2, price=2.00, facility_type="private", faa_reports_fuel=True
+        )
+        pr_cheap_mid["is_private"] = True
+        pr_cheap_mid["facility_use_code"] = "PR"
+
+        pub_mid = _make_airport(
+            "KPUB", lat=38.05, lon=-113.2, price=6.40, facility_type="public", faa_reports_fuel=True
+        )
+        pub_mid["is_private"] = False
+
+        pr_dest = _make_airport(
+            "OR88", lat=38.0, lon=-106.4, price=None, facility_type="private", faa_reports_fuel=False
+        )
+        pr_dest["is_private"] = True
+        pr_dest["facility_use_code"] = "PR"
+
+        catalog = [pr_orig, pr_cheap_mid, pub_mid, pr_dest]
+
+        # 1. Default routing: private origin & destination work; ultra-cheap private intermediate is NEVER auto-picked
+        res = compute_local_route(
+            origin_apt=pr_orig,
+            dest_apt=pr_dest,
+            catalog_airports=catalog,
+            usable_gal=42.0,
+            reserve_min=45.0,
+            start_gal=42.0,
+            tas_kts=155.0,
+            gph=9.0,
+            dest_fuel_mode="min_reserve",
+        )
+        assert res["success"] is True, res.get("error")
+        assert [s["airport_code"] for s in res["stops"]] == ["CA99", "KPUB", "OR88"]
+        for rt in res["routes"]:
+            assert "PRCH" not in rt["route"].split()
+        assert all(c["icao"] != "PRCH" for c in res.get("corridor_candidates", []))
+
+        # 2. Explicitly pinning the private stop allows it when the pilot requests it
+        pinned = compute_local_route(
+            origin_apt=pr_orig,
+            dest_apt=pr_dest,
+            catalog_airports=catalog,
+            usable_gal=42.0,
+            reserve_min=45.0,
+            start_gal=42.0,
+            tas_kts=155.0,
+            gph=9.0,
+            dest_fuel_mode="min_reserve",
+            pin_stops=["PRCH"],
+        )
+        assert pinned["success"] is True, pinned.get("error")
+        assert "PRCH" in [s["airport_code"] for s in pinned["stops"]]
+
+    def test_api_route_plan_with_private_origin_and_destination_and_pinned_stop(self, app, client, tmp_path, monkeypatch):
+        """POST /api/route/plan routes between private airparks via public fuel stops only (unless explicitly pinned)."""
+        from aerofuel import core, fetch_fuel_data, routes
+        from aerofuel.airnav_client import AirNavClient
+        from aerofuel.airnav_guard import AirNavGuard
+        from aerofuel.fbo_comments import FBOCommentStore
+        from aerofuel.fbo_directory import FBODirectoryStore
+        from aerofuel.local_router import clear_route_plan_cache
+        from aerofuel.pilot_reports import PilotReportStore
+        from aerofuel.price_intelligence import PriceIntelligenceStore
+
+        data_dir = tmp_path / "data"
+        nasr_dir = data_dir / "faa_nasr"
+        nasr_dir.mkdir(parents=True, exist_ok=True)
+        db_path = str(data_dir / "aerofuel.db")
+
+        (nasr_dir / "APT_BASE.csv").write_text(
+            "SITE_NO,SITE_TYPE_CODE,ARPT_STATUS,ARPT_ID,ICAO_ID,STATE_CODE,COUNTRY_CODE,"
+            "OWNERSHIP_TYPE_CODE,FACILITY_USE_CODE,TWR_TYPE_CODE,ELEV,EFF_DATE,LAT_DECIMAL,"
+            "LONG_DECIMAL,FUEL_TYPES,ARPT_NAME,CITY,CTAF_FREQ,UNICOM_FREQ\n"
+            "00001.*A,A,O,CA99,,CA,US,PR,PR,,1200,2026/11/26,38.0000,-120.0000,,SIERRA AIRPARK,PLACERVILLE,122.9,\n"
+            "00002.*A,A,O,PRCH,,NV,US,PR,PR,,4100,2026/11/26,38.0000,-113.2000,100LL,CHEAP PRIVATE STRIP,ELY,122.9,\n"
+            "00003.*A,A,O,OR88,,CO,US,PR,PR,,5200,2026/11/26,38.0000,-106.4000,,ALPINE AIRPARK,ASPEN,122.9,\n",
+            encoding="utf-8",
+        )
+        (nasr_dir / "APT_RWY.csv").write_text(
+            "SITE_NO,SITE_TYPE_CODE,ARPT_ID,RWY_ID,RWY_LEN,RWY_WIDTH,SURFACE_TYPE_CODE,RWY_LGT_CODE\n"
+            "00001.*A,A,CA99,09/27,4200,60,ASPH,MED\n"
+            "00002.*A,A,PRCH,18/36,4800,75,ASPH,MED\n"
+            "00003.*A,A,OR88,09/27,4500,60,ASPH,MED\n",
+            encoding="utf-8",
+        )
+
+        pub_mid = _make_airport("KPUB", lat=38.05, lon=-113.2, price=6.35, facility_type="public", faa_reports_fuel=True)
+        monkeypatch.setattr(fetch_fuel_data, "build_dataset", lambda: [dict(pub_mid)])
+
+        guard = AirNavGuard(db_path=db_path, min_request_delay=0.0, jitter_max=0.0)
+        an = AirNavClient(db_path=db_path, request_delay=0.0, guard=guard)
+        an.save_to_cache("KPUB", {
+            "icao": "KPUB",
+            "faa": "PUB",
+            "best_price": 6.35,
+            "primary_fuel": "100LL",
+            "last_updated": _iso_days_ago(1),
+            "fbos": [{"name": "Public Jet Center", "quote_date": _iso_days_ago(1)[:10], "fuels": {"100LL_SS": {"type": "100LL", "service": "Self-Serve", "price": 6.35}}}],
+        })
+        an.save_to_cache("PRCH", {
+            "icao": "PRCH",
+            "faa": "PRCH",
+            "best_price": 2.10,
+            "primary_fuel": "100LL",
+            "last_updated": _iso_days_ago(1),
+            "fbos": [{"name": "Private Co-Op", "quote_date": _iso_days_ago(1)[:10], "fuels": {"100LL_SS": {"type": "100LL", "service": "Self-Serve", "price": 2.10}}}],
+        })
+
+        orig_state = (
+            core._catalog_cache,
+            core._cached_directory,
+            core._catalog_ident_index,
+            getattr(core, "_private_catalog_cache", None),
+            getattr(core, "_private_catalog_dir", None),
+            getattr(core, "_private_ident_index", {}),
+            core._summary_bytes_cache,
+            core._summary_gzip_cache,
+            core._summary_etag_cache,
+            core._summary_cached_dir,
+            core._summary_dirty,
+        )
+        try:
+            for mod in (core, routes):
+                if hasattr(mod, "DATA_DIR"):
+                    monkeypatch.setattr(mod, "DATA_DIR", str(data_dir))
+                if hasattr(mod, "airnav"):
+                    monkeypatch.setattr(mod, "airnav", an)
+                if hasattr(mod, "fbo_directory"):
+                    monkeypatch.setattr(mod, "fbo_directory", FBODirectoryStore(db_path))
+                if hasattr(mod, "fbo_comments"):
+                    monkeypatch.setattr(mod, "fbo_comments", FBOCommentStore(db_path))
+                if hasattr(mod, "pilot_reports"):
+                    monkeypatch.setattr(mod, "pilot_reports", PilotReportStore(db_path))
+                if hasattr(mod, "price_intel"):
+                    monkeypatch.setattr(mod, "price_intel", PriceIntelligenceStore(db_path))
+
+            core._catalog_cache = None
+            core._cached_directory = None
+            core._catalog_ident_index = {}
+            if hasattr(core, "_private_catalog_cache"):
+                core._private_catalog_cache = None
+            if hasattr(core, "_private_catalog_dir"):
+                core._private_catalog_dir = None
+            if hasattr(core, "_private_ident_index"):
+                core._private_ident_index = {}
+            core._summary_bytes_cache = None
+            core._summary_gzip_cache = None
+            core._summary_etag_cache = None
+            core._summary_cached_dir = None
+            core._summary_dirty = True
+            routes._LOCAL_ROUTE_IP_BUCKETS.clear()
+            clear_route_plan_cache()
+
+            with app.app_context():
+                # 1. Private Origin -> Private Destination via public stop only
+                r_plan = client.post(
+                    "/api/route/plan",
+                    json={
+                        "origin": "CA99",
+                        "destination": "OR88",
+                        "usable_gal": 42,
+                        "start_gal": 42,
+                        "tas_kts": 155,
+                        "gph": 9.0,
+                        "dest_fuel_mode": "min_reserve",
+                    },
+                    headers={"X-Requested-With": "XMLHttpRequest"},
+                )
+                assert r_plan.status_code == 200, r_plan.get_json()
+                d = r_plan.get_json()
+                assert d["success"] is True
+                assert [s["airport_code"] for s in d["stops"]] == ["CA99", "KPUB", "OR88"]
+                assert all("PRCH" not in rt["route"].split() for rt in d["routes"])
+
+                # 2. Explicitly pinning private PRCH includes it in route
+                r_pin = client.post(
+                    "/api/route/plan",
+                    json={
+                        "origin": "CA99",
+                        "destination": "OR88",
+                        "usable_gal": 42,
+                        "start_gal": 42,
+                        "tas_kts": 155,
+                        "gph": 9.0,
+                        "dest_fuel_mode": "min_reserve",
+                        "pin_stops": ["PRCH"],
+                    },
+                    headers={"X-Requested-With": "XMLHttpRequest"},
+                )
+                assert r_pin.status_code == 200, r_pin.get_json()
+                dp = r_pin.get_json()
+                assert dp["success"] is True
+                assert "PRCH" in [s["airport_code"] for s in dp["stops"]]
+        finally:
+            (
+                core._catalog_cache,
+                core._cached_directory,
+                core._catalog_ident_index,
+                priv_cache,
+                priv_dir,
+                priv_idx,
+                core._summary_bytes_cache,
+                core._summary_gzip_cache,
+                core._summary_etag_cache,
+                core._summary_cached_dir,
+                core._summary_dirty,
+            ) = orig_state
+            if hasattr(core, "_private_catalog_cache"):
+                core._private_catalog_cache = priv_cache
+            if hasattr(core, "_private_catalog_dir"):
+                core._private_catalog_dir = priv_dir
+            if hasattr(core, "_private_ident_index"):
+                core._private_ident_index = priv_idx
+            routes._LOCAL_ROUTE_IP_BUCKETS.clear()
+            clear_route_plan_cache()

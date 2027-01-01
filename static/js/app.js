@@ -566,6 +566,10 @@
   const STATE = {
     airports: [],
     airportsMap: new Map(),
+    privateAirportsMap: new Map(),
+    showPrivateFueledOnMap: false,
+    privateFueledAirports: [],
+    privateFueledLoaded: false,
     spatialGrid: new Map(),
     gridBucketSize: 1.0,
     circleCenter: _initialSavedMapView
@@ -638,6 +642,191 @@
 
   const UNIT_TO_METERS = { NM: 1852.0, mi: 1609.344 };
   const UNIT_TO_MILES = { NM: 1.15078, mi: 1.0 };
+
+  // --- Private Airpark Registry & Helpers (Phase C v4.5.0) ---
+  let _privateFueledPromise = null;
+  const _pendingPrivateHydrations = new Map();
+
+  function isPrivateAirport(apt) {
+    if (!apt || typeof apt !== 'object') return false;
+    return Boolean(
+      apt.is_private ||
+      apt.facility_type === 'private' ||
+      apt.facility_use_code === 'PR'
+    );
+  }
+
+  function lookupAirportByCode(rawCode) {
+    if (!rawCode) return null;
+    const clean = String(rawCode).toUpperCase().trim();
+    if (!clean) return null;
+    const pub = STATE.airportsMap.get(clean)
+      || (clean.startsWith('K') && clean.length === 4
+        ? STATE.airportsMap.get(clean.slice(1))
+        : STATE.airportsMap.get('K' + clean));
+    if (pub) return pub;
+    return STATE.privateAirportsMap.get(clean)
+      || (clean.startsWith('K') && clean.length === 4
+        ? STATE.privateAirportsMap.get(clean.slice(1))
+        : STATE.privateAirportsMap.get('K' + clean))
+      || null;
+  }
+
+  function registerPrivateAirport(rawApt) {
+    if (!rawApt || typeof rawApt !== 'object' || !rawApt.icao) return rawApt;
+    const cleanIcao = String(rawApt.icao).toUpperCase().trim();
+    const cleanFaa = String(rawApt.faa || cleanIcao).toUpperCase().trim();
+    if (!cleanIcao) return rawApt;
+
+    const existing = STATE.privateAirportsMap.get(cleanIcao) || (cleanFaa ? STATE.privateAirportsMap.get(cleanFaa) : null);
+    let canonical = existing;
+    if (existing && existing !== rawApt) {
+      // Merge incoming fields without clobbering richer already-loaded detail arrays (fbos/runways/frequencies)
+      const preserveKeys = new Set(['fbos', 'runways', 'frequencies']);
+      for (const [k, v] of Object.entries(rawApt)) {
+        if (v === undefined) continue;
+        if (preserveKeys.has(k) && !Array.isArray(v)) continue;
+        existing[k] = v;
+      }
+      canonical = existing;
+    } else if (!existing) {
+      canonical = rawApt;
+    }
+
+    canonical.icao = cleanIcao;
+    canonical.faa = cleanFaa || cleanIcao;
+    canonical.is_private = true;
+    canonical.facility_type = canonical.facility_type || 'private';
+
+    STATE.privateAirportsMap.set(cleanIcao, canonical);
+    if (cleanFaa && cleanFaa !== cleanIcao) {
+      STATE.privateAirportsMap.set(cleanFaa, canonical);
+    }
+    if (cleanIcao.startsWith('K') && cleanIcao.length === 4 && !STATE.privateAirportsMap.has(cleanIcao.slice(1))) {
+      STATE.privateAirportsMap.set(cleanIcao.slice(1), canonical);
+    }
+
+    const hasFuelSignal = Boolean(
+      (Array.isArray(canonical.fbos) && canonical.fbos.length > 0) ||
+      (canonical.best_price !== null && canonical.best_price !== undefined) ||
+      canonical.fetched_at ||
+      canonical.has_pilot_reports
+    );
+    if (hasFuelSignal) {
+      STATE.fetchedAirports.add(cleanIcao);
+      if (cleanFaa) STATE.fetchedAirports.add(cleanFaa);
+    }
+
+    canonical._ops = extractOperationalMeta(canonical);
+    return canonical;
+  }
+
+  function syncUpdatedAirportData(apt, updatedData) {
+    if (!apt) return apt;
+    if (updatedData && typeof updatedData === 'object') {
+      Object.assign(apt, updatedData);
+    }
+    apt._ops = extractOperationalMeta(apt);
+    const cleanIcao = String(apt.icao || '').toUpperCase().trim();
+    const cleanFaa = String(apt.faa || cleanIcao).toUpperCase().trim();
+    if (cleanIcao) STATE.fetchedAirports.add(cleanIcao);
+    if (cleanFaa) STATE.fetchedAirports.add(cleanFaa);
+
+    if (isPrivateAirport(apt)) {
+      const canonical = registerPrivateAirport(apt);
+      const hasFuelNow = Boolean(
+        (Array.isArray(canonical.fbos) && canonical.fbos.length > 0) ||
+        (typeof canonical.best_price === 'number' && canonical.best_price > 0) ||
+        canonical.has_pilot_reports
+      );
+      if (hasFuelNow && (STATE.privateFueledLoaded || STATE.showPrivateFueledOnMap || STATE.privateFueledAirports.length > 0)) {
+        const idx = STATE.privateFueledAirports.findIndex(
+          a => (a.icao || '').toUpperCase().trim() === cleanIcao
+        );
+        if (idx >= 0) STATE.privateFueledAirports[idx] = canonical;
+        else STATE.privateFueledAirports.push(canonical);
+      }
+      return canonical;
+    }
+    return apt;
+  }
+
+  async function ensurePrivateFueledAirportsLoaded() {
+    if (STATE.privateFueledLoaded) return STATE.privateFueledAirports;
+    if (_privateFueledPromise) return _privateFueledPromise;
+
+    _privateFueledPromise = (async () => {
+      try {
+        const res = await fetch('/api/airports?include_private_fueled=1', { credentials: 'same-origin' });
+        if (!res.ok) return STATE.privateFueledAirports;
+        const data = await res.json().catch(() => null);
+        const list = Array.isArray(data?.private_fueled_airports) ? data.private_fueled_airports : [];
+        const dedup = new Map();
+        // Preserve any already-reported local fueled private airparks first
+        for (const existing of STATE.privateFueledAirports) {
+          if (existing && existing.icao) {
+            dedup.set(String(existing.icao).toUpperCase().trim(), existing);
+          }
+        }
+        for (const item of list) {
+          if (!item || !item.icao) continue;
+          const canon = registerPrivateAirport(item);
+          dedup.set(canon.icao, canon);
+        }
+        STATE.privateFueledAirports = Array.from(dedup.values());
+        STATE.privateFueledLoaded = true;
+        return STATE.privateFueledAirports;
+      } catch (_err) {
+        return STATE.privateFueledAirports;
+      } finally {
+        _privateFueledPromise = null;
+      }
+    })();
+
+    return _privateFueledPromise;
+  }
+
+  function hydratePrivateHomeBase(code, { recenterRing = false, panMap = false, fromExplicitSave = false } = {}) {
+    const clean = String(code || '').toUpperCase().trim();
+    if (!clean) return Promise.resolve(null);
+    const existing = resolveAirport(clean);
+    if (existing) {
+      setOriginAirport(existing, { silent: true, recenterRing, panMap });
+      return Promise.resolve(existing);
+    }
+    if (_pendingPrivateHydrations.has(clean)) return _pendingPrivateHydrations.get(clean);
+
+    const promise = fetch(`/api/airport/${encodeURIComponent(clean)}`, { credentials: 'same-origin' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        if (!data || data.status !== 'ok' || !data.airport) return null;
+        const incoming = data.airport;
+        const apt = isPrivateAirport(incoming)
+          ? registerPrivateAirport(incoming)
+          : (lookupAirportByCode(incoming.icao) || incoming);
+        if (!apt || typeof apt.lat !== 'number' || typeof apt.lon !== 'number') return null;
+        apt._pendingReports = Array.isArray(data.pending_reports) ? data.pending_reports : [];
+        if (data.fbo_comments && typeof data.fbo_comments === 'object') {
+          apt._fboComments = data.fbo_comments;
+          apt._fboCommentsLoaded = true;
+        }
+        apt._ops = extractOperationalMeta(apt);
+        apt._detailsLoaded = true;
+        const curOrigin = (STATE.originAirport?.icao || '').toUpperCase().trim();
+        const curOriginFaa = (STATE.originAirport?.faa || '').toUpperCase().trim();
+        if (!curOrigin || curOrigin === clean || curOriginFaa === clean || fromExplicitSave) {
+          setOriginAirport(apt, { silent: true, recenterRing, panMap });
+        }
+        return apt;
+      })
+      .catch(() => null)
+      .finally(() => {
+        _pendingPrivateHydrations.delete(clean);
+      });
+
+    _pendingPrivateHydrations.set(clean, promise);
+    return promise;
+  }
 
   // Map & Layer References
   let map = null;
@@ -899,7 +1088,7 @@
     if (!apt) return null;
     const cleanIcao = (apt.icao || '').toUpperCase().trim();
     const cleanFaa = (apt.faa || cleanIcao).toUpperCase().trim();
-    const canonical = STATE.airportsMap.get(cleanIcao) || (cleanFaa ? STATE.airportsMap.get(cleanFaa) : null) || apt;
+    const canonical = lookupAirportByCode(cleanIcao) || (cleanFaa ? lookupAirportByCode(cleanFaa) : null) || apt;
     const nowMs = Date.now();
 
     let confirmAge = null;
@@ -938,7 +1127,7 @@
     if (!apt) return null;
     const cleanIcao = (apt.icao || '').toUpperCase().trim();
     const cleanFaa = (apt.faa || cleanIcao).toUpperCase().trim();
-    const canonical = STATE.airportsMap.get(cleanIcao) || (cleanFaa ? STATE.airportsMap.get(cleanFaa) : null) || apt;
+    const canonical = lookupAirportByCode(cleanIcao) || (cleanFaa ? lookupAirportByCode(cleanFaa) : null) || apt;
 
     const fboInfo = _getFreshestFboQuoteInfo(canonical, fuelInfo);
     const fboQuoteDate = fboInfo.quoteDate;
@@ -1268,12 +1457,13 @@
       }
     }
 
-    // 9. Home airport (wait until catalog loaded to resolve)
+    // 9. Home airport (wait until catalog loaded to resolve; hydrate private airparks async)
     if (typeof prefs.home_airport === 'string' && STATE.airports.length > 0) {
       const cleanHome = prefs.home_airport.trim().toUpperCase();
       if (cleanHome) {
         const curHome = (STATE.originAirport?.icao || '').toUpperCase();
-        if (curHome !== cleanHome) {
+        const curHomeFaa = (STATE.originAirport?.faa || '').toUpperCase();
+        if (curHome !== cleanHome && curHomeFaa !== cleanHome) {
           const homeApt = resolveAirport(cleanHome);
           if (homeApt) {
             setOriginAirport(homeApt, {
@@ -1282,6 +1472,12 @@
               panMap: fromExplicitSave
             });
             needsRefresh = false; // setOriginAirport already refreshed
+          } else {
+            hydratePrivateHomeBase(cleanHome, {
+              recenterRing: fromExplicitSave || !_initialSavedMapView,
+              panMap: fromExplicitSave,
+              fromExplicitSave
+            });
           }
         }
       } else if (fromExplicitSave && STATE.originAirport) {
@@ -1341,7 +1537,7 @@
     if (!airport) return { hasAnyFuel: false, grades: [], summaryText: '' };
     const cleanIcao = (airport.icao || '').toUpperCase().trim();
     const cleanFaa = (airport.faa || '').toUpperCase().trim();
-    const canonical = STATE.airportsMap.get(cleanIcao) || (cleanFaa ? STATE.airportsMap.get(cleanFaa) : null) || airport;
+    const canonical = lookupAirportByCode(cleanIcao) || (cleanFaa ? lookupAirportByCode(cleanFaa) : null) || airport;
     const lowestByGrade = new Map();
     const fbos = Array.isArray(canonical.fbos) ? canonical.fbos : [];
     for (let i = 0; i < fbos.length; i++) {
@@ -1379,7 +1575,7 @@
     if (!airport) return null;
     const cleanIcao = (airport.icao || '').toUpperCase().trim();
     const cleanFaa = (airport.faa || '').toUpperCase().trim();
-    const canonical = STATE.airportsMap.get(cleanIcao) || (cleanFaa ? STATE.airportsMap.get(cleanFaa) : null) || airport;
+    const canonical = lookupAirportByCode(cleanIcao) || (cleanFaa ? lookupAirportByCode(cleanFaa) : null) || airport;
     if (!hasFetchedPrice(canonical)) return null;
 
     if (!canonical.fbos || canonical.fbos.length === 0) {
@@ -1449,7 +1645,7 @@
   function getHomeBaseFuelPrice() {
     if (!STATE.originAirport) return null;
     const clean = (STATE.originAirport.icao || '').toUpperCase().trim();
-    const homeApt = STATE.airportsMap.get(clean) || STATE.originAirport;
+    const homeApt = lookupAirportByCode(clean) || STATE.originAirport;
     const info = getEffectiveFuelInfo(homeApt);
     return (info && typeof info.price === 'number') ? info.price : null;
   }
@@ -1877,7 +2073,92 @@
       apt._render = r;
     }
 
+    // Pass 3: Compute _render metadata for cached private airparks (without skewing public legend/percentiles)
+    const seenPrivate = new Set();
+    for (const pApt of STATE.privateAirportsMap.values()) {
+      if (!pApt || !pApt.icao || seenPrivate.has(pApt.icao)) continue;
+      seenPrivate.add(pApt.icao);
+      computePrivateAirportRender(pApt, homePrice);
+    }
+
     updateLegendUI(totalFuelReported, counts);
+  }
+
+  function computePrivateAirportRender(apt, homePriceOverride = undefined) {
+    if (!apt) return null;
+    if (!apt._ops) {
+      apt._ops = extractOperationalMeta(apt);
+    }
+    const homePrice = homePriceOverride !== undefined ? homePriceOverride : getHomeBaseFuelPrice();
+    const ops = apt._ops;
+    const isFetched = hasFetchedPrice(apt);
+    const anyFuel = getAnyFuelSummary(apt);
+    const fuelInfo = isFetched ? getEffectiveFuelInfo(apt) : null;
+    const ageDays = fuelInfo ? getAirportQuoteAgeDays(apt, fuelInfo) : null;
+    const isStale = Boolean(fuelInfo && ageDays !== null && ageDays > STALE_QUOTE_DAYS);
+    const hasOtherFuelOnly = Boolean(anyFuel.hasAnyFuel && !fuelInfo);
+    const isNoFuel = Boolean((isFetched || apt.no_fuel_reported) && !fuelInfo && !anyFuel.hasAnyFuel);
+
+    let tier = 'unpriced';
+    let tierClass = 'tier-ident';
+    let color = '#64748b';
+    if (fuelInfo) {
+      if (isStale) {
+        tier = 'stale';
+        tierClass = 'tier-stale';
+        color = '#94a3b8';
+      } else {
+        const ti = getFuelTierInfo(fuelInfo.price);
+        tier = ti.tier;
+        tierClass = ti.tierClass;
+        color = ti.color;
+      }
+    } else if (isNoFuel) {
+      tier = 'no-fuel';
+      tierClass = 'tier-unreported';
+      color = '#475569';
+    } else if (hasOtherFuelOnly) {
+      tier = 'other-fuel';
+      tierClass = 'tier-ident';
+      color = '#64748b';
+    }
+
+    const confirmCount = Number(apt.confirm_count || 0);
+    const lastConfMs = apt.last_confirmed_at ? Date.parse(apt.last_confirmed_at) : NaN;
+    const isConfirmed = Boolean(confirmCount > 0 && !isNaN(lastConfMs) && (Date.now() - lastConfMs) <= 14 * 86400000);
+    const tripEcon = fuelInfo ? calculateTripFuelCost(apt, fuelInfo.price, homePrice) : null;
+
+    const r = {
+      fuelInfo,
+      isFetched,
+      price: fuelInfo ? fuelInfo.price : null,
+      effPrice: tripEcon ? tripEcon.effPricePerGal : null,
+      netSavings: tripEcon ? tripEcon.netSavings : null,
+      tripEcon,
+      ageDays,
+      isStale,
+      isNoFuel,
+      hasOtherFuelOnly,
+      otherFuelGrades: anyFuel.grades,
+      otherFuelSummary: anyFuel.summaryText,
+      isConfirmed,
+      confirmCount,
+      isSelfServe: fuelInfo ? (fuelInfo.service === 'Self-Serve') : ops.hasSelfServe,
+      fboCount: ops.fboCount,
+      maxRwyFt: ops.displayLenFt,
+      maxPavedFt: ops.maxPavedFt,
+      isPaved: ops.isPaved,
+      isLighted: ops.isLighted,
+      surfaceLabel: ops.surfaceLabel,
+      isTowered: ops.isTowered,
+      tier,
+      tierClass,
+      color,
+      visible: true
+    };
+    r.visible = matchesFilters(r);
+    apt._render = r;
+    return r;
   }
 
   // --- Spatial Grid Indexing ---
@@ -2704,6 +2985,36 @@
         ctx.fill();
       }
     }
+
+    // Optional overlay: Private-use airparks with reported fuel (OFF by default)
+    if (STATE.showPrivateFueledOnMap && STATE.privateFueledAirports.length > 0) {
+      for (let i = 0; i < STATE.privateFueledAirports.length; i++) {
+        const apt = STATE.privateFueledAirports[i];
+        if (!apt || typeof apt.lat !== 'number' || typeof apt.lon !== 'number') continue;
+        if (apt.lat < minLat || apt.lat > maxLat || apt.lon < minLon || apt.lon > maxLon) continue;
+        if (STATE.markers.has(apt.icao)) continue;
+
+        const r = apt._render;
+        if (!r || !r.visible || !r.fuelInfo) continue;
+
+        const pt = map.latLngToLayerPoint([apt.lat, apt.lon]);
+        const x = pt.x - topLeft.x;
+        const y = pt.y - topLeft.y;
+        if (x < -12 || x > size.x + 12 || y < -12 || y > size.y + 12) continue;
+
+        ctx.beginPath();
+        ctx.arc(x, y, baseR + 1.8, 0, Math.PI * 2);
+        ctx.fillStyle = '#f59e0b';
+        ctx.globalAlpha = 0.85;
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(x, y, baseR, 0, Math.PI * 2);
+        ctx.fillStyle = r.isStale ? '#94a3b8' : r.color;
+        ctx.globalAlpha = 0.96;
+        ctx.fill();
+      }
+    }
     ctx.globalAlpha = 1.0;
   }
 
@@ -2753,6 +3064,8 @@
     const r = apt._render || {};
     const ident = apt.faa || apt.icao;
     const escIdent = escHtml(ident);
+    const isPrivate = isPrivateAirport(apt);
+    const privTag = isPrivate ? '<span class="pill-private-tag" title="Private-use airport (PPR)">P</span>' : '';
 
     let ribbonHtml = '';
     if (routeInfo) {
@@ -2774,6 +3087,7 @@
         : '';
       const dCls = dCost !== null && dCost < -0.5 ? 'is-save' : 'is-more';
       badgeInner = `
+        ${privTag}
         <span class="badge-code">${escIdent}</span>
         ${pVal ? `<span class="badge-price">${escHtml(pVal)}</span>` : ''}
         ${dStr ? `<span class="corridor-delta-tag ${dCls}">${escHtml(dStr)}</span>` : ''}
@@ -2789,26 +3103,27 @@
         : '<span class="badge-svc-pip" title="Full-Serve">F</span>';
 
       if (mode === 'compact') {
-        badgeInner = `<span class="badge-price">${escHtml(priceText)}</span>${staleIcon}`;
+        badgeInner = `${privTag}<span class="badge-price">${escHtml(priceText)}</span>${staleIcon}`;
       } else if (mode === 'code-price') {
-        badgeInner = `<span class="badge-code">${escIdent}</span><span class="badge-price">${escHtml(priceText)}</span>${useEff ? '<span class="badge-eff-tag">eff</span>' : ''}${staleIcon}`;
+        badgeInner = `${privTag}<span class="badge-code">${escIdent}</span><span class="badge-price">${escHtml(priceText)}</span>${useEff ? '<span class="badge-eff-tag">eff</span>' : ''}${staleIcon}`;
       } else if (mode === 'standard') {
-        badgeInner = `<span class="badge-code">${escIdent}</span><span class="badge-price">${escHtml(priceText)}</span>${useEff ? '<span class="badge-eff-tag">eff</span>' : ''}${svcPip}${confTick}${staleIcon}`;
+        badgeInner = `${privTag}<span class="badge-code">${escIdent}</span><span class="badge-price">${escHtml(priceText)}</span>${useEff ? '<span class="badge-eff-tag">eff</span>' : ''}${svcPip}${confTick}${staleIcon}`;
       } else {
         const svcFull = r.isSelfServe ? 'SS' : 'FS';
-        badgeInner = `<span class="badge-code">${escIdent}</span><span class="badge-price">${escHtml(priceText)}</span>${useEff ? '<span class="badge-eff-tag">eff</span>' : ''}<span class="badge-svc-pip ${r.isSelfServe ? 'is-ss' : ''}">${svcFull}</span>${confTick}${staleIcon}`;
+        badgeInner = `${privTag}<span class="badge-code">${escIdent}</span><span class="badge-price">${escHtml(priceText)}</span>${useEff ? '<span class="badge-eff-tag">eff</span>' : ''}<span class="badge-svc-pip ${r.isSelfServe ? 'is-ss' : ''}">${svcFull}</span>${confTick}${staleIcon}`;
       }
     } else if (routeInfo && routeInfo.stop && typeof routeInfo.stop.price_num === 'number') {
-      badgeInner = `<span class="badge-code">${escIdent}</span><span class="badge-price">$${routeInfo.stop.price_num.toFixed(2)}</span>`;
+      badgeInner = `${privTag}<span class="badge-code">${escIdent}</span><span class="badge-price">$${routeInfo.stop.price_num.toFixed(2)}</span>`;
     } else if (r.isNoFuel) {
-      badgeInner = `<span class="badge-code">${escIdent}</span>`;
+      badgeInner = `${privTag}<span class="badge-code">${escIdent}</span>`;
     } else {
-      badgeInner = `<span class="badge-code">${escIdent}</span>`;
+      badgeInner = `${privTag}<span class="badge-code">${escIdent}</span>`;
     }
 
     const classes = [
       'airport-marker-container',
       r.tierClass || 'tier-ident',
+      isPrivate ? 'is-private-pill' : '',
       isOrigin ? 'is-origin' : '',
       isLowest ? 'is-lowest' : '',
       isSelected ? 'is-selected' : '',
@@ -2895,7 +3210,7 @@
     if (STATE.activeRoute && Array.isArray(STATE.activeRoute.stops)) {
       for (const s of STATE.activeRoute.stops) {
         const code = (s.airport_code || '').toUpperCase().trim();
-        const apt = STATE.airportsMap.get(code) || (code.startsWith('K') ? STATE.airportsMap.get(code.slice(1)) : STATE.airportsMap.get('K' + code));
+        const apt = lookupAirportByCode(code);
         if (apt) {
           const ri = routeStopMap.get(code);
           tryPlace(apt, {
@@ -2912,8 +3227,8 @@
     }
 
     if (selIcao) {
-      const selApt = STATE.airportsMap.get(selIcao);
-      if (selApt && bounds.contains([selApt.lat, selApt.lon])) {
+      const selApt = lookupAirportByCode(selIcao) || STATE.selectedAirport;
+      if (selApt && typeof selApt.lat === 'number' && typeof selApt.lon === 'number' && bounds.contains([selApt.lat, selApt.lon])) {
         tryPlace(selApt, {
           mode: 'full',
           routeInfo: routeStopMap.get(selIcao) || null,
@@ -2927,8 +3242,8 @@
     }
 
     if (originIcao) {
-      const oApt = STATE.airportsMap.get(originIcao);
-      if (oApt && bounds.contains([oApt.lat, oApt.lon])) {
+      const oApt = lookupAirportByCode(originIcao) || STATE.originAirport;
+      if (oApt && typeof oApt.lat === 'number' && typeof oApt.lon === 'number' && bounds.contains([oApt.lat, oApt.lon])) {
         tryPlace(oApt, {
           mode: 'standard',
           routeInfo: routeStopMap.get(originIcao) || null,
@@ -2942,8 +3257,8 @@
     }
 
     if (destIcao) {
-      const dApt = STATE.airportsMap.get(destIcao);
-      if (dApt && bounds.contains([dApt.lat, dApt.lon])) {
+      const dApt = lookupAirportByCode(destIcao) || STATE.destinationAirport;
+      if (dApt && typeof dApt.lat === 'number' && typeof dApt.lon === 'number' && bounds.contains([dApt.lat, dApt.lon])) {
         tryPlace(dApt, {
           mode: 'standard',
           routeInfo: routeStopMap.get(destIcao) || null,
@@ -2957,7 +3272,7 @@
     }
 
     if (lowestIcao) {
-      const lApt = STATE.airportsMap.get(lowestIcao);
+      const lApt = lookupAirportByCode(lowestIcao);
       if (lApt && bounds.contains([lApt.lat, lApt.lon])) {
         tryPlace(lApt, {
           mode: 'standard',
@@ -2975,7 +3290,7 @@
     if (STATE.activeRoute && STATE.corridorCandidateMap.size > 0) {
       for (const [cIcao, cand] of STATE.corridorCandidateMap.entries()) {
         if (accepted.size >= budget + 15) break;
-        const cApt = STATE.airportsMap.get(cIcao) || (cIcao.startsWith('K') ? STATE.airportsMap.get(cIcao.slice(1)) : null);
+        const cApt = lookupAirportByCode(cIcao);
         if (!cApt || !bounds.contains([cApt.lat, cApt.lon])) continue;
         tryPlace(cApt, {
           mode: 'code-price',
@@ -3010,6 +3325,24 @@
         if (explicitStaleTier || zoom >= 7.5) staleCands.push(apt);
       } else if (explicitUnfetchedTier || zoom >= 10.2) {
         unfetchedCands.push(apt);
+      }
+    }
+
+    // Optional overlay: Private-use airparks with reported fuel (OFF by default)
+    if (STATE.showPrivateFueledOnMap && STATE.privateFueledAirports.length > 0) {
+      for (let i = 0; i < STATE.privateFueledAirports.length; i++) {
+        const apt = STATE.privateFueledAirports[i];
+        if (!apt || typeof apt.lat !== 'number' || typeof apt.lon !== 'number') continue;
+        if (!bounds.contains([apt.lat, apt.lon])) continue;
+        if (accepted.has(apt.icao)) continue;
+        const r = apt._render || computePrivateAirportRender(apt);
+        if (!r || !r.visible || !r.fuelInfo) continue;
+
+        if (!r.isStale) {
+          freshCands.push(apt);
+        } else if (explicitStaleTier || zoom >= 7.5) {
+          staleCands.push(apt);
+        }
       }
     }
 
@@ -3283,16 +3616,18 @@
     const pt = map.latLngToContainerPoint([apt.lat, apt.lon]);
 
     const ident = apt.faa || apt.icao;
+    const privChip = isPrivateAirport(apt) ? '<span class="search-private-badge">PRIVATE</span>' : '';
     const pricePart = r.fuelInfo
       ? `<span class="tt-price">$${r.price.toFixed(2)} ${escHtml(r.fuelInfo.type)} ${r.isSelfServe ? 'SS' : 'FS'}</span>`
       : (r.hasOtherFuelOnly
         ? `<span>${escHtml((r.otherFuelGrades || []).join('/') || 'Other Fuel')} only</span>`
-        : (r.isNoFuel ? '<span>No Fuel</span>' : '<span>Unknown</span>'));
+        : (r.isNoFuel ? '<span>No Fuel</span>' : (isPrivateAirport(apt) ? '<span>PPR</span>' : '<span>Unknown</span>')));
     const rwyPart = r.maxRwyFt ? `${r.maxRwyFt.toLocaleString()}' ${escHtml(r.surfaceLabel)}` : '';
     const ctlPart = r.isTowered ? 'TWR' : 'CTAF';
 
     tip.innerHTML = `
       <span class="tt-code">${escHtml(ident)}</span>
+      ${privChip}
       <span class="tt-sep">•</span>
       <span>${escHtml(apt.name || apt.city || '')}</span>
       <span class="tt-sep">•</span>
@@ -3333,6 +3668,14 @@
     } catch (_e) {}
 
     const cands = querySpatialCandidates(latlng.lat, latlng.lng, searchMi);
+    if (STATE.showPrivateFueledOnMap && STATE.privateFueledAirports.length > 0) {
+      for (let i = 0; i < STATE.privateFueledAirports.length; i++) {
+        const pApt = STATE.privateFueledAirports[i];
+        if (pApt && pApt._render && pApt._render.visible && pApt._render.fuelInfo) {
+          cands.push(pApt);
+        }
+      }
+    }
     let best = null;
     let bestDist = Infinity;
     for (let i = 0; i < cands.length; i++) {
@@ -3805,14 +4148,14 @@
     listEl.querySelectorAll('.card-fav-btn').forEach(btn => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        const apt = STATE.airportsMap.get(btn.getAttribute('data-fav-icao'));
+        const apt = lookupAirportByCode(btn.getAttribute('data-fav-icao'));
         if (apt) toggleFavoriteAirport(apt);
       });
     });
 
     listEl.querySelectorAll('.radar-airport-card').forEach(card => {
       card.addEventListener('click', () => {
-        const apt = STATE.airportsMap.get(card.getAttribute('data-icao'));
+        const apt = lookupAirportByCode(card.getAttribute('data-icao'));
         if (!apt) return;
         if (window.innerWidth <= 860 && typeof window.closeAllMobileDrawers === 'function') {
           window.closeAllMobileDrawers();
@@ -3843,7 +4186,11 @@
     if (!apt) return;
     const cleanIcao = (apt.icao || '').toUpperCase().trim();
     const cleanFaa = (apt.faa || cleanIcao).toUpperCase().trim();
-    const canonical = STATE.airportsMap.get(cleanIcao) || (cleanFaa ? STATE.airportsMap.get(cleanFaa) : null) || apt;
+    let canonical = lookupAirportByCode(cleanIcao) || (cleanFaa ? lookupAirportByCode(cleanFaa) : null) || apt;
+    if (isPrivateAirport(canonical)) {
+      canonical = registerPrivateAirport(canonical);
+      if (!canonical._render) computePrivateAirportRender(canonical);
+    }
 
     STATE.selectedAirport = canonical;
     hideHoverTooltip();
@@ -3871,6 +4218,11 @@
     updateNearbyScopeAndList();
 
     detailsPromise.then((updated) => {
+      if (isPrivateAirport(updated)) {
+        computePrivateAirportRender(updated);
+        updateOriginInputsUI();
+        updateVisiblePillMarkers();
+      }
       if (STATE.selectedAirport && STATE.selectedAirport.icao === updated.icao) {
         renderInspector(updated, false);
       }
@@ -3908,7 +4260,7 @@
             if (!d || !d.icao) continue;
             const dIcao = d.icao.toUpperCase().trim();
             const dFaa = (d.faa || dIcao).toUpperCase().trim();
-            const existing = STATE.airportsMap.get(dIcao) || STATE.airportsMap.get(dFaa);
+            const existing = lookupAirportByCode(dIcao) || lookupAirportByCode(dFaa);
             if (!existing) continue;
 
             if (Array.isArray(d.fbos)) existing.fbos = d.fbos;
@@ -4036,6 +4388,16 @@
     const identHeader = identParts.join(' ');
     const elevStr = (apt.elevation_ft !== undefined && apt.elevation_ft !== null) ? `${Number(apt.elevation_ft).toLocaleString()} ft MSL` : 'Elev N/A';
 
+    const isPrivate = isPrivateAirport(apt);
+    const privateBadgeHtml = isPrivate
+      ? '<span class="inspector-private-badge" title="Private-use airfield — Prior Permission Required">🔒 PRIVATE / PPR</span>'
+      : '';
+    const privateNoticeHtml = isPrivate
+      ? `<div class="inspector-private-notice" role="note">
+          <span class="inspector-private-notice-icon" aria-hidden="true">🔒</span>
+          <span>Private-use airport — Prior Permission Required (PPR). Fuel availability may be limited to residents or club members.</span>
+        </div>`
+      : '';
     const facilityBadge = apt.facility_type === 'military'
       ? '<span class="facility-badge is-military">🎖️ Military</span>'
       : (apt.facility_type === 'seaplane' ? '<span class="facility-badge is-seaplane">🌊 Seaplane</span>' : '');
@@ -4090,10 +4452,10 @@
     } else {
       heroPriceHtml = `
         <div>
-          <div class="hero-price-val" style="font-size:1.15rem;color:var(--text-muted);">${r.isNoFuel ? 'No Fuel Reported' : 'No Quote Yet'}</div>
+          <div class="hero-price-val" style="font-size:1.15rem;color:var(--text-muted);">${r.isNoFuel ? 'No Fuel Reported' : (isPrivate ? 'No Fuel Price Reported' : 'No Quote Yet')}</div>
         </div>
         <div class="hero-quick-btns">
-          <button type="button" class="btn-hud" id="btn-toggle-report-price">📝 Report</button>
+          <button type="button" class="btn-hud" id="btn-toggle-report-price">📝 Report Price</button>
         </div>
       `;
     }
@@ -4233,11 +4595,14 @@
         `;
       });
     } else if (!isLoading) {
-      fbosHtml = `<div class="fbo-unreported-notice">No active commercial FBO fuel pricing reported for this airfield.</div>`;
+      fbosHtml = isPrivate
+        ? `<div class="fbo-unreported-notice">No fuel prices reported yet for this private airpark. Residents or pilots with PPR can crowdsource current fuel rates using <strong>Report Price</strong> above.</div>`
+        : `<div class="fbo-unreported-notice">No active commercial FBO fuel pricing reported for this airfield.</div>`;
     }
 
     const canConfirmPrice = Boolean(!isLoading && fuelInfo && !(fuelInfo.fbo?.quarantined || apt.has_personal_quarantined));
     const defaultReportFbo = ((apt.fbos || []).find(f => !f.pilot_reported && f.name) || {}).name || '';
+    const reportFboPlaceholder = isPrivate ? 'Airpark Co-Op / Self-Serve' : 'Self-Serve Island';
     const encodedIcaoUrl = encodeURIComponent(apt.icao || '');
     const safeLat = Number(apt.lat);
     const safeLon = Number(apt.lon);
@@ -4247,6 +4612,7 @@
         <div class="inspector-title-block">
           <div class="inspector-ident-row">
             <span class="inspector-ident">${escHtml(identHeader)}</span>
+            ${privateBadgeHtml}
             ${facilityBadge}
             <span class="ops-chip ${apt.tower ? 'is-twr' : ''}">${apt.tower ? '🗼 Towered' : '📻 Non-Towered'}</span>
           </div>
@@ -4260,6 +4626,7 @@
       </div>
 
       <div class="inspector-body">
+        ${privateNoticeHtml}
         <div class="inspector-price-hero ${r.tierClass || ''}">
           ${heroPriceHtml}
         </div>
@@ -4297,7 +4664,7 @@
             </div>
             <div>
               <label class="pilot-report-label" for="pilot-report-fbo">FBO / Pump</label>
-              <input type="text" id="pilot-report-fbo" class="hud-number-input" maxlength="80" placeholder="Self-Serve Island" value="${escHtml(defaultReportFbo)}" />
+              <input type="text" id="pilot-report-fbo" class="hud-number-input" maxlength="80" placeholder="${escHtml(reportFboPlaceholder)}" value="${escHtml(defaultReportFbo)}" />
             </div>
           </div>
           <div class="pilot-report-actions">
@@ -4429,9 +4796,7 @@
           }
           if (data.airport) {
             delete apt._publicSnapshot;
-            Object.assign(apt, data.airport);
-            apt._ops = extractOperationalMeta(apt);
-            STATE.fetchedAirports.add(apt.icao);
+            syncUpdatedAirportData(apt, data.airport);
           }
           invalidatePriceHistoryCache(apt.icao);
           apt._pendingReports = Array.isArray(data.pending_reports) ? data.pending_reports : [];
@@ -4546,9 +4911,7 @@
           }
           if (data.airport) {
             if (!data.quarantined) delete apt._publicSnapshot;
-            Object.assign(apt, data.airport);
-            apt._ops = extractOperationalMeta(apt);
-            STATE.fetchedAirports.add(apt.icao);
+            syncUpdatedAirportData(apt, data.airport);
           }
           invalidatePriceHistoryCache(apt.icao);
           if (data.quarantined) {
@@ -5363,7 +5726,7 @@
       let lat = stop.lat;
       let lon = stop.lon;
       if (lat == null || lon == null) {
-        const apt = STATE.airportsMap.get(stop.airport_code) || STATE.airportsMap.get('K' + stop.airport_code);
+        const apt = lookupAirportByCode(stop.airport_code);
         if (apt) { lat = apt.lat; lon = apt.lon; }
       }
       if (lat != null && lon != null && !isNaN(lat) && !isNaN(lon)) {
@@ -5591,7 +5954,7 @@
     hud.querySelectorAll('.route-stop-card').forEach(card => {
       card.addEventListener('click', () => {
         const code = card.getAttribute('data-stop-code');
-        const apt = STATE.airportsMap.get(code) || STATE.airportsMap.get('K' + code);
+        const apt = lookupAirportByCode(code);
         if (apt) {
           if (window.innerWidth <= 860 && typeof window.closeAllMobileDrawers === 'function') {
             window.closeAllMobileDrawers();
@@ -5606,7 +5969,12 @@
   // --- Origin & Destination Setters ---
   function resolveAirport(input) {
     if (!input) return null;
-    if (typeof input === 'object' && input.lat !== undefined) return input;
+    if (typeof input === 'object' && input.lat !== undefined) {
+      if (isPrivateAirport(input) && input.icao) {
+        return registerPrivateAirport(input);
+      }
+      return input;
+    }
     let clean = String(input).toUpperCase().trim();
     if (clean.includes('-')) clean = clean.split('-')[0].trim();
     if (clean.includes(' ')) clean = clean.split(' ')[0].trim();
@@ -5614,11 +5982,17 @@
     const direct = STATE.airportsMap.get(clean)
       || (clean.startsWith('K') && clean.length === 4 ? STATE.airportsMap.get(clean.slice(1)) : STATE.airportsMap.get('K' + clean));
     if (direct) return direct;
-    return STATE.airports.find(a =>
+    const pubMatch = STATE.airports.find(a =>
       (a.icao && a.icao.toUpperCase() === clean) ||
       (a.faa && a.faa.toUpperCase() === clean) ||
       (a.iata && a.iata.toUpperCase() === clean)
-    ) || null;
+    );
+    if (pubMatch) return pubMatch;
+    return STATE.privateAirportsMap.get(clean)
+      || (clean.startsWith('K') && clean.length === 4
+        ? STATE.privateAirportsMap.get(clean.slice(1))
+        : STATE.privateAirportsMap.get('K' + clean))
+      || null;
   }
 
   function panMapToAirport(apt, { minZoom = null, duration = 0.55 } = {}) {
@@ -5654,9 +6028,14 @@
   function setOriginAirport(identOrApt, { silent = false, recenterRing = true, panMap = true, minZoom = null } = {}) {
     const apt = resolveAirport(identOrApt);
     if (!apt) return;
+    if (isPrivateAirport(apt)) {
+      registerPrivateAirport(apt);
+    }
     STATE.originAirport = {
       icao: apt.icao, faa: apt.faa || apt.icao, name: apt.name,
-      city: apt.city, state: apt.state, lat: apt.lat, lon: apt.lon
+      city: apt.city, state: apt.state, lat: apt.lat, lon: apt.lon,
+      is_private: Boolean(isPrivateAirport(apt)),
+      facility_type: apt.facility_type || (isPrivateAirport(apt) ? 'private' : 'public')
     };
     try { localStorage.setItem(ORIGIN_STORAGE_KEY, apt.icao); } catch (_e) {}
     if (recenterRing) {
@@ -5671,6 +6050,13 @@
     if (STATE.selectedAirport) renderInspector(STATE.selectedAirport, false);
     if (panMap && !silent) panMapToAirport(apt, { minZoom });
     if (!silent) showToast(`🛫 Home Base set to ${apt.faa || apt.icao}`);
+    if (isPrivateAirport(apt) && !apt._detailsLoaded) {
+      ensureAirportDetails(apt).then((updated) => {
+        computePrivateAirportRender(updated);
+        updateOriginInputsUI();
+        updateVisiblePillMarkers();
+      });
+    }
   }
 
   function clearOriginAirport({ silent = false } = {}) {
@@ -5722,9 +6108,14 @@
   function setDestinationAirport(identOrApt) {
     const apt = resolveAirport(identOrApt);
     if (!apt) return;
+    if (isPrivateAirport(apt)) {
+      registerPrivateAirport(apt);
+    }
     STATE.destinationAirport = {
       icao: apt.icao, faa: apt.faa || apt.icao, name: apt.name,
-      city: apt.city, state: apt.state, lat: apt.lat, lon: apt.lon
+      city: apt.city, state: apt.state, lat: apt.lat, lon: apt.lon,
+      is_private: Boolean(isPrivateAirport(apt)),
+      facility_type: apt.facility_type || (isPrivateAirport(apt) ? 'private' : 'public')
     };
     const dIn = document.getElementById('destination-airport-input');
     const dClr = document.getElementById('btn-clear-destination');
@@ -6310,12 +6701,10 @@
     const dropdown = document.getElementById(dropdownId);
     if (!input || !dropdown) return;
 
-    function renderMatches(q) {
-      const clean = q.trim().toUpperCase();
-      if (!clean) {
-        dropdown.style.display = 'none';
-        return;
-      }
+    let debounceTimer = null;
+    let searchSeq = 0;
+
+    function findLocalPublicMatches(clean) {
       const exact = [];
       const prefix = [];
       const sub = [];
@@ -6330,20 +6719,48 @@
         else if (name.includes(clean) || city.includes(clean)) sub.push(a);
         if (exact.length + prefix.length + sub.length > 40) break;
       }
-      const results = exact.concat(prefix, sub).slice(0, 10);
-      if (results.length === 0) {
+      return exact.concat(prefix, sub).slice(0, 10);
+    }
+
+    function rankMergedMatches(list, clean) {
+      const score = (a) => {
+        const icao = (a.icao || '').toUpperCase();
+        const faa = (a.faa || '').toUpperCase();
+        const privBias = isPrivateAirport(a) ? 1 : 0;
+        if (icao === clean || faa === clean) return privBias;
+        if (icao.startsWith(clean) || faa.startsWith(clean)) return 10 + privBias;
+        return 20 + privBias;
+      };
+      return list.slice().sort((a, b) => {
+        const diff = score(a) - score(b);
+        if (diff !== 0) return diff;
+        return (a.icao || '').localeCompare(b.icao || '');
+      });
+    }
+
+    function renderDropdown(results) {
+      if (!results || results.length === 0) {
         dropdown.style.display = 'none';
+        dropdown.innerHTML = '';
         return;
       }
       dropdown.innerHTML = results.map(a => {
+        const isPriv = isPrivateAirport(a);
         const fi = a._render ? a._render.fuelInfo : getEffectiveFuelInfo(a);
-        const priceHtml = fi
-          ? `<span class="search-item-price">$${fi.price.toFixed(2)}</span>`
-          : `<span class="search-item-price search-item-unreported">--</span>`;
+        const fallbackBest = (!fi && typeof a.best_price === 'number' && a.best_price > 0) ? a.best_price : null;
+        const priceNum = fi ? fi.price : fallbackBest;
+        const privBadgeHtml = isPriv ? '<span class="search-private-badge">PRIVATE</span>' : '';
+        const priceHtml = priceNum !== null
+          ? `<span class="search-item-price">$${Number(priceNum).toFixed(2)}</span>`
+          : (isPriv
+            ? '<span class="search-item-price search-item-ppr">PPR</span>'
+            : '<span class="search-item-price search-item-unreported">--</span>');
+        const locStr = `${a.city || ''}${a.state ? (a.city ? ', ' : '') + a.state : ''}`;
         return `
-          <div class="search-item" data-ac-icao="${escHtml(a.icao)}">
+          <div class="search-item${isPriv ? ' is-private-item' : ''}" data-ac-icao="${escHtml(a.icao)}">
             <span class="search-item-code">${escHtml(a.faa || a.icao)}</span>
-            <span class="search-item-info">${escHtml(a.name)} (${escHtml(a.city || '')}, ${escHtml(a.state || '')})</span>
+            <span class="search-item-info">${escHtml(a.name || a.icao)}${locStr ? ` (${escHtml(locStr)})` : ''}</span>
+            ${privBadgeHtml}
             ${priceHtml}
           </div>
         `;
@@ -6353,31 +6770,127 @@
       dropdown.querySelectorAll('.search-item').forEach(row => {
         row.addEventListener('mousedown', (e) => {
           e.preventDefault();
-          const apt = STATE.airportsMap.get(row.getAttribute('data-ac-icao'));
+          searchSeq += 1;
+          if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; }
+          const code = row.getAttribute('data-ac-icao');
+          const apt = lookupAirportByCode(code);
           dropdown.style.display = 'none';
-          if (apt) onSelect(apt);
+          if (apt) {
+            if (isPrivateAirport(apt)) registerPrivateAirport(apt);
+            onSelect(apt);
+          }
         });
       });
     }
 
-    input.addEventListener('input', () => renderMatches(input.value));
-    input.addEventListener('keydown', (e) => {
+    function handleInputQuery(q) {
+      const clean = q.trim().toUpperCase();
+      if (debounceTimer) {
+        clearTimeout(debounceTimer);
+        debounceTimer = null;
+      }
+      const reqSeq = ++searchSeq;
+      if (!clean) {
+        dropdown.style.display = 'none';
+        dropdown.innerHTML = '';
+        return;
+      }
+
+      const localResults = findLocalPublicMatches(clean);
+      renderDropdown(localResults);
+
+      if (clean.length >= 2) {
+        debounceTimer = setTimeout(async () => {
+          debounceTimer = null;
+          try {
+            const res = await fetch(
+              `/api/airports/search?q=${encodeURIComponent(clean)}&include_private=1&limit=12`,
+              { credentials: 'same-origin' }
+            );
+            if (!res.ok) return;
+            const data = await res.json().catch(() => null);
+            if (reqSeq !== searchSeq) return;
+            if (input.value.trim().toUpperCase() !== clean) return;
+            if (document.activeElement !== input) return;
+
+            const serverResults = Array.isArray(data?.results) ? data.results : [];
+            const byIcao = new Map();
+            for (const a of localResults) {
+              if (a && a.icao) byIcao.set(String(a.icao).toUpperCase().trim(), a);
+            }
+            for (const item of serverResults) {
+              if (!item || !item.icao) continue;
+              const code = String(item.icao).toUpperCase().trim();
+              if (isPrivateAirport(item)) {
+                const canonPriv = registerPrivateAirport(item);
+                if (!byIcao.has(code)) byIcao.set(code, canonPriv);
+              } else {
+                const canonPub = STATE.airportsMap.get(code) || item;
+                if (!byIcao.has(code)) byIcao.set(code, canonPub);
+              }
+            }
+            const merged = rankMergedMatches(Array.from(byIcao.values()), clean).slice(0, 12);
+            renderDropdown(merged);
+          } catch (_err) {
+            // Keep synchronous local results on transient search error
+          }
+        }, 180);
+      }
+    }
+
+    input.addEventListener('input', () => handleInputQuery(input.value));
+    input.addEventListener('keydown', async (e) => {
       if (e.key === 'Enter') {
-        const direct = resolveAirport(input.value);
+        const rawVal = input.value.trim();
+        const direct = resolveAirport(rawVal);
         if (direct) {
           e.preventDefault();
+          searchSeq += 1;
+          if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; }
           dropdown.style.display = 'none';
+          if (isPrivateAirport(direct)) registerPrivateAirport(direct);
           onSelect(direct, { fromEnter: true });
           return;
         }
         const first = dropdown.querySelector('.search-item');
         if (first) {
           e.preventDefault();
-          const apt = STATE.airportsMap.get(first.getAttribute('data-ac-icao'));
+          searchSeq += 1;
+          if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; }
+          const apt = lookupAirportByCode(first.getAttribute('data-ac-icao'));
           dropdown.style.display = 'none';
-          if (apt) onSelect(apt, { fromEnter: true });
+          if (apt) {
+            if (isPrivateAirport(apt)) registerPrivateAirport(apt);
+            onSelect(apt, { fromEnter: true });
+          }
+          return;
+        }
+        const clean = rawVal.toUpperCase();
+        if (clean.length >= 2) {
+          e.preventDefault();
+          const reqSeq = ++searchSeq;
+          if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; }
+          try {
+            const res = await fetch(
+              `/api/airports/search?q=${encodeURIComponent(clean)}&include_private=1&limit=5`,
+              { credentials: 'same-origin' }
+            );
+            if (!res.ok || reqSeq !== searchSeq) return;
+            const data = await res.json().catch(() => null);
+            const list = Array.isArray(data?.results) ? data.results : [];
+            if (list.length > 0) {
+              const firstItem = list[0];
+              const apt = isPrivateAirport(firstItem)
+                ? registerPrivateAirport(firstItem)
+                : (lookupAirportByCode(firstItem.icao) || firstItem);
+              dropdown.style.display = 'none';
+              if (apt) onSelect(apt, { fromEnter: true });
+            }
+          } catch (_err) {}
         }
       } else if (e.key === 'Escape') {
+        searchSeq += 1;
+        if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; }
         dropdown.style.display = 'none';
         input.blur();
       }
@@ -6428,7 +6941,7 @@
 
     const entries = [];
     for (const code of STATE.favoriteIcaos) {
-      const apt = STATE.airportsMap.get(code) || STATE.airportsMap.get('K' + code);
+      const apt = lookupAirportByCode(code);
       if (apt) entries.push({ apt, r: apt._render || {} });
     }
     if (entries.length === 0) {
@@ -6471,7 +6984,7 @@
     panel.querySelectorAll('.fav-row').forEach(row => {
       row.addEventListener('click', (e) => {
         if (e.target.closest('.fav-row-remove')) return;
-        const apt = STATE.airportsMap.get(row.getAttribute('data-fav-row'));
+        const apt = lookupAirportByCode(row.getAttribute('data-fav-row'));
         if (apt) {
           if (window.innerWidth <= 860 && typeof window.closeAllMobileDrawers === 'function') window.closeAllMobileDrawers();
           map.flyTo([apt.lat, apt.lon], Math.max(map.getZoom(), 9.5), { duration: 0.7 });
@@ -6482,7 +6995,7 @@
     panel.querySelectorAll('.fav-row-remove').forEach(btn => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        const apt = STATE.airportsMap.get(btn.getAttribute('data-fav-rm')) || { icao: btn.getAttribute('data-fav-rm') };
+        const apt = lookupAirportByCode(btn.getAttribute('data-fav-rm')) || { icao: btn.getAttribute('data-fav-rm') };
         toggleFavoriteAirport(apt);
       });
     });
@@ -6810,10 +7323,12 @@
         showToast(`${res.status === 429 ? '⏱️' : '⚠️'} ${data.message || 'Could not confirm price'}`);
         return;
       }
-      if (data.airport) Object.assign(apt, data.airport);
-      else if (data.confirmation) {
+      if (data.airport) {
+        syncUpdatedAirportData(apt, data.airport);
+      } else if (data.confirmation) {
         apt.confirm_count = Number(data.confirmation.confirm_count || 1);
         apt.last_confirmed_at = data.confirmation.last_confirmed_at;
+        if (isPrivateAirport(apt)) syncUpdatedAirportData(apt, null);
       }
       invalidatePriceHistoryCache(cleanIcao);
       refreshAllViews();
@@ -6935,6 +7450,16 @@
         a.has_personal_quarantined = false;
       }
     }
+    const restoredPriv = new Set();
+    for (const a of STATE.privateAirportsMap.values()) {
+      if (!a || !a.icao || restoredPriv.has(a.icao)) continue;
+      restoredPriv.add(a.icao);
+      if (a._publicSnapshot) {
+        Object.assign(a, a._publicSnapshot);
+        delete a._publicSnapshot;
+        a.has_personal_quarantined = false;
+      }
+    }
 
     const myQ = Array.isArray(STATE.myQuarantinedReports) ? STATE.myQuarantinedReports : [];
     if (myQ.length === 0) return;
@@ -6948,7 +7473,7 @@
     }
 
     for (const [code, reps] of byIcao.entries()) {
-      const apt = STATE.airportsMap.get(code);
+      const apt = lookupAirportByCode(code);
       if (!apt) continue;
       apt._publicSnapshot = {
         fbos: JSON.parse(JSON.stringify(apt.fbos || [])),
@@ -7027,7 +7552,7 @@
   function ensureAirportDetails(apt, opts = {}) {
     if (!apt) return Promise.resolve(apt);
     const clean = (apt.icao || '').toUpperCase().trim();
-    const canonical = STATE.airportsMap.get(clean) || apt;
+    const canonical = lookupAirportByCode(clean) || apt;
     const forceFresh = Boolean(opts.forceFresh);
     if (!forceFresh && (canonical._detailsLoaded || (canonical.runways?.length > 0 && canonical.frequencies?.length > 0))) {
       canonical._detailsLoaded = true;
@@ -7042,13 +7567,17 @@
           if (!data.airport.has_personal_quarantined && hadSnapshot) {
             delete canonical._publicSnapshot;
           }
-          Object.assign(canonical, data.airport);
+          if (isPrivateAirport(data.airport) || isPrivateAirport(canonical)) {
+            syncUpdatedAirportData(canonical, data.airport);
+          } else {
+            Object.assign(canonical, data.airport);
+            canonical._ops = extractOperationalMeta(canonical);
+          }
           canonical._pendingReports = Array.isArray(data.pending_reports) ? data.pending_reports : [];
           if (data.fbo_comments && typeof data.fbo_comments === 'object') {
             canonical._fboComments = data.fbo_comments;
             canonical._fboCommentsLoaded = true;
           }
-          canonical._ops = extractOperationalMeta(canonical);
           canonical._detailsLoaded = true;
         }
         return canonical;
@@ -7103,12 +7632,16 @@
         if (apt) {
           STATE.originAirport = {
             icao: apt.icao, faa: apt.faa || apt.icao, name: apt.name,
-            city: apt.city, state: apt.state, lat: apt.lat, lon: apt.lon
+            city: apt.city, state: apt.state, lat: apt.lat, lon: apt.lon,
+            is_private: Boolean(isPrivateAirport(apt)),
+            facility_type: apt.facility_type || (isPrivateAirport(apt) ? 'private' : 'public')
           };
           if (!_initialSavedMapView) {
             STATE.circleCenter = { lat: apt.lat, lng: apt.lon };
             if (map) map.setView([apt.lat, apt.lon], 9, { animate: false });
           }
+        } else {
+          hydratePrivateHomeBase(savedOrigin, { recenterRing: false, panMap: false });
         }
       }
     } catch (_e) {}
@@ -8644,6 +9177,7 @@
     if (STATE.selectedService && STATE.selectedService !== 'any') activeCount += 1;
     if (STATE.minRunwayFilter && STATE.minRunwayFilter !== '0') activeCount += 1;
     if (STATE.freshOnly) activeCount += 1;
+    if (STATE.showPrivateFueledOnMap) activeCount += 1;
     const badge = document.getElementById('mobile-filters-badge');
     if (badge) {
       badge.textContent = String(activeCount);
@@ -8943,21 +9477,52 @@
       updateMobileFilterBadge();
       refreshAllViews();
     });
+    document.getElementById('btn-private-fuel-toggle')?.addEventListener('click', async function () {
+      STATE.showPrivateFueledOnMap = !STATE.showPrivateFueledOnMap;
+      this.classList.toggle('active', STATE.showPrivateFueledOnMap);
+      this.setAttribute('aria-pressed', String(STATE.showPrivateFueledOnMap));
+      updateMobileFilterBadge();
+      if (STATE.showPrivateFueledOnMap) {
+        if (!STATE.privateFueledLoaded) {
+          this.disabled = true;
+          try {
+            await ensurePrivateFueledAirportsLoaded();
+          } finally {
+            this.disabled = false;
+          }
+          applyPersonalQuarantinedOverlay();
+        }
+        refreshAllViews();
+        const cnt = STATE.privateFueledAirports.length;
+        showToast(cnt > 0
+          ? `🔒 Showing ${cnt.toLocaleString()} private airpark${cnt === 1 ? '' : 's'} with fuel`
+          : '🔒 Private w/ Fuel overlay ON');
+      } else {
+        refreshAllViews();
+        showToast('🔒 Private airparks hidden from map');
+      }
+    });
     document.getElementById('btn-reset-mobile-filters')?.addEventListener('click', () => {
       STATE.selectedFuelType = 'all';
       STATE.selectedService = 'any';
       STATE.minRunwayFilter = '0';
       STATE.freshOnly = false;
+      STATE.showPrivateFueledOnMap = false;
       const fuelSel = document.getElementById('fuel-type-select');
       const svcSel = document.getElementById('service-type-select');
       const rwySel = document.getElementById('min-runway-select');
       const freshBtn = document.getElementById('btn-fresh-toggle');
+      const privBtn = document.getElementById('btn-private-fuel-toggle');
       if (fuelSel) fuelSel.value = 'all';
       if (svcSel) svcSel.value = 'any';
       if (rwySel) rwySel.value = '0';
       if (freshBtn) {
         freshBtn.classList.remove('active');
         freshBtn.setAttribute('aria-pressed', 'false');
+      }
+      if (privBtn) {
+        privBtn.classList.remove('active');
+        privBtn.setAttribute('aria-pressed', 'false');
       }
       updateMobileFilterBadge();
       refreshAllViews();

@@ -29,6 +29,7 @@ DEFAULT_WARMER_STALE_THRESHOLD_SECONDS = int(os.environ.get("AIRNAV_WARMER_STALE
 DEFAULT_WARMER_GRID_RADIUS_MILES = float(os.environ.get("AIRNAV_WARMER_GRID_RADIUS_MILES", "55.0"))
 DEFAULT_WARMER_UNSEARCHED_EVERY_N = int(os.environ.get("AIRNAV_WARMER_UNSEARCHED_EVERY_N", "2"))
 DEFAULT_WARMER_FBO_BACKFILL_EVERY_N = int(os.environ.get("AIRNAV_WARMER_FBO_BACKFILL_EVERY_N", "3"))
+DEFAULT_WARMER_PRIVATE_EVERY_N = int(os.environ.get("AEROFUEL_WARMER_PRIVATE_EVERY_N", "10"))
 DEFAULT_DEMAND_DRAIN_COOLDOWN_SECONDS = float(os.environ.get("AIRNAV_DEMAND_DRAIN_COOLDOWN_SECONDS", "15.0"))
 DEFAULT_CIRCUIT_ALERT_AFTER_SECONDS = int(os.environ.get("AIRNAV_CIRCUIT_ALERT_AFTER_SECONDS", "7200"))  # 2h
 DEFAULT_NASR_ALERT_FAILURE_THRESHOLD = int(os.environ.get("AIRNAV_NASR_ALERT_FAILURE_THRESHOLD", "3"))
@@ -89,6 +90,7 @@ class AirNavCacheWarmer:
         unsearched_every_n: Optional[int] = None,
         fbo_directory=None,
         fbo_backfill_every_n: Optional[int] = None,
+        private_fuel_every_n: Optional[int] = None,
         circuit_alert_after_seconds: Optional[int] = None,
         nasr_alert_failure_threshold: Optional[int] = None,
         health_alert_cooldown_seconds: Optional[int] = None,
@@ -127,6 +129,11 @@ class AirNavCacheWarmer:
             max(0, DEFAULT_WARMER_FBO_BACKFILL_EVERY_N)
             if fbo_backfill_every_n is None
             else max(0, int(fbo_backfill_every_n))
+        )
+        self.private_fuel_every_n = (
+            max(0, DEFAULT_WARMER_PRIVATE_EVERY_N)
+            if private_fuel_every_n is None
+            else max(0, int(private_fuel_every_n))
         )
         self.circuit_alert_after_seconds = (
             max(60, DEFAULT_CIRCUIT_ALERT_AFTER_SECONDS)
@@ -461,6 +468,54 @@ class AirNavCacheWarmer:
                 return random.choice(bucket)
         return None
 
+    def _pick_next_private_fuel_target(
+        self,
+        private_airports: List[Dict[str, Any]],
+        cache_idx: Dict[str, Tuple[float, int]],
+        flagged: set,
+    ) -> Optional[str]:
+        """Select a stale or unsearched private airport with FAA-reported fuel or active pilot reports."""
+        if not private_airports:
+            return None
+        now = time.time()
+        unsearched: List[str] = []
+        stale: List[Tuple[float, str]] = []
+        for apt in private_airports:
+            if not (apt.get("faa_reports_fuel") or apt.get("has_pilot_reports")):
+                continue
+            icao = (apt.get("icao") or "").upper().strip()
+            if not icao or apt.get("lat") is None or apt.get("lon") is None:
+                continue
+            faa = (apt.get("faa") or "").upper().strip()
+            keys = set(self._ident_aliases(icao))
+            if faa:
+                keys.update(self._ident_aliases(faa))
+            if any(k in flagged for k in keys):
+                continue
+
+            c_info = None
+            for k in keys:
+                if k in cache_idx:
+                    cand = cache_idx[k]
+                    if c_info is None or cand[0] > c_info[0]:
+                        c_info = cand
+
+            if c_info is None:
+                unsearched.append(icao)
+            else:
+                c_at, is_neg = c_info
+                age = max(0.0, now - c_at)
+                if (not is_neg or apt.get("has_pilot_reports")) and age >= self.stale_threshold_seconds:
+                    stale.append((age, icao))
+
+        if unsearched:
+            return random.choice(unsearched)
+        if stale:
+            stale.sort(key=lambda item: item[0], reverse=True)
+            top_k = min(8, len(stale))
+            return random.choice(stale[:top_k])[1]
+        return None
+
     def _get_runs_total(self) -> int:
         conn = self.guard._connect()
         try:
@@ -515,6 +570,21 @@ class AirNavCacheWarmer:
                 backfill_icao = self._pick_next_fbo_backfill_target(flagged)
                 if backfill_icao:
                     return backfill_icao, "fbo_contact_backfill"
+
+        # Interleaved Private Fuel Audit: gently check FAA-fuel / pilot-reported private airparks
+        # every Nth run without starving public airports.
+        if self.private_fuel_every_n > 0:
+            should_private = (
+                (self.private_fuel_every_n == 1)
+                or (runs_total > 0 and (runs_total % self.private_fuel_every_n) == 0)
+            )
+            if should_private:
+                priv_cat = core.load_private_catalog(directory=self.data_dir, force_reload=False) or {}
+                priv_icao = self._pick_next_private_fuel_target(
+                    priv_cat.get("airports", []), cache_idx, flagged
+                )
+                if priv_icao:
+                    return priv_icao, "private_fuel_audit"
 
         # Interleaved Unsearched Audit: steadily confirm unsearched fields (and refresh nearby fuel prices
         # in the same local.html call) so confirmed no-fuel fields are permanently retired from the cycle.
@@ -578,6 +648,15 @@ class AirNavCacheWarmer:
             if audit_icao:
                 return audit_icao, "unsearched_audit"
 
+        # Fallback: after public cells and public unsearched are fresh, check private FAA-fuel/pilot-reported airparks
+        if self.private_fuel_every_n > 0:
+            priv_cat = core.load_private_catalog(directory=self.data_dir, force_reload=False) or {}
+            priv_icao = self._pick_next_private_fuel_target(
+                priv_cat.get("airports", []), cache_idx, flagged
+            )
+            if priv_icao:
+                return priv_icao, "private_fuel_audit"
+
         # Final fallback: finish any remaining FBO contact backfills when grid & unsearched are done
         if self.fbo_backfill_every_n > 0:
             backfill_icao = self._pick_next_fbo_backfill_target(flagged)
@@ -618,16 +697,27 @@ class AirNavCacheWarmer:
                 self.guard._inc_kv(conn, "warmer_runs", 1)
                 self.guard._inc_kv(conn, "warmer_airports_refreshed", refreshed_count)
 
+    @staticmethod
+    def _find_catalog_airport_compat(core, code: str, directory: str) -> Optional[Dict[str, Any]]:
+        try:
+            return core.find_catalog_airport(code, directory=directory, include_private=True)
+        except TypeError:
+            return core.find_catalog_airport(code, directory=directory)
+
     def _warm_target(self, target_icao: str, tier: str, update_schedule: bool = True) -> Dict[str, Any]:
         """Fetch local AirNav fuel data for target_icao, update catalog & no-fuel flags, and clean queue."""
         core = self._get_catalog_helpers()
         try:
-            matched_cat = core.find_catalog_airport(target_icao, directory=self.data_dir)
+            matched_cat = self._find_catalog_airport_compat(core, target_icao, self.data_dir)
             has_pending_pilot_report = False
+            has_active_pilot_report = False
             try:
                 pr = getattr(core, "pilot_reports", None)
-                if pr is not None and pr.get_quarantined_reports_for_icao(target_icao):
-                    has_pending_pilot_report = True
+                if pr is not None:
+                    if pr.get_quarantined_reports_for_icao(target_icao):
+                        has_pending_pilot_report = True
+                    if pr.get_active_reports_for_icao(target_icao):
+                        has_active_pilot_report = True
             except Exception:
                 pass
             faa_flag = (
@@ -635,9 +725,15 @@ class AirNavCacheWarmer:
                     matched_cat.get("faa_reports_fuel")
                     or matched_cat.get("has_pilot_reports")
                     or has_pending_pilot_report
+                    or has_active_pilot_report
                 )
                 if isinstance(matched_cat, dict)
-                and ("faa_reports_fuel" in matched_cat or "has_pilot_reports" in matched_cat or has_pending_pilot_report)
+                and (
+                    "faa_reports_fuel" in matched_cat
+                    or "has_pilot_reports" in matched_cat
+                    or has_pending_pilot_report
+                    or has_active_pilot_report
+                )
                 else None
             )
             local_res = self.airnav.fetch_local_fuel_prices(
@@ -650,7 +746,11 @@ class AirNavCacheWarmer:
             filtered = [
                 a
                 for a in airports_list
-                if core.find_catalog_airport(a.get("icao") or a.get("faa") or "", directory=self.data_dir) is not None
+                if self._find_catalog_airport_compat(
+                    core,
+                    a.get("icao") or a.get("faa") or "",
+                    self.data_dir,
+                ) is not None
                 or (a.get("icao") or "").upper() == target_icao
             ]
             updated_icaos = []
@@ -669,8 +769,25 @@ class AirNavCacheWarmer:
                     entry = self.airnav.get_cache_entry(target_icao)
                     if entry and not entry.get("is_negative") and (entry.get("data") or {}).get("fbos"):
                         target_has_fuel = True
+
+                active_pilot_reps = []
+                try:
+                    pr = getattr(core, "pilot_reports", None)
+                    if pr is not None:
+                        active_pilot_reps = pr.get_active_reports_for_icao(target_icao) or []
+                except Exception:
+                    active_pilot_reps = []
+
                 if target_has_fuel:
                     self.clear_no_fuel_flag(target_icao)
+                elif active_pilot_reps:
+                    # Crowdsourced pilot prices exist: never flag no-fuel or erase pilot prices
+                    target_has_fuel = True
+                    self.clear_no_fuel_flag(target_icao)
+                    try:
+                        core.apply_pilot_reports_to_catalog(target_icao, directory=self.data_dir)
+                    except Exception:
+                        pass
                 else:
                     # Ensure target is persistently negative-cached and marked no_fuel_reported in catalog
                     # even when upstream returned an empty response with no exception.
@@ -695,6 +812,9 @@ class AirNavCacheWarmer:
             if tier == "unsearched_audit" and not is_stale_fb:
                 outcome = "fuel found" if target_has_fuel else "no fuel confirmed, retired"
                 status_msg = f"ok (unsearched_audit: {outcome}; {len(updated_icaos)} updated)"
+            elif tier == "private_fuel_audit" and not is_stale_fb:
+                outcome = "fuel found" if target_has_fuel else "no feed fuel"
+                status_msg = f"ok (private_fuel_audit: {outcome}; {len(updated_icaos)} updated)"
             else:
                 status_msg = f"ok ({tier}: {len(updated_icaos)} updated)"
             self._set_warmer_status(
@@ -1302,6 +1422,7 @@ class AirNavCacheWarmer:
             "stale_threshold_seconds": self.stale_threshold_seconds,
             "unsearched_every_n": self.unsearched_every_n,
             "fbo_backfill_every_n": self.fbo_backfill_every_n,
+            "private_fuel_every_n": self.private_fuel_every_n,
             "queue_depth": int(queue_depth),
             "flagged_no_fuel_count": int(flagged_count),
             "unsearched_remaining": int(unsearched_remaining),

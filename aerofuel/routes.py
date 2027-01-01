@@ -4,6 +4,8 @@ routes.py
 Flask Blueprint for AvGas Map radar and API endpoints in N890GF Tracker.
 """
 
+import gzip
+import hashlib
 import hmac
 import ipaddress
 import json
@@ -39,6 +41,7 @@ from .core import (
     feedback_store,
     find_catalog_airport,
     get_cached_nearby_airports,
+    get_private_fueled_airports,
     get_public_ourairports_lookup,
     get_summary_catalog_bundle,
     get_summary_catalog_bytes,
@@ -48,6 +51,7 @@ from .core import (
     price_intel,
     sanitize_public_airport_dict,
     sanitize_public_source,
+    search_airports,
     update_stored_fuel_data,
 )
 from .airnav_client import DEFAULT_USER_AGENT, _urlopen_with_ssl_fallback
@@ -1022,16 +1026,16 @@ def api_account_preferences():
         return body_err
 
     prefs_updates = dict(payload)
-    # Canonicalize home_airport against our US public airport catalog when provided
+    # Canonicalize home_airport against our US airport catalog (including private airparks) when provided
     for home_key in ("home_airport", "homeAirport"):
         if home_key in prefs_updates:
             raw_home = str(prefs_updates[home_key] or "").strip().upper()
             if raw_home:
-                matched_home = find_catalog_airport(raw_home, directory=DATA_DIR)
+                matched_home = find_catalog_airport(raw_home, directory=DATA_DIR, include_private=True)
                 if not matched_home:
                     return jsonify({
                         "status": "error",
-                        "message": f"Home airport '{raw_home}' was not found in the US public airport catalog.",
+                        "message": f"Home airport '{raw_home}' was not found in the US airport catalog.",
                     }), 400
                 prefs_updates["home_airport"] = (matched_home.get("icao") or raw_home).upper()
             else:
@@ -1314,6 +1318,16 @@ def api_airports():
         force_reload=False,
         allow_stale=allow_stale,
     )
+    include_private_fueled = _parse_bool_param(
+        request.args.get("include_private_fueled"), default=False
+    )
+    if include_private_fueled:
+        payload_obj = json.loads(raw_bytes.decode("utf-8"))
+        payload_obj["private_fueled_airports"] = get_private_fueled_airports(directory=DATA_DIR)
+        raw_bytes = json.dumps(payload_obj, separators=(",", ":")).encode("utf-8")
+        etag = f'"{hashlib.sha256(raw_bytes).hexdigest()[:16]}"'
+        gzip_bytes = None
+
     cache_ctrl = "public, max-age=60, stale-while-revalidate=300"
 
     inm = request.headers.get("If-None-Match", "")
@@ -1329,6 +1343,8 @@ def api_airports():
 
     accept_enc = request.headers.get("Accept-Encoding", "").lower()
     if "gzip" in accept_enc:
+        if gzip_bytes is None:
+            gzip_bytes = gzip.compress(raw_bytes, compresslevel=6)
         resp = Response(gzip_bytes, mimetype="application/json; charset=utf-8")
         resp.headers["Content-Encoding"] = "gzip"
         resp.headers["Content-Length"] = str(len(gzip_bytes))
@@ -1337,6 +1353,38 @@ def api_airports():
 
     resp.headers["ETag"] = etag
     resp.headers["Vary"] = "Accept-Encoding"
+    resp.headers["Cache-Control"] = cache_ctrl
+    return resp
+
+
+@aerofuel_bp.route("/api/airports/search", methods=["GET"])
+def api_search_airports():
+    """Search public and (optionally) private US airports by code, name, or city."""
+    rl_resp = _enforce_detail_rate_limit()
+    if rl_resp is not None:
+        return rl_resp
+
+    raw_q = (request.args.get("q") or "").strip()
+    cache_ctrl = "public, max-age=60, stale-while-revalidate=30"
+    if not raw_q:
+        resp = jsonify({"status": "ok", "query": "", "results": []})
+        resp.headers["Cache-Control"] = cache_ctrl
+        return resp
+
+    q = raw_q[:60]
+    include_private = _parse_bool_param(request.args.get("include_private"), default=True)
+    limit = _parse_opt_int_param(request.args.get("limit"), 1, 50, default=20)
+    results = search_airports(
+        q,
+        include_private=include_private,
+        limit=limit,
+        directory=DATA_DIR,
+    )
+    resp = jsonify({
+        "status": "ok",
+        "query": q,
+        "results": results,
+    })
     resp.headers["Cache-Control"] = cache_ctrl
     return resp
 
@@ -1376,11 +1424,16 @@ def api_single_airport(target_code):
         return rl_resp
 
     clean_code = target_code.strip().upper()
-    matched = find_catalog_airport(clean_code, directory=DATA_DIR)
+    matched = find_catalog_airport(clean_code, directory=DATA_DIR, include_private=True)
 
     if matched:
         matched = dict(matched)
         cached_fuel = airnav.get_from_cache(matched["icao"], allow_expired=True)
+        if matched.get("is_private") and not cached_fuel and matched.get("best_price") is None:
+            try:
+                cache_warmer.enqueue_demand(matched["icao"])
+            except Exception:
+                pass
         if cached_fuel and cached_fuel.get("fbos"):
             matched = {
                 **matched,
@@ -1442,7 +1495,7 @@ def api_single_airport(target_code):
 def api_get_pilot_reports(target_code):
     """Return active pilot-submitted fuel price reports for an airport."""
     clean_code = target_code.strip().upper()
-    matched = find_catalog_airport(clean_code, directory=DATA_DIR)
+    matched = find_catalog_airport(clean_code, directory=DATA_DIR, include_private=True)
     if not matched:
         return jsonify({"status": "error", "message": f"Airport '{clean_code}' not found in catalog"}), 404
     canon = matched["icao"]
@@ -1454,7 +1507,7 @@ def api_get_pilot_reports(target_code):
 def api_submit_pilot_report(target_code):
     """Accept a crowdsourced pilot fuel price report from a verified signed-in pilot."""
     clean_code = target_code.strip().upper()
-    matched = find_catalog_airport(clean_code, directory=DATA_DIR)
+    matched = find_catalog_airport(clean_code, directory=DATA_DIR, include_private=True)
     if not matched:
         return jsonify({"status": "error", "message": f"Airport '{clean_code}' not found in catalog"}), 404
 
@@ -1513,13 +1566,21 @@ def api_submit_pilot_report(target_code):
         bool(matched.get("no_fuel_reported")) or not bool(matched.get("faa_reports_fuel"))
     )
 
+    submitted_fbo_name = str(payload.get("fbo_name") or "").strip()
+    has_known_fbos = bool(
+        (cached_feed and cached_feed.get("fbos"))
+        or matched.get("fbos")
+    )
+    if matched.get("is_private") and not submitted_fbo_name and not has_known_fbos:
+        submitted_fbo_name = "Airpark / Self-Serve"
+
     try:
         report = pilot_reports.submit_report(
             icao=canon,
             fuel_type=payload.get("fuel_type", ""),
             service_type=payload.get("service_type", "Self-Serve"),
             price=payload.get("price"),
-            fbo_name=payload.get("fbo_name", ""),
+            fbo_name=submitted_fbo_name,
             notes=payload.get("notes", ""),
             ip=ip,
             is_admin=is_admin,
@@ -1580,9 +1641,17 @@ def api_submit_pilot_report(target_code):
             )
         except Exception:
             pass
-        updated_apt = apply_pilot_reports_to_catalog(canon, directory=DATA_DIR) or sanitize_public_airport_dict(
-            matched, icao=canon, directory=DATA_DIR
-        )
+        updated_apt = apply_pilot_reports_to_catalog(canon, directory=DATA_DIR)
+        if not updated_apt:
+            active_reps = pilot_reports.get_active_reports_for_icao(canon)
+            updated_apt = merge_pilot_reports_into_airport(
+                sanitize_public_airport_dict(baseline_apt, icao=canon, directory=DATA_DIR),
+                active_reps,
+            )
+            conf_summary = price_intel.get_confirmation_summary(canon)
+            apply_confirmation_fields_to_airport(updated_apt, conf_summary)
+            if "fetched_at" in updated_apt:
+                updated_apt["fetched_at"] = coarsen_public_timestamp(updated_apt["fetched_at"])
         if matched.get("no_fuel_reported") or not matched.get("faa_reports_fuel"):
             try:
                 cache_warmer.enqueue_demand(canon)
@@ -1630,7 +1699,7 @@ def api_submit_pilot_report(target_code):
 def api_confirm_quarantined_report(target_code, report_id):
     """Allow another verified pilot (or admin) to confirm a quarantined price report and promote it live."""
     clean_code = target_code.strip().upper()
-    matched = find_catalog_airport(clean_code, directory=DATA_DIR)
+    matched = find_catalog_airport(clean_code, directory=DATA_DIR, include_private=True)
     if not matched:
         return jsonify({"status": "error", "message": f"Airport '{clean_code}' not found in catalog"}), 404
 
@@ -1705,7 +1774,21 @@ def api_confirm_quarantined_report(target_code, report_id):
             )
         except Exception:
             pass
-        updated_apt = apply_pilot_reports_to_catalog(canon, directory=DATA_DIR) or updated_apt
+        catalog_updated = apply_pilot_reports_to_catalog(canon, directory=DATA_DIR)
+        if catalog_updated:
+            updated_apt = catalog_updated
+        else:
+            base_for_merge = dict(matched)
+            cached_feed = airnav.get_from_cache(canon, allow_expired=True)
+            if cached_feed and cached_feed.get("fbos"):
+                base_for_merge = _merge_catalog_with_cached(matched, cached_feed)
+            base_for_merge = sanitize_public_airport_dict(base_for_merge, icao=canon, directory=DATA_DIR)
+            active_reps = pilot_reports.get_active_reports_for_icao(canon)
+            updated_apt = merge_pilot_reports_into_airport(base_for_merge, active_reps)
+            conf_summary = price_intel.get_confirmation_summary(canon)
+            apply_confirmation_fields_to_airport(updated_apt, conf_summary)
+            if "fetched_at" in updated_apt:
+                updated_apt["fetched_at"] = coarsen_public_timestamp(updated_apt["fetched_at"])
         if matched.get("no_fuel_reported") or not matched.get("faa_reports_fuel"):
             try:
                 cache_warmer.enqueue_demand(canon)
@@ -1735,7 +1818,7 @@ def api_confirm_quarantined_report(target_code, report_id):
 def api_get_fbo_comments(target_code):
     """Return active pilot comments grouped by normalized FBO key for an airport."""
     clean_code = target_code.strip().upper()
-    matched = find_catalog_airport(clean_code, directory=DATA_DIR)
+    matched = find_catalog_airport(clean_code, directory=DATA_DIR, include_private=True)
     if not matched:
         return jsonify({"status": "error", "message": f"Airport '{clean_code}' not found in catalog"}), 404
     canon = matched["icao"]
@@ -1764,7 +1847,7 @@ def api_get_fbo_comments(target_code):
 def api_post_fbo_comment(target_code):
     """Allow a verified logged-in pilot (or admin) to post a comment for a specific FBO."""
     clean_code = target_code.strip().upper()
-    matched = find_catalog_airport(clean_code, directory=DATA_DIR)
+    matched = find_catalog_airport(clean_code, directory=DATA_DIR, include_private=True)
     if not matched:
         return jsonify({"status": "error", "message": f"Airport '{clean_code}' not found in catalog"}), 404
 
@@ -1802,6 +1885,12 @@ def api_post_fbo_comment(target_code):
         for fbo in dir_res.get("fbos") or []:
             if isinstance(fbo, dict) and fbo.get("name"):
                 known_fbo_names.append(str(fbo["name"]))
+    except Exception:
+        pass
+    try:
+        for rep in pilot_reports.get_active_reports_for_icao(canon) or []:
+            if isinstance(rep, dict) and rep.get("fbo_name"):
+                known_fbo_names.append(str(rep["fbo_name"]))
     except Exception:
         pass
 
@@ -1857,7 +1946,7 @@ def api_post_fbo_comment(target_code):
 def api_delete_fbo_comment(target_code, comment_id: int):
     """Allow the comment author or an admin to delete an FBO comment."""
     clean_code = target_code.strip().upper()
-    matched = find_catalog_airport(clean_code, directory=DATA_DIR)
+    matched = find_catalog_airport(clean_code, directory=DATA_DIR, include_private=True)
     if not matched:
         return jsonify({"status": "error", "message": f"Airport '{clean_code}' not found in catalog"}), 404
 
@@ -1911,7 +2000,7 @@ def api_get_airport_history(target_code):
         return rl_resp
 
     clean_code = target_code.strip().upper()
-    matched = find_catalog_airport(clean_code, directory=DATA_DIR)
+    matched = find_catalog_airport(clean_code, directory=DATA_DIR, include_private=True)
     if not matched:
         return jsonify({"status": "error", "message": f"Airport '{clean_code}' not found in catalog"}), 404
     canon = matched["icao"]
@@ -2047,7 +2136,7 @@ def api_confirm_airport_price(target_code):
         )
         return ts_err
 
-    matched = find_catalog_airport(clean_code, directory=DATA_DIR)
+    matched = find_catalog_airport(clean_code, directory=DATA_DIR, include_private=True)
     if not matched:
         return jsonify({"status": "error", "message": f"Airport '{clean_code}' not found in catalog"}), 404
 
@@ -2135,7 +2224,7 @@ def api_confirm_airport_price(target_code):
 
     updated_apt = apply_confirmations_to_catalog(canon, directory=DATA_DIR)
     if not updated_apt:
-        updated_apt = dict(matched)
+        updated_apt = sanitize_public_airport_dict(live_apt, icao=canon, directory=DATA_DIR)
         apply_confirmation_fields_to_airport(updated_apt, confirmation)
     confirm_actor = confirm_user["email"] if confirm_user else "anonymous"
     _audit_log(
@@ -2843,14 +2932,14 @@ def api_route_plan():
             "message": "Origin and destination must be valid 3-5 character airport codes.",
         }), 400
 
-    origin_apt = find_catalog_airport(origin, directory=DATA_DIR)
-    dest_apt = find_catalog_airport(destination, directory=DATA_DIR)
+    origin_apt = find_catalog_airport(origin, directory=DATA_DIR, include_private=True)
+    dest_apt = find_catalog_airport(destination, directory=DATA_DIR, include_private=True)
     if not origin_apt or not dest_apt:
         missing = origin if not origin_apt else destination
         return jsonify({
             "status": "error",
             "success": False,
-            "message": f"Airport '{missing}' not found in US public airport catalog",
+            "message": f"Airport '{missing}' not found in US airport catalog",
         }), 404
 
     raw_range = _p("range", "range_nm", default=None)
@@ -2906,10 +2995,32 @@ def api_route_plan():
     avoid_stops = _parse_icao_list_param(_p("avoid_stops", default=None), max_items=20)
 
     catalog = load_catalog(directory=DATA_DIR) or {}
+    catalog_airports = list(catalog.get("airports", []))
+    if pin_stops:
+        existing_codes = set()
+        for apt in catalog_airports:
+            icao_u = (apt.get("icao") or "").upper()
+            faa_u = (apt.get("faa") or "").upper()
+            if icao_u:
+                existing_codes.add(icao_u)
+            if faa_u:
+                existing_codes.add(faa_u)
+        for pin_code in pin_stops:
+            if pin_code not in existing_codes:
+                pin_apt = find_catalog_airport(pin_code, directory=DATA_DIR, include_private=True)
+                if pin_apt:
+                    pin_icao = (pin_apt.get("icao") or "").upper()
+                    if pin_icao and pin_icao not in existing_codes:
+                        catalog_airports.append(pin_apt)
+                        existing_codes.add(pin_icao)
+                        pin_faa = (pin_apt.get("faa") or "").upper()
+                        if pin_faa:
+                            existing_codes.add(pin_faa)
+
     route_res = compute_local_route(
         origin_apt=origin_apt,
         dest_apt=dest_apt,
-        catalog_airports=catalog.get("airports", []),
+        catalog_airports=catalog_airports,
         range_nm=range_nm_val,
         tas_kts=tas_kts,
         gph=gph,

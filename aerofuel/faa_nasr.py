@@ -661,7 +661,9 @@ def load_faa_nasr_overlay(data_dir: Optional[str] = None) -> Optional[Dict[str, 
     by_ident: Dict[str, Dict[str, Any]] = {}
     site_to_idents: Dict[str, List[str]] = {}
     public_airports: List[Dict[str, Any]] = []
+    private_airports: List[Dict[str, Any]] = []
     seen_public_icaos = set()
+    seen_private_icaos = set()
     closed_idents = set()
     open_idents = set()
     private_nonmil_idents = set()
@@ -782,6 +784,27 @@ def load_faa_nasr_overlay(data_dir: Optional[str] = None) -> Optional[Dict[str, 
             ):
                 seen_public_icaos.add(canonical_icao)
                 public_airports.append(rec)
+            elif (
+                status == "O"
+                and country == "US"
+                and bool(state)
+                and site_type == "A"
+                and use_code == "PR"
+                and ownership not in ("MA", "MN", "MR", "CG")
+                and canonical_icao
+                and lat_val is not None
+                and lon_val is not None
+                and canonical_icao not in seen_public_icaos
+                and canonical_icao not in seen_private_icaos
+            ):
+                seen_private_icaos.add(canonical_icao)
+                priv_rec = dict(rec)
+                priv_rec["facility_type"] = "private"
+                priv_rec["is_private"] = True
+                private_airports.append(priv_rec)
+
+    if seen_public_icaos and private_airports:
+        private_airports = [p for p in private_airports if p.get("icao") not in seen_public_icaos]
 
     closed_idents = closed_idents - open_idents
 
@@ -824,6 +847,15 @@ def load_faa_nasr_overlay(data_dir: Optional[str] = None) -> Optional[Dict[str, 
         for rlist in runways_by_ident.values():
             rlist.sort(key=lambda r: r["length"], reverse=True)
 
+    for prec in private_airports:
+        s_no = prec.get("site_no") or ""
+        a_id = prec.get("arpt_id") or ""
+        prec["runways"] = list(
+            (runways_by_site.get(s_no) if s_no else None)
+            or (runways_by_ident.get(a_id) if a_id else None)
+            or []
+        )
+
     raw_freqs_by_ident: Dict[str, List[Tuple[int, Dict[str, Any]]]] = {}
     seen_freq_keys: Dict[str, set] = {}
     if os.path.isfile(frq_path):
@@ -858,6 +890,7 @@ def load_faa_nasr_overlay(data_dir: Optional[str] = None) -> Optional[Dict[str, 
         "effective_date": effective_date or "2026",
         "by_ident": by_ident,
         "public_airports": public_airports,
+        "private_airports": private_airports,
         "closed_idents": closed_idents,
         "private_nonmil_idents": private_nonmil_idents,
         "runways_by_site": runways_by_site,

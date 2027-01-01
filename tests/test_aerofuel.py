@@ -44,7 +44,7 @@ class TestAeroFuelStandalone:
             data = json.loads(response.data.decode("utf-8"))
             assert data["status"] == "ok"
             assert data["service"] == "AvGas Map"
-            assert data["version"] == "4.4.0"
+            assert data["version"] == "4.5.0"
             assert data["total_airports"] > 4000
             assert data["cached_airports"] >= 3000
 
@@ -57,12 +57,12 @@ class TestAeroFuelStandalone:
             assert "AvGas Map" in html
             assert "viewport-fit=cover" in html
             assert 'rel="preload" href="/api/airports" as="fetch" crossorigin="anonymous"' in html
-            assert 'rel="manifest" href="/manifest.webmanifest?v=4.4.0"' in html
-            assert "/static/icons/apple-touch-icon.png?v=4.4.0" in html
-            assert "/static/css/style.css?v=4.4.0" in html
-            assert "/static/js/duo_init.js?v=4.4.0" in html
-            assert "/static/js/app.js?v=4.4.0" in html
-            assert "/static/js/duo_layout.js?v=4.4.0" in html
+            assert 'rel="manifest" href="/manifest.webmanifest?v=4.5.0"' in html
+            assert "/static/icons/apple-touch-icon.png?v=4.5.0" in html
+            assert "/static/css/style.css?v=4.5.0" in html
+            assert "/static/js/duo_init.js?v=4.5.0" in html
+            assert "/static/js/app.js?v=4.5.0" in html
+            assert "/static/js/duo_layout.js?v=4.5.0" in html
             assert 'id="task-rail"' in html
             assert 'id="airport-inspector"' in html
             assert "N890GF Tracker" not in html
@@ -2478,6 +2478,7 @@ class TestLocalRouterPilotReportsAndWarmer:
             },
         ]
         monkeypatch.setattr(core, "load_catalog", lambda directory=None, force_reload=False: {"airports": synthetic_airports})
+        monkeypatch.setattr(core, "load_private_catalog", lambda directory=None, force_reload=False: {"airports": []})
         monkeypatch.setattr(
             core,
             "find_catalog_airport",
@@ -2581,6 +2582,7 @@ class TestLocalRouterPilotReportsAndWarmer:
         })
 
         monkeypatch.setattr(core, "load_catalog", lambda directory=None, force_reload=False: {"airports": synthetic_airports})
+        monkeypatch.setattr(core, "load_private_catalog", lambda directory=None, force_reload=False: {"airports": []})
         monkeypatch.setattr(
             core,
             "find_catalog_airport",
@@ -5259,6 +5261,437 @@ class TestMultiAirplanePreferences:
             assert leg_ac["maxLegHrs"] == 2.5
             assert leg_ac["pavedOnly"] is False
             assert leg_ac["fuelType"] == "SAF"
+
+
+class TestPrivateAirportsAndAirparks:
+    """Phase C (v4.5.0) tests for FAA NASR private airparks, search, demand warming, crowdsourced fuel, and warmer rotation."""
+
+    @staticmethod
+    def _seed_nasr_fixture(data_dir):
+        """Write synthetic FAA NASR APT_BASE.csv + APT_RWY.csv with public, private fueled, private non-fuel, military, heliport, and closed entries."""
+        nasr_dir = data_dir / "faa_nasr"
+        nasr_dir.mkdir(parents=True, exist_ok=True)
+        (nasr_dir / "APT_BASE.csv").write_text(
+            "SITE_NO,SITE_TYPE_CODE,ARPT_STATUS,ARPT_ID,ICAO_ID,STATE_CODE,COUNTRY_CODE,"
+            "OWNERSHIP_TYPE_CODE,FACILITY_USE_CODE,TWR_TYPE_CODE,ELEV,EFF_DATE,LAT_DECIMAL,"
+            "LONG_DECIMAL,FUEL_TYPES,ARPT_NAME,CITY,CTAF_FREQ,UNICOM_FREQ\n"
+            "00001.*A,A,O,SQL,KSQL,CA,US,PU,PU,ATCT,5,2026/11/26,37.5119,-122.2495,100LL A,SAN CARLOS,SAN CARLOS,119.0,122.95\n"
+            "00002.*A,A,O,CA99,,CA,US,PR,PR,,1280,2026/11/26,38.6836,-120.9869,100LL,SIERRA SKY AIRPARK,CAMERON PARK,122.9,122.8\n"
+            "00003.*A,A,O,88CA,,CA,US,PR,PR,,850,2026/11/26,37.8200,-121.2500,,OAK CREEK RANCH,TRACY,122.9,\n"
+            "00004.*A,A,O,MIL1,,CA,US,MA,PR,,150,2026/11/26,37.4100,-122.0500,A,MILITARY PRIVATE STRIP,MOFFETT,,\n"
+            "00005.*H,H,O,HP99,,CA,US,PR,PR,,200,2026/11/26,37.5000,-122.2000,,PRIVATE HELIPAD,REDWOOD CITY,,\n"
+            "00006.*A,A,CP,CL99,,CA,US,PR,PR,,400,2026/11/26,37.6000,-122.1000,100LL,CLOSED PRIVATE STRIP,HAYWARD,,\n",
+            encoding="utf-8",
+        )
+        (nasr_dir / "APT_RWY.csv").write_text(
+            "SITE_NO,SITE_TYPE_CODE,ARPT_ID,RWY_ID,RWY_LEN,RWY_WIDTH,SURFACE_TYPE_CODE,RWY_LGT_CODE\n"
+            "00001.*A,A,SQL,12/30,2621,75,ASPH,MED\n"
+            "00002.*A,A,CA99,13/31,4051,50,ASPH,MED\n"
+            "00003.*A,A,88CA,09/27,2800,40,TURF,NONE\n",
+            encoding="utf-8",
+        )
+
+    @staticmethod
+    def _setup_isolated_env(tmp_path, monkeypatch):
+        """Create an isolated data dir + SQLite stores and return (ctx_dict, restore_fn)."""
+        from aerofuel import core, fetch_fuel_data, routes
+        from aerofuel.airnav_client import AirNavClient
+        from aerofuel.airnav_guard import AirNavGuard
+        from aerofuel.auth import AuthStore
+        from aerofuel.cache_warmer import AirNavCacheWarmer
+        from aerofuel.fbo_comments import FBOCommentStore
+        from aerofuel.fbo_directory import FBODirectoryStore
+        from aerofuel.pilot_reports import PilotReportStore
+        from aerofuel.price_intelligence import PriceIntelligenceStore
+
+        data_dir = tmp_path / "data"
+        data_dir.mkdir(parents=True, exist_ok=True)
+        TestPrivateAirportsAndAirparks._seed_nasr_fixture(data_dir)
+        db_path = str(data_dir / "aerofuel.db")
+
+        monkeypatch.setattr(
+            fetch_fuel_data,
+            "build_dataset",
+            lambda: [
+                {
+                    "icao": "KSQL",
+                    "faa": "SQL",
+                    "name": "San Carlos Airport",
+                    "city": "San Carlos",
+                    "state": "CA",
+                    "country": "US",
+                    "lat": 37.5119,
+                    "lon": -122.2495,
+                    "facility_type": "public",
+                    "faa_reports_fuel": True,
+                    "runways": [{"id": "12/30", "length": 2621, "width": 75, "surface": "Asphalt", "lighted": True}],
+                    "fbos": [],
+                }
+            ],
+        )
+
+        guard = AirNavGuard(db_path=db_path, min_request_delay=0.0, jitter_max=0.0)
+        an = AirNavClient(db_path=db_path, request_delay=0.0, guard=guard)
+        auth = AuthStore(db_path, email_window_limit=20, ip_hourly_limit=100)
+        fbo_dir = FBODirectoryStore(db_path)
+        fbo_comm = FBOCommentStore(db_path)
+        pilots = PilotReportStore(db_path)
+        intel = PriceIntelligenceStore(db_path)
+        warmer = AirNavCacheWarmer(
+            airnav_client=an,
+            data_dir=str(data_dir),
+            enabled=False,
+            home_airports=(),
+            unsearched_every_n=0,
+            fbo_backfill_every_n=0,
+            private_fuel_every_n=5,
+        )
+
+        orig_state = (
+            core._catalog_cache,
+            core._cached_directory,
+            core._catalog_ident_index,
+            getattr(core, "_private_catalog_cache", None),
+            getattr(core, "_private_catalog_dir", None),
+            getattr(core, "_private_ident_index", {}),
+            core._summary_bytes_cache,
+            core._summary_gzip_cache,
+            core._summary_etag_cache,
+            core._summary_cached_dir,
+            core._summary_dirty,
+        )
+
+        for mod in (core, routes):
+            if hasattr(mod, "DATA_DIR"):
+                monkeypatch.setattr(mod, "DATA_DIR", str(data_dir))
+            if hasattr(mod, "airnav"):
+                monkeypatch.setattr(mod, "airnav", an)
+            if hasattr(mod, "auth_store"):
+                monkeypatch.setattr(mod, "auth_store", auth)
+            if hasattr(mod, "fbo_directory"):
+                monkeypatch.setattr(mod, "fbo_directory", fbo_dir)
+            if hasattr(mod, "fbo_comments"):
+                monkeypatch.setattr(mod, "fbo_comments", fbo_comm)
+            if hasattr(mod, "pilot_reports"):
+                monkeypatch.setattr(mod, "pilot_reports", pilots)
+            if hasattr(mod, "price_intel"):
+                monkeypatch.setattr(mod, "price_intel", intel)
+            if hasattr(mod, "cache_warmer"):
+                monkeypatch.setattr(mod, "cache_warmer", warmer)
+        monkeypatch.delenv("SMTP_USER", raising=False)
+        monkeypatch.delenv("SMTP_PASSWORD", raising=False)
+
+        core._catalog_cache = None
+        core._cached_directory = None
+        core._catalog_ident_index = {}
+        if hasattr(core, "_private_catalog_cache"):
+            core._private_catalog_cache = None
+        if hasattr(core, "_private_catalog_dir"):
+            core._private_catalog_dir = None
+        if hasattr(core, "_private_ident_index"):
+            core._private_ident_index = {}
+        core._summary_bytes_cache = None
+        core._summary_gzip_cache = None
+        core._summary_etag_cache = None
+        core._summary_cached_dir = None
+        core._summary_dirty = True
+
+        def _restore():
+            (
+                core._catalog_cache,
+                core._cached_directory,
+                core._catalog_ident_index,
+                priv_cache,
+                priv_dir,
+                priv_idx,
+                core._summary_bytes_cache,
+                core._summary_gzip_cache,
+                core._summary_etag_cache,
+                core._summary_cached_dir,
+                core._summary_dirty,
+            ) = orig_state
+            if hasattr(core, "_private_catalog_cache"):
+                core._private_catalog_cache = priv_cache
+            if hasattr(core, "_private_catalog_dir"):
+                core._private_catalog_dir = priv_dir
+            if hasattr(core, "_private_ident_index"):
+                core._private_ident_index = priv_idx
+
+        return {
+            "data_dir": data_dir,
+            "db_path": db_path,
+            "guard": guard,
+            "airnav": an,
+            "auth": auth,
+            "pilot_reports": pilots,
+            "price_intel": intel,
+            "warmer": warmer,
+        }, _restore
+
+    def test_faa_nasr_overlay_extracts_private_airports_runways_and_fuel_flags(self, tmp_path):
+        """load_faa_nasr_overlay() returns private_airports with is_private=True, facility_type='private', runways, and faa_reports_fuel."""
+        from aerofuel.faa_nasr import load_faa_nasr_overlay
+
+        data_dir = tmp_path / "data"
+        self._seed_nasr_fixture(data_dir)
+
+        overlay = load_faa_nasr_overlay(str(data_dir))
+        assert overlay is not None
+        priv_list = overlay.get("private_airports")
+        assert isinstance(priv_list, list)
+
+        priv_by_icao = {p["icao"]: p for p in priv_list}
+        assert set(priv_by_icao.keys()) == {"CA99", "88CA"}
+        # Public, military, heliport, and closed entries must be excluded
+        for excluded in ("KSQL", "MIL1", "HP99", "CL99"):
+            assert excluded not in priv_by_icao
+
+        ca99 = priv_by_icao["CA99"]
+        assert ca99["is_private"] is True
+        assert ca99["facility_type"] == "private"
+        assert ca99["faa_reports_fuel"] is True
+        assert "100LL" in ca99["faa_fuel_types"]
+
+        ranch = priv_by_icao["88CA"]
+        assert ranch["is_private"] is True
+        assert ranch["facility_type"] == "private"
+        assert ranch["faa_reports_fuel"] is False
+
+        # Runways indexed cleanly for private airparks
+        rwys_ca99 = overlay["runways_by_ident"].get("CA99") or overlay["runways_by_site"].get(ca99["site_no"])
+        assert rwys_ca99 and rwys_ca99[0]["length"] == 4051
+        rwys_88ca = overlay["runways_by_ident"].get("88CA") or overlay["runways_by_site"].get(ranch["site_no"])
+        assert rwys_88ca and rwys_88ca[0]["length"] == 2800
+
+    def test_public_catalog_unchanged_search_and_private_home_base(self, app, tmp_path, monkeypatch):
+        """GET /api/airports stays public-only by default; /api/airports/search finds private airparks; home_airport accepts private codes."""
+        env, restore = self._setup_isolated_env(tmp_path, monkeypatch)
+        try:
+            with app.app_context():
+                client = app.test_client()
+
+                # 1. Default GET /api/airports is strictly public-only
+                r_pub = client.get("/api/airports")
+                assert r_pub.status_code == 200
+                pub_data = r_pub.get_json()
+                assert "private_fueled_airports" not in pub_data
+                pub_icaos = {a["icao"] for a in pub_data["airports"]}
+                assert "KSQL" in pub_icaos
+                assert "CA99" not in pub_icaos
+                assert "88CA" not in pub_icaos
+
+                # 2. Empty search returns empty list cleanly
+                r_empty = client.get("/api/airports/search?q=")
+                assert r_empty.status_code == 200
+                assert r_empty.get_json()["results"] == []
+
+                # 3. Search with include_private=1 (default) returns private airpark with is_private=True
+                r_code = client.get("/api/airports/search?q=CA99&include_private=1")
+                assert r_code.status_code == 200
+                assert "max-age=60" in (r_code.headers.get("Cache-Control") or "")
+                res_code = r_code.get_json()
+                assert res_code["status"] == "ok"
+                assert res_code["query"] == "CA99"
+                assert len(res_code["results"]) == 1
+                item = res_code["results"][0]
+                assert item["icao"] == "CA99"
+                assert item["is_private"] is True
+                assert item["facility_type"] == "private"
+                assert item["faa_reports_fuel"] is True
+                assert item["longest_runway_ft"] == 4051
+                assert item["paved"] is True
+
+                # Name substring search also finds private airpark
+                r_name = client.get("/api/airports/search?q=Sierra")
+                assert r_name.status_code == 200
+                assert any(x["icao"] == "CA99" and x["is_private"] is True for x in r_name.get_json()["results"])
+
+                # Search with include_private=0 excludes private airparks
+                r_no_priv = client.get("/api/airports/search?q=CA99&include_private=0")
+                assert r_no_priv.status_code == 200
+                assert r_no_priv.get_json()["results"] == []
+
+                # 4. Private airpark can be saved as Home Airport in /api/account/preferences
+                hdrs = {"CF-Connecting-IP": "198.51.100.51", "X-Requested-With": "XMLHttpRequest"}
+                client.post(
+                    "/api/auth/register",
+                    json={"email": "airpark.owner@flyer.org", "password": "StrongPassword123!"},
+                    headers=hdrs,
+                )
+                code = env["auth"].create_verification_code("airpark.owner@flyer.org", ip="198.51.100.51", purpose="verify")["code"]
+                assert client.post(
+                    "/api/auth/verify-code",
+                    json={"email": "airpark.owner@flyer.org", "code": code},
+                    headers=hdrs,
+                ).status_code == 200
+
+                r_pref = client.patch(
+                    "/api/account/preferences",
+                    json={"home_airport": "ca99"},
+                    headers=hdrs,
+                )
+                assert r_pref.status_code == 200, r_pref.get_json()
+                assert r_pref.get_json()["user"]["preferences"]["home_airport"] == "CA99"
+        finally:
+            restore()
+
+    def test_single_private_airport_endpoint_enqueues_demand_warming(self, app, tmp_path, monkeypatch):
+        """GET /api/airport/<PR_CODE> returns private airport details and enqueues demand warming."""
+        env, restore = self._setup_isolated_env(tmp_path, monkeypatch)
+        try:
+            warmer = env["warmer"]
+            assert warmer._pick_next_demand_target() is None
+
+            with app.app_context():
+                client = app.test_client()
+                r = client.get("/api/airport/CA99")
+                assert r.status_code == 200, r.get_json()
+                apt = r.get_json()["airport"]
+                assert apt["icao"] == "CA99"
+                assert apt["is_private"] is True
+                assert apt["facility_type"] == "private"
+                assert apt["faa_reports_fuel"] is True
+                assert any(rwy["length"] == 4051 for rwy in apt.get("runways", []))
+
+                # Demand warming was automatically enqueued without blocking the response
+                assert warmer._pick_next_demand_target() == "CA99"
+        finally:
+            restore()
+
+    def test_crowdsourced_private_fuel_default_fbo_promotion_overlay_and_warmer_preservation(
+        self, app, tmp_path, monkeypatch
+    ):
+        """FBO-less private airport report defaults to 'Airpark / Self-Serve', promotes on 2nd pilot confirmation, appears in include_private_fueled=1, and survives empty AirNav warmer sweep."""
+        env, restore = self._setup_isolated_env(tmp_path, monkeypatch)
+        try:
+            auth = env["auth"]
+            warmer = env["warmer"]
+            an = env["airnav"]
+
+            with app.app_context():
+                hdr_a = {"CF-Connecting-IP": "198.51.100.61", "X-Requested-With": "XMLHttpRequest"}
+                hdr_b = {"CF-Connecting-IP": "198.51.100.62", "X-Requested-With": "XMLHttpRequest"}
+                c_a = app.test_client()
+                c_b = app.test_client()
+                c_anon = app.test_client()
+
+                for cli, email, hdr in (
+                    (c_a, "resident.one@airpark.org", hdr_a),
+                    (c_b, "resident.two@airpark.org", hdr_b),
+                ):
+                    cli.post("/api/auth/register", json={"email": email, "password": "StrongPassword123!"}, headers=hdr)
+                    vcode = auth.create_verification_code(email, ip=hdr["CF-Connecting-IP"], purpose="verify")["code"]
+                    assert cli.post("/api/auth/verify-code", json={"email": email, "code": vcode}, headers=hdr).status_code == 200
+
+                # 1. Pilot A reports fuel on FBO-less private airport 88CA with blank fbo_name -> defaults to "Airpark / Self-Serve"
+                r_rep = c_a.post(
+                    "/api/airports/88CA/report-price",
+                    json={"fuel_type": "100LL", "service_type": "Self-Serve", "price": 6.15, "fbo_name": ""},
+                    headers=hdr_a,
+                )
+                assert r_rep.status_code == 201, r_rep.get_json()
+                rep_data = r_rep.get_json()
+                assert rep_data["report"]["fbo_name"] == "Airpark / Self-Serve"
+                assert rep_data["quarantined"] is True
+                report_id = rep_data["report"]["id"]
+
+                # While quarantined, NOT exposed in include_private_fueled=1
+                r_pre_pf = c_anon.get("/api/airports?include_private_fueled=1")
+                assert r_pre_pf.status_code == 200
+                assert all(a["icao"] != "88CA" for a in r_pre_pf.get_json().get("private_fueled_airports", []))
+
+                # 2. Pilot B confirms the quarantined report -> promoted live!
+                r_conf = c_b.post(
+                    f"/api/airports/88CA/quarantined-reports/{report_id}/confirm",
+                    json={},
+                    headers=hdr_b,
+                )
+                assert r_conf.status_code == 200, r_conf.get_json()
+                conf_data = r_conf.get_json()
+                assert conf_data["promoted"] is True
+                assert conf_data["airport"]["best_price"] == 6.15
+                assert conf_data["airport"]["fbos"][0]["name"] == "Airpark / Self-Serve"
+
+                # 3. Appears in GET /api/airports?include_private_fueled=1, while default GET /api/airports stays public-only
+                r_pub_plain = c_anon.get("/api/airports")
+                assert r_pub_plain.status_code == 200
+                assert "private_fueled_airports" not in r_pub_plain.get_json()
+                assert all(a["icao"] != "88CA" for a in r_pub_plain.get_json()["airports"])
+
+                r_pf = c_anon.get("/api/airports?include_private_fueled=1")
+                assert r_pf.status_code == 200
+                pf_list = r_pf.get_json().get("private_fueled_airports", [])
+                pf_88 = next((a for a in pf_list if a["icao"] == "88CA"), None)
+                assert pf_88 is not None
+                assert pf_88["is_private"] is True
+                assert pf_88["best_price"] == 6.15
+                assert pf_88["has_pilot_reports"] is True
+
+                # 4. Warmer receives empty AirNav result for 88CA -> MUST preserve crowdsourced pilot fuel and NOT flag no-fuel!
+                monkeypatch.setattr(
+                    an,
+                    "fetch_local_fuel_prices",
+                    lambda icao, **kwargs: {"airports": [], "from_cache": False},
+                )
+                warmer._warm_target("88CA", tier="demand_queue", update_schedule=False)
+                assert "88CA" not in warmer.get_flagged_no_fuel_icaos()
+
+                apt_after_warm = c_anon.get("/api/airport/88CA").get_json()["airport"]
+                assert apt_after_warm["best_price"] == 6.15
+                assert apt_after_warm.get("no_fuel_reported") is not True
+                assert any(f.get("name") == "Airpark / Self-Serve" for f in apt_after_warm.get("fbos", []))
+
+                r_pf_after = c_anon.get("/api/airports?include_private_fueled=1").get_json()
+                assert any(a["icao"] == "88CA" and a["best_price"] == 6.15 for a in r_pf_after["private_fueled_airports"])
+
+                # 5. Pilot-supplied custom club/co-op FBO name on another private airport is preserved verbatim
+                r_custom = c_a.post(
+                    "/api/airports/CA99/report-price",
+                    json={"fuel_type": "100LL", "service_type": "Self-Serve", "price": 5.89, "fbo_name": "Sierra Aero Co-Op"},
+                    headers=hdr_a,
+                )
+                assert r_custom.status_code == 201, r_custom.get_json()
+                assert r_custom.get_json()["report"]["fbo_name"] == "Sierra Aero Co-Op"
+        finally:
+            restore()
+
+    def test_warmer_private_fuel_rotation_does_not_starve_public_cells(self, tmp_path, monkeypatch):
+        """AirNavCacheWarmer picks FAA-fuel private airparks every Nth run and on fallback without starving public spatial cells."""
+        env, restore = self._setup_isolated_env(tmp_path, monkeypatch)
+        try:
+            guard = env["guard"]
+            an = env["airnav"]
+            warmer = env["warmer"]
+
+            # 1. With stale public KSQL and runs_total=1 (not divisible by 5): picks public nationwide_grid!
+            with guard._write_tx() as conn:
+                guard._set_kv(conn, "warmer_runs", "1")
+            target1, tier1 = warmer.pick_next_target()
+            assert target1 == "KSQL"
+            assert tier1 == "nationwide_grid"
+
+            # 2. On runs_total=5 (divisible by private_fuel_every_n=5): interleaves FAA-fuel private CA99 (never non-fuel 88CA)
+            with guard._write_tx() as conn:
+                guard._set_kv(conn, "warmer_runs", "5")
+            target5, tier5 = warmer.pick_next_target()
+            assert target5 == "CA99"
+            assert tier5 == "private_fuel_audit"
+
+            # 3. Once public KSQL is fresh and runs_total=2: fallback still warms FAA-fuel private CA99 (not 88CA)
+            an.save_to_cache("KSQL", {
+                "icao": "KSQL",
+                "faa": "SQL",
+                "best_price": 6.95,
+                "primary_fuel": "100LL",
+                "fbos": [{"name": "SC Fuel", "fuels": {"100LL_SS": {"type": "100LL", "service": "Self-Serve", "price": 6.95}}}],
+            })
+            with guard._write_tx() as conn:
+                guard._set_kv(conn, "warmer_runs", "2")
+            target_fb, tier_fb = warmer.pick_next_target()
+            assert target_fb == "CA99"
+            assert tier_fb == "private_fuel_audit"
+        finally:
+            restore()
 
 
 

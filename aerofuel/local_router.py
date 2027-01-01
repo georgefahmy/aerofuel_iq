@@ -130,6 +130,7 @@ def _airport_route_fingerprint(apt: Any) -> Tuple[Any, ...]:
         apt.get("confirm_count"),
         bool(apt.get("no_fuel_reported")),
         bool(apt.get("faa_reports_fuel")),
+        bool(apt.get("is_private")),
         apt.get("facility_type"),
         apt.get("runway_length_ft"),
         runways_sig,
@@ -406,7 +407,11 @@ def _get_spatial_index(catalog_airports: List[Dict[str, Any]]) -> List[Tuple[Any
             continue
         x, y, z = _latlon_to_ecef(f_lat, f_lon)
         fac = (apt.get("facility_type") or "public").strip().lower()
-        is_public_land = fac not in ("military", "seaplane")
+        is_public_land = (
+            fac not in ("military", "seaplane", "private")
+            and not apt.get("is_private")
+            and (apt.get("facility_use_code") or "").strip().upper() != "PR"
+        )
         max_any, max_paved, max_l_any, max_l_paved, has_paved, has_lighted = _extract_runway_summary(apt)
         items.append((
             apt, icao, f_lat, f_lon, x, y, z, is_public_land,
@@ -1566,6 +1571,12 @@ def _compute_local_route_uncached(
             continue
         is_pinned = icao in pin_set or ((apt.get("faa") or "").upper().strip() in pin_set)
         if not is_pinned:
+            if (
+                apt.get("is_private")
+                or (apt.get("facility_type") or "").strip().lower() == "private"
+                or (apt.get("facility_use_code") or "").strip().upper() == "PR"
+            ):
+                continue
             if icao in avoid_set or ((apt.get("faa") or "").upper().strip() in avoid_set):
                 continue
             if exclude_military_seaplane and not is_public_land:
@@ -2172,6 +2183,11 @@ def _compute_local_route_uncached(
             "longest_runway_ft": nd["longest_runway_ft"],
             "paved": bool(nd["paved"]),
             "lighted": bool(nd["lighted"]),
+            "is_private": bool(
+                apt.get("is_private")
+                or (apt.get("facility_type") or "").strip().lower() == "private"
+                or (apt.get("facility_use_code") or "").strip().upper() == "PR"
+            ),
             "is_pinned": bool(nd["is_pinned"]),
             "arrival_fuel_gal": arr_f,
             "buy_gal": buy_g,
