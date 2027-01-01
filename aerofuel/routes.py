@@ -1359,6 +1359,45 @@ def api_airports():
     return resp
 
 
+@aerofuel_bp.route("/api/airports/private-fueled", methods=["GET"])
+def api_private_airports_fueled():
+    """Return compact gzipped/ETag-cached list of private airports that currently have fuel prices or reports."""
+    rl_resp = _enforce_detail_rate_limit()
+    if rl_resp is not None:
+        return rl_resp
+
+    airports = get_private_fueled_airports(directory=DATA_DIR)
+    payload_obj = {
+        "status": "ok",
+        "count": len(airports),
+        "private_fueled_airports": airports,
+    }
+    raw_bytes = json.dumps(payload_obj, separators=(",", ":")).encode("utf-8")
+    etag = f'"privfuel-{hashlib.sha256(raw_bytes).hexdigest()[:16]}"'
+    cache_ctrl = "public, max-age=60, stale-while-revalidate=300"
+
+    if_none_match = (request.headers.get("If-None-Match") or "").strip()
+    if if_none_match and (if_none_match == etag or if_none_match == f"W/{etag}"):
+        resp = Response(status=304)
+        resp.headers["ETag"] = etag
+        resp.headers["Vary"] = "Accept-Encoding"
+        resp.headers["Cache-Control"] = cache_ctrl
+        return resp
+
+    accept_enc = (request.headers.get("Accept-Encoding") or "").lower()
+    if "gzip" in accept_enc:
+        gz_bytes = gzip.compress(raw_bytes, compresslevel=5)
+        resp = Response(gz_bytes, mimetype="application/json; charset=utf-8")
+        resp.headers["Content-Encoding"] = "gzip"
+        resp.headers["Content-Length"] = str(len(gz_bytes))
+    else:
+        resp = Response(raw_bytes, mimetype="application/json; charset=utf-8")
+    resp.headers["ETag"] = etag
+    resp.headers["Vary"] = "Accept-Encoding"
+    resp.headers["Cache-Control"] = cache_ctrl
+    return resp
+
+
 @aerofuel_bp.route("/api/airports/private-index", methods=["GET"])
 def api_private_airports_index():
     """Return compact gzipped/ETag-cached index of operational US private airports for map dots."""

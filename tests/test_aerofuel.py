@@ -44,7 +44,7 @@ class TestAeroFuelStandalone:
             data = json.loads(response.data.decode("utf-8"))
             assert data["status"] == "ok"
             assert data["service"] == "AvGas Map"
-            assert data["version"] == "4.8.1"
+            assert data["version"] == "4.8.2"
             assert data["total_airports"] > 4000
             assert data["cached_airports"] >= 3000
 
@@ -57,12 +57,12 @@ class TestAeroFuelStandalone:
             assert "AvGas Map" in html
             assert "viewport-fit=cover" in html
             assert 'rel="preload" href="/api/airports" as="fetch" crossorigin="anonymous"' in html
-            assert 'rel="manifest" href="/manifest.webmanifest?v=4.8.1"' in html
-            assert "/static/icons/apple-touch-icon.png?v=4.8.1" in html
-            assert "/static/css/style.css?v=4.8.1" in html
-            assert "/static/js/duo_init.js?v=4.8.1" in html
-            assert "/static/js/app.js?v=4.8.1" in html
-            assert "/static/js/duo_layout.js?v=4.8.1" in html
+            assert 'rel="manifest" href="/manifest.webmanifest?v=4.8.2"' in html
+            assert "/static/icons/apple-touch-icon.png?v=4.8.2" in html
+            assert "/static/css/style.css?v=4.8.2" in html
+            assert "/static/js/duo_init.js?v=4.8.2" in html
+            assert "/static/js/app.js?v=4.8.2" in html
+            assert "/static/js/duo_layout.js?v=4.8.2" in html
             assert 'id="whatif-banner"' in html
             assert 'id="btn-whatif-reset"' in html
             assert 'id="btn-whatif-exit"' in html
@@ -219,6 +219,16 @@ class TestAeroFuelStandalone:
             assert data["status"] == "ok"
             assert isinstance(data["airports"], list)
             assert data["count"] == len(data["airports"])
+
+    def test_api_airports_private_fueled(self, app, client):
+        """Verify GET /api/airports/private-fueled returns compact list of fueled private airports."""
+        with app.app_context():
+            response = client.get("/api/airports/private-fueled")
+            assert response.status_code == 200
+            data = json.loads(response.data.decode("utf-8"))
+            assert data["status"] == "ok"
+            assert isinstance(data["private_fueled_airports"], list)
+            assert data["count"] == len(data["private_fueled_airports"])
 
     def test_api_single_airport_lookup(self, app, client):
         """Verify /api/airport/<icao> returns detailed info for an authentic airport."""

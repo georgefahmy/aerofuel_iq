@@ -757,9 +757,15 @@
     if (existing && existing !== rawApt) {
       // Merge incoming fields without clobbering richer already-loaded detail arrays (fbos/runways/frequencies)
       const preserveKeys = new Set(['fbos', 'runways', 'frequencies']);
+      const existingHasRich = Boolean(
+        (Array.isArray(existing.runways) && existing.runways.length > 0) ||
+        (Array.isArray(existing.fbos) && existing.fbos.length > 0)
+      );
       for (const [k, v] of Object.entries(rawApt)) {
         if (v === undefined) continue;
         if (preserveKeys.has(k) && !Array.isArray(v)) continue;
+        if (k === '_isPrivateStub' && v === true && existingHasRich) continue;
+        if (k === 'best_price' && v === null && typeof existing.best_price === 'number') continue;
         existing[k] = v;
       }
       canonical = existing;
@@ -866,11 +872,13 @@
   function privateAirportMatchesRunwayFilter(apt) {
     const rwyF = STATE.minRunwayFilter || '0';
     if (rwyF === '0') return true;
-    const longest = Number(apt._ops?.maxRwyFt ?? apt.longest_runway_ft ?? 0);
     const paved = Boolean(apt._ops?.isPaved ?? apt.paved);
     if (rwyF === 'paved') return paved;
     const minFt = parseInt(rwyF, 10) || 0;
-    return paved && longest >= minFt;
+    const longestPaved = Number(
+      apt._ops?.maxPavedFt ?? (paved ? (apt._ops?.maxAnyFt ?? apt.longest_runway_ft ?? 0) : 0)
+    );
+    return paved && longestPaved >= minFt;
   }
 
   async function ensurePrivateIndexLoaded() {
@@ -904,9 +912,6 @@
             _isPrivateStub: true
           };
           const canon = registerPrivateAirport(stub);
-          if (!canon._ops) {
-            canon._ops = { maxRwyFt: Number(longestRwy || 0), isPaved: Boolean(pavedInt), isTowered: false };
-          }
           if (!canon._render) {
             canon._render = {
               visible: true,
@@ -943,7 +948,7 @@
 
     _privateFueledPromise = (async () => {
       try {
-        const res = await fetch('/api/airports?include_private_fueled=1', { credentials: 'same-origin' });
+        const res = await fetch('/api/airports/private-fueled', { credentials: 'omit' });
         if (!res.ok) return STATE.privateFueledAirports;
         const data = await res.json().catch(() => null);
         const list = Array.isArray(data?.private_fueled_airports) ? data.private_fueled_airports : [];
@@ -1444,7 +1449,21 @@
       if (r.lighted) isLighted = true;
     }
 
-    const isPaved = maxPavedFt > 0 || (maxAnyFt > 0 && PAVED_SURFACE_RE.test(primarySurface));
+    if (runways.length === 0) {
+      const fallbackLen = Number(apt.longest_runway_ft || 0);
+      const fallbackPaved = Boolean(apt.paved);
+      if (fallbackLen > 0) {
+        maxAnyFt = fallbackLen;
+        if (fallbackPaved) {
+          maxPavedFt = fallbackLen;
+          primarySurface = 'Paved';
+        }
+      } else if (fallbackPaved) {
+        primarySurface = 'Paved';
+      }
+    }
+
+    const isPaved = maxPavedFt > 0 || (maxAnyFt > 0 && PAVED_SURFACE_RE.test(primarySurface)) || (runways.length === 0 && Boolean(apt.paved));
     const displayLenFt = maxPavedFt > 0 ? maxPavedFt : maxAnyFt;
     const fbos = Array.isArray(apt.fbos) ? apt.fbos : [];
     const fbosWithFuel = fbos.filter(f => f && f.fuels && Object.keys(f.fuels).length > 0);
