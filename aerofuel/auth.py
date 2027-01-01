@@ -2109,6 +2109,64 @@ class AuthStore:
             "unique_airports_count": len(unique_icaos),
         }
 
+    def get_user_auth_events(
+        self,
+        user_id: Any = None,
+        email: str = "",
+        limit: int = 50,
+    ) -> List[Dict[str, Any]]:
+        """Return recent auth_events rows associated with a user ID or email address."""
+        uid: Optional[int] = None
+        if user_id is not None:
+            try:
+                uid = int(user_id)
+            except (TypeError, ValueError):
+                uid = None
+        clean_email = str(email or "").strip().lower()
+        if uid is None and not clean_email:
+            return []
+
+        lim = max(1, min(200, int(limit)))
+        conn = self._connect()
+        try:
+            if uid is not None and clean_email:
+                rows = conn.execute(
+                    "SELECT id, event_type, email, user_id, ip_address, detail, created_at, created_iso "
+                    "FROM auth_events WHERE user_id = ? OR LOWER(email) = ? "
+                    "ORDER BY created_at DESC, id DESC LIMIT ?",
+                    (uid, clean_email, lim),
+                ).fetchall()
+            elif uid is not None:
+                rows = conn.execute(
+                    "SELECT id, event_type, email, user_id, ip_address, detail, created_at, created_iso "
+                    "FROM auth_events WHERE user_id = ? "
+                    "ORDER BY created_at DESC, id DESC LIMIT ?",
+                    (uid, lim),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT id, event_type, email, user_id, ip_address, detail, created_at, created_iso "
+                    "FROM auth_events WHERE LOWER(email) = ? "
+                    "ORDER BY created_at DESC, id DESC LIMIT ?",
+                    (clean_email, lim),
+                ).fetchall()
+        finally:
+            conn.close()
+
+        return [
+            {
+                "id": int(r[0]),
+                "event_type": r[1] or "",
+                "email": r[2] or "",
+                "user_id": int(r[3]) if r[3] is not None else None,
+                "ip": r[4] or "",
+                "detail": r[5] or "",
+                "created_at": float(r[6]) if r[6] is not None else 0.0,
+                "created_iso": r[7] or "",
+            }
+            for r in rows
+        ]
+
     def get_session_version(self, user_id: Any) -> int:
         try:
             uid = int(user_id)

@@ -351,7 +351,21 @@ class TestAeroFuelStandalone:
             assert res_views.status_code == 200
             views = res_views.get_json()["views"]
             view_ids = {v["id"] for v in views}
-            assert view_ids == {"access", "errors", "auth", "users", "fbos", "feedback", "airports", "ips", "status"}
+            assert view_ids == {
+                "access",
+                "errors",
+                "auth",
+                "users",
+                "fbos",
+                "feedback",
+                "airports",
+                "traffic",
+                "ips",
+                "status",
+            }
+            users_meta = next(v for v in views if v["id"] == "users")
+            assert users_meta["detail_view"] == "user_detail"
+            assert users_meta["detail_key"] == "email"
 
             res_status = client.get("/api/admin/views/status", headers=headers)
             assert res_status.status_code == 200
@@ -398,6 +412,190 @@ class TestAeroFuelStandalone:
             log_lines = [ln for ln in log_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
             assert len(log_lines) == 5
             assert not any("/api/admin/" in ln and "| 200" in ln for ln in log_lines)
+
+    def test_admin_insights_user_detail_and_traffic_views(self, app, client, monkeypatch, tmp_path):
+        """Verify clickable Users detail modal (user_detail) and Traffic & Load report view."""
+        from datetime import datetime, timedelta, timezone
+        import admin_insights
+        from aerofuel.auth import AuthStore
+        from aerofuel.fbo_comments import FBOCommentStore
+        from aerofuel.pilot_reports import PilotReportStore
+        from aerofuel.price_intelligence import PriceIntelligenceStore
+
+        monkeypatch.setenv("PORTAL_PROXY_SECRET", "portal-secret-456")
+        db_path = str(tmp_path / "admin_detail.db")
+        auth = AuthStore(db_path=db_path)
+        pr_store = PilotReportStore(db_path=db_path)
+        pi_store = PriceIntelligenceStore(db_path=db_path)
+        fc_store = FBOCommentStore(db_path=db_path)
+
+        # Register + verify a pilot, save preferences, and create report/confirm/comment activity
+        reg = auth.register_with_password(
+            "rv7pilot@flyrv.org",
+            "PilotPass123",
+            ip="198.51.100.77",
+        )
+        ok_v, _msg_v, verified_user = auth.verify_code("rv7pilot@flyrv.org", reg["code"], ip="198.51.100.77")
+        assert ok_v and verified_user
+        uid = verified_user["id"]
+        ok_p, _msg_p, _u = auth.update_user_preferences(
+            uid,
+            ip="198.51.100.77",
+            preferences={
+                "home_airport": "S39",
+                "priority_fuel": "100LL",
+                "service_type": "self",
+                "min_runway": "3000",
+                "default_radius": 75,
+                "aircraft": {"tas": 175, "gph": 10.0, "usableGal": 67, "reserveMin": 45, "buyGal": 30, "opCostPerHr": 0},
+            },
+        )
+        assert ok_p
+        pr_store.submit_report(
+            icao="KSQL",
+            fuel_type="100LL",
+            service_type="Self-Serve",
+            price=6.45,
+            fbo_name="Rabbit Aviation",
+            notes="Self-serve working",
+            user_id=uid,
+            reporter_email="rv7pilot@flyrv.org",
+            ip="198.51.100.77",
+        )
+        pi_store.confirm_price(
+            icao="KPAO",
+            fuel_type="100LL",
+            service_type="Self-Serve",
+            price=7.10,
+            user_id=uid,
+            confirmer_email="rv7pilot@flyrv.org",
+            ip="198.51.100.77",
+        )
+        fc_store.add_comment(
+            icao="KSQL",
+            fbo_name="Rabbit Aviation",
+            comment="Great crew car and quick fuel.",
+            user_id=uid,
+            user_email="rv7pilot@flyrv.org",
+            ip="198.51.100.77",
+        )
+
+        now_utc = datetime.now(timezone.utc)
+        ts_recent = (now_utc - timedelta(minutes=3)).strftime("%Y-%m-%d %H:%M:%S UTC")
+        ts_hour = (now_utc - timedelta(minutes=35)).strftime("%Y-%m-%d %H:%M:%S UTC")
+        ts_day = (now_utc - timedelta(hours=5)).strftime("%Y-%m-%d %H:%M:%S UTC")
+        log_file = tmp_path / "aerofuel.log"
+        log_file.write_text(
+            "\n".join(
+                [
+                    f"{ts_day} | [ACCESS] | ip=203.0.113.5 | GET / | 200",
+                    f"{ts_day} | [ACCESS] | ip=203.0.113.5 | GET /api/airport/KSQL | 200",
+                    f"{ts_day} | [SCANNER_BLOCK] | ip=203.0.113.99 | banned=900s | trigger=GET /.env | strikes=12",
+                    f"{ts_hour} | [ACCESS] | ip=198.51.100.77 | GET / | 200",
+                    f"{ts_hour} | [ACCESS] | ip=198.51.100.77 | GET /api/airports/KSQL/history?days=90&fuel_type=all | 200",
+                    f"{ts_recent} | [ACCESS] | ip=198.51.100.77 | PATCH /api/account/preferences | 200",
+                    f"{ts_recent} | [AUTH] | PREFERENCES_UPDATED | ip=198.51.100.77 | user=rv7pilot@flyrv.org | home=S39",
+                    f"{ts_recent} | [ACCESS] | ip=198.51.100.77 | GET /api/airport/ZZZZ | 404",
+                    f"{ts_recent} | [ACCESS] | ip=198.51.100.770 | GET /should-not-match-prefix-ip | 200",
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        app.config["AEROFUEL_LOG_FILE"] = str(log_file)
+        monkeypatch.setattr(admin_insights, "auth_store", auth)
+        monkeypatch.setattr(admin_insights, "DB_PATH", db_path)
+
+        headers = {
+            "X-Auth-Proxy-Secret": "portal-secret-456",
+            "X-Auth-User-Role": "admin",
+        }
+        with app.app_context():
+            # Users table exposes detail_view/detail_key and Home column
+            r_users = client.get("/api/admin/views/users", headers=headers)
+            assert r_users.status_code == 200
+            users_data = r_users.get_json()
+            assert users_data["detail_view"] == "user_detail"
+            assert users_data["detail_key"] == "email"
+            row = next(r for r in users_data["rows"] if r["email"] == "rv7pilot@flyrv.org")
+            assert row["home"] == "S39"
+
+            # Unauthorized and unknown target checks
+            assert client.get("/api/admin/views/user_detail?target=rv7pilot@flyrv.org").status_code == 403
+            assert client.get("/api/admin/views/user_detail?target=nobody@flyrv.org", headers=headers).status_code == 404
+            assert client.get("/api/admin/views/user_detail", headers=headers).status_code == 404
+
+            # User detail report payload matches n890gf-home modal contract
+            r_detail = client.get("/api/admin/views/user_detail?target=rv7pilot@flyrv.org", headers=headers)
+            assert r_detail.status_code == 200
+            detail = r_detail.get_json()
+            assert detail["type"] == "report"
+            assert detail["title"] == "Pilot: rv7pilot@flyrv.org"
+            sec_by_prefix = {s["title"].split(" (")[0]: s for s in detail["sections"]}
+            assert "Profile" in sec_by_prefix
+            assert "Saved Preferences & Aircraft" in sec_by_prefix
+            assert "Price Reports" in sec_by_prefix
+            assert "Price Confirmations" in sec_by_prefix
+            assert "FBO Comments" in sec_by_prefix
+            assert "Auth & Account Events" in sec_by_prefix
+            assert "Recent Activity Logs" in sec_by_prefix
+
+            profile_kv = {i["label"]: i["value"] for i in sec_by_prefix["Profile"]["items"]}
+            assert profile_kv["Home Airport"] == "S39"
+            assert profile_kv["Last IP"] == "198.51.100.77"
+            assert "1 report(s)" in profile_kv["Contributions"]
+            assert "1 confirm(s)" in profile_kv["Contributions"]
+            assert "1 comment(s)" in profile_kv["Contributions"]
+
+            prefs_kv = {i["label"]: i["value"] for i in sec_by_prefix["Saved Preferences & Aircraft"]["items"]}
+            assert "175 kt" in prefs_kv["Aircraft Performance"]
+            assert "75 NM" == prefs_kv["Scan Radius"]
+
+            assert len(sec_by_prefix["Price Reports"]["rows"]) == 1
+            assert sec_by_prefix["Price Reports"]["rows"][0]["icao"] == "KSQL"
+            assert len(sec_by_prefix["Price Confirmations"]["rows"]) == 1
+            assert sec_by_prefix["Price Confirmations"]["rows"][0]["icao"] == "KPAO"
+            assert len(sec_by_prefix["FBO Comments"]["rows"]) == 1
+            assert "crew car" in sec_by_prefix["FBO Comments"]["rows"][0]["comment"]
+            assert len(sec_by_prefix["Auth & Account Events"]["rows"]) >= 2
+
+            log_sec = sec_by_prefix["Recent Activity Logs"]
+            assert log_sec["type"] == "logs"
+            assert any("PREFERENCES_UPDATED" in ln for ln in log_sec["lines"])
+            assert any("/api/airports/KSQL/history" in ln for ln in log_sec["lines"])
+            # Exact IP matching must not leak 198.51.100.770
+            assert not any("should-not-match-prefix-ip" in ln for ln in log_sec["lines"])
+
+            # Traffic & Load view
+            assert client.get("/api/admin/views/traffic").status_code == 403
+            r_traffic = client.get("/api/admin/views/traffic", headers=headers)
+            assert r_traffic.status_code == 200
+            traffic = r_traffic.get_json()
+            assert traffic["type"] == "report"
+            assert traffic["title"] == "AvGas Map — Traffic & System Load"
+            t_secs = {s["title"].split(" —")[0]: s for s in traffic["sections"]}
+            assert "Traffic Overview" in t_secs
+            assert "System & Capacity Health" in t_secs
+            assert "Hourly Traffic" in t_secs
+            assert "Daily Traffic" in t_secs
+            assert "Top Endpoints" in t_secs
+            assert "Top IPs" in t_secs
+
+            ov_kv = {i["label"]: i["value"] for i in t_secs["Traffic Overview"]["items"]}
+            # 3 seeded recent + 4 logged 403/404 admin probes above = 7 in 15m, 9 in 1h, 11 in 24h/7d
+            assert ov_kv["Requests (15m / 1h / 24h / 7d)"] == "7 / 9 / 11 / 11"
+            assert "1 ban(s) in 24h" in ov_kv["Scanner Shield"]
+            assert ov_kv["Page Loads GET / (1h / 24h / 7d)"] == "1 / 2 / 2"
+
+            ep_names = {r["endpoint"] for r in t_secs["Top Endpoints"]["rows"]}
+            assert "GET /api/airport/<ICAO>" in ep_names
+            assert "GET /api/airports/<ICAO>/history" in ep_names
+            assert "GET /" in ep_names
+
+            sys_labels = {i["label"] for i in t_secs["System & Capacity Health"]["items"]}
+            assert any("CPU" in lbl for lbl in sys_labels)
+            assert "Data Storage (SSD)" in sys_labels
+            assert "DB / Access Log Size" in sys_labels
 
     def test_route_airports_remain_when_radar_disabled_in_app_js(self, app, client):
         """Verify app.js renders active route stops independently of the optional Scan Ring."""

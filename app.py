@@ -202,6 +202,24 @@ class _ScannerShield:
                 return (not already_banned, total, int(self.ban_seconds))
             return (False, total, 0)
 
+    def get_stats(self, now: float | None = None) -> dict[str, int]:
+        """Return live scanner shield counts for admin diagnostics."""
+        now_ts = time.monotonic() if now is None else now
+        cutoff = now_ts - self.window_seconds
+        with self._lock:
+            expired = [ip for ip, until in self._banned_until.items() if until <= now_ts]
+            for ip in expired:
+                self._banned_until.pop(ip, None)
+            active_strikes = sum(
+                1 for dq in self._strikes.values() if dq and dq[-1][0] >= cutoff
+            )
+            return {
+                "active_bans": len(self._banned_until),
+                "tracked_ips": active_strikes,
+                "ban_threshold": int(self.ban_threshold),
+                "ban_seconds": int(self.ban_seconds),
+            }
+
 
 scanner_shield = _ScannerShield()
 _HTML_CSP = (
@@ -307,6 +325,8 @@ app.config["AEROFUEL_LOG_FILE"] = os.environ.get(
     "AEROFUEL_LOG_FILE",
     os.path.join(DATA_DIR, "aerofuel.log"),
 )
+app.config["SCANNER_SHIELD"] = scanner_shield
+app.config["APP_STARTED_AT"] = time.time()
 
 app.register_blueprint(aerofuel_bp)
 app.register_blueprint(admin_insights_bp)
