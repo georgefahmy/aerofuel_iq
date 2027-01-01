@@ -3,9 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
   <title>AvGas Map — FBO Direct Price Update</title>
-  <link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png?v=4.1.4">
-  <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png?v=4.1.4">
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png?v={{ config.APP_VERSION }}">
+  <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png?v={{ config.APP_VERSION }}">
   <style>
     body {
       margin: 0;
@@ -96,7 +97,7 @@
         <div id="token-status"></div>
         <button type="submit" id="btn-submit-prices">Publish Updated Fuel Prices</button>
       </form>
-      <script src="/static/js/fbo_update.js?v=3.7.0"></script>
+      <script src="/static/js/fbo_update.js?v={{ config.APP_VERSION }}"></script>
     {% endif %}
   </div>
 </body>

@@ -25,8 +25,8 @@ try:
     from .db import (
         connect_db,
         get_default_db_path,
+        hmac_ip_hash,
         init_cache_tables,
-        rate_limit_ip_key,
         reserve_smtp_slot,
         write_tx,
     )
@@ -35,8 +35,8 @@ except ImportError:
     from db import (
         connect_db,
         get_default_db_path,
+        hmac_ip_hash,
         init_cache_tables,
-        rate_limit_ip_key,
         reserve_smtp_slot,
         write_tx,
     )
@@ -75,8 +75,7 @@ class FeedbackValidationError(ValueError):
 
 
 def _hash_ip(ip: str) -> str:
-    norm = rate_limit_ip_key(ip)
-    return hashlib.sha256(f"aerofuel-feedback:{norm}".encode("utf-8")).hexdigest()[:24]
+    return hmac_ip_hash("feedback", ip)
 
 
 def _compute_content_hash(category: str, airport_icao: str, message: str) -> str:
@@ -336,8 +335,8 @@ class FeedbackStore:
             cur = conn.execute(
                 "INSERT INTO pilot_feedback "
                 "(category, message, contact_email, user_id, airport_icao, page_context, ip, ip_hash, content_hash, created_at, emailed) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
-                (cat, clean_msg, clean_email, user_id, clean_icao, clean_ctx, clean_ip, ip_hash, content_hash, now),
+                "VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, ?, 0)",
+                (cat, clean_msg, clean_email, user_id, clean_icao, clean_ctx, ip_hash, content_hash, now),
             )
             fid = int(cur.lastrowid)
 
@@ -350,7 +349,7 @@ class FeedbackStore:
             "user_id": user_id,
             "airport_icao": clean_icao,
             "page_context": clean_ctx,
-            "ip": clean_ip,
+            "ip": "",
             "created_at": now,
             "created_iso": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(now)),
             "emailed": False,

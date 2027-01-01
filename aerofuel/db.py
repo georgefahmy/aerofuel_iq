@@ -8,19 +8,26 @@ JSON/DB migrator for AvGas Map (single-file persistence in data/aerofuel.db).
 from __future__ import annotations
 
 import hashlib
+import hmac
 import ipaddress
 import json
 import os
+import secrets
 import sqlite3
 import threading
 import time
 from contextlib import contextmanager
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 _REGISTRY_LOCK = threading.Lock()
 _DB_LOCKS: Dict[str, threading.RLock] = {}
 
 _SMTP_CAPACITY_MESSAGE = "Email delivery is temporarily at capacity. Please try again shortly."
+_IP_HMAC_DOMAIN = b"aerofuel-ip-hmac-v1"
+_IP_HMAC_FALLBACK_LOCK = threading.Lock()
+_IP_HMAC_FALLBACK_KEY: Optional[bytes] = None
+_IP_HMAC_FILE_CACHE_LOCK = threading.Lock()
+_IP_HMAC_FILE_CACHE: Dict[str, Tuple[int, bytes]] = {}
 
 
 def rate_limit_ip_key(ip: str) -> str:
@@ -75,6 +82,131 @@ def _env_nonneg_int(name: str, default: int) -> int:
         return max(0, int(raw))
     except ValueError:
         return default
+
+
+def _derive_ip_hmac_key(secret_material: bytes) -> bytes:
+    """Derive a domain-separated HMAC-SHA256 key for keyed IP hashing."""
+    return hmac.new(secret_material, _IP_HMAC_DOMAIN, hashlib.sha256).digest()
+
+
+def _get_ip_hmac_key(db_path: Optional[str] = None) -> bytes:
+    """Derive a deterministic IP HMAC key from AEROFUEL_SECRET_KEY / SECRET_KEY / .secret_key, with process fallback."""
+    env_key = os.environ.get("AEROFUEL_SECRET_KEY", "").strip() or os.environ.get("SECRET_KEY", "").strip()
+    if env_key:
+        return _derive_ip_hmac_key(env_key.encode("utf-8"))
+
+    candidates: List[str] = []
+    if db_path:
+        candidates.append(os.path.join(os.path.dirname(os.path.abspath(db_path)), ".secret_key"))
+    data_dir = os.environ.get("AEROFUEL_DATA_DIR") or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "data"
+    )
+    default_key_path = os.path.join(os.path.abspath(data_dir), ".secret_key")
+    if default_key_path not in candidates:
+        candidates.append(default_key_path)
+
+    for key_path in candidates:
+        try:
+            st = os.stat(key_path)
+        except OSError:
+            continue
+        mtime_ns = int(st.st_mtime_ns)
+        with _IP_HMAC_FILE_CACHE_LOCK:
+            cached = _IP_HMAC_FILE_CACHE.get(key_path)
+            if cached is not None and cached[0] == mtime_ns:
+                return cached[1]
+        try:
+            with open(key_path, "r", encoding="utf-8") as fh:
+                raw_secret = fh.read().strip()
+        except OSError:
+            continue
+        if raw_secret:
+            derived = _derive_ip_hmac_key(raw_secret.encode("utf-8"))
+            with _IP_HMAC_FILE_CACHE_LOCK:
+                _IP_HMAC_FILE_CACHE[key_path] = (mtime_ns, derived)
+            return derived
+
+    global _IP_HMAC_FALLBACK_KEY
+    if _IP_HMAC_FALLBACK_KEY is None:
+        with _IP_HMAC_FALLBACK_LOCK:
+            if _IP_HMAC_FALLBACK_KEY is None:
+                _IP_HMAC_FALLBACK_KEY = _derive_ip_hmac_key(secrets.token_bytes(32))
+    return _IP_HMAC_FALLBACK_KEY
+
+
+def hmac_ip_hash(purpose: str, ip: str, db_path: Optional[str] = None) -> str:
+    """Compute a keyed, domain-separated HMAC-SHA256 digest (24 hex chars) of a normalized IP."""
+    clean_purpose = str(purpose or "default").strip().lower() or "default"
+    norm_ip = rate_limit_ip_key(ip)
+    key = _get_ip_hmac_key(db_path=db_path)
+    return hmac.new(key, f"{clean_purpose}:{norm_ip}".encode("utf-8"), hashlib.sha256).hexdigest()[:24]
+
+
+def prune_expired_pii_and_tokens(db_path: str, now: Optional[float] = None) -> Dict[str, int]:
+    """
+    Prune expired OTPs, expired/used FBO update tokens, stale unverified non-admin accounts,
+    and old auth_events rows inside a single write transaction. Skips any tables not yet created.
+    """
+    ts_now = time.time() if now is None else float(now)
+    otp_cutoff = ts_now - 86400.0
+    token_cutoff = ts_now - (7.0 * 86400.0)
+    unverified_user_cutoff = ts_now - (7.0 * 86400.0)
+    retention_days = max(1, _env_nonneg_int("AEROFUEL_AUTH_EVENTS_RETENTION_DAYS", 90))
+    auth_events_cutoff = ts_now - (float(retention_days) * 86400.0)
+
+    pruned: Dict[str, int] = {
+        "email_verification_codes": 0,
+        "fbo_update_tokens": 0,
+        "unverified_users": 0,
+        "auth_events": 0,
+    }
+
+    with write_tx(db_path) as conn:
+        tables = {
+            row[0]
+            for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+        }
+
+        if "email_verification_codes" in tables:
+            cur = conn.execute(
+                "DELETE FROM email_verification_codes WHERE expires_at < ?",
+                (otp_cutoff,),
+            )
+            pruned["email_verification_codes"] = max(0, int(cur.rowcount or 0))
+
+        if "fbo_update_tokens" in tables:
+            cur = conn.execute(
+                "DELETE FROM fbo_update_tokens "
+                "WHERE expires_at < ? OR (used_at IS NOT NULL AND used_at < ?)",
+                (token_cutoff, token_cutoff),
+            )
+            pruned["fbo_update_tokens"] = max(0, int(cur.rowcount or 0))
+
+        if "users" in tables:
+            user_cols = {
+                row[1] for row in conn.execute("PRAGMA table_info(users)").fetchall()
+            }
+            if "role" in user_cols:
+                cur = conn.execute(
+                    "DELETE FROM users "
+                    "WHERE email_verified = 0 AND LOWER(COALESCE(role, 'user')) != 'admin' AND created_at < ?",
+                    (unverified_user_cutoff,),
+                )
+            else:
+                cur = conn.execute(
+                    "DELETE FROM users WHERE email_verified = 0 AND created_at < ?",
+                    (unverified_user_cutoff,),
+                )
+            pruned["unverified_users"] = max(0, int(cur.rowcount or 0))
+
+        if "auth_events" in tables:
+            cur = conn.execute(
+                "DELETE FROM auth_events WHERE created_at < ?",
+                (auth_events_cutoff,),
+            )
+            pruned["auth_events"] = max(0, int(cur.rowcount or 0))
+
+    return pruned
 
 
 def _ensure_smtp_outbound_table(conn: sqlite3.Connection) -> None:

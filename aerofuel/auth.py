@@ -62,7 +62,9 @@ AUTH_VERIFY_IP_WINDOW_SECONDS = int(os.environ.get("AUTH_VERIFY_IP_WINDOW_SECOND
 AUTH_VERIFY_IP_LIMIT = int(os.environ.get("AUTH_VERIFY_IP_LIMIT", "25"))
 AUTH_ACCOUNT_SENSITIVE_IP_WINDOW_SECONDS = int(os.environ.get("AUTH_ACCOUNT_SENSITIVE_IP_WINDOW_SECONDS", "900"))
 AUTH_ACCOUNT_SENSITIVE_IP_LIMIT = int(os.environ.get("AUTH_ACCOUNT_SENSITIVE_IP_LIMIT", "10"))
-DEFAULT_ADMIN_EMAILS = "geofahm@gmail.com"
+AUTH_ACCOUNT_SENSITIVE_USER_WINDOW_SECONDS = int(os.environ.get("AUTH_ACCOUNT_SENSITIVE_USER_WINDOW_SECONDS", "900"))
+AUTH_ACCOUNT_SENSITIVE_USER_LIMIT = int(os.environ.get("AUTH_ACCOUNT_SENSITIVE_USER_LIMIT", "5"))
+DEFAULT_ADMIN_EMAILS = ""
 AUTH_PASSWORD_HASH_METHOD = "scrypt:16384:8:1"
 _KDF_SEMAPHORE = threading.BoundedSemaphore(2)
 _OTP_HMAC_PREFIX = "hmac-sha256:"
@@ -648,6 +650,14 @@ def send_password_reset_email(
     )
 
 
+def sanitize_audit_value(value: Any, max_len: int = 200) -> str:
+    """Sanitize a dynamic value before interpolating into pipe-delimited audit log lines."""
+    cleaned = re.sub(r"[\r\n|\x00]+", " ", str(value or "")).strip()
+    if max_len > 0:
+        return cleaned[:max_len]
+    return cleaned
+
+
 def append_audit_log(log_file: Optional[str], tag: str, detail: str) -> None:
     """Append a structured audit event line to AEROFUEL_LOG_FILE safely with rotation."""
     if not log_file:
@@ -733,7 +743,8 @@ class AuthStore:
                     conn.execute(
                         "ALTER TABLE users ADD COLUMN password_hash TEXT NOT NULL DEFAULT ''"
                     )
-                if "role" not in cols:
+                migrated_role_col = "role" not in cols
+                if migrated_role_col:
                     conn.execute(
                         "ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'"
                     )
@@ -749,15 +760,16 @@ class AuthStore:
                     conn.execute(
                         "ALTER TABLE users ADD COLUMN preferences_json TEXT NOT NULL DEFAULT '{}'"
                     )
-                admin_emails = sorted(get_configured_admin_emails())
-                if admin_emails:
-                    placeholders = ",".join("?" for _ in admin_emails)
-                    conn.execute(
-                        f"UPDATE users SET role = 'admin' "
-                        f"WHERE LOWER(email) IN ({placeholders}) "
-                        f"AND email_verified = 1 AND status = 'active' AND role != 'admin'",
-                        admin_emails,
-                    )
+                if migrated_role_col:
+                    admin_emails = sorted(get_configured_admin_emails())
+                    if admin_emails:
+                        placeholders = ",".join("?" for _ in admin_emails)
+                        conn.execute(
+                            f"UPDATE users SET role = 'admin' "
+                            f"WHERE LOWER(email) IN ({placeholders}) "
+                            f"AND email_verified = 1 AND status = 'active' AND role != 'admin'",
+                            admin_emails,
+                        )
                 conn.execute(
                     "CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)"
                 )
@@ -812,8 +824,29 @@ class AuthStore:
                     "CREATE INDEX IF NOT EXISTS idx_auth_events_email_created "
                     "ON auth_events(email, event_type, created_at)"
                 )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_auth_events_user_created "
+                    "ON auth_events(user_id, event_type, created_at)"
+                )
             finally:
                 conn.close()
+
+    def ensure_configured_admins_bootstrapped(self) -> int:
+        """Promote verified active users matching AEROFUEL_ADMIN_EMAILS to role='admin'. Returns rows updated."""
+        admin_emails = sorted(get_configured_admin_emails())
+        if not admin_emails:
+            return 0
+        placeholders = ",".join("?" for _ in admin_emails)
+        with self._write_tx() as conn:
+            cur = conn.execute(
+                f"UPDATE users SET role = 'admin' "
+                f"WHERE LOWER(email) IN ({placeholders}) "
+                f"AND email_verified = 1 AND status = 'active' AND role != 'admin'",
+                admin_emails,
+            )
+            return max(0, int(cur.rowcount or 0))
+
+    bootstrap_configured_admins = ensure_configured_admins_bootstrapped
 
     @contextmanager
     def _write_tx(self):
@@ -849,7 +882,7 @@ class AuthStore:
         is_admin = bool(
             email_verified
             and status == "active"
-            and (raw_role == "admin" or is_configured_admin_email(email))
+            and raw_role == "admin"
         )
         return {
             "id": int(row[0]),
@@ -908,16 +941,17 @@ class AuthStore:
         ts_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
         raw_ip = str(ip or "").strip()
         ip_key = rate_limit_ip_key(raw_ip) if raw_ip else ""
+        safe_email = sanitize_audit_value(str(email or "").strip().lower(), max_len=254)
         conn.execute(
             "INSERT INTO auth_events "
             "(event_type, email, user_id, ip_address, detail, created_at, created_iso) "
             "VALUES (?, ?, ?, ?, ?, ?, ?)",
             (
                 str(event_type or "").strip().upper()[:40],
-                str(email or "").strip().lower()[:254],
+                safe_email,
                 int(user_id) if user_id is not None else None,
                 ip_key[:64],
-                str(detail or "")[:240],
+                re.sub(r"[\r\n\x00]+", " ", str(detail or "")).strip()[:240],
                 ts,
                 ts_iso,
             ),
@@ -1052,6 +1086,34 @@ class AuthStore:
             f"WHERE ip_address = ? AND event_type IN ({placeholders}) AND created_at >= ? "
             f"ORDER BY created_at ASC",
             (ip_key, *event_types, cutoff),
+        ).fetchall()
+        if len(rows) >= limit:
+            oldest = float(rows[0][0])
+            retry_after = max(1, int((oldest + window_seconds) - now + 0.999))
+            raise AuthRateLimitError(
+                f"{message_prefix}. Please wait {retry_after}s and try again.",
+                retry_after=retry_after,
+            )
+
+    def _enforce_user_event_limit(
+        self,
+        conn: sqlite3.Connection,
+        user_id: int,
+        event_types: Tuple[str, ...],
+        window_seconds: int,
+        limit: int,
+        now: float,
+        message_prefix: str = "Too many attempts",
+    ) -> None:
+        if limit <= 0 or window_seconds <= 0:
+            return
+        cutoff = now - float(window_seconds)
+        placeholders = ",".join("?" for _ in event_types)
+        rows = conn.execute(
+            f"SELECT created_at FROM auth_events "
+            f"WHERE user_id = ? AND event_type IN ({placeholders}) AND created_at >= ? "
+            f"ORDER BY created_at ASC",
+            (int(user_id), *event_types, cutoff),
         ).fetchall()
         if len(rows) >= limit:
             oldest = float(rows[0][0])
@@ -1422,10 +1484,11 @@ class AuthStore:
                     (pw_hash, clean_ip, user_id),
                 )
             else:
+                initial_role = "admin" if is_configured_admin_email(email) else "user"
                 cur_u = conn.execute(
-                    "INSERT INTO users (email, email_verified, created_at, created_iso, last_ip, status, password_hash) "
-                    "VALUES (?, 0, ?, ?, ?, 'active', ?)",
-                    (email, now_write, now_iso, clean_ip, pw_hash),
+                    "INSERT INTO users (email, email_verified, created_at, created_iso, last_ip, status, password_hash, role) "
+                    "VALUES (?, 0, ?, ?, ?, 'active', ?, ?)",
+                    (email, now_write, now_iso, clean_ip, pw_hash, initial_role),
                 )
                 user_id = int(cur_u.lastrowid)
 
@@ -1552,16 +1615,10 @@ class AuthStore:
                     "verification_required",
                 )
 
-            if is_configured_admin_email(email) and (current_row[13] if len(current_row) > 13 else "user") != "admin":
-                conn.execute(
-                    "UPDATE users SET last_login_at = ?, last_login_iso = ?, last_ip = ?, role = 'admin' WHERE id = ?",
-                    (now_write, now_iso, clean_ip, current_user["id"]),
-                )
-            else:
-                conn.execute(
-                    "UPDATE users SET last_login_at = ?, last_login_iso = ?, last_ip = ? WHERE id = ?",
-                    (now_write, now_iso, clean_ip, current_user["id"]),
-                )
+            conn.execute(
+                "UPDATE users SET last_login_at = ?, last_login_iso = ?, last_ip = ? WHERE id = ?",
+                (now_write, now_iso, clean_ip, current_user["id"]),
+            )
             self._insert_event(
                 conn,
                 event_type="LOGIN_PASSWORD",
@@ -1641,18 +1698,11 @@ class AuthStore:
             verified_at = user_row[3] if user_row[3] is not None else now
             verified_iso = user_row[4] if user_row[4] else now_iso
 
-            if is_configured_admin_email(email):
-                conn.execute(
-                    "UPDATE users SET email_verified = 1, verified_at = ?, verified_iso = ?, "
-                    "last_login_at = ?, last_login_iso = ?, last_ip = ?, role = 'admin' WHERE id = ?",
-                    (verified_at, verified_iso, now, now_iso, clean_ip, user_id),
-                )
-            else:
-                conn.execute(
-                    "UPDATE users SET email_verified = 1, verified_at = ?, verified_iso = ?, "
-                    "last_login_at = ?, last_login_iso = ?, last_ip = ? WHERE id = ?",
-                    (verified_at, verified_iso, now, now_iso, clean_ip, user_id),
-                )
+            conn.execute(
+                "UPDATE users SET email_verified = 1, verified_at = ?, verified_iso = ?, "
+                "last_login_at = ?, last_login_iso = ?, last_ip = ? WHERE id = ?",
+                (verified_at, verified_iso, now, now_iso, clean_ip, user_id),
+            )
             self._insert_event(
                 conn,
                 event_type="LOGIN_VERIFIED",
@@ -1735,20 +1785,12 @@ class AuthStore:
             verified_at = user_row[2] if user_row[2] is not None else now_done
             verified_iso = user_row[3] if user_row[3] else now_iso
 
-            if is_configured_admin_email(email):
-                conn.execute(
-                    "UPDATE users SET password_hash = ?, email_verified = 1, "
-                    "verified_at = ?, verified_iso = ?, last_login_at = ?, last_login_iso = ?, last_ip = ?, "
-                    "role = 'admin', session_version = session_version + 1 WHERE id = ?",
-                    (pw_hash, verified_at, verified_iso, now_done, now_iso, clean_ip, user_id),
-                )
-            else:
-                conn.execute(
-                    "UPDATE users SET password_hash = ?, email_verified = 1, "
-                    "verified_at = ?, verified_iso = ?, last_login_at = ?, last_login_iso = ?, last_ip = ?, "
-                    "session_version = session_version + 1 WHERE id = ?",
-                    (pw_hash, verified_at, verified_iso, now_done, now_iso, clean_ip, user_id),
-                )
+            conn.execute(
+                "UPDATE users SET password_hash = ?, email_verified = 1, "
+                "verified_at = ?, verified_iso = ?, last_login_at = ?, last_login_iso = ?, last_ip = ?, "
+                "session_version = session_version + 1 WHERE id = ?",
+                (pw_hash, verified_at, verified_iso, now_done, now_iso, clean_ip, user_id),
+            )
             conn.execute(
                 "UPDATE email_verification_codes SET used = 1 "
                 "WHERE email = ? AND purpose = 'verify' AND used = 0",
@@ -1803,6 +1845,15 @@ class AuthStore:
                 now=now,
                 message_prefix="Too many failed password change attempts",
             )
+            self._enforce_user_event_limit(
+                conn,
+                user_id=uid,
+                event_types=("PASSWORD_CHANGE_FAILED",),
+                window_seconds=AUTH_ACCOUNT_SENSITIVE_USER_WINDOW_SECONDS,
+                limit=AUTH_ACCOUNT_SENSITIVE_USER_LIMIT,
+                now=now,
+                message_prefix="Too many failed password change attempts",
+            )
             row = conn.execute(
                 f"SELECT {_USER_COLUMNS} FROM users WHERE id = ? AND status = 'active' AND email_verified = 1",
                 (uid,),
@@ -1844,6 +1895,15 @@ class AuthStore:
                 event_types=("PASSWORD_CHANGE_FAILED",),
                 window_seconds=AUTH_ACCOUNT_SENSITIVE_IP_WINDOW_SECONDS,
                 limit=AUTH_ACCOUNT_SENSITIVE_IP_LIMIT,
+                now=now_write,
+                message_prefix="Too many failed password change attempts",
+            )
+            self._enforce_user_event_limit(
+                conn,
+                user_id=uid,
+                event_types=("PASSWORD_CHANGE_FAILED",),
+                window_seconds=AUTH_ACCOUNT_SENSITIVE_USER_WINDOW_SECONDS,
+                limit=AUTH_ACCOUNT_SENSITIVE_USER_LIMIT,
                 now=now_write,
                 message_prefix="Too many failed password change attempts",
             )
@@ -1913,6 +1973,15 @@ class AuthStore:
                 now=now,
                 message_prefix="Too many failed account deletion attempts",
             )
+            self._enforce_user_event_limit(
+                conn,
+                user_id=uid,
+                event_types=("ACCOUNT_DELETE_FAILED",),
+                window_seconds=AUTH_ACCOUNT_SENSITIVE_USER_WINDOW_SECONDS,
+                limit=AUTH_ACCOUNT_SENSITIVE_USER_LIMIT,
+                now=now,
+                message_prefix="Too many failed account deletion attempts",
+            )
             row = conn.execute(
                 f"SELECT {_USER_COLUMNS} FROM users WHERE id = ? AND status = 'active'",
                 (uid,),
@@ -1954,6 +2023,15 @@ class AuthStore:
                 now=now_write,
                 message_prefix="Too many failed account deletion attempts",
             )
+            self._enforce_user_event_limit(
+                conn,
+                user_id=uid,
+                event_types=("ACCOUNT_DELETE_FAILED",),
+                window_seconds=AUTH_ACCOUNT_SENSITIVE_USER_WINDOW_SECONDS,
+                limit=AUTH_ACCOUNT_SENSITIVE_USER_LIMIT,
+                now=now_write,
+                message_prefix="Too many failed account deletion attempts",
+            )
             fresh_row = conn.execute(
                 f"SELECT {_USER_COLUMNS} FROM users WHERE id = ? AND status = 'active'",
                 (uid,),
@@ -1983,7 +2061,18 @@ class AuthStore:
                 if "reporter_user_id" in pr_cols and "reporter_email" in pr_cols:
                     conn.execute(
                         "UPDATE pilot_reports SET reporter_user_id = NULL, reporter_email = '' "
-                        "WHERE reporter_user_id = ? OR LOWER(reporter_email) = ?",
+                        "WHERE reporter_user_id = ? OR LOWER(reporter_email) = LOWER(?)",
+                        (uid, email),
+                    )
+            if "pilot_report_corroborations" in tables:
+                prc_cols = {
+                    r[1]
+                    for r in conn.execute("PRAGMA table_info(pilot_report_corroborations)").fetchall()
+                }
+                if "confirmer_user_id" in prc_cols and "confirmer_email" in prc_cols:
+                    conn.execute(
+                        "UPDATE pilot_report_corroborations SET confirmer_user_id = NULL, confirmer_email = '' "
+                        "WHERE confirmer_user_id = ? OR LOWER(confirmer_email) = LOWER(?)",
                         (uid, email),
                     )
             if "price_confirmations" in tables:
@@ -1991,7 +2080,7 @@ class AuthStore:
                 if "confirmer_user_id" in pc_cols and "confirmer_email" in pc_cols:
                     conn.execute(
                         "UPDATE price_confirmations SET confirmer_user_id = NULL, confirmer_email = '' "
-                        "WHERE confirmer_user_id = ? OR LOWER(confirmer_email) = ?",
+                        "WHERE confirmer_user_id = ? OR LOWER(confirmer_email) = LOWER(?)",
                         (uid, email),
                     )
             if "fbo_comments" in tables:
@@ -1999,19 +2088,40 @@ class AuthStore:
                 if "user_id" in fc_cols and "user_email" in fc_cols:
                     conn.execute(
                         "UPDATE fbo_comments SET user_id = NULL, user_email = '' "
-                        "WHERE user_id = ? OR LOWER(user_email) = ?",
+                        "WHERE user_id = ? OR LOWER(user_email) = LOWER(?)",
                         (uid, email),
                     )
+            if "pilot_feedback" in tables:
+                pf_cols = {r[1] for r in conn.execute("PRAGMA table_info(pilot_feedback)").fetchall()}
+                if "user_id" in pf_cols and "contact_email" in pf_cols:
+                    if "ip" in pf_cols:
+                        conn.execute(
+                            "UPDATE pilot_feedback SET user_id = NULL, contact_email = '', ip = '' "
+                            "WHERE user_id = ? OR LOWER(contact_email) = LOWER(?)",
+                            (uid, email),
+                        )
+                    else:
+                        conn.execute(
+                            "UPDATE pilot_feedback SET user_id = NULL, contact_email = '' "
+                            "WHERE user_id = ? OR LOWER(contact_email) = LOWER(?)",
+                            (uid, email),
+                        )
+            if "auth_events" in tables:
+                conn.execute(
+                    "UPDATE auth_events SET user_id = NULL, email = '', ip_address = '' "
+                    "WHERE user_id = ? OR LOWER(email) = LOWER(?)",
+                    (uid, email),
+                )
 
-            conn.execute("DELETE FROM email_verification_codes WHERE email = ?", (email,))
+            conn.execute("DELETE FROM email_verification_codes WHERE LOWER(email) = LOWER(?)", (email,))
             conn.execute("DELETE FROM users WHERE id = ?", (uid,))
             self._insert_event(
                 conn,
                 event_type="ACCOUNT_DELETED",
-                email=email,
-                user_id=uid,
-                ip=clean_ip,
-                detail="self_service_delete",
+                email="",
+                user_id=None,
+                ip="",
+                detail=f"deleted_user_id={uid}",
                 now=now_write,
             )
 
@@ -2314,7 +2424,7 @@ class AuthStore:
         if not ok_email:
             return False, email_or_err
         email = email_or_err
-        clean_actor = str(actor or "system").strip()[:64] or "system"
+        clean_actor = sanitize_audit_value(actor or "system", max_len=64) or "system"
         now = time.time()
 
         with self._write_tx() as conn:
@@ -2414,6 +2524,66 @@ class AuthStore:
         finally:
             conn.close()
         return [u for u in (self._user_row_to_dict(r) for r in rows) if u]
+
+    def touch_user_ip(self, user_id: int, ip: str) -> None:
+        """Keep users.last_ip fresh when an authenticated session visits from a new non-loopback IP."""
+        clean_ip = sanitize_audit_value(ip, max_len=64)
+        if not clean_ip or clean_ip in ("unknown", "-", "127.0.0.1", "::1"):
+            return
+        try:
+            uid = int(user_id)
+        except (TypeError, ValueError):
+            return
+        with self._write_tx() as conn:
+            conn.execute(
+                "UPDATE users SET last_ip = ? WHERE id = ? AND status = 'active' AND COALESCE(last_ip, '') != ?",
+                (clean_ip, uid, clean_ip),
+            )
+
+    def get_ip_to_users_map(self, limit: int = 1000) -> Dict[str, List[str]]:
+        """Map known non-loopback IP addresses to active registered user email(s) for Admin Insights."""
+        lim = max(1, min(5000, int(limit)))
+        ignored = {"", "-", "unknown", "127.0.0.1", "::1"}
+        ip_to_emails: Dict[str, List[str]] = {}
+        active_emails: Dict[str, str] = {}
+
+        def _add(ip_val: Any, email_val: Any) -> None:
+            clean_ip = str(ip_val or "").strip()
+            clean_email = str(email_val or "").strip()
+            if not clean_ip or clean_ip in ignored or not clean_email:
+                return
+            bucket = ip_to_emails.setdefault(clean_ip, [])
+            if clean_email not in bucket:
+                bucket.append(clean_email)
+
+        conn = self._connect()
+        try:
+            user_rows = conn.execute(
+                "SELECT email, last_ip FROM users WHERE status = 'active' "
+                "ORDER BY COALESCE(last_login_at, created_at) DESC, id DESC LIMIT ?",
+                (lim,),
+            ).fetchall()
+            for email_val, last_ip in user_rows:
+                clean_email = str(email_val or "").strip()
+                if clean_email:
+                    active_emails[clean_email.lower()] = clean_email
+                    _add(last_ip, clean_email)
+
+            if active_emails:
+                ev_rows = conn.execute(
+                    "SELECT email, ip_address FROM auth_events "
+                    "WHERE event_type IN ('LOGIN_VERIFIED', 'LOGIN_PASSWORD', 'ACCOUNT_REGISTERED') "
+                    "AND COALESCE(email, '') != '' AND COALESCE(ip_address, '') != '' "
+                    "ORDER BY created_at DESC LIMIT ?",
+                    (lim * 2,),
+                ).fetchall()
+                for ev_email, ev_ip in ev_rows:
+                    canon_email = active_emails.get(str(ev_email or "").strip().lower())
+                    if canon_email:
+                        _add(ev_ip, canon_email)
+        finally:
+            conn.close()
+        return ip_to_emails
 
     def get_stats(self) -> Dict[str, Any]:
         cutoff_24h = time.time() - 86400.0

@@ -1,7 +1,7 @@
-/* AvGas Map Offline-Ready PWA Service Worker (v4.3.1) */
+/* AvGas Map Offline-Ready PWA Service Worker (v4.3.2) */
 'use strict';
 
-const CACHE_VERSION = '4.3.1';
+const CACHE_VERSION = '4.3.2';
 const SHELL_CACHE = `avgas-shell-v${CACHE_VERSION}`;
 const DATA_CACHE = `avgas-data-v${CACHE_VERSION}`;
 const EXPECTED_CACHES = [SHELL_CACHE, DATA_CACHE];
@@ -9,6 +9,8 @@ const EXPECTED_CACHES = [SHELL_CACHE, DATA_CACHE];
 const PRECACHE_URLS = [
   '/',
   `/manifest.webmanifest?v=${CACHE_VERSION}`,
+  '/static/vendor/leaflet/leaflet.css?v=1.9.4',
+  '/static/vendor/leaflet/leaflet.js?v=1.9.4',
   `/static/css/style.css?v=${CACHE_VERSION}`,
   `/static/js/duo_init.js?v=${CACHE_VERSION}`,
   `/static/js/app.js?v=${CACHE_VERSION}`,
@@ -31,8 +33,14 @@ const NETWORK_ONLY_PREFIXES = [
   '/fbo/',
 ];
 
+const NETWORK_ONLY_EXACT = new Set([
+  '/sw.js',
+  '/static/js/admin_fbos.js',
+  '/static/js/fbo_update.js',
+]);
+
 function isNetworkOnlyPath(pathname) {
-  if (pathname === '/sw.js') return true;
+  if (NETWORK_ONLY_EXACT.has(pathname)) return true;
   return NETWORK_ONLY_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(prefix));
 }
 

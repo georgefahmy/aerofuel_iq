@@ -23,7 +23,9 @@ except ImportError:  # pragma: no cover - non-POSIX fallback
 
 from flask import Blueprint, abort, current_app, jsonify, request, session
 
+from aerofuel.auth import append_audit_log
 from aerofuel.core import DATA_DIR, DB_PATH, airnav, auth_store, cache_warmer, fbo_comments, fbo_directory, feedback_store, load_catalog, pilot_reports, price_intel
+from aerofuel.routes import get_client_ip
 
 VIEWS = [
     {
@@ -120,6 +122,11 @@ def _get_proxy_secret() -> str:
     return ""
 
 
+def _sanitize_audit_field(val: str, max_len: int = 200) -> str:
+    cleaned = re.sub(r"[\r\n|]+", " ", str(val or "")).strip()
+    return cleaned[:max_len]
+
+
 def _require_portal_admin() -> None:
     secret = _get_proxy_secret()
     req_secret = request.headers.get("X-Auth-Proxy-Secret", "")
@@ -134,6 +141,10 @@ def _require_portal_admin() -> None:
             return
         if not user:
             session.clear()
+    log_path = current_app.config.get("AEROFUEL_LOG_FILE") or os.path.join(DATA_DIR, "aerofuel.log")
+    safe_ip = _sanitize_audit_field(get_client_ip(), max_len=64) or "unknown"
+    safe_path = _sanitize_audit_field(request.path or "", max_len=200) or "/"
+    append_audit_log(log_path, "AUTH", f"ADMIN_AUTH_FAILED | ip={safe_ip} | path={safe_path}")
     abort(403)
 
 
@@ -173,7 +184,52 @@ def _iter_log_lines(log_path: str) -> list[str]:
     return entries
 
 
-_AUDIT_LOG_RE = re.compile(r"\[(AUTH|PRICE_UPDATE|PRICE_CONFIRM|FEEDBACK)\]")
+_AUDIT_LOG_RE = re.compile(
+    r"\[(AUTH|PRICE_UPDATE|PRICE_CONFIRM|FEEDBACK|SCANNER_BLOCK|"
+    r"FBO_ADMIN|FBO_PRICE_UPDATE|FBO_OUTREACH|FBO_SELF_UPDATE|FBO_COMMENT|SYNC_ERROR)\]"
+)
+_IP_FIELD_RE = re.compile(r"(\|\s*ip=)([^|\s]+)")
+
+
+def _format_ip_users(emails: list[str]) -> str:
+    if not emails:
+        return ""
+    if len(emails) <= 2:
+        return ", ".join(emails)
+    return f"{emails[0]}, {emails[1]} +{len(emails) - 2}"
+
+
+def _build_ip_to_users_map() -> dict[str, list[str]]:
+    try:
+        return auth_store.get_ip_to_users_map(limit=1000)
+    except Exception:
+        return {}
+
+
+def _annotate_log_line_with_user(line: str, ip_map: dict[str, list[str]]) -> str:
+    """Append associated user email(s) next to ip=<ip> for Admin Insights display when not already present."""
+    if not ip_map or not line:
+        return line
+    if " user=" in line or " email=" in line or "| user=" in line or "| email=" in line:
+        return line
+
+    m_ip = _IP_FIELD_RE.search(line)
+    if m_ip:
+        ip_val = m_ip.group(2).strip()
+        emails = ip_map.get(ip_val)
+        if not emails:
+            return line
+        label = _format_ip_users(emails)
+        return f"{line[:m_ip.end()]} ({label}){line[m_ip.end():]}"
+
+    m_legacy = _LEGACY_LOG_RE.match(line)
+    if m_legacy:
+        ip_val = m_legacy.group(2).strip()
+        emails = ip_map.get(ip_val)
+        if emails:
+            label = _format_ip_users(emails)
+            return line.replace(f"| {ip_val} |", f"| {ip_val} ({label}) |", 1)
+    return line
 
 
 def _read_log_lines(
@@ -184,6 +240,7 @@ def _read_log_lines(
     audit_only: bool = False,
 ) -> tuple[list[str], int]:
     needle = q.strip().lower()
+    ip_map = _build_ip_to_users_map()
     matched: list[str] = []
     for line in _iter_log_lines(log_path):
         if errors_only:
@@ -192,9 +249,10 @@ def _read_log_lines(
                 continue
         if audit_only and not _AUDIT_LOG_RE.search(line):
             continue
-        if needle and needle not in line.lower():
+        display_line = _annotate_log_line_with_user(line, ip_map)
+        if needle and needle not in display_line.lower():
             continue
-        matched.append(line)
+        matched.append(display_line)
     return matched[-limit:], len(matched)
 
 
@@ -1054,13 +1112,23 @@ def _build_airports_table(log_path: str) -> dict:
 
 
 def _build_ips_table(log_path: str) -> dict:
+    ip_map = _build_ip_to_users_map()
     stats: dict[str, dict] = {}
     for line in _iter_log_lines(log_path):
         parsed = _parse_log_line(line)
         if not parsed:
             continue
         ts, ip, _method, _path_qs, status_code = parsed
-        entry = stats.setdefault(ip, {"ip": ip, "requests": 0, "errors": 0, "last_seen": ts})
+        entry = stats.setdefault(
+            ip,
+            {
+                "ip": ip,
+                "user": _format_ip_users(ip_map.get(ip, [])) or "-",
+                "requests": 0,
+                "errors": 0,
+                "last_seen": ts,
+            },
+        )
         entry["requests"] += 1
         if status_code >= 400:
             entry["errors"] += 1
@@ -1071,6 +1139,7 @@ def _build_ips_table(log_path: str) -> dict:
         "type": "table",
         "columns": [
             {"key": "ip", "label": "IP Address"},
+            {"key": "user", "label": "User"},
             {"key": "requests", "label": "Requests"},
             {"key": "errors", "label": "Errors"},
             {"key": "last_seen", "label": "Last Seen"},

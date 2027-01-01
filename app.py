@@ -20,7 +20,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
 from urllib.parse import parse_qsl, urlencode
 
-from flask import Flask, Response, g, request, send_from_directory, session
+from flask import Flask, Response, g, jsonify, request, send_from_directory, session
+from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 
@@ -51,13 +52,14 @@ def _load_local_env() -> None:
 _load_local_env()
 
 import aerofuel.core as _aerofuel_core
+import aerofuel.routes as _aerofuel_routes
 from admin_insights import admin_insights_bp
 from aerofuel.auth import get_rotating_file_logger
 from aerofuel.core import DATA_DIR, cache_warmer, prewarm_summary_catalog_async
 from aerofuel.db import connect_db, get_default_db_path, write_tx
 from aerofuel.routes import aerofuel_bp, get_client_ip
 
-APP_VERSION = "4.3.1"
+APP_VERSION = "4.3.2"
 _DEFAULT_DATA_DIR = os.path.abspath(DATA_DIR)
 _DEFAULT_CORE_DB_PATH = os.path.abspath(getattr(_aerofuel_core, "DB_PATH", get_default_db_path(DATA_DIR)))
 _SENSITIVE_QS_KEYS = frozenset({"token", "code", "password", "secret", "key"})
@@ -555,10 +557,10 @@ class _ScannerShield:
 scanner_shield = _ScannerShield(db_path_resolver=_resolve_runtime_scanner_db_path)
 _HTML_CSP = (
     "default-src 'self'; "
-    "script-src 'self' https://unpkg.com https://challenges.cloudflare.com; "
+    "script-src 'self' https://challenges.cloudflare.com; "
     "worker-src 'self'; "
-    "style-src 'self' 'unsafe-inline' https://unpkg.com; "
-    "img-src 'self' data: https://unpkg.com https://*.basemaps.cartocdn.com https://*.tile.openstreetmap.org "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: https://*.basemaps.cartocdn.com https://*.tile.openstreetmap.org "
     "https://server.arcgisonline.com https://tiles.arcgis.com https://mesonet.agron.iastate.edu; "
     "connect-src 'self'; "
     "font-src 'self'; "
@@ -568,6 +570,20 @@ _HTML_CSP = (
     "frame-ancestors 'none'; "
     "form-action 'self'"
 )
+_STRICT_HTML_CSP = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data:; "
+    "connect-src 'self'; "
+    "font-src 'self'; "
+    "frame-src 'none'; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "frame-ancestors 'none'; "
+    "form-action 'self'"
+)
+_API_CSP = "default-src 'none'; frame-ancestors 'none'"
 
 
 class _PreservePeerAddrMiddleware:
@@ -579,6 +595,41 @@ class _PreservePeerAddrMiddleware:
     def __call__(self, environ, start_response):
         environ["aerofuel.peer_addr"] = environ.get("REMOTE_ADDR", "")
         return self.wsgi_app(environ, start_response)
+
+
+class _TrustedProxyFixMiddleware:
+    """Apply ProxyFix (with x_host=0) ONLY when the raw peer address is a trusted proxy."""
+
+    def __init__(self, wsgi_app):
+        self.wsgi_app = wsgi_app
+        self.proxy_fix = ProxyFix(wsgi_app, x_for=1, x_proto=1, x_host=0)
+
+    def __call__(self, environ, start_response):
+        peer_addr = environ.get("aerofuel.peer_addr") or environ.get("REMOTE_ADDR", "")
+        if _aerofuel_routes._is_trusted_proxy(peer_addr):
+            return self.proxy_fix(environ, start_response)
+        return self.wsgi_app(environ, start_response)
+
+
+def _resolve_session_cookie_secure(flask_app: Optional[Flask] = None) -> bool:
+    """Resolve SESSION_COOKIE_SECURE, failing closed (True) in production when unset."""
+    raw = os.environ.get("AEROFUEL_COOKIE_SECURE")
+    if raw is not None:
+        val = raw.strip().lower()
+        if val in ("1", "true", "yes"):
+            return True
+        if val in ("0", "false", "no"):
+            return False
+        if val != "":
+            return True
+    if (
+        (flask_app is not None and (flask_app.debug or flask_app.testing))
+        or os.environ.get("FLASK_DEBUG", "").strip().lower() in ("1", "true", "yes")
+        or bool(os.environ.get("PYTEST_CURRENT_TEST"))
+        or "pytest" in sys.modules
+    ):
+        return False
+    return True
 
 
 def _redact_request_path(path: str) -> str:
@@ -641,16 +692,14 @@ def _load_or_create_secret_key() -> str:
 
 
 app = Flask(__name__)
-app.wsgi_app = _PreservePeerAddrMiddleware(ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1))
+app.wsgi_app = _PreservePeerAddrMiddleware(_TrustedProxyFixMiddleware(app.wsgi_app))
 app.config["APP_VERSION"] = APP_VERSION
 app.config["MAX_CONTENT_LENGTH"] = 256 * 1024
 app.secret_key = _load_or_create_secret_key()
 app.config["SESSION_COOKIE_NAME"] = "aerofuel_session"
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
-app.config["SESSION_COOKIE_SECURE"] = (
-    os.environ.get("AEROFUEL_COOKIE_SECURE", "").strip().lower() in ("1", "true", "yes")
-)
+app.config["SESSION_COOKIE_SECURE"] = _resolve_session_cookie_secure(app)
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
 app.config["AEROFUEL_LOG_FILE"] = os.environ.get(
     "AEROFUEL_LOG_FILE",
@@ -682,6 +731,55 @@ def _write_app_log(line: str) -> None:
         pass
 
 
+_API_ERROR_MESSAGES = {
+    400: "Bad request.",
+    403: "Forbidden.",
+    404: "Not found.",
+    405: "Method not allowed.",
+    413: "Request payload too large.",
+    429: "Too many requests.",
+    500: "Internal server error.",
+}
+
+
+def _handle_http_error(err):
+    """Return structured JSON errors for /api/* paths while preserving default HTML errors elsewhere."""
+    status_code = getattr(err, "code", None)
+    if not isinstance(status_code, int) or status_code not in _API_ERROR_MESSAGES:
+        status_code = 500
+    if (request.path or "").startswith("/api/"):
+        resp = jsonify({
+            "status": "error",
+            "message": _API_ERROR_MESSAGES[status_code],
+        })
+        resp.status_code = status_code
+        if status_code == 405:
+            valid_methods = getattr(err, "valid_methods", None)
+            if valid_methods:
+                resp.headers["Allow"] = ", ".join(sorted(valid_methods))
+        return resp
+    if isinstance(err, HTTPException):
+        return err
+    return Response("Internal Server Error\n", status=500, mimetype="text/plain; charset=utf-8")
+
+
+for _err_code in (400, 403, 404, 405, 413, 429, 500):
+    app.register_error_handler(_err_code, _handle_http_error)
+
+
+@app.before_request
+def _block_direct_admin_static_assets():
+    """Block direct public access to admin-only JS bundles under /static/."""
+    path_low = (request.path or "").rstrip("/").lower()
+    if path_low == "/static/js/admin_fbos.js" or (
+        path_low.startswith("/static/") and "admin_fbos.js" in path_low
+    ):
+        resp = Response("Not Found\n", status=404, mimetype="text/plain; charset=utf-8")
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+    return None
+
+
 @app.before_request
 def _shield_scanner_probes():
     """Short-circuit known recon probes and temporarily block aggressive 404/probe scanners."""
@@ -701,7 +799,7 @@ def _shield_scanner_probes():
     remote_ip = get_client_ip()
     if not remote_ip or _is_loopback_ip(remote_ip):
         return None
-    if session.get("user_id"):
+    if _aerofuel_routes._is_admin_request():
         return None
 
     ban_rem = scanner_shield.get_ban_remaining(remote_ip)
@@ -731,6 +829,12 @@ def _shield_scanner_probes():
         resp.headers["Cache-Control"] = "no-store"
         return resp
     return None
+
+
+@app.before_request
+def _enforce_app_csrf():
+    """Enforce same-origin CSRF checks app-wide across all blueprints."""
+    return _aerofuel_routes._csrf_protect_mutations()
 
 
 @app.route("/favicon.ico", methods=["GET"])
@@ -820,6 +924,37 @@ def web_app_manifest():
     return resp
 
 
+_LAST_SEEN_USER_IP_LOCK = threading.Lock()
+_LAST_SEEN_USER_IP: dict[int, tuple[str, float]] = {}
+_LAST_SEEN_USER_IP_MAX = 1024
+_LAST_SEEN_USER_IP_TTL = 300.0
+
+
+def _maybe_touch_session_ip(remote_ip: str) -> None:
+    """Throttled update of users.last_ip when a signed-in session visits from a new non-loopback IP."""
+    if not remote_ip or remote_ip in ("-", "unknown") or _is_loopback_ip(remote_ip):
+        return
+    raw_uid = session.get("user_id")
+    if raw_uid is None:
+        return
+    try:
+        uid = int(raw_uid)
+    except (TypeError, ValueError):
+        return
+    now = time.monotonic()
+    with _LAST_SEEN_USER_IP_LOCK:
+        prev = _LAST_SEEN_USER_IP.get(uid)
+        if prev and prev[0] == remote_ip and (now - prev[1]) < _LAST_SEEN_USER_IP_TTL:
+            return
+        if len(_LAST_SEEN_USER_IP) >= _LAST_SEEN_USER_IP_MAX and uid not in _LAST_SEEN_USER_IP:
+            _LAST_SEEN_USER_IP.clear()
+        _LAST_SEEN_USER_IP[uid] = (remote_ip, now)
+    try:
+        _aerofuel_routes.auth_store.touch_user_ip(uid, remote_ip)
+    except Exception:
+        pass
+
+
 @app.after_request
 def _log_request(response):
     path = request.path or ""
@@ -827,13 +962,18 @@ def _log_request(response):
     # Standard HTTP security headers
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
-    response.headers.setdefault(
-        "Permissions-Policy",
-        "camera=(), microphone=(), geolocation=(self), payment=(), usb=()",
-    )
-    if path.startswith("/admin") or path.startswith("/fbo/update"):
+    is_admin_or_fbo = path.startswith("/admin") or path.startswith("/fbo/") or path == "/fbo"
+    if is_admin_or_fbo:
+        response.headers.setdefault(
+            "Permissions-Policy",
+            "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+        )
         response.headers["Referrer-Policy"] = "no-referrer"
     else:
+        response.headers.setdefault(
+            "Permissions-Policy",
+            "camera=(), microphone=(), geolocation=(self), payment=(), usb=()",
+        )
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
 
     if request.is_secure or app.config.get("SESSION_COOKIE_SECURE"):
@@ -842,7 +982,7 @@ def _log_request(response):
             "max-age=31536000; includeSubDomains",
         )
 
-    if path.startswith("/api/"):
+    if path.startswith("/api/") or is_admin_or_fbo:
         response.headers.setdefault("X-Robots-Tag", "noindex, nofollow")
 
     if (
@@ -857,14 +997,21 @@ def _log_request(response):
         response.headers["Cache-Control"] = "no-store, private"
         response.headers["Pragma"] = "no-cache"
 
-    if (response.mimetype or "").lower() == "text/html":
-        response.headers.setdefault("Content-Security-Policy", _HTML_CSP)
+    resp_mime = (response.mimetype or "").lower()
+    if path.startswith("/api/"):
+        response.headers.setdefault("Content-Security-Policy", _API_CSP)
+    elif resp_mime == "text/html":
+        if is_admin_or_fbo:
+            response.headers.setdefault("Content-Security-Policy", _STRICT_HTML_CSP)
+        else:
+            response.headers.setdefault("Content-Security-Policy", _HTML_CSP)
+        response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
 
     if (
         response.status_code in (404, 405)
         and not getattr(g, "_scanner_probe_counted", False)
         and not getattr(g, "_suppress_access_log", False)
-        and not session.get("user_id")
+        and not _aerofuel_routes._is_admin_request()
     ):
         remote_ip = get_client_ip()
         if remote_ip and not _is_loopback_ip(remote_ip):
@@ -894,6 +1041,7 @@ def _log_request(response):
 
     ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     remote_ip = _sanitize_log_field(get_client_ip()) or "-"
+    _maybe_touch_session_ip(remote_ip)
     method = _sanitize_log_field(request.method)
     clean_path = _sanitize_log_field(_redact_request_path(path))
     qs = _sanitize_log_field(_redact_query_string(request.query_string))

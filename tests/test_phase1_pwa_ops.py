@@ -47,7 +47,7 @@ class TestOpenGraphAndSitemap:
             assert '<link rel="canonical" href="https://avgas-map.com/">' in html
             assert 'property="og:title"' in html
             assert 'property="og:description"' in html
-            assert 'property="og:image" content="https://avgas-map.com/static/icons/og-card.png?v=4.3.1"' in html
+            assert 'property="og:image" content="https://avgas-map.com/static/icons/og-card.png?v=4.3.2"' in html
             assert "tanker" not in html.lower()
             assert 'property="og:url" content="https://avgas-map.com/"' in html
             assert 'property="og:type" content="website"' in html
@@ -80,7 +80,7 @@ class TestServiceWorkerAndLocateMe:
             assert r_sw.headers.get("Cache-Control") == "no-cache"
 
             sw_js = r_sw.get_data(as_text=True)
-            assert "4.3.1" in sw_js
+            assert "4.3.2" in sw_js
             assert "/api/airports" in sw_js
             for sensitive in ("/api/auth/", "/api/account", "/api/admin/", "/api/feedback"):
                 assert sensitive in sw_js
@@ -733,10 +733,11 @@ class TestDedicatedWarmerAndAdminLockdown:
             report_id = rep_data["report"]["id"]
 
             # Public anonymous visitors STILL see No Fuel (never misled into landing for unverified fuel!)
+            # Per L4, quarantined reports do NOT enqueue demand until promoted to active.
             apt_pub = client_anon.get("/api/airport/KNOF").get_json()["airport"]
             assert apt_pub["no_fuel_reported"] is True
             assert apt_pub.get("best_price") is None
-            assert warmer._pick_next_demand_target() == "KNOF"
+            assert warmer._pick_next_demand_target() is None
 
             # 3. Pilot B confirms the quarantined report -> PROMOTED live for everyone!
             client_b.post(
@@ -758,6 +759,7 @@ class TestDedicatedWarmerAndAdminLockdown:
             )
             assert r_conf.status_code == 200
             assert r_conf.get_json()["promoted"] is True
+            assert warmer._pick_next_demand_target() == "KNOF"
 
             # Now public visitors see the verified $6.45 price and no_fuel_reported=False
             apt_after = client_anon.get("/api/airport/KNOF").get_json()["airport"]
@@ -780,15 +782,20 @@ class TestDedicatedWarmerAndAdminLockdown:
         from aerofuel import core, routes
         from aerofuel.auth import AuthStore
         from aerofuel.fbo_comments import FBOCommentStore
+        from aerofuel.fbo_directory import FBODirectoryStore
 
         db_path = str(tmp_path / "fbo_comments_test.db")
         auth = AuthStore(db_path)
         comm = FBOCommentStore(db_path, hourly_limit=10, dup_cooldown_seconds=0)
+        fbo_dir = FBODirectoryStore(db_path)
+        fbo_dir.upsert_fbo(icao="KSQL", name="San Carlos Flight Center")
         for mod in (core, routes):
             if hasattr(mod, "auth_store"):
                 monkeypatch.setattr(mod, "auth_store", auth)
             if hasattr(mod, "fbo_comments"):
                 monkeypatch.setattr(mod, "fbo_comments", comm)
+            if hasattr(mod, "fbo_directory"):
+                monkeypatch.setattr(mod, "fbo_directory", fbo_dir)
         monkeypatch.delenv("SMTP_USER", raising=False)
         monkeypatch.delenv("SMTP_PASSWORD", raising=False)
         monkeypatch.setenv("PORTAL_PROXY_SECRET", "comm-admin-secret")

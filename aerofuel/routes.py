@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from flask import Blueprint, Response, current_app, jsonify, redirect, render_template, request, session
+from flask import Blueprint, Response, current_app, jsonify, redirect, render_template, request, send_from_directory, session
 
 from .core import (
     CACHE_DIR,
@@ -31,6 +31,7 @@ from .core import (
     apply_pilot_reports_to_catalog,
     auth_store,
     cache_warmer,
+    coarsen_public_timestamp,
     compute_best_piston_price,
     confirmation_matches_current_price,
     fbo_comments,
@@ -63,12 +64,14 @@ from .auth import (
     AuthRateLimitError,
     append_audit_log,
     is_smtp_configured,
+    sanitize_audit_value,
     send_verification_email,
     validate_email_address,
 )
 from .db import rate_limit_ip_key
 from .fbo_comments import FBOCommentRateLimitError
 from .feedback import FeedbackRateLimitError, FeedbackValidationError
+from .fetch_fuel_data import ALLOWED_OURAIRPORTS_HOSTS
 from .local_router import compute_local_route
 from .pilot_reports import (
     PilotReportRateLimitError,
@@ -99,6 +102,21 @@ _DETAIL_IP_BUCKETS: OrderedDict[str, deque] = OrderedDict()
 _DETAIL_IP_MAX_KEYS = 4096
 _DETAIL_WINDOW_SECONDS = 60
 _DETAIL_RATE_LIMIT_PER_MIN = int(os.environ.get("AEROFUEL_DETAIL_RATE_LIMIT_PER_MIN", "120"))
+_ADMIN_AUTH_FAIL_LOCK = threading.Lock()
+_ADMIN_AUTH_FAIL_BUCKETS: OrderedDict[str, deque] = OrderedDict()
+_ADMIN_AUTH_FAIL_MAX_KEYS = 4096
+_ADMIN_AUTH_FAIL_WINDOW_SECONDS = int(os.environ.get("AEROFUEL_ADMIN_AUTH_FAIL_WINDOW_SECONDS", "900"))
+_ADMIN_AUTH_FAIL_LIMIT = int(os.environ.get("AEROFUEL_ADMIN_AUTH_FAIL_LIMIT", "20"))
+_PREFS_RATE_LOCK = threading.Lock()
+_PREFS_USER_BUCKETS: OrderedDict[str, deque] = OrderedDict()
+_PREFS_MAX_KEYS = 4096
+_PREFS_WINDOW_SECONDS = 60
+_PREFS_LIMIT_PER_MIN = int(os.environ.get("AEROFUEL_PREFS_RATE_LIMIT_PER_MIN", "30"))
+_FBO_UPDATE_RATE_LOCK = threading.Lock()
+_FBO_UPDATE_IP_BUCKETS: OrderedDict[str, deque] = OrderedDict()
+_FBO_UPDATE_MAX_KEYS = 4096
+_FBO_UPDATE_WINDOW_SECONDS = 60
+_FBO_UPDATE_LIMIT_PER_MIN = int(os.environ.get("AEROFUEL_FBO_UPDATE_RATE_LIMIT_PER_MIN", "30"))
 _CSRF_GUARDED_PREFIXES = (
     "/api/auth/",
     "/api/account",
@@ -107,13 +125,15 @@ _CSRF_GUARDED_PREFIXES = (
     "/api/airnav/",
     "/api/ourairports/sync",
     "/api/faa-nasr/sync",
+    "/api/feedback",
+    "/api/route/plan",
 )
 
 
 def _get_trusted_proxy_networks():
-    nets = list(_DEFAULT_TRUSTED_PROXY_NETS)
     raw = os.environ.get("AEROFUEL_TRUSTED_PROXIES", "").strip()
     if raw:
+        nets = []
         for token in re.split(r"[\s,]+", raw):
             token = token.strip()
             if not token:
@@ -122,7 +142,13 @@ def _get_trusted_proxy_networks():
                 nets.append(ipaddress.ip_network(token, strict=False))
             except ValueError:
                 continue
-    return nets
+        return nets
+    return list(_DEFAULT_TRUSTED_PROXY_NETS)
+
+
+def _trust_cf_header() -> bool:
+    raw = os.environ.get("AEROFUEL_TRUST_CF_HEADER", "1").strip().lower()
+    return raw not in ("0", "false", "no", "off")
 
 
 def _parse_valid_ip(raw_ip: str | None) -> str | None:
@@ -195,11 +221,71 @@ def _is_admin_request() -> bool:
     return False
 
 
-def _require_strict_admin():
-    """Strictly require verified admin credentials (fail-closed)."""
+def _check_admin_auth_fail_throttle(ip: str, *, record_failure: bool = False) -> tuple[bool, int]:
+    """Per-IP (/64 for IPv6) bounded-LRU throttle for repeated failed admin authorization attempts."""
+    if _is_loopback_client(ip):
+        return True, 0
+    limit = max(0, int(_ADMIN_AUTH_FAIL_LIMIT))
+    window = max(0, int(_ADMIN_AUTH_FAIL_WINDOW_SECONDS))
+    if limit <= 0 or window <= 0:
+        return True, 0
+    now = time.time()
+    cutoff = now - float(window)
+    key = rate_limit_ip_key(ip)
+    max_keys = max(1, int(_ADMIN_AUTH_FAIL_MAX_KEYS))
+    with _ADMIN_AUTH_FAIL_LOCK:
+        bucket = _ADMIN_AUTH_FAIL_BUCKETS.get(key)
+        if bucket is not None:
+            _ADMIN_AUTH_FAIL_BUCKETS.move_to_end(key)
+            while bucket and bucket[0] < cutoff:
+                bucket.popleft()
+            if len(bucket) >= limit:
+                retry_after = max(1, int((bucket[0] + window) - now + 0.999))
+                return False, retry_after
+        if record_failure:
+            if bucket is None:
+                while len(_ADMIN_AUTH_FAIL_BUCKETS) >= max_keys:
+                    _ADMIN_AUTH_FAIL_BUCKETS.popitem(last=False)
+                bucket = deque()
+                _ADMIN_AUTH_FAIL_BUCKETS[key] = bucket
+            bucket.append(now)
+            if len(bucket) >= limit:
+                retry_after = max(1, int((bucket[0] + window) - now + 0.999))
+                return False, retry_after
+    return True, 0
+
+
+def _require_strict_admin(message: str = "Admin authorization required"):
+    """Strictly require verified admin credentials (fail-closed) with failure audit logging & throttling."""
+    client_ip = _get_client_ip()
+    allowed, retry_after = _check_admin_auth_fail_throttle(client_ip, record_failure=False)
+    if not allowed:
+        resp = jsonify({
+            "status": "error",
+            "rate_limited": True,
+            "retry_after": retry_after,
+            "message": f"Too many failed admin authorization attempts. Try again in {retry_after}s.",
+        })
+        resp.status_code = 429
+        resp.headers["Retry-After"] = str(retry_after)
+        return resp
     if _is_admin_request():
         return None
-    return jsonify({"status": "error", "message": "Admin authorization required"}), 403
+    safe_ip = sanitize_audit_value(client_ip, max_len=64)
+    safe_path = sanitize_audit_value(request.path or "", max_len=160)
+    _audit_log("AUTH", f"ADMIN_AUTH_FAILED | ip={safe_ip} | path={safe_path}")
+    still_ok, retry_after = _check_admin_auth_fail_throttle(client_ip, record_failure=True)
+    if not still_ok:
+        resp = jsonify({
+            "status": "error",
+            "rate_limited": True,
+            "retry_after": retry_after,
+            "message": f"Too many failed admin authorization attempts. Try again in {retry_after}s.",
+        })
+        resp.status_code = 429
+        resp.headers["Retry-After"] = str(retry_after)
+        return resp
+    return jsonify({"status": "error", "message": message}), 403
 
 
 _require_sync_admin = _require_strict_admin
@@ -210,9 +296,10 @@ def _get_client_ip() -> str:
     raw_peer = request.environ.get("aerofuel.peer_addr") or request.remote_addr
     valid_peer = _parse_valid_ip(raw_peer)
     if valid_peer and _is_trusted_proxy(valid_peer):
-        cf_ip = _parse_valid_ip(request.headers.get("CF-Connecting-IP"))
-        if cf_ip:
-            return cf_ip
+        if _trust_cf_header():
+            cf_ip = _parse_valid_ip(request.headers.get("CF-Connecting-IP"))
+            if cf_ip:
+                return cf_ip
         proxied_remote = _parse_valid_ip(request.remote_addr)
         if proxied_remote:
             return proxied_remote
@@ -327,6 +414,73 @@ def _enforce_detail_rate_limit():
     return None
 
 
+def _check_bounded_rate_limit(
+    lock: threading.Lock,
+    buckets: OrderedDict,
+    key: str,
+    limit: int,
+    window: int,
+    max_keys: int,
+) -> tuple[bool, int]:
+    """Generic sliding-window bounded-LRU rate limiter."""
+    if limit <= 0 or window <= 0:
+        return True, 0
+    now = time.time()
+    cutoff = now - float(window)
+    cap = max(1, int(max_keys))
+    with lock:
+        bucket = buckets.get(key)
+        if bucket is None:
+            while len(buckets) >= cap:
+                buckets.popitem(last=False)
+            bucket = deque()
+            buckets[key] = bucket
+        else:
+            buckets.move_to_end(key)
+        while bucket and bucket[0] < cutoff:
+            bucket.popleft()
+        if len(bucket) >= limit:
+            retry_after = max(1, int((bucket[0] + window) - now + 0.999))
+            return False, retry_after
+        bucket.append(now)
+    return True, 0
+
+
+def _check_prefs_rate_limit(user_id: int) -> tuple[bool, int]:
+    return _check_bounded_rate_limit(
+        _PREFS_RATE_LOCK,
+        _PREFS_USER_BUCKETS,
+        str(int(user_id)),
+        int(_PREFS_LIMIT_PER_MIN),
+        int(_PREFS_WINDOW_SECONDS),
+        int(_PREFS_MAX_KEYS),
+    )
+
+
+def _check_fbo_update_rate_limit(ip: str) -> tuple[bool, int]:
+    return _check_bounded_rate_limit(
+        _FBO_UPDATE_RATE_LOCK,
+        _FBO_UPDATE_IP_BUCKETS,
+        rate_limit_ip_key(ip),
+        int(_FBO_UPDATE_LIMIT_PER_MIN),
+        int(_FBO_UPDATE_WINDOW_SECONDS),
+        int(_FBO_UPDATE_MAX_KEYS),
+    )
+
+
+def _parse_json_dict_body():
+    """Parse optional JSON request body, ensuring non-empty JSON payloads are JSON objects (dicts)."""
+    raw = request.get_json(silent=True)
+    if raw is None:
+        return {}, None
+    if not isinstance(raw, dict):
+        return None, (
+            jsonify({"status": "error", "message": "Request body must be a JSON object."}),
+            400,
+        )
+    return raw, None
+
+
 def _resolve_safe_outreach_base_url(raw_base_url: str) -> str:
     """Validate outreach base_url against canonical AEROFUEL_PUBLIC_BASE_URL (or localhost/127.0.0.1)."""
     canonical = (
@@ -358,9 +512,8 @@ def _resolve_safe_outreach_base_url(raw_base_url: str) -> str:
     raise ValueError("Invalid base_url: origin must match configured public URL.")
 
 
-@aerofuel_bp.before_request
 def _csrf_protect_mutations():
-    """Enforce same-origin Origin/Referer/Sec-Fetch-Site checks on mutating requests."""
+    """Enforce same-origin Origin/Referer/Sec-Fetch-Site checks on mutating requests (invoked app-wide by app.py)."""
     if request.method not in ("POST", "PUT", "PATCH", "DELETE"):
         return None
     path = request.path or ""
@@ -381,16 +534,17 @@ def _csrf_protect_mutations():
     expected_host = (request.host or "").strip().lower()
     origin = (request.headers.get("Origin") or "").strip()
     referer = (request.headers.get("Referer") or "").strip()
+    allowed_schemes = ("https",) if request.is_secure else ("http", "https")
 
     if origin:
         parsed = urlsplit(origin)
-        if parsed.scheme not in ("http", "https") or (parsed.netloc or "").lower() != expected_host:
+        if parsed.scheme not in allowed_schemes or (parsed.netloc or "").lower() != expected_host:
             return jsonify({"status": "error", "message": "Invalid request origin."}), 403
         return None
 
     if referer:
         parsed = urlsplit(referer)
-        if parsed.scheme not in ("http", "https") or (parsed.netloc or "").lower() != expected_host:
+        if parsed.scheme not in allowed_schemes or (parsed.netloc or "").lower() != expected_host:
             return jsonify({"status": "error", "message": "Invalid request referer."}), 403
         return None
 
@@ -463,7 +617,10 @@ def _send_or_log_code(
             db_path=getattr(auth_store, "db_path", None),
         )
         if not sent:
-            _audit_log("AUTH", f"{log_prefix}_SEND_FAILED | ip={ip} | email={email} | err={send_msg}")
+            _audit_log(
+                "AUTH",
+                f"{log_prefix}_SEND_FAILED | ip={sanitize_audit_value(ip, 64)} | email={sanitize_audit_value(email)} | err={sanitize_audit_value(send_msg)}",
+            )
             auth_store.record_event(
                 f"{log_prefix}_SEND_FAILED",
                 email=email,
@@ -475,7 +632,10 @@ def _send_or_log_code(
                 "status": "error",
                 "message": "Unable to deliver verification email right now. Please try again later.",
             }), 503
-        _audit_log("AUTH", f"{log_prefix}_SENT | ip={ip} | email={email} | delivered=true")
+        _audit_log(
+            "AUTH",
+            f"{log_prefix}_SENT | ip={sanitize_audit_value(ip, 64)} | email={sanitize_audit_value(email)} | delivered=true",
+        )
         if purpose == "reset":
             msg_text = "If an account exists for that email, a password reset code has been sent."
         elif log_prefix == "CODE":
@@ -493,13 +653,19 @@ def _send_or_log_code(
         })
 
     if not _dev_log_codes_allowed():
-        _audit_log("AUTH", f"{log_prefix}_SMTP_UNCONFIGURED | ip={ip} | email={email}")
+        _audit_log(
+            "AUTH",
+            f"{log_prefix}_SMTP_UNCONFIGURED | ip={sanitize_audit_value(ip, 64)} | email={sanitize_audit_value(email)}",
+        )
         return jsonify({
             "status": "error",
             "message": "Email delivery is not configured on this server.",
         }), 503
 
-    _audit_log("AUTH", f"DEV_{log_prefix}_CODE | ip={ip} | email={email} | code={code}")
+    _audit_log(
+        "AUTH",
+        f"DEV_{log_prefix}_CODE | ip={sanitize_audit_value(ip, 64)} | email={sanitize_audit_value(email)} | code={sanitize_audit_value(code, 16)}",
+    )
     print(f"[AUTH] DEV_{log_prefix}_CODE for {email}: {code}", file=sys.stderr)
     return jsonify({
         "status": "ok",
@@ -513,7 +679,10 @@ def _send_or_log_code(
 
 
 def _rate_limit_response(ip: str, action_tag: str, rl_err: AuthRateLimitError):
-    _audit_log("AUTH", f"{action_tag} | ip={ip} | reason={rl_err}")
+    _audit_log(
+        "AUTH",
+        f"{action_tag} | ip={sanitize_audit_value(ip, 64)} | reason={sanitize_audit_value(rl_err)}",
+    )
     resp = jsonify({
         "status": "error",
         "rate_limited": True,
@@ -535,7 +704,8 @@ def api_auth_status():
         "user": user,
     }
     if user:
-        payload["smtp_configured"] = is_smtp_configured()
+        if user.get("is_admin"):
+            payload["smtp_configured"] = is_smtp_configured()
         payload["quarantined_reports"] = pilot_reports.get_user_quarantined_reports(
             user["id"],
             user.get("email", ""),
@@ -546,16 +716,19 @@ def api_auth_status():
 @aerofuel_bp.route("/api/auth/register", methods=["POST"])
 def api_auth_register():
     """Register a pilot account with email + password and send a 6-digit email verification code."""
-    payload = request.get_json(silent=True) or {}
-    if not isinstance(payload, dict):
-        return jsonify({"status": "error", "message": "Invalid request"}), 400
+    payload, body_err = _parse_json_dict_body()
+    if body_err is not None:
+        return body_err
     if payload.get("website"):
         return jsonify({"status": "error", "message": "Invalid request"}), 400
 
     ip = _get_client_ip()
     ok_ts, ts_reason, ts_err = require_turnstile_for_request_with_reason(payload, "register", remote_ip=ip)
     if not ok_ts:
-        _audit_log("AUTH", f"REGISTER_TURNSTILE_FAILED | ip={ip} | reason={ts_reason}")
+        _audit_log(
+            "AUTH",
+            f"REGISTER_TURNSTILE_FAILED | ip={sanitize_audit_value(ip, 64)} | reason={sanitize_audit_value(ts_reason)}",
+        )
         return ts_err
 
     try:
@@ -571,14 +744,19 @@ def api_auth_register():
     except ValueError as val_err:
         return jsonify({"status": "error", "message": str(val_err)}), 400
 
-    _audit_log("AUTH", f"ACCOUNT_REGISTERED | ip={ip} | email={issued['email']} | id={issued['user_id']}")
+    _audit_log(
+        "AUTH",
+        f"ACCOUNT_REGISTERED | ip={sanitize_audit_value(ip, 64)} | email={sanitize_audit_value(issued['email'])} | id={issued['user_id']}",
+    )
     return _send_or_log_code(issued, ip=ip, purpose="verify", log_prefix="VERIFY")
 
 
 @aerofuel_bp.route("/api/auth/login", methods=["POST"])
 def api_auth_login():
     """Sign in with email + password after email verification."""
-    payload = request.get_json(silent=True) or {}
+    payload, body_err = _parse_json_dict_body()
+    if body_err is not None:
+        return body_err
     if payload.get("website"):
         return jsonify({"status": "error", "message": "Invalid request"}), 400
 
@@ -596,7 +774,10 @@ def api_auth_login():
     clean_email = clean_email_or_err if ok_email else str(payload.get("email") or "").strip().lower()
 
     if not ok or not user:
-        _audit_log("AUTH", f"LOGIN_FAILED | ip={ip} | email={clean_email} | code={err_code}")
+        _audit_log(
+            "AUTH",
+            f"LOGIN_FAILED | ip={sanitize_audit_value(ip, 64)} | email={sanitize_audit_value(clean_email)} | code={sanitize_audit_value(err_code, 64)}",
+        )
         if err_code == "verification_required":
             return jsonify({
                 "status": "error",
@@ -608,7 +789,10 @@ def api_auth_login():
         return jsonify({"status": "error", "message": msg}), status_code
 
     _establish_user_session(user)
-    _audit_log("AUTH", f"LOGIN_PASSWORD | ip={ip} | user={user['email']} | id={user['id']}")
+    _audit_log(
+        "AUTH",
+        f"LOGIN_PASSWORD | ip={sanitize_audit_value(ip, 64)} | user={sanitize_audit_value(user['email'])} | id={user['id']}",
+    )
     return jsonify({
         "status": "ok",
         "authenticated": True,
@@ -619,7 +803,9 @@ def api_auth_login():
 @aerofuel_bp.route("/api/auth/request-code", methods=["POST"])
 def api_auth_request_code():
     """Resend a single-use 6-digit email verification code for an existing unverified account."""
-    payload = request.get_json(silent=True) or {}
+    payload, body_err = _parse_json_dict_body()
+    if body_err is not None:
+        return body_err
     if payload.get("website"):
         return jsonify({"status": "error", "message": "Invalid request"}), 400
 
@@ -640,7 +826,10 @@ def api_auth_request_code():
         return _rate_limit_response(ip, "CODE_RATE_LIMITED", rl_err)
     except LookupError:
         # Generic 200 prevents account/verification-state enumeration
-        _audit_log("AUTH", f"CODE_REQUEST_SUPPRESSED | ip={ip} | email={clean_email}")
+        _audit_log(
+            "AUTH",
+            f"CODE_REQUEST_SUPPRESSED | ip={sanitize_audit_value(ip, 64)} | email={sanitize_audit_value(clean_email)}",
+        )
         return jsonify({
             "status": "ok",
             "email": clean_email,
@@ -659,7 +848,9 @@ def api_auth_request_code():
 @aerofuel_bp.route("/api/auth/verify-code", methods=["POST"])
 def api_auth_verify_code():
     """Verify 6-digit email code and establish a signed pilot session cookie."""
-    payload = request.get_json(silent=True) or {}
+    payload, body_err = _parse_json_dict_body()
+    if body_err is not None:
+        return body_err
     if payload.get("website"):
         return jsonify({"status": "error", "message": "Invalid request"}), 400
 
@@ -672,11 +863,17 @@ def api_auth_verify_code():
     except AuthRateLimitError as rl_err:
         return _rate_limit_response(ip, "VERIFY_RATE_LIMITED", rl_err)
     if not ok or not user:
-        _audit_log("AUTH", f"CODE_FAILED | ip={ip} | email={clean_email} | reason={msg}")
+        _audit_log(
+            "AUTH",
+            f"CODE_FAILED | ip={sanitize_audit_value(ip, 64)} | email={sanitize_audit_value(clean_email)} | reason={sanitize_audit_value(msg)}",
+        )
         return jsonify({"status": "error", "message": msg}), 400
 
     _establish_user_session(user)
-    _audit_log("AUTH", f"LOGIN_VERIFIED | ip={ip} | user={user['email']} | id={user['id']}")
+    _audit_log(
+        "AUTH",
+        f"LOGIN_VERIFIED | ip={sanitize_audit_value(ip, 64)} | user={sanitize_audit_value(user['email'])} | id={user['id']}",
+    )
     return jsonify({
         "status": "ok",
         "authenticated": True,
@@ -687,16 +884,19 @@ def api_auth_verify_code():
 @aerofuel_bp.route("/api/auth/forgot-password", methods=["POST"])
 def api_auth_forgot_password():
     """Send a 6-digit password-reset verification code to an existing account email."""
-    payload = request.get_json(silent=True) or {}
-    if not isinstance(payload, dict):
-        return jsonify({"status": "error", "message": "Invalid request"}), 400
+    payload, body_err = _parse_json_dict_body()
+    if body_err is not None:
+        return body_err
     if payload.get("website"):
         return jsonify({"status": "error", "message": "Invalid request"}), 400
 
     ip = _get_client_ip()
     ok_ts, ts_reason, ts_err = require_turnstile_for_request_with_reason(payload, "forgot_password", remote_ip=ip)
     if not ok_ts:
-        _audit_log("AUTH", f"RESET_TURNSTILE_FAILED | ip={ip} | reason={ts_reason}")
+        _audit_log(
+            "AUTH",
+            f"RESET_TURNSTILE_FAILED | ip={sanitize_audit_value(ip, 64)} | reason={sanitize_audit_value(ts_reason)}",
+        )
         return ts_err
 
     raw_email = payload.get("email", "")
@@ -721,7 +921,10 @@ def api_auth_forgot_password():
         return _rate_limit_response(ip, "RESET_RATE_LIMITED", rl_err)
     except LookupError:
         # Generic 200 prevents account enumeration while preserving identical response shape
-        _audit_log("AUTH", f"RESET_UNKNOWN_EMAIL | ip={ip} | email={clean_email}")
+        _audit_log(
+            "AUTH",
+            f"RESET_UNKNOWN_EMAIL | ip={sanitize_audit_value(ip, 64)} | email={sanitize_audit_value(clean_email)}",
+        )
         return jsonify({
             "status": "ok",
             "email": clean_email,
@@ -740,7 +943,9 @@ def api_auth_forgot_password():
 @aerofuel_bp.route("/api/auth/reset-password", methods=["POST"])
 def api_auth_reset_password():
     """Verify a 6-digit reset code, set a new password, and sign in."""
-    payload = request.get_json(silent=True) or {}
+    payload, body_err = _parse_json_dict_body()
+    if body_err is not None:
+        return body_err
     if payload.get("website"):
         return jsonify({"status": "error", "message": "Invalid request"}), 400
 
@@ -759,11 +964,17 @@ def api_auth_reset_password():
     except AuthRateLimitError as rl_err:
         return _rate_limit_response(ip, "RESET_VERIFY_RATE_LIMITED", rl_err)
     if not ok or not user:
-        _audit_log("AUTH", f"PASSWORD_RESET_FAILED | ip={ip} | email={clean_email} | reason={msg}")
+        _audit_log(
+            "AUTH",
+            f"PASSWORD_RESET_FAILED | ip={sanitize_audit_value(ip, 64)} | email={sanitize_audit_value(clean_email)} | reason={sanitize_audit_value(msg)}",
+        )
         return jsonify({"status": "error", "message": msg}), 400
 
     _establish_user_session(user)
-    _audit_log("AUTH", f"PASSWORD_RESET | ip={ip} | user={user['email']} | id={user['id']}")
+    _audit_log(
+        "AUTH",
+        f"PASSWORD_RESET | ip={sanitize_audit_value(ip, 64)} | user={sanitize_audit_value(user['email'])} | id={user['id']}",
+    )
     return jsonify({
         "status": "ok",
         "authenticated": True,
@@ -793,9 +1004,22 @@ def api_account_preferences():
     if not user:
         return jsonify({"status": "error", "auth_required": True, "message": "Please sign in first."}), 401
 
-    payload = request.get_json(silent=True) or {}
-    if not isinstance(payload, dict):
-        return jsonify({"status": "error", "message": "Invalid JSON body."}), 400
+    if not user.get("is_admin") and not _has_machine_admin_auth():
+        allowed, retry_after = _check_prefs_rate_limit(user["id"])
+        if not allowed:
+            resp = jsonify({
+                "status": "error",
+                "rate_limited": True,
+                "retry_after": retry_after,
+                "message": f"Preferences update rate limit reached. Try again in {retry_after}s.",
+            })
+            resp.status_code = 429
+            resp.headers["Retry-After"] = str(retry_after)
+            return resp
+
+    payload, body_err = _parse_json_dict_body()
+    if body_err is not None:
+        return body_err
 
     prefs_updates = dict(payload)
     # Canonicalize home_airport against our US public airport catalog when provided
@@ -827,11 +1051,11 @@ def api_account_preferences():
     saved_prefs = updated_user.get("preferences") or {}
     _audit_log(
         "AUTH",
-        f"PREFERENCES_UPDATED | ip={ip} | user={user['email']} "
-        f"| priority_fuel={updated_user['priority_fuel']} "
-        f"| home={saved_prefs.get('home_airport') or '-'} "
-        f"| svc={saved_prefs.get('service_type') or 'any'} "
-        f"| rwy={saved_prefs.get('min_runway') or '0'}",
+        f"PREFERENCES_UPDATED | ip={sanitize_audit_value(ip, 64)} | user={sanitize_audit_value(user['email'])} "
+        f"| priority_fuel={sanitize_audit_value(updated_user['priority_fuel'], 32)} "
+        f"| home={sanitize_audit_value(saved_prefs.get('home_airport') or '-', 16)} "
+        f"| svc={sanitize_audit_value(saved_prefs.get('service_type') or 'any', 32)} "
+        f"| rwy={sanitize_audit_value(saved_prefs.get('min_runway') or '0', 16)}",
     )
     return jsonify({
         "status": "ok",
@@ -847,7 +1071,9 @@ def api_account_password():
     if not user:
         return jsonify({"status": "error", "auth_required": True, "message": "Please sign in first."}), 401
 
-    payload = request.get_json(silent=True) or {}
+    payload, body_err = _parse_json_dict_body()
+    if body_err is not None:
+        return body_err
     current_pw = payload.get("currentPassword")
     if current_pw is None:
         current_pw = payload.get("current_password", "")
@@ -866,7 +1092,10 @@ def api_account_password():
 
     # Refresh caller's own session_version while revoking all other existing session cookies
     session["session_version"] = auth_store.get_session_version(user["id"])
-    _audit_log("AUTH", f"PASSWORD_CHANGED | ip={ip} | user={user['email']} | id={user['id']}")
+    _audit_log(
+        "AUTH",
+        f"PASSWORD_CHANGED | ip={sanitize_audit_value(ip, 64)} | user={sanitize_audit_value(user['email'])} | id={user['id']}",
+    )
     fresh_user = auth_store.get_user_by_id(user["id"]) or user
     return jsonify({
         "status": "ok",
@@ -882,7 +1111,9 @@ def api_account_delete():
     if not user:
         return jsonify({"status": "error", "auth_required": True, "message": "Please sign in first."}), 401
 
-    payload = request.get_json(silent=True) or {}
+    payload, body_err = _parse_json_dict_body()
+    if body_err is not None:
+        return body_err
     confirm = payload.get("confirm", "")
     current_pw = payload.get("currentPassword")
     if current_pw is None:
@@ -890,7 +1121,7 @@ def api_account_delete():
 
     ip = _get_client_ip()
     try:
-        ok, msg, deleted_email = auth_store.delete_account(
+        ok, msg, _deleted_email = auth_store.delete_account(
             user["id"],
             confirm_text=confirm,
             current_password=current_pw,
@@ -902,7 +1133,7 @@ def api_account_delete():
         status_code = 401 if "incorrect" in msg.lower() else 400
         return jsonify({"status": "error", "message": msg}), status_code
 
-    _audit_log("AUTH", f"ACCOUNT_DELETED | ip={ip} | user={deleted_email} | id={user['id']}")
+    _audit_log("AUTH", f"ACCOUNT_DELETED | user_id={user['id']}")
     session.clear()
     return jsonify({
         "status": "ok",
@@ -919,7 +1150,10 @@ def api_auth_logout():
     if user:
         auth_store.bump_session_version(user["id"])
         auth_store.record_event("LOGOUT", email=user["email"], user_id=user["id"], ip=ip, detail="manual_logout")
-        _audit_log("AUTH", f"LOGOUT | ip={ip} | user={user['email']}")
+        _audit_log(
+            "AUTH",
+            f"LOGOUT | ip={sanitize_audit_value(ip, 64)} | user={sanitize_audit_value(user['email'])}",
+        )
     session.clear()
     return jsonify({
         "status": "ok",
@@ -964,8 +1198,6 @@ def robots_txt():
         "Disallow: /\n\n"
         "User-agent: *\n"
         "Disallow: /api/\n"
-        "Disallow: /admin/\n"
-        "Disallow: /fbo/\n"
         "Allow: /\n\n"
         "Sitemap: https://avgas-map.com/sitemap.xml\n"
     )
@@ -995,14 +1227,21 @@ def sitemap_xml():
 @aerofuel_bp.route("/api/health", methods=["GET"])
 def api_health():
     """Service health check endpoint for Docker, reverse proxy, and n890gf-home."""
-    catalog = load_catalog(directory=DATA_DIR) or {}
-    resp = jsonify({
-        "status": "ok",
-        "service": "AvGas Map",
-        "version": current_app.config.get("APP_VERSION", "2.6.0"),
-        "total_airports": len(catalog.get("airports", [])),
-        "cached_airports": _count_cached_airports(),
-    })
+    has_cf_header = bool((request.headers.get("CF-Connecting-IP") or "").strip())
+    client_ip = _get_client_ip()
+    is_internal = (not has_cf_header) and (_is_loopback_client(client_ip) or _is_trusted_proxy(client_ip))
+    if is_internal or _is_admin_request():
+        catalog = load_catalog(directory=DATA_DIR) or {}
+        payload = {
+            "status": "ok",
+            "service": "AvGas Map",
+            "version": current_app.config.get("APP_VERSION", "2.6.0"),
+            "total_airports": len(catalog.get("airports", [])),
+            "cached_airports": _count_cached_airports(),
+        }
+    else:
+        payload = {"status": "ok"}
+    resp = jsonify(payload)
     resp.headers["Cache-Control"] = "no-store"
     return resp
 
@@ -1010,9 +1249,9 @@ def api_health():
 @aerofuel_bp.route("/api/feedback", methods=["POST"])
 def api_submit_feedback():
     """Accept pilot bug reports, feature ideas, or airport data feedback."""
-    payload = request.get_json(silent=True) or {}
-    if not isinstance(payload, dict):
-        return jsonify({"status": "error", "message": "Invalid JSON body"}), 400
+    payload, body_err = _parse_json_dict_body()
+    if body_err is not None:
+        return body_err
 
     # Silent honeypot trap for automated form bots
     if str(payload.get("website") or "").strip():
@@ -1021,7 +1260,10 @@ def api_submit_feedback():
     client_ip = _get_client_ip()
     ok_ts, ts_reason, ts_err = require_turnstile_for_request_with_reason(payload, "feedback", remote_ip=client_ip)
     if not ok_ts:
-        _audit_log("FEEDBACK", f"TURNSTILE_FAILED | ip={client_ip} | reason={ts_reason}")
+        _audit_log(
+            "FEEDBACK",
+            f"TURNSTILE_FAILED | ip={sanitize_audit_value(client_ip, 64)} | reason={sanitize_audit_value(ts_reason)}",
+        )
         return ts_err
 
     current_user = _get_current_user()
@@ -1050,8 +1292,8 @@ def api_submit_feedback():
     feedback_store.notify_async(entry)
     _audit_log(
         "FEEDBACK",
-        f"id={entry['id']} | ip={client_ip} | cat={entry['category']} "
-        f"| icao={entry['airport_icao'] or '-'} | from={entry['contact_email'] or 'anon'}",
+        f"id={entry['id']} | ip={sanitize_audit_value(client_ip, 64)} | cat={sanitize_audit_value(entry['category'], 40)} "
+        f"| icao={sanitize_audit_value(entry['airport_icao'] or '-', 16)} | from={sanitize_audit_value(entry['contact_email'] or 'anon')}",
     )
     return jsonify({
         "status": "ok",
@@ -1063,30 +1305,27 @@ def api_submit_feedback():
 @aerofuel_bp.route("/api/airports", methods=["GET"])
 def api_airports():
     """Streams pre-compressed compact JSON summary of all US public airports with ETag/304 support."""
-    force_reload = (request.args.get("reload", "").lower() in ("1", "true")) and _is_admin_request()
     allow_stale = (
-        not force_reload
-        and not current_app.testing
+        not current_app.testing
         and not os.environ.get("PYTEST_CURRENT_TEST")
     )
     raw_bytes, gzip_bytes, etag = get_summary_catalog_bundle(
         directory=DATA_DIR,
-        force_reload=force_reload,
+        force_reload=False,
         allow_stale=allow_stale,
     )
-    cache_ctrl = "no-store" if force_reload else "public, max-age=60, stale-while-revalidate=300"
+    cache_ctrl = "public, max-age=60, stale-while-revalidate=300"
 
-    if not force_reload:
-        inm = request.headers.get("If-None-Match", "")
-        if inm:
-            candidates = [part.strip() for part in inm.split(",") if part.strip()]
-            weak_etag = f"W/{etag}"
-            if "*" in candidates or etag in candidates or weak_etag in candidates:
-                resp_304 = Response(status=304)
-                resp_304.headers["ETag"] = etag
-                resp_304.headers["Cache-Control"] = cache_ctrl
-                resp_304.headers["Vary"] = "Accept-Encoding"
-                return resp_304
+    inm = request.headers.get("If-None-Match", "")
+    if inm:
+        candidates = [part.strip() for part in inm.split(",") if part.strip()]
+        weak_etag = f"W/{etag}"
+        if "*" in candidates or etag in candidates or weak_etag in candidates:
+            resp_304 = Response(status=304)
+            resp_304.headers["ETag"] = etag
+            resp_304.headers["Cache-Control"] = cache_ctrl
+            resp_304.headers["Vary"] = "Accept-Encoding"
+            return resp_304
 
     accept_enc = request.headers.get("Accept-Encoding", "").lower()
     if "gzip" in accept_enc:
@@ -1099,6 +1338,33 @@ def api_airports():
     resp.headers["ETag"] = etag
     resp.headers["Vary"] = "Accept-Encoding"
     resp.headers["Cache-Control"] = cache_ctrl
+    return resp
+
+
+@aerofuel_bp.route("/api/admin/airports/reload", methods=["POST"])
+def api_admin_reload_airports():
+    """Admin-only POST endpoint to force-reload the airport catalog and summary bundle."""
+    auth_err = _require_strict_admin()
+    if auth_err is not None:
+        return auth_err
+    catalog = load_catalog(directory=DATA_DIR, force_reload=True) or {}
+    _raw_bytes, _gzip_bytes, etag = get_summary_catalog_bundle(
+        directory=DATA_DIR,
+        force_reload=True,
+        allow_stale=False,
+    )
+    total = len(catalog.get("airports", []))
+    _audit_log(
+        "ADMIN",
+        f"CATALOG_RELOAD | ip={sanitize_audit_value(_get_client_ip(), 64)} | total_airports={total}",
+    )
+    resp = jsonify({
+        "status": "ok",
+        "reloaded": True,
+        "total_airports": total,
+        "etag": etag,
+    })
+    resp.headers["Cache-Control"] = "no-store, private"
     return resp
 
 
@@ -1150,6 +1416,8 @@ def api_single_airport(target_code):
             )
         conf_summary = price_intel.get_confirmation_summary(matched["icao"])
         apply_confirmation_fields_to_airport(matched, conf_summary)
+        if "fetched_at" in matched:
+            matched["fetched_at"] = coarsen_public_timestamp(matched["fetched_at"])
         is_adm_viewer = _is_admin_request()
         comments_map = fbo_comments.get_comments_for_icao(
             matched["icao"],
@@ -1200,14 +1468,19 @@ def api_submit_pilot_report(target_code):
             ip=ip,
             detail=f"icao={clean_code}",
         )
-        _audit_log("AUTH", f"PRICE_UPDATE_DENIED | ip={ip} | icao={clean_code}")
+        _audit_log(
+            "AUTH",
+            f"PRICE_UPDATE_DENIED | ip={sanitize_audit_value(ip, 64)} | icao={sanitize_audit_value(clean_code, 16)}",
+        )
         return jsonify({
             "status": "error",
             "auth_required": True,
             "message": "Please sign in with a verified email to update fuel prices.",
         }), 401
 
-    payload = request.get_json(silent=True) or {}
+    payload, body_err = _parse_json_dict_body()
+    if body_err is not None:
+        return body_err
     if payload.get("website"):
         return jsonify({"status": "error", "message": "Invalid submission"}), 400
 
@@ -1285,7 +1558,9 @@ def api_submit_pilot_report(target_code):
     )
     _audit_log(
         "PRICE_UPDATE",
-        f"ip={ip} | user={actor_email} | icao={canon} | {report['fuel_type']} {report['service_type']} ${report['price']:.2f} | status={report['status']} | fbo={report['fbo_name']}",
+        f"ip={sanitize_audit_value(ip, 64)} | user={sanitize_audit_value(actor_email)} | icao={sanitize_audit_value(canon, 16)} "
+        f"| {sanitize_audit_value(report['fuel_type'], 24)} {sanitize_audit_value(report['service_type'], 24)} ${report['price']:.2f} "
+        f"| status={sanitize_audit_value(report['status'], 24)} | fbo={sanitize_audit_value(report['fbo_name'], 100)}",
     )
 
     pending_reports = pilot_reports.get_quarantined_reports_for_icao(
@@ -1328,12 +1603,7 @@ def api_submit_pilot_report(target_code):
             "pending_reports": pending_reports,
         }), 201
 
-    # Quarantined: do NOT alter public catalog or price_history; return personalized view for reporter
-    if airport_is_no_fuel or matched.get("no_fuel_reported") or not matched.get("faa_reports_fuel"):
-        try:
-            cache_warmer.enqueue_demand(canon)
-        except Exception:
-            pass
+    # Quarantined: do NOT alter public catalog, price_history, or demand queue; return personalized view for reporter
     my_quarantined = [r for r in pending_reports if r.get("is_mine")] or [report]
     active_reps = pilot_reports.get_active_reports_for_icao(canon)
     viewer_apt = merge_pilot_reports_into_airport(
@@ -1343,6 +1613,8 @@ def api_submit_pilot_report(target_code):
     )
     conf_summary = price_intel.get_confirmation_summary(canon)
     apply_confirmation_fields_to_airport(viewer_apt, conf_summary)
+    if "fetched_at" in viewer_apt:
+        viewer_apt["fetched_at"] = coarsen_public_timestamp(viewer_apt["fetched_at"])
     return jsonify({
         "status": "ok",
         "quarantined": True,
@@ -1372,8 +1644,10 @@ def api_confirm_quarantined_report(target_code, report_id):
             "message": "Please sign in with a verified email to confirm a pending price update.",
         }), 401
 
-    payload = request.get_json(silent=True) or {}
-    if isinstance(payload, dict) and (payload.get("website") or payload.get("_hp")):
+    payload, body_err = _parse_json_dict_body()
+    if body_err is not None:
+        return body_err
+    if payload.get("website") or payload.get("_hp"):
         return jsonify({"status": "error", "message": "Invalid submission"}), 400
 
     canon = matched["icao"]
@@ -1416,7 +1690,7 @@ def api_confirm_quarantined_report(target_code, report_id):
     )
     _audit_log(
         "PRICE_CONFIRM",
-        f"ip={ip} | user={actor_email} | icao={canon} | quarantined_id={report_id} | promoted={promoted}",
+        f"ip={sanitize_audit_value(ip, 64)} | user={sanitize_audit_value(actor_email)} | icao={sanitize_audit_value(canon, 16)} | quarantined_id={report_id} | promoted={promoted}",
     )
 
     updated_apt = sanitize_public_airport_dict(matched, icao=canon, directory=DATA_DIR)
@@ -1504,13 +1778,33 @@ def api_post_fbo_comment(target_code):
             "message": "Please sign in with a verified email to post an FBO comment.",
         }), 401
 
-    payload = request.get_json(silent=True) or {}
+    payload, body_err = _parse_json_dict_body()
+    if body_err is not None:
+        return body_err
     if payload.get("website"):
         return jsonify({"status": "error", "message": "Invalid submission"}), 400
 
     canon = matched["icao"]
     actor_email = current_user["email"] if current_user else "admin"
     actor_uid = current_user["id"] if current_user else None
+
+    known_fbo_names: list[str] = []
+    for fbo in matched.get("fbos") or []:
+        if isinstance(fbo, dict) and fbo.get("name"):
+            known_fbo_names.append(str(fbo["name"]))
+    cached_fuel = airnav.get_from_cache(canon, allow_expired=True)
+    if cached_fuel and cached_fuel.get("fbos"):
+        for fbo in cached_fuel["fbos"]:
+            if isinstance(fbo, dict) and fbo.get("name"):
+                known_fbo_names.append(str(fbo["name"]))
+    try:
+        dir_res = fbo_directory.list_fbos(icao=canon, limit=100)
+        for fbo in dir_res.get("fbos") or []:
+            if isinstance(fbo, dict) and fbo.get("name"):
+                known_fbo_names.append(str(fbo["name"]))
+    except Exception:
+        pass
+
     try:
         created = fbo_comments.add_comment(
             icao=canon,
@@ -1520,6 +1814,7 @@ def api_post_fbo_comment(target_code):
             user_email=actor_email,
             ip=ip,
             is_admin=is_admin,
+            allowed_fbo_names=(known_fbo_names if known_fbo_names else None),
         )
     except FBOCommentRateLimitError as rl_err:
         resp = jsonify({
@@ -1539,11 +1834,11 @@ def api_post_fbo_comment(target_code):
         email=actor_email,
         user_id=actor_uid,
         ip=ip,
-        detail=f"{canon} | {created['fbo_name']} | id={created['id']}",
+        detail=f"{canon} | {sanitize_audit_value(created['fbo_name'], 100)} | id={created['id']}",
     )
     _audit_log(
         "FBO_COMMENT",
-        f"ADD | ip={ip} | user={actor_email} | icao={canon} | fbo={created['fbo_name']} | id={created['id']}",
+        f"ADD | ip={sanitize_audit_value(ip, 64)} | user={sanitize_audit_value(actor_email)} | icao={sanitize_audit_value(canon, 16)} | fbo={sanitize_audit_value(created['fbo_name'], 100)} | id={created['id']}",
     )
     grouped = fbo_comments.get_comments_for_icao(
         canon,
@@ -1593,7 +1888,7 @@ def api_delete_fbo_comment(target_code, comment_id: int):
 
     _audit_log(
         "FBO_COMMENT",
-        f"DELETE | ip={ip} | user={actor_email} | icao={canon} | id={comment_id}",
+        f"DELETE | ip={sanitize_audit_value(ip, 64)} | user={sanitize_audit_value(actor_email)} | icao={sanitize_audit_value(canon, 16)} | id={comment_id}",
     )
     grouped = fbo_comments.get_comments_for_icao(
         canon,
@@ -1735,9 +2030,9 @@ def _collect_active_published_quotes(apt_obj: dict) -> list[tuple[str, str, floa
 @aerofuel_bp.route("/api/airports/<target_code>/confirm-price", methods=["POST"])
 def api_confirm_airport_price(target_code):
     """Record a 1-click pilot confirmation that an airport's active published fuel price is accurate."""
-    payload = request.get_json(silent=True) or {}
-    if not isinstance(payload, dict):
-        return jsonify({"status": "error", "message": "Invalid submission"}), 400
+    payload, body_err = _parse_json_dict_body()
+    if body_err is not None:
+        return body_err
     if payload.get("website"):
         return jsonify({"status": "error", "message": "Invalid submission"}), 400
 
@@ -1745,8 +2040,11 @@ def api_confirm_airport_price(target_code):
     clean_code = target_code.strip().upper()
     ok_ts, ts_reason, ts_err = require_turnstile_for_request_with_reason(payload, "confirm_price", remote_ip=client_ip)
     if not ok_ts:
-        safe_code = re.sub(r"[\r\n|]+", " ", clean_code)[:12]
-        _audit_log("PRICE_CONFIRM", f"TURNSTILE_FAILED | ip={client_ip} | icao={safe_code} | reason={ts_reason}")
+        safe_code = sanitize_audit_value(clean_code, 12)
+        _audit_log(
+            "PRICE_CONFIRM",
+            f"TURNSTILE_FAILED | ip={sanitize_audit_value(client_ip, 64)} | icao={safe_code} | reason={sanitize_audit_value(ts_reason)}",
+        )
         return ts_err
 
     matched = find_catalog_airport(clean_code, directory=DATA_DIR)
@@ -1842,7 +2140,8 @@ def api_confirm_airport_price(target_code):
     confirm_actor = confirm_user["email"] if confirm_user else "anonymous"
     _audit_log(
         "PRICE_CONFIRM",
-        f"ip={_get_client_ip()} | user={confirm_actor} | icao={canon} | {verified_fuel} {verified_svc} ${verified_price:.2f}",
+        f"ip={sanitize_audit_value(_get_client_ip(), 64)} | user={sanitize_audit_value(confirm_actor)} | icao={sanitize_audit_value(canon, 16)} "
+        f"| {sanitize_audit_value(verified_fuel, 24)} {sanitize_audit_value(verified_svc, 24)} ${verified_price:.2f}",
     )
     return jsonify({
         "status": "ok",
@@ -1867,6 +2166,27 @@ def api_delete_pilot_report(report_id: int):
         "icao": affected_icao,
         "airport": updated_apt,
     })
+
+
+@aerofuel_bp.route("/admin/assets/admin_fbos.js", methods=["GET"])
+def admin_asset_fbos_js():
+    """Serve the admin FBO console script strictly behind admin authorization."""
+    auth_err = _require_strict_admin()
+    if auth_err is not None:
+        return auth_err
+    static_js_dir = os.path.join(
+        current_app.static_folder or os.path.join(current_app.root_path, "static"),
+        "js",
+    )
+    resp = send_from_directory(
+        static_js_dir,
+        "admin_fbos.js",
+        mimetype="application/javascript",
+    )
+    resp.headers["Content-Type"] = "application/javascript; charset=utf-8"
+    resp.headers["Cache-Control"] = "no-store, private"
+    resp.headers["Pragma"] = "no-cache"
+    return resp
 
 
 @aerofuel_bp.route("/admin/fbos", methods=["GET"])
@@ -1923,7 +2243,9 @@ def api_admin_create_fbo():
     auth_err = _require_strict_admin()
     if auth_err is not None:
         return auth_err
-    payload = request.get_json(silent=True) or {}
+    payload, body_err = _parse_json_dict_body()
+    if body_err is not None:
+        return body_err
     try:
         fbo = fbo_directory.upsert_fbo(
             icao=payload.get("icao", ""),
@@ -1939,7 +2261,10 @@ def api_admin_create_fbo():
         )
     except ValueError as val_err:
         return jsonify({"status": "error", "message": str(val_err)}), 400
-    _audit_log("FBO_ADMIN", f"UPSERT | ip={_get_client_ip()} | id={fbo['id']} | icao={fbo['icao']} | name={fbo['name']}")
+    _audit_log(
+        "FBO_ADMIN",
+        f"UPSERT | ip={sanitize_audit_value(_get_client_ip(), 64)} | id={fbo['id']} | icao={sanitize_audit_value(fbo['icao'], 16)} | name={sanitize_audit_value(fbo['name'], 100)}",
+    )
     return jsonify({"status": "ok", "fbo": fbo}), 201
 
 
@@ -1949,7 +2274,9 @@ def api_admin_update_fbo(fbo_id: int):
     auth_err = _require_strict_admin()
     if auth_err is not None:
         return auth_err
-    payload = request.get_json(silent=True) or {}
+    payload, body_err = _parse_json_dict_body()
+    if body_err is not None:
+        return body_err
     allowed_keys = ("name", "brand", "phone", "email", "website", "unicom_freq", "contact_name", "notes", "opt_out", "status")
     kwargs = {k: payload[k] for k in allowed_keys if k in payload}
     try:
@@ -1958,7 +2285,10 @@ def api_admin_update_fbo(fbo_id: int):
         return jsonify({"status": "error", "message": str(val_err)}), 400
     if not updated:
         return jsonify({"status": "error", "message": f"FBO #{fbo_id} not found"}), 404
-    _audit_log("FBO_ADMIN", f"EDIT | ip={_get_client_ip()} | id={updated['id']} | icao={updated['icao']}")
+    _audit_log(
+        "FBO_ADMIN",
+        f"EDIT | ip={sanitize_audit_value(_get_client_ip(), 64)} | id={updated['id']} | icao={sanitize_audit_value(updated['icao'], 16)}",
+    )
     return jsonify({"status": "ok", "fbo": updated})
 
 
@@ -1968,7 +2298,9 @@ def api_admin_update_fbo_prices(fbo_id: int):
     auth_err = _require_strict_admin()
     if auth_err is not None:
         return auth_err
-    payload = request.get_json(silent=True) or {}
+    payload, body_err = _parse_json_dict_body()
+    if body_err is not None:
+        return body_err
     prices = payload.get("prices")
     if not prices and payload.get("fuel_type") and payload.get("price") is not None:
         prices = [{
@@ -1989,7 +2321,11 @@ def api_admin_update_fbo_prices(fbo_id: int):
     except ValueError as val_err:
         return jsonify({"status": "error", "message": str(val_err)}), 400
     actor = (_get_current_user() or {}).get("email") or "admin"
-    _audit_log("FBO_PRICE_UPDATE", f"ip={_get_client_ip()} | actor={actor} | id={fbo_id} | icao={res['fbo']['icao']} | name={res['fbo']['name']}")
+    _audit_log(
+        "FBO_PRICE_UPDATE",
+        f"ip={sanitize_audit_value(_get_client_ip(), 64)} | actor={sanitize_audit_value(actor)} | id={fbo_id} "
+        f"| icao={sanitize_audit_value(res['fbo']['icao'], 16)} | name={sanitize_audit_value(res['fbo']['name'], 100)}",
+    )
     return jsonify({"status": "ok", **res})
 
 
@@ -1999,7 +2335,9 @@ def api_admin_outreach_fbo(fbo_id: int):
     auth_err = _require_strict_admin()
     if auth_err is not None:
         return auth_err
-    payload = request.get_json(silent=True) or {}
+    payload, body_err = _parse_json_dict_body()
+    if body_err is not None:
+        return body_err
     send = bool(payload.get("send", False))
     include_link = bool(payload.get("include_update_link", False))
     force = bool(payload.get("force", False))
@@ -2027,13 +2365,17 @@ def api_admin_outreach_fbo(fbo_id: int):
     if not res.get("ok"):
         _audit_log(
             "FBO_OUTREACH_ERROR",
-            f"ip={_get_client_ip()} | id={fbo_id} | err={res.get('error', 'unknown')}",
+            f"ip={sanitize_audit_value(_get_client_ip(), 64)} | id={fbo_id} | err={sanitize_audit_value(res.get('error', 'unknown'))}",
         )
         safe_res = {k: v for k, v in res.items() if k != "error"}
         return jsonify({"status": "error", "message": "Email delivery failed. Check server logs for details.", **safe_res}), 502
     if res.get("sent"):
         actor = (_get_current_user() or {}).get("email") or "admin"
-        _audit_log("FBO_OUTREACH", f"ip={_get_client_ip()} | actor={actor} | id={fbo_id} | icao={res['icao']} | to={res['recipient']}")
+        _audit_log(
+            "FBO_OUTREACH",
+            f"ip={sanitize_audit_value(_get_client_ip(), 64)} | actor={sanitize_audit_value(actor)} | id={fbo_id} "
+            f"| icao={sanitize_audit_value(res['icao'], 16)} | to={sanitize_audit_value(res['recipient'])}",
+        )
     return jsonify({"status": "ok", **res})
 
 
@@ -2056,13 +2398,30 @@ def api_admin_backfill_fbos():
     if auth_err is not None:
         return auth_err
     summary = fbo_directory.backfill_from_airnav_cache()
-    _audit_log("FBO_ADMIN", f"BACKFILL | ip={_get_client_ip()} | synced={summary['fbos_synced']} | total={summary['total_fbos']}")
+    _audit_log(
+        "FBO_ADMIN",
+        f"BACKFILL | ip={sanitize_audit_value(_get_client_ip(), 64)} | synced={summary['fbos_synced']} | total={summary['total_fbos']}",
+    )
     return jsonify({"status": "ok", **summary})
 
 
 @aerofuel_bp.route("/fbo/update/<token>", methods=["GET", "POST"])
 def fbo_self_service_update(token: str):
     """Tokenized direct fuel price update form for invited FBO contacts."""
+    client_ip = _get_client_ip()
+    if not _is_admin_request() and not _is_loopback_client(client_ip):
+        allowed, retry_after = _check_fbo_update_rate_limit(client_ip)
+        if not allowed:
+            resp = jsonify({
+                "status": "error",
+                "rate_limited": True,
+                "retry_after": retry_after,
+                "message": f"Too many FBO update requests. Please try again in {retry_after}s.",
+            })
+            resp.status_code = 429
+            resp.headers["Retry-After"] = str(retry_after)
+            return resp
+
     resolved = fbo_directory.resolve_update_token(token)
     if not resolved:
         if request.method == "POST":
@@ -2094,7 +2453,9 @@ def fbo_self_service_update(token: str):
             submitted=False,
         )
 
-    payload = request.get_json(silent=True) or {}
+    payload, body_err = _parse_json_dict_body()
+    if body_err is not None:
+        return body_err
     prices = payload.get("prices")
     if not isinstance(prices, list) or not prices:
         return jsonify({"status": "error", "message": "At least one fuel price entry is required."}), 400
@@ -2136,7 +2497,10 @@ def fbo_self_service_update(token: str):
     except ValueError as val_err:
         return jsonify({"status": "error", "message": str(val_err)}), 400
 
-    _audit_log("FBO_SELF_UPDATE", f"ip={_get_client_ip()} | id={fbo['id']} | icao={fbo['icao']} | name={fbo['name']}")
+    _audit_log(
+        "FBO_SELF_UPDATE",
+        f"ip={sanitize_audit_value(_get_client_ip(), 64)} | id={fbo['id']} | icao={sanitize_audit_value(fbo['icao'], 16)} | name={sanitize_audit_value(fbo['name'], 100)}",
+    )
     updated_fbo = res.get("fbo") or {}
     safe_fbo = {
         "id": updated_fbo.get("id", fbo["id"]),
@@ -2158,8 +2522,9 @@ def fbo_self_service_update(token: str):
 @aerofuel_bp.route("/api/airnav/health", methods=["GET"])
 def api_airnav_health():
     """Admin-only feed health and guardrail telemetry endpoint."""
-    if not _is_admin_request():
-        return jsonify({"status": "error", "message": "Admin access required."}), 403
+    auth_err = _require_strict_admin(message="Admin access required.")
+    if auth_err is not None:
+        return auth_err
     cached_count = _count_cached_airports()
     warmer_status = cache_warmer.get_status()
     return jsonify({
@@ -2223,7 +2588,6 @@ def api_ourairports_status():
             "status": "ok",
             "nasr_effective_date": nasr_meta.get("effective_date"),
             "total_airports": total_airports,
-            "nasr_check_interval_hours": check_interval_hours,
         })
 
     airports_csv_path = os.path.join(DATA_DIR, "airports.csv")
@@ -2269,7 +2633,10 @@ def api_faa_nasr_sync():
     try:
         res = cache_warmer.maybe_refresh_faa_nasr(force=True)
         if res.get("reason") == "error":
-            _audit_log("SYNC_ERROR", f"FAA_NASR_SYNC_FAILED | ip={_get_client_ip()} | err={res.get('error', 'unknown')}")
+            _audit_log(
+                "SYNC_ERROR",
+                f"FAA_NASR_SYNC_FAILED | ip={sanitize_audit_value(_get_client_ip(), 64)} | err={sanitize_audit_value(res.get('error', 'unknown'))}",
+            )
             return jsonify({"status": "error", "message": "FAA NASR sync failed."}), 500
         catalog = load_catalog(DATA_DIR, force_reload=True)
         get_summary_catalog_bytes(directory=DATA_DIR, force_reload=True)
@@ -2280,11 +2647,20 @@ def api_faa_nasr_sync():
         })
     except Exception as e:
         current_app.logger.exception("FAA NASR sync failed")
-        _audit_log("SYNC_ERROR", f"FAA_NASR_SYNC_EXCEPTION | ip={_get_client_ip()} | err={e}")
+        _audit_log(
+            "SYNC_ERROR",
+            f"FAA_NASR_SYNC_EXCEPTION | ip={sanitize_audit_value(_get_client_ip(), 64)} | err={sanitize_audit_value(e)}",
+        )
         return jsonify({"status": "error", "message": "Failed to sync FAA NASR data."}), 500
 
 
-def _download_url_atomic(url: str, dest_path: str, timeout: int = 30, max_bytes: int = 50 * 1024 * 1024) -> None:
+def _download_url_atomic(
+    url: str,
+    dest_path: str,
+    timeout: int = 30,
+    max_bytes: int = 50 * 1024 * 1024,
+    allowed_hosts=None,
+) -> None:
     """Download a remote URL with a strict size cap and atomic temp-file replacement."""
     req = urllib.request.Request(url, headers={"User-Agent": DEFAULT_USER_AGENT})
     parent = os.path.dirname(os.path.abspath(dest_path))
@@ -2293,7 +2669,7 @@ def _download_url_atomic(url: str, dest_path: str, timeout: int = 30, max_bytes:
     total = 0
     try:
         with os.fdopen(fd, "wb") as f_out:
-            with _urlopen_with_ssl_fallback(req, timeout=timeout) as resp:
+            with _urlopen_with_ssl_fallback(req, timeout=timeout, allowed_hosts=allowed_hosts) as resp:
                 while True:
                     try:
                         chunk = resp.read(65536)
@@ -2333,23 +2709,29 @@ def api_ourairports_sync():
             "https://davidmegginson.github.io/ourairports-data/airports.csv",
             os.path.join(DATA_DIR, "airports.csv"),
             timeout=30,
+            allowed_hosts=ALLOWED_OURAIRPORTS_HOSTS,
         )
         _download_url_atomic(
             "https://davidmegginson.github.io/ourairports-data/airport-frequencies.csv",
             os.path.join(DATA_DIR, "airport-frequencies.csv"),
             timeout=30,
+            allowed_hosts=ALLOWED_OURAIRPORTS_HOSTS,
         )
         _download_url_atomic(
             "https://davidmegginson.github.io/ourairports-data/runways.csv",
             os.path.join(DATA_DIR, "runways.csv"),
             timeout=60,
+            allowed_hosts=ALLOWED_OURAIRPORTS_HOSTS,
         )
 
         nasr_warning = None
         try:
             sync_faa_nasr_data(DATA_DIR)
         except Exception as nasr_err:
-            _audit_log("SYNC_WARN", f"OURAIRPORTS_NASR_OVERLAY_FAILED | ip={_get_client_ip()} | err={nasr_err}")
+            _audit_log(
+                "SYNC_WARN",
+                f"OURAIRPORTS_NASR_OVERLAY_FAILED | ip={sanitize_audit_value(_get_client_ip(), 64)} | err={sanitize_audit_value(nasr_err)}",
+            )
             nasr_warning = "FAA NASR overlay refresh failed; retained previous NASR data."
 
         meta = build_airport_database.build_database()
@@ -2364,7 +2746,10 @@ def api_ourairports_sync():
         })
     except Exception as e:
         current_app.logger.exception("OurAirports sync failed")
-        _audit_log("SYNC_ERROR", f"OURAIRPORTS_SYNC_EXCEPTION | ip={_get_client_ip()} | err={e}")
+        _audit_log(
+            "SYNC_ERROR",
+            f"OURAIRPORTS_SYNC_EXCEPTION | ip={sanitize_audit_value(_get_client_ip(), 64)} | err={sanitize_audit_value(e)}",
+        )
         return jsonify({"status": "error", "message": "Failed to sync OurAirports data."}), 500
 
 
@@ -2418,8 +2803,11 @@ def _parse_icao_list_param(raw_val, max_items: int = 12) -> list[str]:
 @aerofuel_bp.route("/api/route/plan", methods=["GET", "POST"])
 def api_route_plan():
     """Computes 100% local optimal cross-country fuel route between origin and destination."""
-    payload = request.get_json(silent=True) if request.method == "POST" else None
-    if not isinstance(payload, dict):
+    if request.method == "POST":
+        payload, body_err = _parse_json_dict_body()
+        if body_err is not None:
+            return body_err
+    else:
         payload = {}
 
     def _p(key: str, *aliases: str, default=None):
@@ -2589,23 +2977,24 @@ def _merge_catalog_with_cached(catalog_apt: dict, cached_data: dict) -> dict:
 @aerofuel_bp.route("/api/admin/airports/<target_code>/refresh", methods=["POST"])
 def api_admin_refresh_airport(target_code):
     """Admin-only live fuel refresh endpoint (neutral path used by the admin Inspector button)."""
-    if not _is_admin_request():
-        return jsonify({"status": "error", "message": "Admin access required."}), 403
-    return api_airnav(icao_param=target_code)
+    auth_err = _require_strict_admin(message="Admin access required.")
+    if auth_err is not None:
+        return auth_err
+    return api_airnav(icao_param=target_code, allow_live_fetch=True)
 
 
 @aerofuel_bp.route("/api/airnav", methods=["GET"])
-def api_airnav(icao_param=None):
+def api_airnav(icao_param=None, *, allow_live_fetch: bool = False):
     """
-    Admin-only live/cached fuel lookup endpoint for a validated public airport.
+    Admin-only fuel lookup endpoint for a validated public airport.
+    GET /api/airnav is strictly read-only cached lookup (never triggers live fetches);
+    live refresh is exclusively via POST /api/admin/airports/<icao>/refresh.
     Public visitors read strictly from local SQLite endpoints (/api/airports, /api/airport/<icao>).
     """
-    if not _is_admin_request():
-        return jsonify({
-            "status": "error",
-            "live_refresh_disabled": True,
-            "message": "Admin access required.",
-        }), 403
+    if not allow_live_fetch:
+        auth_err = _require_strict_admin(message="Admin access required.")
+        if auth_err is not None:
+            return auth_err
 
     icao = icao_param or request.args.get("icao") or request.args.get("ident")
     if not icao:
@@ -2631,13 +3020,10 @@ def api_airnav(icao_param=None):
         }), 404
 
     canonical_icao = matched_apt["icao"]
-    force_refresh = (
-        request.method == "POST"
-        or request.args.get("refresh", "false").lower() in ("1", "true", "yes")
-    )
+    force_refresh = bool(allow_live_fetch and request.method == "POST")
     cache_entry = airnav.get_cache_entry(canonical_icao)
 
-    # 1. Admin fresh cache hit (when not ?refresh=1 / POST refresh)
+    # 1. Admin fresh cache hit (read-only GET always serves cache and ignores ?refresh=1)
     if not force_refresh and cache_entry and not cache_entry["is_expired"]:
         airnav.guard.record_cache_hit()
         target_data = _merge_catalog_with_cached(matched_apt, cache_entry["data"])
@@ -2657,7 +3043,7 @@ def api_airnav(icao_param=None):
             "updated_stored": False,
         })
 
-    # 2b. Admin expired cache hit when not force_refresh -> Stale-While-Revalidate
+    # 2b. Admin expired cache hit on read-only GET -> Stale-While-Revalidate (0 synchronous live fetches)
     if not force_refresh and cache_entry and cache_entry.get("is_expired"):
         airnav.guard.record_stale_fallback()
         cache_warmer.enqueue_demand(canonical_icao)
@@ -2681,7 +3067,16 @@ def api_airnav(icao_param=None):
             "updated_stored": False,
         })
 
-    # 3. Synchronous live AirNav lookup (admin-only: uncached airports or explicit ?refresh=1 / POST refresh)
+    # 2c. GET /api/airnav never performs live fetches even on cache miss (prevents GET admin CSRF)
+    if not force_refresh:
+        return jsonify({
+            "status": "error",
+            "icao": canonical_icao,
+            "from_cache": False,
+            "message": f"No cached fuel data found for {canonical_icao}. Use POST /api/admin/airports/{canonical_icao}/refresh for live fetch.",
+        }), 404
+
+    # 3. Synchronous live AirNav lookup (strictly POST /api/admin/airports/<icao>/refresh)
     cache_warmer.enqueue_demand(canonical_icao)
 
     try:
@@ -2786,7 +3181,10 @@ def api_airnav(icao_param=None):
         return resp
     except Exception as e:
         current_app.logger.exception("Live fuel data fetch failed for %s", canonical_icao)
-        _audit_log("AIRNAV_ERROR", f"ip={_get_client_ip()} | icao={canonical_icao} | err={e}")
+        _audit_log(
+            "AIRNAV_ERROR",
+            f"ip={sanitize_audit_value(_get_client_ip(), 64)} | icao={sanitize_audit_value(canonical_icao, 16)} | err={sanitize_audit_value(e)}",
+        )
         return jsonify({
             "status": "error",
             "icao": canonical_icao,
@@ -2800,7 +3198,9 @@ def api_airnav_sync():
     auth_err = _require_strict_admin()
     if auth_err is not None:
         return auth_err
-    req_data = request.get_json(silent=True) or {}
+    req_data, body_err = _parse_json_dict_body()
+    if body_err is not None:
+        return body_err
     icaos = req_data.get("icaos", [])
     if not isinstance(icaos, list) or not icaos:
         return jsonify({

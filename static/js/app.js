@@ -456,7 +456,6 @@
     p30: 5.45,
     p70: 6.40,
     authUser: null,
-    smtpConfigured: false,
     lastUpdated: null,
     dataSource: 'AvGas Map National GA Fuel Network / FAA Public Airfield Directory',
     prevSidebarSignature: '',
@@ -5962,7 +5961,6 @@
       const res = await fetch('/api/auth/me', { credentials: 'same-origin' });
       const data = await res.json().catch(() => ({}));
       STATE.authUser = (res.ok && data.status === 'ok' && data.authenticated) ? (data.user || null) : null;
-      STATE.smtpConfigured = Boolean(data.smtp_configured);
       STATE.myQuarantinedReports = (STATE.authUser && Array.isArray(data.quarantined_reports)) ? data.quarantined_reports : [];
     } catch (_e) {
       STATE.authUser = null;
@@ -6973,7 +6971,7 @@
         <p><strong>We never sell, rent, or trade your personal information.</strong> Limited technical data is processed by infrastructure needed to deliver the app:</p>
         <ul>
           <li><strong>Network &amp; Email Delivery:</strong> Web traffic passes through Cloudflare for TLS/DDoS protection; transactional verification emails are delivered via our configured SMTP provider.</li>
-          <li><strong>Map Tiles, Weather &amp; External Links:</strong> Map imagery, VFR sectionals, NEXRAD weather overlays, and Leaflet map assets load from third-party providers (such as OpenStreetMap/Carto/Esri, FAA chart tiles, Iowa Environmental Mesonet, and unpkg) which receive standard browser HTTP requests (IP address and user-agent). Clicking external airport or FBO links leaves AvGas Map under those sites' own policies.</li>
+          <li><strong>Map Tiles, Weather &amp; External Links:</strong> Map imagery, VFR sectionals, and NEXRAD weather overlays load from third-party providers (such as OpenStreetMap/Carto/Esri, FAA chart tiles, and Iowa Environmental Mesonet) which receive standard browser HTTP requests (IP address and user-agent). Clicking external airport or FBO links leaves AvGas Map under those sites' own policies.</li>
           <li><strong>Legal Compliance:</strong> We may disclose records only if strictly required by applicable law or valid legal process.</li>
         </ul>
       </section>

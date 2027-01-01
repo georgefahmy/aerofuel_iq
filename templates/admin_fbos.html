@@ -3,9 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
   <title>AvGas Map — FBO Directory &amp; Outreach Console</title>
-  <link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png?v=4.1.4">
-  <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png?v=4.1.4">
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png?v={{ config.APP_VERSION }}">
+  <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png?v={{ config.APP_VERSION }}">
   <style>
     :root {
       --bg: #0b1120;
@@ -204,6 +205,6 @@
     <div class="modal" id="modal-body"></div>
   </div>
 
-  <script src="/static/js/admin_fbos.js?v=3.7.0"></script>
+  <script src="/admin/assets/admin_fbos.js?v={{ config.APP_VERSION }}"></script>
 </body>
 </html>

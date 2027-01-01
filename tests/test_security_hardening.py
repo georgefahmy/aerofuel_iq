@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import ssl
 import subprocess
 import sys
@@ -127,9 +128,14 @@ def _make_isolated_env(tmp_path, monkeypatch, *, airnav_seed=None, auth_kwargs=N
     scanner_shield.reset()
     routes._LOCAL_ROUTE_IP_BUCKETS.clear()
     routes._DETAIL_IP_BUCKETS.clear()
+    routes._ADMIN_AUTH_FAIL_BUCKETS.clear()
+    routes._PREFS_USER_BUCKETS.clear()
+    routes._FBO_UPDATE_IP_BUCKETS.clear()
 
     db_path = str(data_dir / "aerofuel.db")
     log_path = str(data_dir / "aerofuel.log")
+
+    from aerofuel.fbo_comments import FBOCommentStore
 
     guard = AirNavGuard(db_path=db_path, jitter_max=0.0, min_request_delay=0.0)
     airnav_c = AirNavClient(
@@ -142,6 +148,7 @@ def _make_isolated_env(tmp_path, monkeypatch, *, airnav_seed=None, auth_kwargs=N
     )
     auth = AuthStore(db_path, **(auth_kwargs or {"email_window_limit": 20, "ip_hourly_limit": 100}))
     fbo_dir = FBODirectoryStore(db_path)
+    fbo_comm = FBOCommentStore(db_path)
     fb_store = FeedbackStore(db_path)
     pilot_rep = PilotReportStore(db_path)
     price_in = PriceIntelligenceStore(db_path)
@@ -164,6 +171,8 @@ def _make_isolated_env(tmp_path, monkeypatch, *, airnav_seed=None, auth_kwargs=N
             monkeypatch.setattr(mod, "airnav", airnav_c)
         if hasattr(mod, "fbo_directory"):
             monkeypatch.setattr(mod, "fbo_directory", fbo_dir)
+        if hasattr(mod, "fbo_comments"):
+            monkeypatch.setattr(mod, "fbo_comments", fbo_comm)
         if hasattr(mod, "feedback_store"):
             monkeypatch.setattr(mod, "feedback_store", fb_store)
         if hasattr(mod, "pilot_reports"):
@@ -298,6 +307,7 @@ class TestAdminGatesAndAuthMechanisms:
             ).status_code == 200
 
             # Verified admin session cookie accepted
+            monkeypatch.setenv("AEROFUEL_ADMIN_EMAILS", "geofahm@gmail.com")
             _register_and_verify_user(client, env["log_path"], "geofahm@gmail.com")
             assert client.get("/admin/fbos").status_code == 200
             assert client.get("/api/admin/fbos").status_code == 200
@@ -339,9 +349,8 @@ class TestPublicPayloadMinimization:
                 "status",
                 "nasr_effective_date",
                 "total_airports",
-                "nasr_check_interval_hours",
             }
-            for hidden in ("airports_csv_mtime", "service", "source_url", "nasr_active"):
+            for hidden in ("airports_csv_mtime", "service", "source_url", "nasr_active", "nasr_check_interval_hours"):
                 assert hidden not in pub_s
 
             adm_status = client.get("/api/ourairports/status", headers=admin_hdrs)
@@ -350,11 +359,13 @@ class TestPublicPayloadMinimization:
             assert "service" in adm_s
             assert "source_url" in adm_s
             assert "nasr_active" in adm_s
+            assert "nasr_check_interval_hours" in adm_s
 
     def test_fuel_prices_reload_flag_and_auth_me_minimization(self, app, client, tmp_path, monkeypatch):
-        """Verify /api/fuel-prices 403 public, /api/airports?reload=1 ignored public, /api/auth/me omits smtp_configured."""
+        """Verify /api/fuel-prices 404, GET /api/airports?reload=1 ignored (use POST reload), /api/auth/me omits smtp_configured for non-admins."""
         env = _make_isolated_env(tmp_path, monkeypatch)
         monkeypatch.setenv("AEROFUEL_ADMIN_TOKEN", "min-admin-token")
+        monkeypatch.setenv("AEROFUEL_ADMIN_EMAILS", "admin.me@flyrv.org")
         admin_hdrs = {"X-Admin-Token": "min-admin-token"}
 
         with app.app_context():
@@ -363,29 +374,39 @@ class TestPublicPayloadMinimization:
 
             r_base = client.get("/api/airports")
             etag = r_base.headers["ETag"]
-            # Public ?reload=1 must NOT bypass ETag/304 or switch Cache-Control to no-store
+            # GET ?reload=1 must NOT bypass ETag/304 or switch Cache-Control to no-store (even for admin)
             r_pub_reload = client.get("/api/airports?reload=1")
             assert r_pub_reload.status_code == 200
             assert "public, max-age=60" in r_pub_reload.headers.get("Cache-Control", "")
             assert client.get("/api/airports?reload=1", headers={"If-None-Match": etag}).status_code == 304
-
-            # Admin ?reload=1 bypasses 304 and sets no-store
-            r_adm_reload = client.get(
+            assert client.get(
                 "/api/airports?reload=1",
                 headers={"If-None-Match": etag, **admin_hdrs},
-            )
-            assert r_adm_reload.status_code == 200
-            assert r_adm_reload.headers.get("Cache-Control") == "no-store"
+            ).status_code == 304
 
-            # /api/auth/me omits smtp_configured when unauthenticated, includes when authenticated
+            # Admin reload happens strictly via POST /api/admin/airports/reload
+            assert client.post("/api/admin/airports/reload").status_code == 403
+            r_adm_reload = client.post("/api/admin/airports/reload", headers=admin_hdrs)
+            assert r_adm_reload.status_code == 200
+            assert r_adm_reload.headers.get("Cache-Control") == "no-store, private"
+            assert r_adm_reload.get_json()["reloaded"] is True
+
+            # /api/auth/me omits smtp_configured when unauthenticated or regular pilot, includes only for admin
             me_anon = client.get("/api/auth/me").get_json()
             assert me_anon["authenticated"] is False
             assert "smtp_configured" not in me_anon
 
             _register_and_verify_user(client, env["log_path"], "pilot.me@flyrv.org")
-            me_auth = client.get("/api/auth/me").get_json()
-            assert me_auth["authenticated"] is True
-            assert "smtp_configured" in me_auth
+            me_pilot = client.get("/api/auth/me").get_json()
+            assert me_pilot["authenticated"] is True
+            assert "smtp_configured" not in me_pilot
+
+            client.post("/api/auth/logout")
+            _register_and_verify_user(client, env["log_path"], "admin.me@flyrv.org")
+            me_admin = client.get("/api/auth/me").get_json()
+            assert me_admin["authenticated"] is True
+            assert me_admin["user"]["is_admin"] is True
+            assert "smtp_configured" in me_admin
 
 
 class TestCSRFProtection:
@@ -702,6 +723,7 @@ class TestAuthSecurityHardening:
     def test_session_version_revocation_on_logout_password_change_and_reset(self, app, tmp_path, monkeypatch):
         """Session cookies are revoked server-side on logout, password change, and password reset (including admin_insights)."""
         env = _make_isolated_env(tmp_path, monkeypatch)
+        monkeypatch.setenv("AEROFUEL_ADMIN_EMAILS", "geofahm@gmail.com")
         admin_email = "geofahm@gmail.com"
 
         with app.app_context():
@@ -884,15 +906,12 @@ class TestHTTPSecurityHeadersAndLimits:
 
             csp = r_home.headers.get("Content-Security-Policy") or ""
             assert "default-src 'self'" in csp
-            assert "script-src 'self' https://unpkg.com https://challenges.cloudflare.com" in csp
+            assert "unpkg.com" not in csp
+            assert "script-src 'self' https://challenges.cloudflare.com" in csp
             assert "frame-src https://challenges.cloudflare.com" in csp
             assert "object-src 'none'" in csp
             assert "frame-ancestors 'none'" in csp
-            img_src_dir = next(
-                (part.strip() for part in csp.split(";") if part.strip().startswith("img-src ")),
-                "",
-            )
-            assert "https://unpkg.com" in img_src_dir
+            assert r_home.headers.get("Cross-Origin-Opener-Policy") == "same-origin"
             script_src_dir = next(
                 (part.strip() for part in csp.split(";") if part.strip().startswith("script-src ")),
                 "",
@@ -905,27 +924,41 @@ class TestHTTPSecurityHeadersAndLimits:
             )
             assert frame_src_dir == "frame-src https://challenges.cloudflare.com"
 
-            # Sensitive routes: no-referrer & Cache-Control: no-store, private
+            # Sensitive routes: no-referrer, strict CSP, noindex, geolocation=(), & Cache-Control: no-store, private
             r_admin = client.get("/admin/fbos", headers=admin_hdrs)
             assert r_admin.status_code == 200
             assert r_admin.headers.get("Referrer-Policy") == "no-referrer"
             assert r_admin.headers.get("Cache-Control") == "no-store, private"
             assert r_admin.headers.get("Pragma") == "no-cache"
-            assert "script-src 'self' https://unpkg.com https://challenges.cloudflare.com" in (
-                r_admin.headers.get("Content-Security-Policy") or ""
-            )
+            assert r_admin.headers.get("X-Robots-Tag") == "noindex, nofollow"
+            assert r_admin.headers.get("Cross-Origin-Opener-Policy") == "same-origin"
+            assert "geolocation=()" in (r_admin.headers.get("Permissions-Policy") or "")
+            assert "geolocation=(self)" not in (r_admin.headers.get("Permissions-Policy") or "")
+            admin_csp = r_admin.headers.get("Content-Security-Policy") or ""
+            assert "script-src 'self';" in admin_csp
+            assert "unpkg.com" not in admin_csp
+            assert "challenges.cloudflare.com" not in admin_csp
 
             r_fbo = client.get(f"/fbo/update/{tok}")
             assert r_fbo.status_code == 200
             assert r_fbo.headers.get("Referrer-Policy") == "no-referrer"
             assert r_fbo.headers.get("Cache-Control") == "no-store, private"
-            assert "script-src 'self' https://unpkg.com https://challenges.cloudflare.com" in (
-                r_fbo.headers.get("Content-Security-Policy") or ""
-            )
+            assert r_fbo.headers.get("X-Robots-Tag") == "noindex, nofollow"
+            assert r_fbo.headers.get("Cross-Origin-Opener-Policy") == "same-origin"
+            assert "geolocation=()" in (r_fbo.headers.get("Permissions-Policy") or "")
+            fbo_csp = r_fbo.headers.get("Content-Security-Policy") or ""
+            assert "script-src 'self';" in fbo_csp
+            assert "unpkg.com" not in fbo_csp
 
             r_me = client.get("/api/auth/me")
             assert r_me.headers.get("Cache-Control") == "no-store, private"
             assert r_me.headers.get("X-Robots-Tag") == "noindex, nofollow"
+            assert r_me.headers.get("Content-Security-Policy") == "default-src 'none'; frame-ancestors 'none'"
+
+            # Direct static admin script is blocked (404)
+            r_static_adm = client.get("/static/js/admin_fbos.js")
+            assert r_static_adm.status_code == 404
+            assert r_static_adm.headers.get("Cache-Control") == "no-store"
 
             r_admin_api = client.get("/api/admin/fbos", headers=admin_hdrs)
             assert r_admin_api.headers.get("Cache-Control") == "no-store, private"
@@ -1237,7 +1270,7 @@ class TestRobotsAndScannerShield:
     """Verify robots.txt policy and automated scanner probe throttling / log suppression."""
 
     def test_robots_txt_blocks_ai_scrapers_and_internal_paths(self, app, client):
-        """GET /robots.txt disallows /api/, /admin/, /fbo/, blocks AI scrapers, and is cacheable."""
+        """GET /robots.txt disallows /api/, avoids leaking /admin/ or /fbo/, blocks AI scrapers, and is cacheable."""
         resp = client.get("/robots.txt")
         assert resp.status_code == 200
         assert "text/plain" in (resp.headers.get("Content-Type") or "")
@@ -1247,8 +1280,8 @@ class TestRobotsAndScannerShield:
         assert "User-agent: ClaudeBot" in body
         assert "User-agent: CCBot" in body
         assert "Disallow: /api/" in body
-        assert "Disallow: /admin/" in body
-        assert "Disallow: /fbo/" in body
+        assert "Disallow: /admin/" not in body
+        assert "Disallow: /fbo/" not in body
         assert "Allow: /" in body
 
     def test_scanner_shield_bans_recon_burst_and_suppresses_repeat_log_spam(self, app, client, tmp_path, monkeypatch):
@@ -1850,6 +1883,7 @@ class TestPhase1SecurityAuditRegressions:
             assert c_user.get("/api/auth/me").get_json()["authenticated"] is False
 
             # 3. Unverified admin email can register -> resend -> verify ONCE, then is blocked from OTP login forever
+            monkeypatch.setenv("AEROFUEL_ADMIN_EMAILS", "geofahm@gmail.com")
             adm_email = "geofahm@gmail.com"
             assert c_admin.post("/api/auth/register", json={"email": adm_email, "password": "AdminStrong1!"}).status_code == 200
             assert c_admin.post("/api/auth/request-code", json={"email": adm_email}).status_code == 200
@@ -2819,3 +2853,666 @@ class TestPhase2SecurityHardening:
         assert "TURNSTILE_FAILED | ip=198.51.100.222 | reason=missing_token" in log_text
         assert "TURNSTILE_FAILED | ip=198.51.100.222 | icao=KSQL | reason=missing_token" in log_text
         assert "TURNSTILE_FAILED | ip=198.51.100.222 | reason=action_mismatch" in log_text
+
+
+class TestPhase3SecurityHardening:
+    """Comprehensive Phase 3 security hardening regression tests (M4, M8-M13, L1-L14, I1)."""
+
+    def test_m4_eliminate_get_admin_csrf_reload_and_airnav_refresh(self, app, client, tmp_path, monkeypatch):
+        """M4: GET ?reload=1 and GET /api/airnav?refresh=1 never mutate or live-fetch; POST admin endpoints do."""
+        env = _make_isolated_env(
+            tmp_path,
+            monkeypatch,
+            airnav_seed={
+                "KSQL": {
+                    "icao": "KSQL",
+                    "faa": "SQL",
+                    "best_price": 6.50,
+                    "primary_fuel": "100LL",
+                    "fbos": [{"name": "Cached FBO", "fuels": {"100LL_SS": {"type": "100LL", "service": "Self-Serve", "price": 6.50}}}],
+                }
+            },
+        )
+        monkeypatch.setenv("AEROFUEL_ADMIN_TOKEN", "p3-m4-token")
+        admin_hdrs = {"X-Admin-Token": "p3-m4-token"}
+
+        live_calls = []
+
+        def fake_fetch(*args, **kwargs):
+            live_calls.append((args, kwargs))
+            return {
+                "airports": [
+                    {
+                        "icao": "KSQL",
+                        "faa": "SQL",
+                        "best_price": 6.20,
+                        "primary_fuel": "100LL",
+                        "fbos": [{"name": "Fresh FBO", "fuels": {"100LL_SS": {"type": "100LL", "service": "Self-Serve", "price": 6.20}}}],
+                    }
+                ],
+                "target": {
+                    "icao": "KSQL",
+                    "faa": "SQL",
+                    "best_price": 6.20,
+                    "primary_fuel": "100LL",
+                    "fbos": [{"name": "Fresh FBO", "fuels": {"100LL_SS": {"type": "100LL", "service": "Self-Serve", "price": 6.20}}}],
+                },
+                "from_cache": False,
+                "fallback": False,
+            }
+
+        monkeypatch.setattr(env["airnav"], "fetch_local_fuel_prices", fake_fetch)
+
+        with app.app_context():
+            etag = client.get("/api/airports").headers["ETag"]
+            # GET /api/airports?reload=1 returns 304 even with admin token
+            assert client.get("/api/airports?reload=1", headers={"If-None-Match": etag, **admin_hdrs}).status_code == 304
+            # POST /api/admin/airports/reload blocked for non-admin, succeeds for admin
+            assert client.post("/api/admin/airports/reload").status_code == 403
+            r_reload = client.post("/api/admin/airports/reload", headers=admin_hdrs)
+            assert r_reload.status_code == 200
+            assert r_reload.get_json()["reloaded"] is True
+            assert r_reload.headers.get("Cache-Control") == "no-store, private"
+
+            # GET /api/airnav?refresh=1 returns cached entry with 0 live fetches
+            r_get = client.get("/api/airnav?icao=KSQL&refresh=1", headers=admin_hdrs)
+            assert r_get.status_code == 200
+            assert r_get.get_json()["from_cache"] is True
+            assert len(live_calls) == 0
+
+            # GET /api/airnav on uncached airport returns 404 with 0 live fetches
+            r_miss = client.get("/api/airnav?icao=KPAO", headers=admin_hdrs)
+            assert r_miss.status_code == 404
+            assert len(live_calls) == 0
+
+            # POST /api/admin/airports/KSQL/refresh triggers live fetch
+            r_post = client.post("/api/admin/airports/KSQL/refresh", headers=admin_hdrs)
+            assert r_post.status_code == 200
+            assert r_post.get_json()["from_cache"] is False
+            assert len(live_calls) == 1
+
+    def test_m8_m9_proxy_fix_ignores_x_forwarded_host_and_replaceable_trusted_proxies(
+        self, app, client, tmp_path, monkeypatch
+    ):
+        """M8 & M9: X-Forwarded-Host is ignored (x_host=0); AEROFUEL_TRUSTED_PROXIES replaces defaults; CF toggle works."""
+        from aerofuel import routes
+
+        _make_isolated_env(tmp_path, monkeypatch)
+
+        # M8: X-Forwarded-Host must NOT poison request.host / CSRF host check
+        with app.app_context():
+            r_ok = client.post(
+                "/api/feedback",
+                json={"category": "bug", "message": "Checking host header integrity."},
+                headers={
+                    "Host": "avgas-map.com",
+                    "X-Forwarded-Host": "evil.attacker.invalid",
+                    "Origin": "https://avgas-map.com",
+                },
+                environ_base={"REMOTE_ADDR": "127.0.0.1"},
+            )
+            assert r_ok.status_code == 201
+
+            r_evil = client.post(
+                "/api/feedback",
+                json={"category": "bug", "message": "Spoofed forwarded host origin."},
+                headers={
+                    "Host": "avgas-map.com",
+                    "X-Forwarded-Host": "evil.attacker.invalid",
+                    "Origin": "https://evil.attacker.invalid",
+                },
+                environ_base={"REMOTE_ADDR": "127.0.0.1"},
+            )
+            assert r_evil.status_code == 403
+
+        # M9: Explicit AEROFUEL_TRUSTED_PROXIES replaces _DEFAULT_TRUSTED_PROXY_NETS
+        monkeypatch.setenv("AEROFUEL_TRUSTED_PROXIES", "10.99.0.0/24")
+        assert routes._is_trusted_proxy("10.99.0.5") is True
+        assert routes._is_trusted_proxy("127.0.0.1") is False
+        assert routes._is_trusted_proxy("172.17.0.2") is False
+
+        with app.test_request_context(
+            "/api/health",
+            headers={"CF-Connecting-IP": "198.51.100.7"},
+            environ_base={"REMOTE_ADDR": "127.0.0.1", "aerofuel.peer_addr": "127.0.0.1"},
+        ):
+            # 127.0.0.1 is no longer trusted, so CF-Connecting-IP is ignored
+            assert routes._get_client_ip() == "127.0.0.1"
+
+        # AEROFUEL_TRUST_CF_HEADER=0 ignores CF-Connecting-IP even from trusted proxy
+        monkeypatch.setenv("AEROFUEL_TRUST_CF_HEADER", "0")
+        with app.test_request_context(
+            "/api/health",
+            headers={"CF-Connecting-IP": "198.51.100.7"},
+            environ_base={"REMOTE_ADDR": "10.99.0.5", "aerofuel.peer_addr": "10.99.0.5"},
+        ):
+            assert routes._get_client_ip() == "10.99.0.5"
+
+    def test_m10_l6_l8_l9_self_hosted_leaflet_admin_asset_gating_and_headers(
+        self, app, client, tmp_path, monkeypatch
+    ):
+        """M10/L6/L8/L9: No unpkg.com; /static/js/admin_fbos.js 404; /admin/assets/admin_fbos.js gated; strict headers."""
+        env = _make_isolated_env(tmp_path, monkeypatch)
+        monkeypatch.setenv("AEROFUEL_ADMIN_TOKEN", "asset-admin-tok")
+        admin_hdrs = {"X-Admin-Token": "asset-admin-tok"}
+
+        fbo = env["fbo_dir"].upsert_fbo(icao="KSQL", name="Header FBO", email="h@fbo.org")
+        tok = env["fbo_dir"].create_update_token(fbo["id"])["token"]
+
+        with app.app_context():
+            r_root = client.get("/")
+            assert r_root.status_code == 200
+            html = r_root.get_data(as_text=True)
+            assert "unpkg.com" not in html
+            assert "/static/vendor/leaflet/leaflet.css?v=1.9.4" in html
+            assert "/static/vendor/leaflet/leaflet.js?v=1.9.4" in html
+            assert "unpkg.com" not in (r_root.headers.get("Content-Security-Policy") or "")
+            assert r_root.headers.get("Cross-Origin-Opener-Policy") == "same-origin"
+
+            # Direct /static/js/admin_fbos.js blocked with 404 even for admins
+            r_direct = client.get("/static/js/admin_fbos.js", headers=admin_hdrs)
+            assert r_direct.status_code == 404
+            assert r_direct.headers.get("Cache-Control") == "no-store"
+
+            # /admin/assets/admin_fbos.js returns 403 anon, 200 admin with JS mimetype & no-store
+            assert client.get("/admin/assets/admin_fbos.js").status_code == 403
+            r_gated = client.get("/admin/assets/admin_fbos.js", headers=admin_hdrs)
+            assert r_gated.status_code == 200
+            assert "javascript" in (r_gated.headers.get("Content-Type") or "").lower()
+            assert r_gated.headers.get("Cache-Control") == "no-store, private"
+
+            # /admin/fbos & /fbo/update/<tok>: X-Robots-Tag, Permissions-Policy geolocation=(), strict CSP
+            for path, hdrs in (("/admin/fbos", admin_hdrs), (f"/fbo/update/{tok}", {})):
+                resp = client.get(path, headers=hdrs)
+                assert resp.status_code == 200
+                assert resp.headers.get("X-Robots-Tag") == "noindex, nofollow"
+                assert "geolocation=()" in (resp.headers.get("Permissions-Policy") or "")
+                assert "geolocation=(self)" not in (resp.headers.get("Permissions-Policy") or "")
+                assert "script-src 'self';" in (resp.headers.get("Content-Security-Policy") or "")
+                assert '<meta name="robots" content="noindex, nofollow"' in resp.get_data(as_text=True)
+
+            # API CSP is default-src 'none'; frame-ancestors 'none'
+            r_api = client.get("/api/health")
+            assert r_api.headers.get("Content-Security-Policy") == "default-src 'none'; frame-ancestors 'none'"
+
+    def test_m11_fail_closed_default_admins_and_permanent_demotion(self, tmp_path, monkeypatch):
+        """M11: DEFAULT_ADMIN_EMAILS is empty; set_user_role(..., 'user') revokes admin permanently."""
+        from aerofuel.auth import AuthStore, DEFAULT_ADMIN_EMAILS
+
+        assert DEFAULT_ADMIN_EMAILS == ""
+        monkeypatch.delenv("AEROFUEL_ADMIN_EMAILS", raising=False)
+
+        db_path = str(tmp_path / "m11.db")
+        store = AuthStore(db_path)
+        issued = store.register_with_password("geofahm@gmail.com", "StrongPass1!", ip="198.51.100.1")
+        ok, _, user = store.verify_code("geofahm@gmail.com", issued["code"], ip="198.51.100.1")
+        assert ok is True
+        assert user["is_admin"] is False
+        assert user["role"] == "user"
+
+        # Now configure env admin, register new admin, verify, then demote -> stays demoted across login/reset
+        monkeypatch.setenv("AEROFUEL_ADMIN_EMAILS", "boss@flyrv.org")
+        issued2 = store.register_with_password("boss@flyrv.org", "StrongPass1!", ip="198.51.100.2")
+        ok2, _, u2 = store.verify_code("boss@flyrv.org", issued2["code"], ip="198.51.100.2")
+        assert ok2 is True and u2["is_admin"] is True
+
+        ok_dem, _ = store.set_user_role("boss@flyrv.org", "user", actor="system")
+        assert ok_dem is True
+        assert store.get_user_by_email("boss@flyrv.org")["is_admin"] is False
+
+        ok_login, _, u_login, _ = store.login_with_password("boss@flyrv.org", "StrongPass1!", ip="198.51.100.2")
+        assert ok_login is True
+        assert u_login["is_admin"] is False
+        assert u_login["role"] == "user"
+
+    def test_m12_forgot_password_enumeration_rate_limit_and_user_sensitive_cap(
+        self, app, client, tmp_path, monkeypatch
+    ):
+        """M12: /forgot-password returns generic 200 & rate-limits unknown/disabled emails; change_password/delete_account cap per user_id."""
+        from aerofuel.auth import AUTH_ACCOUNT_SENSITIVE_USER_LIMIT
+
+        env = _make_isolated_env(
+            tmp_path,
+            monkeypatch,
+            auth_kwargs={"email_window_limit": 3, "ip_hourly_limit": 20},
+        )
+        with app.app_context():
+            # Create and disable an account
+            _register_and_verify_user(client, env["log_path"], "disabled.p3@flyrv.org", password="Password123!")
+            client.post("/api/auth/logout")
+            conn = sqlite3.connect(env["db_path"])
+            try:
+                conn.execute("UPDATE users SET status = 'disabled' WHERE email = 'disabled.p3@flyrv.org'")
+                conn.commit()
+            finally:
+                conn.close()
+
+            hdr_unknown = {"CF-Connecting-IP": "198.51.100.61"}
+            hdr_disabled = {"CF-Connecting-IP": "198.51.100.62"}
+
+            # Both disabled and unknown return identical generic 200 and hit 429 on repeated calls
+            r_dis = client.post("/api/auth/forgot-password", json={"email": "disabled.p3@flyrv.org"}, headers=hdr_disabled)
+            r_unk = client.post("/api/auth/forgot-password", json={"email": "ghost.p3@flyrv.org"}, headers=hdr_unknown)
+            assert r_dis.status_code == 200 and r_unk.status_code == 200
+            assert r_dis.get_json()["message"] == r_unk.get_json()["message"]
+
+            got_429_dis = any(
+                client.post("/api/auth/forgot-password", json={"email": "disabled.p3@flyrv.org"}, headers=hdr_disabled).status_code == 429
+                for _ in range(12)
+            )
+            got_429_unk = any(
+                client.post("/api/auth/forgot-password", json={"email": "ghost.p3@flyrv.org"}, headers=hdr_unknown).status_code == 429
+                for _ in range(12)
+            )
+            assert got_429_dis is True
+            assert got_429_unk is True
+
+            # Per-user_id failure cap on change_password & delete_account even across rotated IPs
+            _register_and_verify_user(client, env["log_path"], "cap.p3@flyrv.org", password="RightPassword1!")
+            pw_statuses = []
+            for idx in range(AUTH_ACCOUNT_SENSITIVE_USER_LIMIT + 2):
+                r = client.post(
+                    "/api/account/password",
+                    json={"currentPassword": "WrongPassword9!", "newPassword": "NewPassword9!"},
+                    headers={"CF-Connecting-IP": f"198.51.100.{100 + idx}"},
+                )
+                pw_statuses.append(r.status_code)
+            assert 429 in pw_statuses
+
+            del_statuses = []
+            for idx in range(AUTH_ACCOUNT_SENSITIVE_USER_LIMIT + 2):
+                r_del_cap = client.delete(
+                    "/api/account",
+                    json={"confirm": "DELETE", "currentPassword": "WrongPassword9!"},
+                    headers={"CF-Connecting-IP": f"198.51.100.{200 + idx}"},
+                )
+                del_statuses.append(r_del_cap.status_code)
+            assert 429 in del_statuses
+
+    def test_m13_account_delete_pii_scrub_keyed_ip_hmac_feedback_ip_and_pruning(
+        self, app, client, tmp_path, monkeypatch
+    ):
+        """M13: DELETE /api/account wipes PII across tables & logs; hmac_ip_hash is keyed; feedback.ip==''; pruning cleans expired rows."""
+        from aerofuel.db import hmac_ip_hash, prune_expired_pii_and_tokens
+
+        env = _make_isolated_env(
+            tmp_path,
+            monkeypatch,
+            airnav_seed={
+                "KSQL": {
+                    "icao": "KSQL",
+                    "faa": "SQL",
+                    "best_price": 7.10,
+                    "primary_fuel": "100LL",
+                    "fbos": [{"name": "SC FBO", "fuels": {"100LL_SS": {"type": "100LL", "service": "Self-Serve", "price": 7.10}}}],
+                }
+            },
+        )
+        # Keyed HMAC IP hash depends on secret key
+        monkeypatch.setenv("AEROFUEL_SECRET_KEY", "secret-key-alpha")
+        h1 = hmac_ip_hash("feedback", "203.0.113.55", db_path=env["db_path"])
+        monkeypatch.setenv("AEROFUEL_SECRET_KEY", "secret-key-beta")
+        h2 = hmac_ip_hash("feedback", "203.0.113.55", db_path=env["db_path"])
+        assert len(h1) == 24 and h1 != h2
+
+        with app.app_context():
+            victim_email = "scrub.me@flyrv.org"
+            victim_ip = "198.51.100.88"
+            c_victim = app.test_client()
+            c_other = app.test_client()
+            _register_and_verify_user(c_other, env["log_path"], "reporter.p3@flyrv.org", password="Password123!")
+            _register_and_verify_user(c_victim, env["log_path"], victim_email, password="Password123!")
+            victim_uid = env["auth"].get_user_by_email(victim_email)["id"]
+
+            # Submit feedback as victim -> pilot_feedback.ip must be "" while ip_hash is populated
+            r_fb = c_victim.post(
+                "/api/feedback",
+                json={"category": "general", "message": "Testing PII minimization on feedback."},
+                headers={"CF-Connecting-IP": victim_ip},
+            )
+            assert r_fb.status_code == 201
+            conn = sqlite3.connect(env["db_path"])
+            try:
+                fb_row = conn.execute(
+                    "SELECT user_id, contact_email, ip, ip_hash FROM pilot_feedback WHERE id = ?",
+                    (r_fb.get_json()["id"],),
+                ).fetchone()
+                assert fb_row[0] == victim_uid
+                assert fb_row[1] == victim_email
+                assert fb_row[2] == ""
+                assert len(fb_row[3]) == 24
+            finally:
+                conn.close()
+
+            # Submit a quarantined report from other pilot and corroborate as victim
+            r_rep = c_other.post(
+                "/api/airports/KSQL/report-price",
+                json={"fuel_type": "100LL", "service_type": "Self-Serve", "price": 7.75},
+                headers={"CF-Connecting-IP": "198.51.100.89"},
+            )
+            assert r_rep.status_code == 201
+            rep_id = r_rep.get_json()["report"]["id"]
+            r_corr = c_victim.post(
+                f"/api/airports/KSQL/quarantined-reports/{rep_id}/confirm",
+                json={},
+                headers={"CF-Connecting-IP": victim_ip},
+            )
+            assert r_corr.status_code == 200
+
+            # Delete victim account -> wipes pilot_feedback, pilot_report_corroborations, auth_events, and logs zero email/IP
+            r_del = c_victim.delete(
+                "/api/account",
+                json={"confirm": "DELETE", "currentPassword": "Password123!"},
+                headers={"CF-Connecting-IP": victim_ip},
+            )
+            assert r_del.status_code == 200
+
+            conn = sqlite3.connect(env["db_path"])
+            try:
+                assert conn.execute("SELECT user_id, contact_email, ip FROM pilot_feedback").fetchone() == (None, "", "")
+                assert conn.execute(
+                    "SELECT confirmer_user_id, confirmer_email FROM pilot_report_corroborations WHERE report_id = ?",
+                    (rep_id,),
+                ).fetchone() == (None, "")
+                # Zero rows in auth_events retain victim email or user_id
+                assert conn.execute(
+                    "SELECT COUNT(*) FROM auth_events WHERE email = ? OR user_id = ?",
+                    (victim_email, victim_uid),
+                ).fetchone()[0] == 0
+                del_ev = conn.execute(
+                    "SELECT email, user_id, ip_address, detail FROM auth_events WHERE event_type = 'ACCOUNT_DELETED' ORDER BY id DESC LIMIT 1"
+                ).fetchone()
+                assert del_ev == ("", None, "", f"deleted_user_id={victim_uid}")
+            finally:
+                conn.close()
+
+            log_lines = open(env["log_path"], "r", encoding="utf-8").read().splitlines()
+            del_lines = [ln for ln in log_lines if "ACCOUNT_DELETED" in ln]
+            assert del_lines
+            assert victim_email not in del_lines[-1]
+            assert victim_ip not in del_lines[-1]
+            assert f"user_id={victim_uid}" in del_lines[-1]
+
+        # Test prune_expired_pii_and_tokens() on aged rows
+        now = 2_000_000_000.0
+        fbo_rec = env["fbo_dir"].upsert_fbo(icao="KSQL", name="Prune FBO")
+        conn = sqlite3.connect(env["db_path"])
+        try:
+            conn.execute(
+                "INSERT INTO email_verification_codes (email, code_hash, purpose, created_at, expires_at, attempts, used, ip_address) "
+                "VALUES ('old@flyrv.org', 'h', 'verify', ?, ?, 0, 0, '1.1.1.1')",
+                (now - 200000, now - 100000),
+            )
+            conn.execute(
+                "INSERT INTO users (email, email_verified, created_at, created_iso, status, role) "
+                "VALUES ('stale_unverified@flyrv.org', 0, ?, '2020-01-01T00:00:00Z', 'active', 'user')",
+                (now - 10 * 86400,),
+            )
+            conn.execute(
+                "INSERT INTO auth_events (event_type, email, user_id, ip_address, detail, created_at, created_iso) "
+                "VALUES ('LOGIN_FAILED', 'ancient@flyrv.org', NULL, '1.2.3.4', '', ?, '2020-01-01T00:00:00Z')",
+                (now - 120 * 86400,),
+            )
+            conn.execute(
+                "INSERT INTO fbo_update_tokens (token_hash, fbo_id, created_at, expires_at, used_at) "
+                "VALUES ('expiredhash123', ?, ?, ?, NULL)",
+                (fbo_rec["id"], now - 20 * 86400, now - 10 * 86400),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        pruned = prune_expired_pii_and_tokens(env["db_path"], now=now)
+        assert pruned["email_verification_codes"] >= 1
+        assert pruned["fbo_update_tokens"] >= 1
+        assert pruned["unverified_users"] >= 1
+        assert pruned["auth_events"] >= 1
+
+    def test_l1_l2_l3_l4_l5_l10_l11_l12_l14_i1_hardening_regressions(
+        self, app, client, tmp_path, monkeypatch
+    ):
+        """Verify L1 cookie default, L2 CSRF, L3 JSON body/errors, L4 demand queue, L5 scanner/admin throttle, L10-L14, I1."""
+        import app as app_mod
+        import admin_insights
+        from aerofuel import routes
+        from aerofuel.auth import sanitize_audit_value
+        from aerofuel.fbo_comments import FBOCommentStore
+
+        env = _make_isolated_env(
+            tmp_path,
+            monkeypatch,
+            airnav_seed={
+                "KSQL": {
+                    "icao": "KSQL",
+                    "faa": "SQL",
+                    "best_price": 6.80,
+                    "primary_fuel": "100LL",
+                    "fetched_at": "2026-12-15T18:42:11Z",
+                    "fbos": [{"name": "Known SQL FBO", "fuels": {"100LL_SS": {"type": "100LL", "service": "Self-Serve", "price": 6.80}}}],
+                }
+            },
+        )
+        monkeypatch.setenv("AEROFUEL_ADMIN_TOKEN", "p3-admin-tok")
+        admin_hdrs = {"X-Admin-Token": "p3-admin-tok"}
+
+        # L1: _resolve_session_cookie_secure defaults True in production
+        class _ProdFlaskStub:
+            debug = False
+            testing = False
+
+        monkeypatch.delenv("AEROFUEL_COOKIE_SECURE", raising=False)
+        monkeypatch.delenv("FLASK_DEBUG", raising=False)
+        monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+        saved_pytest = sys.modules.pop("pytest", None)
+        try:
+            assert app_mod._resolve_session_cookie_secure(_ProdFlaskStub()) is True
+        finally:
+            if saved_pytest is not None:
+                sys.modules["pytest"] = saved_pytest
+
+        with app.app_context():
+            # L2: CSRF covers /api/feedback & /api/route/plan and requires https Origin when request.is_secure
+            assert client.post(
+                "/api/feedback",
+                json={"category": "bug", "message": "Cross-site attempt."},
+                headers={"Sec-Fetch-Site": "cross-site"},
+            ).status_code == 403
+            assert client.post(
+                "/api/route/plan",
+                json={"origin": "KSQL", "destination": "KPAO"},
+                headers={"Sec-Fetch-Site": "cross-site"},
+            ).status_code == 403
+            assert client.post(
+                "/api/feedback",
+                json={"category": "bug", "message": "HTTP origin on HTTPS request."},
+                headers={"Host": "avgas-map.com", "Origin": "http://avgas-map.com"},
+                base_url="https://avgas-map.com",
+            ).status_code == 403
+
+            # L3: Non-dict JSON body [1] returns 400 (never 500) + API 403/404 return JSON
+            for path in ("/api/auth/login", "/api/feedback", "/api/route/plan"):
+                r_arr = client.post(path, data="[1]", content_type="application/json")
+                assert r_arr.status_code == 400
+                assert r_arr.get_json()["status"] == "error"
+
+            r_404 = client.get("/api/nonexistent-phase3-endpoint")
+            assert r_404.status_code == 404
+            assert r_404.is_json and r_404.get_json()["status"] == "error"
+
+            r_403_ins = client.get("/api/admin/views")
+            assert r_403_ins.status_code == 403
+            assert r_403_ins.is_json and r_403_ins.get_json()["status"] == "error"
+
+            # L4: Quarantined pilot report does NOT enqueue demand
+            c_pilot = app.test_client()
+            _register_and_verify_user(c_pilot, env["log_path"], "p3.pilot@flyrv.org", password="Password123!")
+            r_q = c_pilot.post(
+                "/api/airports/KPAO/report-price",
+                json={"fuel_type": "100LL", "service_type": "Self-Serve", "price": 6.99},
+                headers={"CF-Connecting-IP": "198.51.100.120"},
+            )
+            assert r_q.status_code == 201
+            assert r_q.get_json()["quarantined"] is True
+            assert env["warmer"]._pick_next_demand_target() is None
+
+            # L5: Regular signed-in pilot does NOT bypass _ScannerShield
+            app_mod.scanner_shield.reset()
+            pilot_ip_hdr = {"CF-Connecting-IP": "198.51.100.121"}
+            probe_statuses = [
+                c_pilot.get(p, headers=pilot_ip_hdr, environ_base={"REMOTE_ADDR": "127.0.0.1"}).status_code
+                for p in ("/openapi.json", "/firebase-config.json", "/.vite/manifest.json", "/env.json")
+            ]
+            assert probe_statuses[:3] == [404, 404, 404]
+            assert probe_statuses[3] == 429
+            app_mod.scanner_shield.reset()
+
+            # L5: Admin auth failure audit log + throttle (429 + Retry-After)
+            routes._ADMIN_AUTH_FAIL_BUCKETS.clear()
+            monkeypatch.setattr(routes, "_ADMIN_AUTH_FAIL_LIMIT", 3)
+            bf_hdr = {"CF-Connecting-IP": "198.51.100.122"}
+            assert client.get("/api/admin/fbos", headers=bf_hdr).status_code == 403
+            assert client.get("/api/admin/fbos", headers=bf_hdr).status_code == 403
+            r_bf3 = client.get("/api/admin/fbos", headers=bf_hdr)
+            assert r_bf3.status_code == 429
+            assert int(r_bf3.headers.get("Retry-After", "0")) >= 1
+            log_after_bf = open(env["log_path"], "r", encoding="utf-8").read()
+            assert "ADMIN_AUTH_FAILED" in log_after_bf
+            routes._ADMIN_AUTH_FAIL_BUCKETS.clear()
+
+            # L10: Pipe/newline stripped by sanitize_audit_value
+            assert "|" not in sanitize_audit_value("foo|bar\nbaz\rqux")
+
+            # L11: FBOCommentStore & route reject bogus fbo_name when airport has known FBOs
+            r_bad_fbo = c_pilot.post(
+                "/api/airports/KSQL/fbo-comments",
+                json={"fbo_name": "Totally Made Up FBO", "comment": "Bogus FBO should fail."},
+                headers={"CF-Connecting-IP": "198.51.100.123"},
+            )
+            assert r_bad_fbo.status_code == 400
+            r_good_fbo = c_pilot.post(
+                "/api/airports/KSQL/fbo-comments",
+                json={"fbo_name": "Known SQL FBO", "comment": "Great self-serve pump."},
+                headers={"CF-Connecting-IP": "198.51.100.123"},
+            )
+            assert r_good_fbo.status_code == 201
+
+            comm_direct = FBOCommentStore(str(tmp_path / "l11_unit.db"))
+            with pytest.raises(ValueError):
+                comm_direct.add_comment("KSQL", "Fake FBO", "Hello world", allowed_fbo_names=["Known SQL FBO"])
+
+            # L12: Rate limits on /api/account/preferences & /fbo/update/<token>
+            routes._PREFS_USER_BUCKETS.clear()
+            routes._FBO_UPDATE_IP_BUCKETS.clear()
+            monkeypatch.setattr(routes, "_PREFS_LIMIT_PER_MIN", 2)
+            monkeypatch.setattr(routes, "_FBO_UPDATE_LIMIT_PER_MIN", 2)
+            assert c_pilot.patch("/api/account/preferences", json={"priority_fuel": "100LL"}).status_code == 200
+            assert c_pilot.patch("/api/account/preferences", json={"priority_fuel": "94UL"}).status_code == 200
+            r_pref_rl = c_pilot.patch("/api/account/preferences", json={"priority_fuel": "100LL"})
+            assert r_pref_rl.status_code == 429 and int(r_pref_rl.headers.get("Retry-After", "0")) >= 1
+
+            fbo_rl_hdr = {"CF-Connecting-IP": "198.51.100.124"}
+            assert client.get("/fbo/update/nonexistent-tok", headers=fbo_rl_hdr).status_code == 404
+            assert client.get("/fbo/update/nonexistent-tok", headers=fbo_rl_hdr).status_code == 404
+            r_fbo_rl = client.get("/fbo/update/nonexistent-tok", headers=fbo_rl_hdr)
+            assert r_fbo_rl.status_code == 429 and int(r_fbo_rl.headers.get("Retry-After", "0")) >= 1
+            routes._PREFS_USER_BUCKETS.clear()
+            routes._FBO_UPDATE_IP_BUCKETS.clear()
+
+            # L14: /api/health minimal for public external visitor (CF-Connecting-IP) vs full for loopback/admin
+            r_h_pub = client.get("/api/health", headers={"CF-Connecting-IP": "198.51.100.125"})
+            assert r_h_pub.status_code == 200
+            assert r_h_pub.get_json() == {"status": "ok"}
+
+            r_h_loop = client.get("/api/health")
+            assert r_h_loop.status_code == 200
+            h_loop = r_h_loop.get_json()
+            assert h_loop["status"] == "ok" and "version" in h_loop and "total_airports" in h_loop
+
+            r_h_adm = client.get("/api/health", headers={"CF-Connecting-IP": "198.51.100.125", **admin_hdrs})
+            assert r_h_adm.status_code == 200
+            assert "version" in r_h_adm.get_json()
+
+            # L14: Public GET /api/airport/<icao> coarsens fetched_at to YYYY-MM-DD
+            r_apt = client.get("/api/airport/KSQL")
+            assert r_apt.status_code == 200
+            fetched_at = r_apt.get_json()["airport"].get("fetched_at")
+            assert fetched_at == "2026-12-15"
+
+        # I1: Admin Insights _AUDIT_LOG_RE matches [SCANNER_BLOCK] and [FBO_ADMIN]
+        m_scan = admin_insights._AUDIT_LOG_RE.search(
+            "2026-12-15 10:00:00 UTC | [SCANNER_BLOCK] | ip=1.2.3.4 | path=/env.json"
+        )
+        m_fbo = admin_insights._AUDIT_LOG_RE.search(
+            "2026-12-15 10:01:00 UTC | [FBO_ADMIN] | UPSERT | ip=1.2.3.4 | id=1 | icao=KSQL"
+        )
+        assert m_scan is not None and m_scan.group(1) == "SCANNER_BLOCK"
+        assert m_fbo is not None and m_fbo.group(1) == "FBO_ADMIN"
+
+    def test_admin_insights_access_logs_annotate_logged_in_and_ip_associated_users(
+        self, app, client, tmp_path, monkeypatch
+    ):
+        """Admin Insights access/errors/ips views annotate IPs associated with active users, keep raw log clean, and clear after account delete."""
+        import admin_insights
+        import app as app_mod
+
+        env = _make_isolated_env(tmp_path, monkeypatch)
+        monkeypatch.setattr(admin_insights, "auth_store", env["auth"])
+        monkeypatch.setenv("PORTAL_PROXY_SECRET", "portal-secret-annotate")
+        portal_hdrs = {"X-Auth-Proxy-Secret": "portal-secret-annotate", "X-Auth-User-Role": "admin"}
+        app_mod._LAST_SEEN_USER_IP.clear()
+
+        with app.app_context():
+            c_user = app.test_client()
+            user_email = "pilot.logs@flyrv.org"
+            home_ip = "47.32.160.147"
+            roam_ip = "198.51.100.77"
+            _register_and_verify_user(
+                c_user,
+                env["log_path"],
+                user_email,
+                password="StrongPassword123!",
+            )
+            # Log in from home_ip so home_ip is recorded in auth_events + users.last_ip
+            assert c_user.post(
+                "/api/auth/login",
+                json={"email": user_email, "password": "StrongPassword123!"},
+                headers={"CF-Connecting-IP": home_ip},
+            ).status_code == 200
+
+            # Visit while logged in from a roamed IP -> touch_user_ip updates users.last_ip
+            assert c_user.get("/api/airport/KSQL", headers={"CF-Connecting-IP": roam_ip}).status_code == 200
+            # Anonymous visit from original home IP -> still associated via auth_events
+            assert client.get("/api/airport/KSQL", headers={"CF-Connecting-IP": home_ip}).status_code == 200
+
+            # Raw aerofuel.log stays clean (no duplicated email on [ACCESS] lines)
+            raw_lines = [ln for ln in open(env["log_path"], encoding="utf-8").read().splitlines() if "[ACCESS]" in ln]
+            assert raw_lines and all(user_email not in ln for ln in raw_lines)
+
+            # Admin Insights /access annotates both IPs and supports searching by email
+            r_acc = client.get(f"/api/admin/views/access?q={user_email}", headers=portal_hdrs)
+            assert r_acc.status_code == 200
+            acc_lines = r_acc.get_json()["lines"]
+            assert any(f"ip={home_ip} ({user_email})" in ln for ln in acc_lines)
+            assert any(f"ip={roam_ip} ({user_email})" in ln for ln in acc_lines)
+
+            # Admin Insights /ips includes user column
+            r_ips = client.get("/api/admin/views/ips", headers=portal_hdrs)
+            assert r_ips.status_code == 200
+            rows_by_ip = {row["ip"]: row for row in r_ips.get_json()["rows"]}
+            assert rows_by_ip[home_ip]["user"] == user_email
+            assert rows_by_ip[roam_ip]["user"] == user_email
+
+            # Deleting the user immediately removes IP annotations from Admin Insights views
+            r_del = c_user.delete(
+                "/api/account",
+                json={"confirm": "DELETE", "currentPassword": "StrongPassword123!"},
+                headers={"CF-Connecting-IP": roam_ip},
+            )
+            assert r_del.status_code == 200
+            r_acc_after = client.get(f"/api/admin/views/access?q={user_email}", headers=portal_hdrs)
+            assert r_acc_after.status_code == 200
+            assert not any(f"({user_email})" in ln for ln in r_acc_after.get_json()["lines"])
+            r_ips_after = client.get("/api/admin/views/ips", headers=portal_hdrs)
+            rows_after = {row["ip"]: row for row in r_ips_after.get_json()["rows"]}
+            assert rows_after[home_ip]["user"] == "-"
+            assert rows_after[roam_ip]["user"] == "-"

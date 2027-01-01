@@ -44,7 +44,7 @@ class TestAeroFuelStandalone:
             data = json.loads(response.data.decode("utf-8"))
             assert data["status"] == "ok"
             assert data["service"] == "AvGas Map"
-            assert data["version"] == "4.3.1"
+            assert data["version"] == "4.3.2"
             assert data["total_airports"] > 4000
             assert data["cached_airports"] >= 3000
 
@@ -57,12 +57,12 @@ class TestAeroFuelStandalone:
             assert "AvGas Map" in html
             assert "viewport-fit=cover" in html
             assert 'rel="preload" href="/api/airports" as="fetch" crossorigin="anonymous"' in html
-            assert 'rel="manifest" href="/manifest.webmanifest?v=4.3.1"' in html
-            assert "/static/icons/apple-touch-icon.png?v=4.3.1" in html
-            assert "/static/css/style.css?v=4.3.1" in html
-            assert "/static/js/duo_init.js?v=4.3.1" in html
-            assert "/static/js/app.js?v=4.3.1" in html
-            assert "/static/js/duo_layout.js?v=4.3.1" in html
+            assert 'rel="manifest" href="/manifest.webmanifest?v=4.3.2"' in html
+            assert "/static/icons/apple-touch-icon.png?v=4.3.2" in html
+            assert "/static/css/style.css?v=4.3.2" in html
+            assert "/static/js/duo_init.js?v=4.3.2" in html
+            assert "/static/js/app.js?v=4.3.2" in html
+            assert "/static/js/duo_layout.js?v=4.3.2" in html
             assert 'id="task-rail"' in html
             assert 'id="airport-inspector"' in html
             assert "N890GF Tracker" not in html
@@ -409,8 +409,10 @@ class TestAeroFuelStandalone:
             assert stats_by_ip["5.6.7.8"]["errors"] == 1
 
             # Successful /api/admin/views* calls must not append lines to aerofuel.log
+            # (4 seed lines + 1 ADMIN_AUTH_FAILED audit line + 1 [ACCESS] 403 line = 6)
             log_lines = [ln for ln in log_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
-            assert len(log_lines) == 5
+            assert len(log_lines) == 6
+            assert any("ADMIN_AUTH_FAILED" in ln for ln in log_lines)
             assert not any("/api/admin/" in ln and "| 200" in ln for ln in log_lines)
 
     def test_admin_insights_user_detail_and_traffic_views(self, app, client, monkeypatch, tmp_path):
@@ -1107,17 +1109,22 @@ class TestAirNavAntiSpamGuardrails:
         monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
 
         with app.app_context():
-            # Public ?refresh=1 is disabled under the warmer-only AirNav policy (0 upstream calls)
+            # Public /api/airnav is disabled under the warmer-only AirNav policy (0 upstream calls, generic 403)
             res_pub = client.get("/api/airnav?icao=KSQL&refresh=1")
             assert res_pub.status_code == 403
             pub_data = res_pub.get_json()
-            assert pub_data["live_refresh_disabled"] is True
+            assert "live_refresh_disabled" not in pub_data
             assert len(calls) == 0
 
-            res_admin = client.get(
-                "/api/airnav?icao=KSQL&refresh=1",
-                headers={"X-Auth-Proxy-Secret": "admin-secret", "X-Auth-User-Role": "admin"},
-            )
+            admin_hdrs = {"X-Auth-Proxy-Secret": "admin-secret", "X-Auth-User-Role": "admin"}
+            # Admin GET /api/airnav?refresh=1 is read-only cached lookup (0 upstream calls; prevents GET CSRF)
+            res_admin_get = client.get("/api/airnav?icao=KSQL&refresh=1", headers=admin_hdrs)
+            assert res_admin_get.status_code == 200
+            assert res_admin_get.get_json()["from_cache"] is True
+            assert len(calls) == 0
+
+            # Live refresh is exclusively via POST /api/admin/airports/<icao>/refresh
+            res_admin = client.post("/api/admin/airports/KSQL/refresh", headers=admin_hdrs)
             assert res_admin.status_code == 200
             admin_data = res_admin.get_json()
             assert admin_data["from_cache"] is False
@@ -1184,15 +1191,15 @@ class TestAirNavAntiSpamGuardrails:
             assert res_pub.status_code == 403
             assert len(calls) == 0
 
-            # Admin uncached request fetches local.html once and caches it
-            res = client.get("/api/airnav?icao=KPAO", headers=admin_hdrs)
+            # Admin POST refresh fetches local.html once and caches it
+            res = client.post("/api/admin/airports/KPAO/refresh", headers=admin_hdrs)
             assert res.status_code == 200
             data = res.get_json()
             assert data["from_cache"] is False
             assert data["target"]["best_price"] == 6.89
             assert len(calls) == 1
 
-            # Second admin call is served from cache with 0 upstream calls
+            # Second admin GET call is served from cache with 0 upstream calls
             res2 = client.get("/api/airnav?icao=KPAO", headers=admin_hdrs)
             assert res2.status_code == 200
             assert res2.get_json()["from_cache"] is True
@@ -1294,8 +1301,8 @@ class TestAirNavAntiSpamGuardrails:
         admin_hdrs = {"X-Auth-Proxy-Secret": "admin-secret", "X-Auth-User-Role": "admin"}
 
         with app.app_context():
-            # Admin explicit refresh (?refresh=1) triggers live fetch -> 1 upstream call trips circuit & returns stale KSQL
-            res_stale = client.get("/api/airnav?icao=KSQL&refresh=1", headers=admin_hdrs)
+            # Admin explicit POST refresh triggers live fetch -> 1 upstream call trips circuit & returns stale KSQL
+            res_stale = client.post("/api/admin/airports/KSQL/refresh", headers=admin_hdrs)
             assert res_stale.status_code == 200
             stale_json = res_stale.get_json()
             assert stale_json["stale_fallback"] is True
@@ -1307,8 +1314,8 @@ class TestAirNavAntiSpamGuardrails:
             assert retry_after >= 120
             assert "429" in reason
 
-            # Subsequent admin uncached airport must fail fast with 503 + Retry-After and 0 upstream calls
-            res_uncached = client.get("/api/airnav?icao=KHAF", headers=admin_hdrs)
+            # Subsequent admin uncached refresh must fail fast with 503 + Retry-After and 0 upstream calls
+            res_uncached = client.post("/api/admin/airports/KHAF/refresh", headers=admin_hdrs)
             assert res_uncached.status_code == 503
             assert int(res_uncached.headers.get("Retry-After", "0")) >= 1
             assert len(calls) == 1
@@ -3528,9 +3535,17 @@ class TestAirNavConcurrencyAndHardening:
             assert r_reload_pub.status_code == 200
             assert r_reload_pub.headers.get("Cache-Control") == "public, max-age=60, stale-while-revalidate=300"
 
-            r_reload_admin = client.get("/api/airports?reload=1", headers={"X-Admin-Token": "cache-admin-token"})
+            # GET ?reload=1 is ignored even for admins (prevents GET admin CSRF); use POST /api/admin/airports/reload
+            r_reload_admin_get = client.get("/api/airports?reload=1", headers={"X-Admin-Token": "cache-admin-token"})
+            assert r_reload_admin_get.status_code == 200
+            assert r_reload_admin_get.headers.get("Cache-Control") == "public, max-age=60, stale-while-revalidate=300"
+
+            r_reload_admin = client.post(
+                "/api/admin/airports/reload",
+                headers={"X-Admin-Token": "cache-admin-token"},
+            )
             assert r_reload_admin.status_code == 200
-            assert r_reload_admin.headers.get("Cache-Control") == "no-store"
+            assert r_reload_admin.headers.get("Cache-Control") == "no-store, private"
 
             js = client.get("/static/js/app.js").data.decode("utf-8")
             assert "cooldown_active" in js
@@ -3975,6 +3990,7 @@ class TestAdminUserAccess:
         import urllib.request
 
         monkeypatch.setenv("PORTAL_PROXY_SECRET", "portal-secret")
+        monkeypatch.setenv("AEROFUEL_ADMIN_EMAILS", "geofahm@gmail.com")
         monkeypatch.delenv("SMTP_USER", raising=False)
         monkeypatch.delenv("SMTP_PASSWORD", raising=False)
         auth, airnav_c, _fbo_dir, pilot_rep, _db_path = self._setup_full_isolated_env(
@@ -4065,20 +4081,21 @@ class TestAdminUserAccess:
             return _FakeResponse(local_html)
 
         monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+        # GET /api/airnav?refresh=1 is strictly read-only cache lookup (0 upstream calls)
         r_ref = client.get("/api/airnav?icao=KSQL&refresh=1")
         assert r_ref.status_code == 200
-        assert r_ref.get_json()["from_cache"] is False
-        assert r_ref.get_json()["target"]["best_price"] == 6.10
-        assert len(calls) == 1
+        assert r_ref.get_json()["from_cache"] is True
+        assert len(calls) == 0
 
-        # Neutral admin refresh endpoint also works for verified admin session
+        # Neutral admin POST refresh endpoint triggers live fetch for verified admin session
         r_adm_ref = client.post(
             "/api/admin/airports/KSQL/refresh",
             headers={"X-Requested-With": "XMLHttpRequest"},
         )
         assert r_adm_ref.status_code == 200
+        assert r_adm_ref.get_json()["from_cache"] is False
         assert r_adm_ref.get_json()["target"]["best_price"] == 6.10
-        assert len(calls) == 2
+        assert len(calls) == 1
 
         # Logout and verify regular verified pilot is NOT an admin
         assert client.post("/api/auth/logout").status_code == 200
@@ -4120,9 +4137,11 @@ class TestAdminUserAccess:
         assert r_login.get_json()["user"]["is_admin"] is True
         assert client.get("/admin/fbos").status_code == 200
 
-    def test_auth_store_migrates_legacy_users_and_set_user_role(self, tmp_path):
-        """AuthStore migrates missing role column, promotes verified geofahm@gmail.com, and supports set_user_role."""
+    def test_auth_store_migrates_legacy_users_and_set_user_role(self, tmp_path, monkeypatch):
+        """AuthStore migrates missing role column, promotes verified configured admin, and supports set_user_role."""
         from aerofuel.auth import AuthStore
+
+        monkeypatch.setenv("AEROFUEL_ADMIN_EMAILS", "geofahm@gmail.com")
 
         db_path = str(tmp_path / "legacy_auth.db")
         conn = sqlite3.connect(db_path)
@@ -4570,17 +4589,23 @@ class TestHoverGuardAndAirportsOptimization:
             assert r_304.data == b""
             assert r_304.headers.get("ETag") == etag
 
-            # 4. ?reload=1 is ignored for non-admin (still 304) and bypasses 304 with no-store for admins
+            # 4. GET ?reload=1 is ignored for both public and admin (still 304); POST /api/admin/airports/reload reloads
             r_reload_pub = client.get("/api/airports?reload=1", headers={"If-None-Match": etag})
             assert r_reload_pub.status_code == 304
 
             monkeypatch.setenv("AEROFUEL_ADMIN_TOKEN", "etag-admin-secret")
-            r_reload = client.get(
+            r_reload_get = client.get(
                 "/api/airports?reload=1",
                 headers={"If-None-Match": etag, "X-Admin-Token": "etag-admin-secret"},
             )
+            assert r_reload_get.status_code == 304
+
+            r_reload = client.post(
+                "/api/admin/airports/reload",
+                headers={"X-Admin-Token": "etag-admin-secret"},
+            )
             assert r_reload.status_code == 200
-            assert r_reload.headers.get("Cache-Control") == "no-store"
+            assert r_reload.headers.get("Cache-Control") == "no-store, private"
 
             # 5. Full detail endpoint still serves frequencies & runways for modal hydration
             r_detail = client.get("/api/airport/KSQL")

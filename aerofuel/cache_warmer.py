@@ -33,6 +33,11 @@ DEFAULT_DEMAND_DRAIN_COOLDOWN_SECONDS = float(os.environ.get("AIRNAV_DEMAND_DRAI
 DEFAULT_CIRCUIT_ALERT_AFTER_SECONDS = int(os.environ.get("AIRNAV_CIRCUIT_ALERT_AFTER_SECONDS", "7200"))  # 2h
 DEFAULT_NASR_ALERT_FAILURE_THRESHOLD = int(os.environ.get("AIRNAV_NASR_ALERT_FAILURE_THRESHOLD", "3"))
 DEFAULT_HEALTH_ALERT_COOLDOWN_SECONDS = int(os.environ.get("AIRNAV_HEALTH_ALERT_COOLDOWN_SECONDS", "43200"))  # 12h
+DEFAULT_PII_PRUNE_INTERVAL_SECONDS = int(os.environ.get("AEROFUEL_PII_PRUNE_INTERVAL_SECONDS", "21600"))  # 6h
+try:
+    from .db import prune_expired_pii_and_tokens
+except ImportError:
+    from db import prune_expired_pii_and_tokens
 try:
     from .faa_nasr import (
         DEFAULT_FAA_NASR_AUTO_SYNC,
@@ -144,6 +149,8 @@ class AirNavCacheWarmer:
         self._drain_lock = threading.Lock()
         self._drain_running = False
         self.demand_drain_cooldown_seconds = DEFAULT_DEMAND_DRAIN_COOLDOWN_SECONDS
+        self.pii_prune_interval_seconds = max(60, int(DEFAULT_PII_PRUNE_INTERVAL_SECONDS))
+        self._last_pii_prune_mono: Optional[float] = None
         self._grid_centers: Optional[List[str]] = None
         self._grid_cells: Optional[List[Dict[str, Any]]] = None
         self._grid_sig: Optional[Tuple[int, float]] = None
@@ -960,8 +967,28 @@ class AirNavCacheWarmer:
             return {"open": True, "open_duration": open_duration, "alerted": bool(res.get("sent")), "alert": res}
         return {"open": True, "open_duration": open_duration, "alerted": False}
 
+    def maybe_prune_expired_pii(self, force: bool = False) -> Dict[str, Any]:
+        """Periodically prune expired OTPs, FBO tokens, stale unverified users, and old auth events."""
+        now_mono = time.monotonic()
+        if (
+            not force
+            and self._last_pii_prune_mono is not None
+            and (now_mono - self._last_pii_prune_mono) < self.pii_prune_interval_seconds
+        ):
+            return {"ran": False, "reason": "interval_not_elapsed"}
+        db_path = getattr(self.guard, "db_path", None) or getattr(self.airnav, "db_path", None)
+        if not db_path or not isinstance(db_path, (str, os.PathLike)):
+            return {"ran": False, "reason": "no_db_path"}
+        try:
+            pruned = prune_expired_pii_and_tokens(os.fspath(db_path))
+            self._last_pii_prune_mono = now_mono
+            return {"ran": True, "pruned": pruned}
+        except Exception as exc:
+            return {"ran": False, "reason": "error", "error": str(exc)}
+
     def run_once(self, force: bool = False) -> Dict[str, Any]:
         """Execute at most one regional AirNav cache warm if interval and budget allow."""
+        self.maybe_prune_expired_pii(force=False)
         if not force and not self.enabled:
             return {"ran": False, "reason": "disabled"}
 
@@ -1145,6 +1172,10 @@ class AirNavCacheWarmer:
         wake_base = min(60.0, float(self.interval_seconds))
         while not self._stop_event.is_set():
             self.record_worker_heartbeat(mode=mode)
+            try:
+                self.maybe_prune_expired_pii(force=False)
+            except Exception:
+                pass
             try:
                 self.maybe_refresh_faa_nasr(force=False)
             except Exception:

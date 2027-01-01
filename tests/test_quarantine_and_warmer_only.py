@@ -153,7 +153,7 @@ class TestWarmerOnlyAirNavPolicy:
             # 1. All /api/airnav* and admin refresh endpoints reject public callers with 403
             r_ref = client.get("/api/airnav?icao=KSQL&refresh=1", headers=pub_hdrs)
             assert r_ref.status_code == 403
-            assert r_ref.get_json()["live_refresh_disabled"] is True
+            assert "live_refresh_disabled" not in r_ref.get_json()
 
             r_uncached = client.get("/api/airnav?icao=KSQL", headers=pub_hdrs)
             assert r_uncached.status_code == 403

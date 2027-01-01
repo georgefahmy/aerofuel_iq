@@ -20,9 +20,9 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 try:
-    from .db import connect_db, get_db_lock
+    from .db import connect_db, get_db_lock, hmac_ip_hash, rate_limit_ip_key
 except ImportError:
-    from db import connect_db, get_db_lock
+    from db import connect_db, get_db_lock, hmac_ip_hash, rate_limit_ip_key
 
 PILOT_REPORT_TTL_SECONDS = int(os.environ.get("PILOT_REPORT_TTL_SECONDS", str(14 * 86400)))
 PILOT_REPORT_MIN_PRICE = float(os.environ.get("PILOT_REPORT_MIN_PRICE", "2.0"))
@@ -66,23 +66,7 @@ def _strip_html(val: str) -> str:
 
 def _normalize_ip_for_rate_limit(ip: str) -> str:
     """Normalize client IP for hashing/rate-limiting: collapse IPv6 to /64 prefix, keep IPv4 unchanged."""
-    clean_ip = str(ip or "").strip()
-    if not clean_ip:
-        return "unknown"
-    candidate = clean_ip
-    if candidate.startswith("[") and candidate.endswith("]"):
-        candidate = candidate[1:-1]
-    if "%" in candidate:
-        candidate = candidate.split("%", 1)[0]
-    try:
-        addr = ipaddress.ip_address(candidate)
-    except ValueError:
-        return clean_ip
-    if isinstance(addr, ipaddress.IPv6Address):
-        if addr.ipv4_mapped is not None:
-            return str(addr.ipv4_mapped)
-        return str(ipaddress.IPv6Network((addr, 64), strict=False))
-    return str(addr)
+    return rate_limit_ip_key(ip)
 
 
 def _canonical_sybil_email(email: str) -> str:
@@ -401,8 +385,7 @@ class PilotReportStore:
 
     @staticmethod
     def _hash_ip(ip: str) -> str:
-        clean_ip = _normalize_ip_for_rate_limit(ip)
-        return hashlib.sha256(f"aerofuel-pilot:{clean_ip}".encode("utf-8")).hexdigest()[:24]
+        return hmac_ip_hash("pilot_report", ip)
 
     @staticmethod
     def _raise_if_window_exceeded(

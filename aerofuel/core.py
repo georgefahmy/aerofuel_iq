@@ -170,6 +170,22 @@ def _rebuild_ident_index(airports: List[Dict[str, Any]]) -> Dict[str, Dict[str, 
     return idx
 
 
+_ISO_DATE_PREFIX_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})(?:[T\s].*)?$")
+
+
+def coarsen_public_timestamp(ts: Any) -> Any:
+    """Coarsen ISO-8601 timestamps to date-only YYYY-MM-DD for public responses."""
+    if not ts or not isinstance(ts, str):
+        return ts
+    cleaned = ts.strip()
+    if not cleaned:
+        return ts
+    m = _ISO_DATE_PREFIX_RE.match(cleaned)
+    if m:
+        return m.group(1)
+    return cleaned
+
+
 def sanitize_public_source(raw_source: Any) -> str:
     """Normalize public airport/fuel source labels so internal upstream names never leak."""
     if not raw_source or not isinstance(raw_source, str):
@@ -250,6 +266,7 @@ def sanitize_public_airport_dict(
     - Enriches public FBO contacts (phone, website, unicom_freq) via merge_public_fbo_contacts()
     - Defensively strips private FBO 'email' fields from every FBO dict
     - Sanitizes 'source' and FBO display strings so raw upstream feed labels never leak
+    - Coarsens 'fetched_at' to date-only YYYY-MM-DD for public metadata minimization
     """
     if not isinstance(apt, dict):
         return apt
@@ -270,6 +287,8 @@ def sanitize_public_airport_dict(
         sanitized["fbos"] = clean_fbos
     if sanitized.get("source"):
         sanitized["source"] = sanitize_public_source(sanitized["source"])
+    if sanitized.get("fetched_at"):
+        sanitized["fetched_at"] = coarsen_public_timestamp(sanitized["fetched_at"])
     return sanitized
 
 
@@ -326,6 +345,9 @@ def load_catalog(directory: str = DATA_DIR, force_reload: bool = False) -> Dict[
         try:
             with open(fuel_file, "r", encoding="utf-8") as f:
                 _catalog_cache = json.load(f)
+                for apt_item in _catalog_cache.get("airports", []) if isinstance(_catalog_cache, dict) else []:
+                    if isinstance(apt_item, dict) and apt_item.get("fetched_at"):
+                        apt_item["fetched_at"] = coarsen_public_timestamp(apt_item["fetched_at"])
                 _cached_directory = directory
                 _catalog_ident_index = _rebuild_ident_index(_catalog_cache.get("airports", []))
                 _catalog_generation += 1
@@ -372,7 +394,7 @@ def load_catalog(directory: str = DATA_DIR, force_reload: bool = False) -> Dict[
                 apt["primary_fuel"] = cached_fuel.get("primary_fuel")
                 apt["fuels_available"] = cached_fuel.get("fuels_available", [])
                 apt["last_updated"] = cached_fuel.get("last_updated")
-                apt["fetched_at"] = cached_fuel.get("fetched_at")
+                apt["fetched_at"] = coarsen_public_timestamp(cached_fuel.get("fetched_at"))
                 if "no_fuel_reported" in cached_fuel:
                     apt["no_fuel_reported"] = bool(cached_fuel["no_fuel_reported"])
                 if cached_fuel.get("source"):
@@ -380,6 +402,8 @@ def load_catalog(directory: str = DATA_DIR, force_reload: bool = False) -> Dict[
             if icao in active_reports_map:
                 airports_list[idx_apt] = merge_pilot_reports_into_airport(apt, active_reports_map[icao])
             cur_apt = airports_list[idx_apt]
+            if cur_apt.get("fetched_at"):
+                cur_apt["fetched_at"] = coarsen_public_timestamp(cur_apt["fetched_at"])
             if (
                 not cur_apt.get("fbos")
                 and cur_apt.get("best_price") is None
@@ -437,6 +461,8 @@ def find_catalog_airport(code: str, directory: str = DATA_DIR) -> Optional[Dict[
             )
         if matched.get("source"):
             matched["source"] = sanitize_public_source(matched.get("source"))
+        if matched.get("fetched_at"):
+            matched["fetched_at"] = coarsen_public_timestamp(matched.get("fetched_at"))
     return matched
 
 
@@ -496,6 +522,8 @@ def get_cached_nearby_airports(
         rep_list = pilot_reports.get_active_reports_for_icao(icao)
         if rep_list:
             merged = merge_pilot_reports_into_airport(merged, rep_list)
+            if merged.get("fetched_at"):
+                merged["fetched_at"] = coarsen_public_timestamp(merged["fetched_at"])
 
         if merged.get("fbos") or merged.get("best_price") is not None:
             merged["distance_nm"] = round(dist_mi * 0.868976, 1)
@@ -665,7 +693,7 @@ def _build_and_persist_summary_bundle(
                 "confirm_count": int(apt.get("confirm_count", 0) or 0),
                 "last_confirmed_at": apt.get("last_confirmed_at"),
                 "last_updated": apt.get("last_updated"),
-                "fetched_at": apt.get("fetched_at"),
+                "fetched_at": coarsen_public_timestamp(apt.get("fetched_at")),
             }
             summary_obj: Dict[str, Any] = {}
             for k, v in raw_summary.items():
@@ -1224,6 +1252,8 @@ def update_stored_fuel_data(
                     apply_confirmation_fields_to_airport(target_apt, conf_summary)
                 except Exception:
                     pass
+            if target_apt.get("fetched_at"):
+                target_apt["fetched_at"] = coarsen_public_timestamp(target_apt["fetched_at"])
 
             recorded_ident = target_apt.get("icao") or icao_code
             if recorded_ident and recorded_ident not in updated_icaos:
@@ -1297,6 +1327,8 @@ def update_stored_fuel_data(
                     new_entry["fbos"] = merge_public_fbo_contacts(
                         new_ident, new_entry["fbos"], directory=directory
                     )
+                if new_entry.get("fetched_at"):
+                    new_entry["fetched_at"] = coarsen_public_timestamp(new_entry["fetched_at"])
                 if new_ident not in updated_icaos:
                     updated_icaos.append(new_ident)
 
@@ -1356,6 +1388,8 @@ def apply_pilot_reports_to_catalog(icao: str, directory: str = DATA_DIR) -> Opti
                 fbo.pop(key, None)
     if updated_apt.get("source"):
         updated_apt["source"] = sanitize_public_source(updated_apt["source"])
+    if updated_apt.get("fetched_at"):
+        updated_apt["fetched_at"] = coarsen_public_timestamp(updated_apt["fetched_at"])
     conf_summary = price_intel.get_confirmation_summary(canon_icao)
     apply_confirmation_fields_to_airport(updated_apt, conf_summary)
     airports[matched_idx] = updated_apt
@@ -1581,6 +1615,8 @@ def apply_confirmations_to_catalog(icao: str, directory: str = DATA_DIR) -> Opti
                 fbo.pop(key, None)
     if target_apt.get("source"):
         target_apt["source"] = sanitize_public_source(target_apt["source"])
+    if target_apt.get("fetched_at"):
+        target_apt["fetched_at"] = coarsen_public_timestamp(target_apt["fetched_at"])
 
     conf_summary = price_intel.get_confirmation_summary(canon_icao)
     apply_confirmation_fields_to_airport(target_apt, conf_summary)
