@@ -187,6 +187,10 @@ def _make_isolated_env(tmp_path, monkeypatch, *, airnav_seed=None, auth_kwargs=N
     monkeypatch.delenv("PORTAL_PROXY_SECRET", raising=False)
     monkeypatch.delenv("AEROFUEL_ADMIN_TOKEN", raising=False)
     monkeypatch.delenv("AEROFUEL_DEV_LOG_CODES", raising=False)
+    monkeypatch.delenv("TURNSTILE_SITE_KEY", raising=False)
+    monkeypatch.delenv("TURNSTILE_SECRET", raising=False)
+    monkeypatch.delenv("TURNSTILE_HOSTNAMES", raising=False)
+    monkeypatch.delenv("TURNSTILE_REQUIRED", raising=False)
 
     monkeypatch.setitem(flask_app.config, "TESTING", True)
     monkeypatch.setitem(flask_app.config, "AEROFUEL_LOG_FILE", log_path)
@@ -639,37 +643,47 @@ class TestAuthSecurityHardening:
         env = _make_isolated_env(tmp_path, monkeypatch)
         email = "purpose.pilot@flyrv.org"
         with app.app_context():
-            # Register -> verify account
-            _register_and_verify_user(client, env["log_path"], email, password="InitialPass1!")
-            assert client.post("/api/auth/logout").status_code == 200
-
-            # Issue a RESET code via forgot-password
-            r_fg = client.post("/api/auth/forgot-password", json={"email": email})
-            assert r_fg.status_code == 200
+            # Register account (unverified) -> receives VERIFY code
+            r_reg = client.post("/api/auth/register", json={"email": email, "password": "InitialPass1!"})
+            assert r_reg.status_code == 200
             log_text = open(env["log_path"], "r", encoding="utf-8").read()
-            reset_code = re.findall(rf"DEV_RESET_CODE \| [^|\n]+ \| email={re.escape(email)} \| code=(\d{{6}})", log_text)[-1]
-
-            # Attempting to use reset_code on /api/auth/verify-code MUST fail
-            r_cross1 = client.post("/api/auth/verify-code", json={"email": email, "code": reset_code})
-            assert r_cross1.status_code == 400
-
-            # Issue a VERIFY code via request-code
-            r_rc = client.post("/api/auth/request-code", json={"email": email})
-            assert r_rc.status_code == 200
-            log_text2 = open(env["log_path"], "r", encoding="utf-8").read()
-            verify_code = re.findall(rf"DEV_CODE_CODE \| [^|\n]+ \| email={re.escape(email)} \| code=(\d{{6}})", log_text2)[-1]
+            verify_code = re.findall(rf"DEV_VERIFY_CODE \| [^|\n]+ \| email={re.escape(email)} \| code=(\d{{6}})", log_text)[-1]
 
             # Attempting to use verify_code on /api/auth/reset-password MUST fail
-            r_cross2 = client.post(
+            r_cross_verify_as_reset = client.post(
                 "/api/auth/reset-password",
                 json={"email": email, "code": verify_code, "password": "NewPassword99!"},
             )
-            assert r_cross2.status_code == 400
+            assert r_cross_verify_as_reset.status_code == 400
 
-            # Using reset_code on /api/auth/reset-password succeeds
+            # Issue a RESET code via forgot-password while still unverified
+            r_fg = client.post("/api/auth/forgot-password", json={"email": email})
+            assert r_fg.status_code == 200
+            log_text2 = open(env["log_path"], "r", encoding="utf-8").read()
+            reset_code = re.findall(rf"DEV_RESET_CODE \| [^|\n]+ \| email={re.escape(email)} \| code=(\d{{6}})", log_text2)[-1]
+
+            # Attempting to use reset_code on /api/auth/verify-code MUST fail
+            r_cross_reset_as_verify = client.post("/api/auth/verify-code", json={"email": email, "code": reset_code})
+            assert r_cross_reset_as_verify.status_code == 400
+
+            # Using verify_code on /api/auth/verify-code succeeds
+            r_ver_ok = client.post("/api/auth/verify-code", json={"email": email, "code": verify_code})
+            assert r_ver_ok.status_code == 200
+            assert client.post("/api/auth/logout").status_code == 200
+
+            # Issue a fresh RESET code for the now-verified account
+            r_fg2 = client.post("/api/auth/forgot-password", json={"email": email})
+            assert r_fg2.status_code == 200
+            log_text3 = open(env["log_path"], "r", encoding="utf-8").read()
+            reset_code2 = re.findall(rf"DEV_RESET_CODE \| [^|\n]+ \| email={re.escape(email)} \| code=(\d{{6}})", log_text3)[-1]
+
+            # Reset code still cannot be used on /api/auth/verify-code
+            assert client.post("/api/auth/verify-code", json={"email": email, "code": reset_code2}).status_code == 400
+
+            # Using reset_code2 on /api/auth/reset-password succeeds
             r_ok = client.post(
                 "/api/auth/reset-password",
-                json={"email": email, "code": reset_code, "password": "NewPassword99!"},
+                json={"email": email, "code": reset_code2, "password": "NewPassword99!"},
             )
             assert r_ok.status_code == 200
 
@@ -830,9 +844,14 @@ class TestAuthSecurityHardening:
 
             # Explicitly setting AEROFUEL_DEV_LOG_CODES=1 enables local dev OTP logging
             monkeypatch.setenv("AEROFUEL_DEV_LOG_CODES", "1")
-            r_dev = client.post("/api/auth/request-code", json={"email": "dev.pilot@flyrv.org"}, headers=hdrs)
+            r_dev = client.post(
+                "/api/auth/register",
+                json={"email": "dev.pilot@flyrv.org", "password": "ValidPassword1!"},
+                headers=hdrs,
+            )
             assert r_dev.status_code == 200
             assert r_dev.get_json()["dev_log_only"] is True
+            assert "DEV_VERIFY_CODE" in open(env["log_path"], "r", encoding="utf-8").read()
 
 
 class TestHTTPSecurityHeadersAndLimits:
@@ -862,7 +881,9 @@ class TestHTTPSecurityHeadersAndLimits:
             assert "usb=()" in perm_policy
 
             csp = r_home.headers.get("Content-Security-Policy") or ""
-            assert "script-src 'self' https://unpkg.com" in csp
+            assert "default-src 'self'" in csp
+            assert "script-src 'self' https://unpkg.com https://challenges.cloudflare.com" in csp
+            assert "frame-src https://challenges.cloudflare.com" in csp
             assert "object-src 'none'" in csp
             assert "frame-ancestors 'none'" in csp
             img_src_dir = next(
@@ -875,6 +896,12 @@ class TestHTTPSecurityHeadersAndLimits:
                 "",
             )
             assert "'unsafe-inline'" not in script_src_dir
+            assert "https://challenges.cloudflare.com" in script_src_dir
+            frame_src_dir = next(
+                (part.strip() for part in csp.split(";") if part.strip().startswith("frame-src ")),
+                "",
+            )
+            assert frame_src_dir == "frame-src https://challenges.cloudflare.com"
 
             # Sensitive routes: no-referrer & Cache-Control: no-store, private
             r_admin = client.get("/admin/fbos", headers=admin_hdrs)
@@ -882,13 +909,17 @@ class TestHTTPSecurityHeadersAndLimits:
             assert r_admin.headers.get("Referrer-Policy") == "no-referrer"
             assert r_admin.headers.get("Cache-Control") == "no-store, private"
             assert r_admin.headers.get("Pragma") == "no-cache"
-            assert "script-src 'self' https://unpkg.com" in (r_admin.headers.get("Content-Security-Policy") or "")
+            assert "script-src 'self' https://unpkg.com https://challenges.cloudflare.com" in (
+                r_admin.headers.get("Content-Security-Policy") or ""
+            )
 
             r_fbo = client.get(f"/fbo/update/{tok}")
             assert r_fbo.status_code == 200
             assert r_fbo.headers.get("Referrer-Policy") == "no-referrer"
             assert r_fbo.headers.get("Cache-Control") == "no-store, private"
-            assert "script-src 'self' https://unpkg.com" in (r_fbo.headers.get("Content-Security-Policy") or "")
+            assert "script-src 'self' https://unpkg.com https://challenges.cloudflare.com" in (
+                r_fbo.headers.get("Content-Security-Policy") or ""
+            )
 
             r_me = client.get("/api/auth/me")
             assert r_me.headers.get("Cache-Control") == "no-store, private"
@@ -1266,3 +1297,1003 @@ class TestRobotsAndScannerShield:
             r = client.get(p, environ_base={"REMOTE_ADDR": "127.0.0.1"})
             assert r.status_code == 404
         assert client.get("/api/airports", environ_base={"REMOTE_ADDR": "127.0.0.1"}).status_code == 200
+
+
+class TestPhase1SecurityAuditRegressions:
+    """Phase 1 security audit regression suite covering H1, H2, M1, M2, and M3."""
+
+    def test_h1_cross_airport_corroboration_mismatch_sybil_blocks_honeypot_and_rate_limit(
+        self, app, tmp_path, monkeypatch
+    ):
+        """H1: Atomic expected_icao zero-write check, IPv6 /64 + same-IP + Gmail alias Sybil blocks, honeypot, and 429 limit."""
+        import sqlite3
+        from aerofuel import core, routes
+        from aerofuel.pilot_reports import PilotReportStore
+
+        env = _make_isolated_env(tmp_path, monkeypatch)
+        # Tight corroboration rate limit to exercise 429 path cleanly
+        tight_pr = PilotReportStore(
+            env["db_path"],
+            ip_hourly_limit=50,
+            dup_cooldown_seconds=0,
+            corrob_ip_hourly_limit=2,
+            corrob_user_hourly_limit=10,
+        )
+        monkeypatch.setattr(core, "pilot_reports", tight_pr)
+        monkeypatch.setattr(routes, "pilot_reports", tight_pr)
+        monkeypatch.setattr(routes, "evaluate_airnav_baseline", lambda *a, **k: None)
+
+        with app.app_context():
+            c_a = app.test_client()
+            c_b = app.test_client()
+            c_alias = app.test_client()
+            c_googlemail = app.test_client()
+            c_legit = app.test_client()
+
+            _register_and_verify_user(c_a, env["log_path"], "rv7.pilot@gmail.com")
+            _register_and_verify_user(c_b, env["log_path"], "second.pilot@flyrv.org")
+            _register_and_verify_user(c_alias, env["log_path"], "rv7pilot+alt@gmail.com")
+            _register_and_verify_user(c_googlemail, env["log_path"], "r.v.7.p.i.l.o.t+tag@googlemail.com")
+            _register_and_verify_user(c_legit, env["log_path"], "independent.cfi@flyrv.org")
+
+            # Pilot A submits quarantined report on KSQL from IPv6 /64 host ::1
+            r_sub = c_a.post(
+                "/api/airports/KSQL/report-price",
+                json={"fuel_type": "100LL", "service_type": "Self-Serve", "price": 5.89, "fbo_name": "SC Pump"},
+                headers={"CF-Connecting-IP": "2001:db8:abcd:0012::1"},
+            )
+            assert r_sub.status_code == 201
+            assert r_sub.get_json()["quarantined"] is True
+            rep_id = r_sub.get_json()["report"]["id"]
+
+            def _db_state(rid: int):
+                conn = sqlite3.connect(env["db_path"])
+                try:
+                    st = conn.execute("SELECT status FROM pilot_reports WHERE id = ?", (rid,)).fetchone()[0]
+                    cnt = conn.execute(
+                        "SELECT COUNT(*) FROM pilot_report_corroborations WHERE report_id = ?", (rid,)
+                    ).fetchone()[0]
+                    return st, int(cnt)
+                finally:
+                    conn.close()
+
+            # 1. Cross-airport (KPAO vs KSQL report_id) mismatch rejects atomically with ZERO DB writes
+            r_wrong_apt = c_b.post(
+                f"/api/airports/KPAO/quarantined-reports/{rep_id}/confirm",
+                json={},
+                headers={"CF-Connecting-IP": "198.51.100.51"},
+            )
+            assert r_wrong_apt.status_code == 400
+            assert _db_state(rep_id) == ("quarantined", 0)
+
+            # 2. Honeypot fields (website / _hp) rejected with 400 and zero DB writes
+            assert c_b.post(
+                f"/api/airports/KSQL/quarantined-reports/{rep_id}/confirm",
+                json={"website": "https://spam.invalid"},
+                headers={"CF-Connecting-IP": "198.51.100.52"},
+            ).status_code == 400
+            assert c_b.post(
+                f"/api/airports/KSQL/quarantined-reports/{rep_id}/confirm",
+                json={"_hp": "bot"},
+                headers={"CF-Connecting-IP": "198.51.100.52"},
+            ).status_code == 400
+            assert _db_state(rep_id) == ("quarantined", 0)
+
+            # 3. IPv6 /64 host-bit rotation from a second account rejected as same-IP self-corroboration
+            r_ipv6_same_net = c_b.post(
+                f"/api/airports/KSQL/quarantined-reports/{rep_id}/confirm",
+                json={},
+                headers={"CF-Connecting-IP": "2001:db8:abcd:0012::9999"},
+            )
+            assert r_ipv6_same_net.status_code == 400
+            assert _db_state(rep_id) == ("quarantined", 0)
+
+            # 4. Gmail +alias and dot-variant / googlemail.com accounts rejected even from distinct IPs
+            r_alias = c_alias.post(
+                f"/api/airports/KSQL/quarantined-reports/{rep_id}/confirm",
+                json={},
+                headers={"CF-Connecting-IP": "198.51.100.61"},
+            )
+            assert r_alias.status_code == 400
+            r_gm = c_googlemail.post(
+                f"/api/airports/KSQL/quarantined-reports/{rep_id}/confirm",
+                json={},
+                headers={"CF-Connecting-IP": "198.51.100.62"},
+            )
+            assert r_gm.status_code == 400
+            assert _db_state(rep_id) == ("quarantined", 0)
+
+            # 5. Same IPv4 address two-account self-corroboration also rejected
+            r_sub2 = c_a.post(
+                "/api/airports/KPAO/report-price",
+                json={"fuel_type": "100LL", "service_type": "Self-Serve", "price": 6.11, "fbo_name": "PAO Pump"},
+                headers={"CF-Connecting-IP": "198.51.100.70"},
+            )
+            assert r_sub2.status_code == 201
+            rep_id2 = r_sub2.get_json()["report"]["id"]
+            r_ipv4_same = c_b.post(
+                f"/api/airports/KPAO/quarantined-reports/{rep_id2}/confirm",
+                json={},
+                headers={"CF-Connecting-IP": "198.51.100.70"},
+            )
+            assert r_ipv4_same.status_code == 400
+            assert _db_state(rep_id2) == ("quarantined", 0)
+
+            # 6. Legitimate independent pilot on distinct IP succeeds; 3rd corroboration hits 429 + Retry-After
+            r_sub3 = c_a.post(
+                "/api/airports/KDEN/report-price",
+                json={"fuel_type": "100LL", "service_type": "Self-Serve", "price": 5.95, "fbo_name": "DEN Pump"},
+                headers={"CF-Connecting-IP": "198.51.100.71"},
+            )
+            assert r_sub3.status_code == 201
+            rep_id3 = r_sub3.get_json()["report"]["id"]
+
+            r_ok1 = c_legit.post(
+                f"/api/airports/KSQL/quarantined-reports/{rep_id}/confirm",
+                json={},
+                headers={"CF-Connecting-IP": "198.51.100.80"},
+            )
+            assert r_ok1.status_code == 200
+            assert r_ok1.get_json()["promoted"] is True
+
+            r_ok2 = c_legit.post(
+                f"/api/airports/KPAO/quarantined-reports/{rep_id2}/confirm",
+                json={},
+                headers={"CF-Connecting-IP": "198.51.100.80"},
+            )
+            assert r_ok2.status_code == 200
+            assert r_ok2.get_json()["promoted"] is True
+
+            r_rl = c_legit.post(
+                f"/api/airports/KDEN/quarantined-reports/{rep_id3}/confirm",
+                json={},
+                headers={"CF-Connecting-IP": "198.51.100.80"},
+            )
+            assert r_rl.status_code == 429
+            assert r_rl.get_json()["rate_limited"] is True
+            assert int(r_rl.headers.get("Retry-After", "0")) >= 1
+
+    def test_h2_kdf_outside_write_tx_skipped_on_invalid_or_limited_and_hmac_otps(
+        self, app, client, tmp_path, monkeypatch
+    ):
+        """H2: KDF never runs inside BEGIN IMMEDIATE, skipped on rate-limited/invalid-OTP calls, and OTPs use hmac-sha256."""
+        import sqlite3
+        from contextlib import contextmanager
+        import aerofuel.auth as auth_mod
+
+        env = _make_isolated_env(
+            tmp_path,
+            monkeypatch,
+            auth_kwargs={"email_window_limit": 2, "ip_hourly_limit": 100},
+        )
+        auth = env["auth"]
+
+        tx_depth = {"n": 0}
+        kdf_stats = {"gen": 0, "check": 0, "inside_tx": 0}
+
+        orig_write_tx = auth._write_tx
+
+        @contextmanager
+        def spy_write_tx():
+            tx_depth["n"] += 1
+            try:
+                with orig_write_tx() as conn:
+                    yield conn
+            finally:
+                tx_depth["n"] -= 1
+
+        orig_gen = auth_mod.generate_password_hash
+        orig_chk = auth_mod.check_password_hash
+
+        def spy_gen(*args, **kwargs):
+            kdf_stats["gen"] += 1
+            if tx_depth["n"] > 0:
+                kdf_stats["inside_tx"] += 1
+            return orig_gen(*args, **kwargs)
+
+        def spy_chk(*args, **kwargs):
+            kdf_stats["check"] += 1
+            if tx_depth["n"] > 0:
+                kdf_stats["inside_tx"] += 1
+            return orig_chk(*args, **kwargs)
+
+        monkeypatch.setattr(auth, "_write_tx", spy_write_tx)
+        monkeypatch.setattr(auth_mod, "generate_password_hash", spy_gen)
+        monkeypatch.setattr(auth_mod, "check_password_hash", spy_chk)
+
+        with app.app_context():
+            # 1. Rate-limited /api/auth/register MUST NOT invoke generate_password_hash
+            email_rl = "kdf.limit@flyrv.org"
+            assert client.post("/api/auth/register", json={"email": email_rl, "password": "StrongPass1!"}).status_code == 200
+            assert client.post("/api/auth/register", json={"email": email_rl, "password": "StrongPass1!"}).status_code == 200
+            gen_before = kdf_stats["gen"]
+            r_rl = client.post("/api/auth/register", json={"email": email_rl, "password": "StrongPass1!"})
+            assert r_rl.status_code == 429
+            assert kdf_stats["gen"] == gen_before
+
+            # 2. Verify user, then confirm invalid-OTP /api/auth/reset-password MUST NOT invoke generate_password_hash
+            email_main = "kdf.main@flyrv.org"
+            _register_and_verify_user(client, env["log_path"], email_main, password="StrongPass1!")
+            assert client.post("/api/auth/logout").status_code == 200
+
+            # Already-verified register attempt returns 409 without invoking generate_password_hash
+            gen_before_dup = kdf_stats["gen"]
+            assert client.post("/api/auth/register", json={"email": email_main, "password": "AnotherPass2!"}).status_code == 409
+            assert kdf_stats["gen"] == gen_before_dup
+
+            # Request reset code, then submit invalid OTP -> 400 and ZERO generate_password_hash calls
+            assert client.post("/api/auth/forgot-password", json={"email": email_main}).status_code == 200
+            log_txt = open(env["log_path"], "r", encoding="utf-8").read()
+            reset_code = re.findall(
+                rf"DEV_RESET_CODE \| [^|\n]+ \| email={re.escape(email_main)} \| code=(\d{{6}})", log_txt
+            )[-1]
+            wrong_code = "000000" if reset_code != "000000" else "999999"
+
+            gen_before_bad_otp = kdf_stats["gen"]
+            r_bad_reset = client.post(
+                "/api/auth/reset-password",
+                json={"email": email_main, "code": wrong_code, "password": "NewStrongPass2!"},
+            )
+            assert r_bad_reset.status_code == 400
+            assert kdf_stats["gen"] == gen_before_bad_otp
+
+            # Valid reset succeeds, login + password change + delete all run KDF outside BEGIN IMMEDIATE
+            r_ok_reset = client.post(
+                "/api/auth/reset-password",
+                json={"email": email_main, "code": reset_code, "password": "NewStrongPass2!"},
+            )
+            assert r_ok_reset.status_code == 200
+            assert client.post("/api/auth/logout").status_code == 200
+            assert client.post("/api/auth/login", json={"email": email_main, "password": "NewStrongPass2!"}).status_code == 200
+            assert client.post(
+                "/api/account/password",
+                json={"currentPassword": "NewStrongPass2!", "newPassword": "ChangedPass3!"},
+            ).status_code == 200
+            # Check stored OTP hashes before account deletion (which removes that user's OTP rows)
+            conn = sqlite3.connect(env["db_path"])
+            try:
+                otp_hashes = [r[0] for r in conn.execute("SELECT code_hash FROM email_verification_codes").fetchall()]
+                pw_hashes = [r[0] for r in conn.execute("SELECT password_hash FROM users WHERE password_hash != ''").fetchall()]
+            finally:
+                conn.close()
+            assert len(otp_hashes) >= 4
+            assert all(h.startswith("hmac-sha256:") for h in otp_hashes)
+            assert not any(h.startswith("scrypt:") for h in otp_hashes)
+            assert len(pw_hashes) >= 2
+            assert all(h.startswith("scrypt:16384:8:1$") for h in pw_hashes)
+
+            assert client.delete(
+                "/api/account",
+                json={"confirm": "DELETE", "currentPassword": "ChangedPass3!"},
+            ).status_code == 200
+
+            assert kdf_stats["gen"] > 0
+            assert kdf_stats["check"] > 0
+            assert kdf_stats["inside_tx"] == 0
+
+    def test_m1_no_private_fbo_email_airnav_labels_or_outreach_metadata_in_public_and_self_service_responses(
+        self, app, tmp_path, monkeypatch
+    ):
+        """M1: report-price, quarantined confirm, and /fbo/update/<token> never leak FBO emails, AirNav labels, or admin outreach fields."""
+        import sqlite3
+        from aerofuel import routes
+
+        env = _make_isolated_env(tmp_path, monkeypatch)
+
+        # Simulate legacy cached AirNav row containing private FBO email and raw 'AirNav' source/notes
+        legacy_cached = {
+            "icao": "KSQL",
+            "faa": "SQL",
+            "best_price": 7.25,
+            "primary_fuel": "100LL",
+            "source": "AirNav",
+            "last_updated": "2026-12-30",
+            "fetched_at": "2026-12-30T12:00:00Z",
+            "fbos": [
+                {
+                    "name": "Rabbit Aviation AirNav",
+                    "email": "legacy.secret@ksql.org",
+                    "phone": "650-555-0101",
+                    "notes": "AirNav reported full service",
+                    "fuels": {
+                        "100LL_SS": {"type": "100LL", "service": "Self-Serve", "price": 7.25},
+                    },
+                }
+            ],
+        }
+        env["airnav"].save_to_cache("KSQL", legacy_cached)
+        # Overwrite stored data_json directly in SQLite to simulate a legacy pre-hardening cached row with email
+        conn = sqlite3.connect(env["db_path"])
+        try:
+            conn.execute(
+                "UPDATE airnav_cache SET data_json = ? WHERE icao = ?",
+                (json.dumps(legacy_cached), "KSQL"),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        # Also seed FBO directory with private outreach metadata + a sibling FBO
+        fbo_main = env["fbo_dir"].upsert_fbo(
+            icao="KSQL",
+            name="Rabbit Aviation",
+            email="ops.private@ksql.org",
+            contact_name="Private Manager",
+            phone="650-555-0101",
+            opt_out=True,
+        )
+        env["fbo_dir"].upsert_fbo(
+            icao="KSQL",
+            name="Sibling Aviation",
+            email="sibling.secret@ksql.org",
+            contact_name="Sibling Contact",
+        )
+        conn = sqlite3.connect(env["db_path"])
+        try:
+            conn.execute(
+                "UPDATE fbos SET contact_count = 7, last_contacted_iso = '2026-12-01T00:00:00Z' WHERE id = ?",
+                (fbo_main["id"],),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        tok = env["fbo_dir"].create_update_token(fbo_main["id"])["token"]
+        monkeypatch.setattr(routes, "evaluate_airnav_baseline", lambda *a, **k: None)
+
+        with app.app_context():
+            c1 = app.test_client()
+            c2 = app.test_client()
+            _register_and_verify_user(c1, env["log_path"], "m1.reporter@flyrv.org")
+            _register_and_verify_user(c2, env["log_path"], "m1.confirmer@flyrv.org")
+
+            # 1. Quarantined POST /api/airports/KSQL/report-price
+            r_rep = c1.post(
+                "/api/airports/KSQL/report-price",
+                json={"fuel_type": "100LL", "service_type": "Self-Serve", "price": 6.49, "fbo_name": "Rabbit Aviation"},
+                headers={"CF-Connecting-IP": "198.51.100.91"},
+            )
+            assert r_rep.status_code == 201
+            rep_body_txt = r_rep.get_data(as_text=True)
+            for forbidden in ("legacy.secret@ksql.org", "ops.private@ksql.org", "sibling.secret@ksql.org", "AirNav"):
+                assert forbidden not in rep_body_txt
+            for fbo_item in r_rep.get_json()["airport"].get("fbos") or []:
+                assert "email" not in {k.lower() for k in fbo_item.keys()}
+
+            rep_id = r_rep.get_json()["report"]["id"]
+
+            # 2. Confirm quarantined report -> promoted response also strips private emails and raw AirNav labels
+            r_conf = c2.post(
+                f"/api/airports/KSQL/quarantined-reports/{rep_id}/confirm",
+                json={},
+                headers={"CF-Connecting-IP": "198.51.100.92"},
+            )
+            assert r_conf.status_code == 200
+            conf_body_txt = r_conf.get_data(as_text=True)
+            for forbidden in ("legacy.secret@ksql.org", "ops.private@ksql.org", "sibling.secret@ksql.org", "AirNav"):
+                assert forbidden not in conf_body_txt
+            for fbo_item in r_conf.get_json()["airport"].get("fbos") or []:
+                assert "email" not in {k.lower() for k in fbo_item.keys()}
+
+            # 3. POST /fbo/update/<token> returns ONLY minimal safe confirmation fields
+            r_upd = c1.post(
+                f"/fbo/update/{tok}",
+                json={"prices": [{"fuel_type": "100LL", "service_type": "Self-Serve", "price": 6.35}]},
+            )
+            assert r_upd.status_code == 200
+            upd_json = r_upd.get_json()
+            assert upd_json["status"] == "ok"
+            assert upd_json["fbo"]["id"] == fbo_main["id"]
+            assert upd_json["fbo"]["icao"] == "KSQL"
+            assert upd_json["fbo"]["name"] == "Rabbit Aviation"
+            assert upd_json["fbo"]["best_price"] == 6.35
+            assert "airport" not in upd_json
+            for leaked_key in (
+                "email",
+                "contact_name",
+                "contact_count",
+                "last_contacted_iso",
+                "last_contacted_at",
+                "opt_out",
+                "contact_checked_at",
+                "contact_source",
+            ):
+                assert leaked_key not in upd_json["fbo"]
+            upd_txt = r_upd.get_data(as_text=True)
+            for forbidden in (
+                "ops.private@ksql.org",
+                "sibling.secret@ksql.org",
+                "legacy.secret@ksql.org",
+                "Private Manager",
+                "Sibling Contact",
+                "AirNav",
+            ):
+                assert forbidden not in upd_txt
+
+    def test_m2_fbo_token_redacted_in_app_logs_gunicorn_logger_and_dockerfile(
+        self, app, client, tmp_path, monkeypatch
+    ):
+        """M2: Raw /fbo/update/<token> never hits aerofuel.log or Gunicorn atoms; Dockerfile enables RedactingGunicornLogger."""
+        from datetime import timedelta
+        from types import SimpleNamespace
+        from app import _redact_request_path
+        from aerofuel.gunicorn_logger import RedactingGunicornLogger
+        from gunicorn.config import Config
+
+        env = _make_isolated_env(tmp_path, monkeypatch)
+        fbo = env["fbo_dir"].upsert_fbo(icao="KSQL", name="Redaction FBO", email="red@ksql.org")
+        raw_tok = env["fbo_dir"].create_update_token(fbo["id"])["token"]
+
+        # 1. Pure path redaction checks
+        assert _redact_request_path(f"/fbo/update/{raw_tok}") == "/fbo/update/[REDACTED]"
+        assert _redact_request_path(f"/FBO/UPDATE/{raw_tok}/") == "/FBO/UPDATE/[REDACTED]/"
+        assert _redact_request_path(f"/fbo/update//{raw_tok}") == "/fbo/update//[REDACTED]"
+        assert _redact_request_path("/api/airport/KSQL") == "/api/airport/KSQL"
+        assert _redact_request_path("/fbo/update/") == "/fbo/update/"
+
+        # 2. Live GET & POST /fbo/update/<raw_tok> write [REDACTED] and NEVER raw_tok to aerofuel.log
+        with app.app_context():
+            assert client.get(f"/fbo/update/{raw_tok}").status_code == 200
+            assert client.post(
+                f"/fbo/update/{raw_tok}",
+                json={"prices": [{"fuel_type": "100LL", "service_type": "Self-Serve", "price": 6.40}]},
+            ).status_code == 200
+
+        log_text = open(env["log_path"], "r", encoding="utf-8").read()
+        assert raw_tok not in log_text
+        assert "/fbo/update/[REDACTED]" in log_text
+
+        # 3. RedactingGunicornLogger.atoms() redacts token path + sensitive query params + Referer
+        g_logger = RedactingGunicornLogger(Config())
+        environ = {
+            "REQUEST_METHOD": "GET",
+            "PATH_INFO": f"/fbo/update/{raw_tok}",
+            "QUERY_STRING": "token=tokSecret1&code=654321&secret=secVal2&password=pwVal3&key=keyVal4&safe=ok",
+            "RAW_URI": f"/fbo/update/{raw_tok}?token=tokSecret1&code=654321&secret=secVal2&password=pwVal3&key=keyVal4&safe=ok",
+            "SERVER_PROTOCOL": "HTTP/1.1",
+            "REMOTE_ADDR": "127.0.0.1",
+            "HTTP_REFERER": f"https://avgas-map.com/fbo/update/{raw_tok}?token=refSecret5&safe=ok",
+            "HTTP_USER_AGENT": "pytest-agent",
+        }
+        atoms = g_logger.atoms(
+            SimpleNamespace(status="200 OK", headers=[], sent=128),
+            SimpleNamespace(headers=[("Referer", environ["HTTP_REFERER"])]),
+            environ,
+            timedelta(milliseconds=5),
+        )
+        for key in ("U", "r", "q", "f", "{referer}i"):
+            val = str(atoms.get(key, ""))
+            for secret in (raw_tok, "tokSecret1", "654321", "secVal2", "pwVal3", "keyVal4", "refSecret5"):
+                assert secret not in val, f"Secret {secret!r} leaked in Gunicorn atom {key!r}: {val!r}"
+        assert "/fbo/update/[REDACTED]" in atoms["U"]
+        assert "/fbo/update/[REDACTED]" in atoms["r"]
+        assert "safe=ok" in atoms["q"]
+        assert "REDACTED" in atoms["q"]
+
+        # 4. Dockerfile configures --logger-class aerofuel.gunicorn_logger.RedactingGunicornLogger
+        dockerfile = open(os.path.join(PROJECT_ROOT, "Dockerfile"), "r", encoding="utf-8").read()
+        assert "--logger-class aerofuel.gunicorn_logger.RedactingGunicornLogger" in dockerfile
+
+    def test_m3_request_code_no_user_creation_blocks_verified_and_admin_allows_unverified_once(
+        self, app, tmp_path, monkeypatch
+    ):
+        """M3: /api/auth/request-code returns generic 200, never creates users, blocks verified/admin bypass, allows unverified resend once."""
+        import sqlite3
+
+        env = _make_isolated_env(tmp_path, monkeypatch)
+
+        def _counts(email: str):
+            conn = sqlite3.connect(env["db_path"])
+            try:
+                u = conn.execute("SELECT COUNT(*) FROM users WHERE email = ?", (email,)).fetchone()[0]
+                c = conn.execute(
+                    "SELECT COUNT(*) FROM email_verification_codes WHERE email = ?", (email,)
+                ).fetchone()[0]
+                return int(u), int(c)
+            finally:
+                conn.close()
+
+        with app.app_context():
+            c_anon = app.test_client()
+            c_user = app.test_client()
+            c_admin = app.test_client()
+
+            # 1. Unknown email: generic 200, ZERO rows in users, ZERO verification codes issued
+            r_unk = c_anon.post("/api/auth/request-code", json={"email": "never.registered@flyrv.org"})
+            assert r_unk.status_code == 200
+            assert r_unk.get_json()["status"] == "ok"
+            assert "If an unverified account exists" in r_unk.get_json()["message"]
+            assert _counts("never.registered@flyrv.org") == (0, 0)
+
+            # 2. Unverified registered user CAN resend via request-code and verify ONCE
+            u_email = "unverified.pilot@flyrv.org"
+            assert c_user.post("/api/auth/register", json={"email": u_email, "password": "StrongPass1!"}).status_code == 200
+            assert _counts(u_email) == (1, 1)
+
+            r_resend = c_user.post("/api/auth/request-code", json={"email": u_email})
+            assert r_resend.status_code == 200
+            assert _counts(u_email) == (1, 2)
+
+            log_txt = open(env["log_path"], "r", encoding="utf-8").read()
+            resent_code = re.findall(
+                rf"DEV_CODE_CODE \| [^|\n]+ \| email={re.escape(u_email)} \| code=(\d{{6}})", log_txt
+            )[-1]
+            r_ver = c_user.post("/api/auth/verify-code", json={"email": u_email, "code": resent_code})
+            assert r_ver.status_code == 200
+            assert r_ver.get_json()["authenticated"] is True
+            assert c_user.post("/api/auth/logout").status_code == 200
+
+            # Once verified, /api/auth/request-code returns generic 200 and issues ZERO new codes
+            r_after = c_user.post("/api/auth/request-code", json={"email": u_email})
+            assert r_after.status_code == 200
+            assert "If an unverified account exists" in r_after.get_json()["message"]
+            assert _counts(u_email) == (1, 2)
+
+            # Even if a stray unused verify OTP exists for a verified user, verify-code MUST refuse login
+            from aerofuel.auth import _hash_otp_code
+
+            stray_code = "424242"
+            conn = sqlite3.connect(env["db_path"])
+            try:
+                conn.execute(
+                    "INSERT INTO email_verification_codes (email, code_hash, purpose, created_at, expires_at, attempts, used, ip_address) "
+                    "VALUES (?, ?, 'verify', ?, ?, 0, 0, '127.0.0.1')",
+                    (u_email, _hash_otp_code(stray_code, db_path=env["db_path"]), 1893456000.0, 2000000000.0),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+            r_bypass_user = c_user.post("/api/auth/verify-code", json={"email": u_email, "code": stray_code})
+            assert r_bypass_user.status_code == 400
+            assert c_user.get("/api/auth/me").get_json()["authenticated"] is False
+
+            # 3. Unverified admin email can register -> resend -> verify ONCE, then is blocked from OTP login forever
+            adm_email = "geofahm@gmail.com"
+            assert c_admin.post("/api/auth/register", json={"email": adm_email, "password": "AdminStrong1!"}).status_code == 200
+            assert c_admin.post("/api/auth/request-code", json={"email": adm_email}).status_code == 200
+            assert _counts(adm_email) == (1, 2)
+            log_txt2 = open(env["log_path"], "r", encoding="utf-8").read()
+            adm_code = re.findall(
+                rf"DEV_CODE_CODE \| [^|\n]+ \| email={re.escape(adm_email)} \| code=(\d{{6}})", log_txt2
+            )[-1]
+            r_adm_ver = c_admin.post("/api/auth/verify-code", json={"email": adm_email, "code": adm_code})
+            assert r_adm_ver.status_code == 200
+            assert r_adm_ver.get_json()["user"]["is_admin"] is True
+            assert c_admin.post("/api/auth/logout").status_code == 200
+
+            # Post-verification admin request-code issues ZERO new codes
+            assert c_admin.post("/api/auth/request-code", json={"email": adm_email}).status_code == 200
+            assert _counts(adm_email) == (1, 2)
+
+            # Stray verify OTP cannot log into verified admin account
+            conn = sqlite3.connect(env["db_path"])
+            try:
+                conn.execute(
+                    "INSERT INTO email_verification_codes (email, code_hash, purpose, created_at, expires_at, attempts, used, ip_address) "
+                    "VALUES (?, ?, 'verify', ?, ?, 0, 0, '127.0.0.1')",
+                    (adm_email, _hash_otp_code("737373", db_path=env["db_path"]), 1893456000.0, 2000000000.0),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+            r_bypass_adm = c_admin.post("/api/auth/verify-code", json={"email": adm_email, "code": "737373"})
+            assert r_bypass_adm.status_code == 400
+            assert c_admin.get("/api/auth/me").get_json()["authenticated"] is False
+
+
+class TestCloudflareTurnstileHardening:
+    """Fail-closed Cloudflare Turnstile verification unit tests and 4 protected endpoint checks."""
+
+    def _make_siteverify_response(self, payload_obj, status: int = 200):
+        raw = json.dumps(payload_obj).encode("utf-8") if isinstance(payload_obj, (dict, list)) else payload_obj
+
+        class _TurnstileHTTPResp(_FakeHTTPResponse):
+            def __init__(self, body_bytes: bytes, status_code: int):
+                super().__init__(body_bytes, url="https://challenges.cloudflare.com/turnstile/v0/siteverify")
+                self.status = status_code
+
+            def getcode(self):
+                return self.status
+
+        return _TurnstileHTTPResp(raw, status)
+
+    def test_turnstile_unit_fail_closed_and_valid_verification(self, monkeypatch, caplog):
+        """verify_turnstile_token fails closed on every error/mismatch condition and succeeds only on strict match."""
+        import logging
+        import urllib.parse
+        from aerofuel.turnstile import (
+            get_turnstile_hostnames,
+            get_turnstile_site_key,
+            is_turnstile_enabled,
+            verify_turnstile_token,
+        )
+
+        # Disabled when env vars are unset
+        for var in ("TURNSTILE_SITE_KEY", "TURNSTILE_SECRET", "TURNSTILE_HOSTNAMES", "TURNSTILE_REQUIRED"):
+            monkeypatch.delenv(var, raising=False)
+        assert is_turnstile_enabled() is False
+        assert get_turnstile_site_key() == ""
+        assert get_turnstile_hostnames() == set()
+        assert verify_turnstile_token(None, "register") == (True, "disabled")
+
+        # Enabled via TURNSTILE_REQUIRED=true with missing secret -> fail closed without network call
+        monkeypatch.setenv("TURNSTILE_REQUIRED", "true")
+        monkeypatch.setenv("TURNSTILE_HOSTNAMES", "avgas-map.com, www.avgas-map.com")
+        calls = []
+        monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **kw: calls.append((a, kw)))
+        assert is_turnstile_enabled() is True
+        ok, reason = verify_turnstile_token("tok_abc", "register")
+        assert ok is False and reason == "missing_secret"
+        assert calls == []
+
+        # Missing TURNSTILE_HOSTNAMES -> fail closed without network call
+        monkeypatch.setenv("TURNSTILE_SECRET", "super-secret-turnstile-key-do-not-log")
+        monkeypatch.delenv("TURNSTILE_HOSTNAMES", raising=False)
+        ok, reason = verify_turnstile_token("tok_abc", "register")
+        assert ok is False and reason == "missing_hostnames"
+        assert calls == []
+
+        # Configure full production env
+        monkeypatch.setenv("TURNSTILE_SITE_KEY", "0x4AAAAAAA_test_sitekey")
+        monkeypatch.setenv("TURNSTILE_HOSTNAMES", " AvGas-Map.com , www.avgas-map.com ")
+        assert get_turnstile_site_key() == "0x4AAAAAAA_test_sitekey"
+        assert get_turnstile_hostnames() == {"avgas-map.com", "www.avgas-map.com"}
+
+        # Missing / empty / non-string / oversized (>2048) tokens -> fail closed with ZERO outbound calls
+        for bad_tok in (None, "", "   ", 12345, ["tok"], "T" * 2049):
+            ok, reason = verify_turnstile_token(bad_tok, "register")
+            assert ok is False
+        assert calls == []
+
+        # Network error -> fail closed (siteverify_error) and never logs secret or raw token
+        raw_tok = "raw-turnstile-token-secret-value-999"
+        with caplog.at_level(logging.WARNING, logger="aerofuel.turnstile"):
+            def _raise_net(*a, **kw):
+                raise urllib.error.URLError("timed out")
+
+            monkeypatch.setattr(urllib.request, "urlopen", _raise_net)
+            ok, reason = verify_turnstile_token(raw_tok, "register", remote_ip="198.51.100.10")
+            assert ok is False and reason == "siteverify_error"
+
+            # Non-200 HTTP status -> fail closed
+            monkeypatch.setattr(
+                urllib.request,
+                "urlopen",
+                lambda *a, **kw: self._make_siteverify_response({"success": True}, status=502),
+            )
+            ok, reason = verify_turnstile_token(raw_tok, "register")
+            assert ok is False and reason == "siteverify_error"
+
+            # Malformed JSON -> fail closed
+            monkeypatch.setattr(
+                urllib.request,
+                "urlopen",
+                lambda *a, **kw: self._make_siteverify_response(b"{not-valid-json", status=200),
+            )
+            ok, reason = verify_turnstile_token(raw_tok, "register")
+            assert ok is False and reason == "siteverify_error"
+
+            # success: False -> fail closed
+            monkeypatch.setattr(
+                urllib.request,
+                "urlopen",
+                lambda *a, **kw: self._make_siteverify_response(
+                    {"success": False, "error-codes": ["invalid-input-response"]}
+                ),
+            )
+            ok, reason = verify_turnstile_token(raw_tok, "register")
+            assert ok is False and reason == "verification_failed"
+
+            # Replay rejection (timeout-or-duplicate) -> fail closed
+            monkeypatch.setattr(
+                urllib.request,
+                "urlopen",
+                lambda *a, **kw: self._make_siteverify_response(
+                    {"success": False, "error-codes": ["timeout-or-duplicate"]}
+                ),
+            )
+            ok, reason = verify_turnstile_token(raw_tok, "register")
+            assert ok is False and reason == "timeout_or_duplicate"
+
+            # Wrong action -> fail closed even if success=True and hostname valid
+            monkeypatch.setattr(
+                urllib.request,
+                "urlopen",
+                lambda *a, **kw: self._make_siteverify_response(
+                    {"success": True, "action": "feedback", "hostname": "avgas-map.com"}
+                ),
+            )
+            ok, reason = verify_turnstile_token(raw_tok, "register")
+            assert ok is False and reason == "action_mismatch"
+
+            # Wrong hostname -> fail closed even if success=True and action valid
+            monkeypatch.setattr(
+                urllib.request,
+                "urlopen",
+                lambda *a, **kw: self._make_siteverify_response(
+                    {"success": True, "action": "register", "hostname": "evil.example.com"}
+                ),
+            )
+            ok, reason = verify_turnstile_token(raw_tok, "register")
+            assert ok is False and reason == "hostname_mismatch"
+
+        # Secret and raw token MUST NEVER appear in logs
+        assert "super-secret-turnstile-key-do-not-log" not in caplog.text
+        assert raw_tok not in caplog.text
+
+        # Valid verification + form encoding + remoteip forwarding (and omitting "unknown")
+        seen_requests = []
+
+        def _ok_urlopen(req, timeout=10.0, context=None):
+            seen_requests.append((req, timeout, context))
+            return self._make_siteverify_response(
+                {"success": True, "action": "register", "hostname": "WWW.AVGAS-MAP.COM"}
+            )
+
+        monkeypatch.setattr(urllib.request, "urlopen", _ok_urlopen)
+        ok, reason = verify_turnstile_token("  valid_tok_123  ", "register", remote_ip="198.51.100.44")
+        assert ok is True and reason == "ok"
+        req0, timeout0, ctx0 = seen_requests[-1]
+        assert req0.full_url == "https://challenges.cloudflare.com/turnstile/v0/siteverify"
+        assert req0.get_method() == "POST"
+        assert timeout0 == 10.0
+        assert ctx0 is not None and ctx0.verify_mode == ssl.CERT_REQUIRED
+        parsed_body = urllib.parse.parse_qs(req0.data.decode("utf-8"))
+        assert parsed_body == {
+            "secret": ["super-secret-turnstile-key-do-not-log"],
+            "response": ["valid_tok_123"],
+            "remoteip": ["198.51.100.44"],
+        }
+
+        # remote_ip="unknown" is omitted from form body
+        ok2, _ = verify_turnstile_token("valid_tok_456", "register", remote_ip="unknown")
+        assert ok2 is True
+        parsed_body2 = urllib.parse.parse_qs(seen_requests[-1][0].data.decode("utf-8"))
+        assert "remoteip" not in parsed_body2
+
+    def test_protected_routes_enforce_exact_turnstile_actions_and_cf_ip_before_side_effects(
+        self, app, client, tmp_path, monkeypatch
+    ):
+        """All 4 public write/SMTP routes enforce Turnstile BEFORE DB/rate-limit/KDF/SMTP and forward CF-Connecting-IP."""
+        import sqlite3
+        import urllib.parse
+        from flask import template_rendered
+        import aerofuel.auth as auth_mod
+
+        env = _make_isolated_env(
+            tmp_path,
+            monkeypatch,
+            airnav_seed={
+                "KSQL": {
+                    "icao": "KSQL",
+                    "faa": "SQL",
+                    "best_price": 6.85,
+                    "primary_fuel": "100LL",
+                    "fbos": [
+                        {
+                            "name": "SC Pump",
+                            "fuels": {
+                                "100LL_SS": {"type": "100LL", "service": "Self-Serve", "price": 6.85},
+                            },
+                        }
+                    ],
+                }
+            },
+        )
+        monkeypatch.setenv("TURNSTILE_SITE_KEY", "0x4AAAAAAA_route_sitekey")
+        monkeypatch.setenv("TURNSTILE_SECRET", "route-turnstile-secret-xyz")
+        monkeypatch.setenv("TURNSTILE_HOSTNAMES", "avgas-map.com,www.avgas-map.com")
+
+        # Verify index route passes turnstile_site_key into render_template("index.html", ...)
+        recorded_ctx = {}
+
+        def _capture_template(sender, template, context, **extra):
+            if template.name == "index.html":
+                recorded_ctx.update(context)
+
+        template_rendered.connect(_capture_template, app)
+        try:
+            with app.app_context():
+                r_idx = client.get("/")
+                assert r_idx.status_code == 200
+            assert recorded_ctx.get("turnstile_site_key") == "0x4AAAAAAA_route_sitekey"
+        finally:
+            template_rendered.disconnect(_capture_template, app)
+
+        # Track outbound siteverify calls and KDF invocations
+        siteverify_calls = []
+        used_tokens = set()
+        kdf_calls = []
+        orig_gen = auth_mod.generate_password_hash
+
+        def spy_gen(*a, **kw):
+            kdf_calls.append(1)
+            return orig_gen(*a, **kw)
+
+        monkeypatch.setattr(auth_mod, "generate_password_hash", spy_gen)
+
+        def fake_siteverify(req, timeout=10.0, context=None):
+            parsed = urllib.parse.parse_qs(req.data.decode("utf-8"))
+            tok = (parsed.get("response") or [""])[0]
+            rem_ip = (parsed.get("remoteip") or [None])[0]
+            siteverify_calls.append({"token": tok, "remoteip": rem_ip})
+            if tok in used_tokens:
+                return self._make_siteverify_response(
+                    {"success": False, "error-codes": ["timeout-or-duplicate"]}
+                )
+            if tok.startswith("ok:"):
+                used_tokens.add(tok)
+                action_name = tok.split(":")[1]
+                return self._make_siteverify_response(
+                    {"success": True, "action": action_name, "hostname": "avgas-map.com"}
+                )
+            return self._make_siteverify_response(
+                {"success": False, "error-codes": ["invalid-input-response"]}
+            )
+
+        monkeypatch.setattr(urllib.request, "urlopen", fake_siteverify)
+
+        cf_hdrs = {"CF-Connecting-IP": "198.51.100.210"}
+        peer_env = {"REMOTE_ADDR": "127.0.0.1"}
+
+        with app.app_context():
+            # 1. POST /api/auth/register -> expected_action="register"
+            r_reg_missing = client.post(
+                "/api/auth/register",
+                json={"email": "ts.pilot@flyrv.org", "password": "StrongPass123!"},
+                headers=cf_hdrs,
+                environ_base=peer_env,
+            )
+            assert r_reg_missing.status_code == 403
+            assert r_reg_missing.get_json()["code"] == "turnstile_failed"
+            assert kdf_calls == []  # KDF must NOT run on Turnstile failure
+
+            # Wrong action token rejected (e.g. feedback token replayed onto register)
+            r_reg_wrong_act = client.post(
+                "/api/auth/register",
+                json={
+                    "email": "ts.pilot@flyrv.org",
+                    "password": "StrongPass123!",
+                    "cf-turnstile-response": "ok:feedback:wrong1",
+                },
+                headers=cf_hdrs,
+                environ_base=peer_env,
+            )
+            assert r_reg_wrong_act.status_code == 403
+            assert r_reg_wrong_act.get_json()["code"] == "turnstile_failed"
+            assert kdf_calls == []
+
+            # No user row created yet
+            conn = sqlite3.connect(env["db_path"])
+            try:
+                assert conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0
+            finally:
+                conn.close()
+
+            # Valid register token succeeds and forwards CF-Connecting-IP
+            r_reg_ok = client.post(
+                "/api/auth/register",
+                json={
+                    "email": "ts.pilot@flyrv.org",
+                    "password": "StrongPass123!",
+                    "cf-turnstile-response": "ok:register:valid1",
+                },
+                headers=cf_hdrs,
+                environ_base=peer_env,
+            )
+            assert r_reg_ok.status_code == 200
+            assert siteverify_calls[-1]["remoteip"] == "198.51.100.210"
+
+            # Replaying the exact same register token is rejected with 403
+            r_reg_replay = client.post(
+                "/api/auth/register",
+                json={
+                    "email": "ts.pilot2@flyrv.org",
+                    "password": "StrongPass123!",
+                    "cf-turnstile-response": "ok:register:valid1",
+                },
+                headers=cf_hdrs,
+                environ_base=peer_env,
+            )
+            assert r_reg_replay.status_code == 403
+            assert r_reg_replay.get_json()["code"] == "turnstile_failed"
+
+            # 2. POST /api/auth/forgot-password -> expected_action="forgot_password"
+            r_fg_missing = client.post(
+                "/api/auth/forgot-password",
+                json={"email": "ts.pilot@flyrv.org"},
+                headers=cf_hdrs,
+                environ_base=peer_env,
+            )
+            assert r_fg_missing.status_code == 403
+            assert r_fg_missing.get_json()["code"] == "turnstile_failed"
+
+            r_fg_wrong = client.post(
+                "/api/auth/forgot-password",
+                json={"email": "ts.pilot@flyrv.org", "cf-turnstile-response": "ok:register:wrong2"},
+                headers=cf_hdrs,
+                environ_base=peer_env,
+            )
+            assert r_fg_wrong.status_code == 403
+
+            r_fg_ok = client.post(
+                "/api/auth/forgot-password",
+                json={"email": "ts.pilot@flyrv.org", "cf-turnstile-response": "ok:forgot_password:valid2"},
+                headers=cf_hdrs,
+                environ_base=peer_env,
+            )
+            assert r_fg_ok.status_code == 200
+            assert siteverify_calls[-1]["remoteip"] == "198.51.100.210"
+
+            # 3. POST /api/feedback -> expected_action="feedback"
+            r_fb_missing = client.post(
+                "/api/feedback",
+                json={"category": "bug", "message": "Map zoom feedback test message."},
+                headers=cf_hdrs,
+                environ_base=peer_env,
+            )
+            assert r_fb_missing.status_code == 403
+            assert r_fb_missing.get_json()["code"] == "turnstile_failed"
+
+            r_fb_wrong = client.post(
+                "/api/feedback",
+                json={
+                    "category": "bug",
+                    "message": "Map zoom feedback test message.",
+                    "cf_turnstile_response": "ok:confirm_price:wrong3",
+                },
+                headers=cf_hdrs,
+                environ_base=peer_env,
+            )
+            assert r_fb_wrong.status_code == 403
+
+            r_fb_ok = client.post(
+                "/api/feedback",
+                json={
+                    "category": "bug",
+                    "message": "Map zoom feedback test message.",
+                    "cf_turnstile_response": "ok:feedback:valid3",
+                },
+                headers=cf_hdrs,
+                environ_base=peer_env,
+            )
+            assert r_fb_ok.status_code == 201
+            assert siteverify_calls[-1]["remoteip"] == "198.51.100.210"
+
+            # 4. POST /api/airports/<icao>/confirm-price -> expected_action="confirm_price"
+            r_cf_missing = client.post(
+                "/api/airports/KSQL/confirm-price",
+                json={"fuel_type": "100LL", "service_type": "Self-Serve", "price": 6.85},
+                headers=cf_hdrs,
+                environ_base=peer_env,
+            )
+            assert r_cf_missing.status_code == 403
+            assert r_cf_missing.get_json()["code"] == "turnstile_failed"
+
+            r_cf_wrong = client.post(
+                "/api/airports/KSQL/confirm-price",
+                json={
+                    "fuel_type": "100LL",
+                    "service_type": "Self-Serve",
+                    "price": 6.85,
+                    "cf-turnstile-response": "ok:feedback:wrong4",
+                },
+                headers=cf_hdrs,
+                environ_base=peer_env,
+            )
+            assert r_cf_wrong.status_code == 403
+
+            r_cf_ok = client.post(
+                "/api/airports/KSQL/confirm-price",
+                json={
+                    "fuel_type": "100LL",
+                    "service_type": "Self-Serve",
+                    "price": 6.85,
+                    "cf-turnstile-response": "ok:confirm_price:valid4",
+                },
+                headers=cf_hdrs,
+                environ_base=peer_env,
+            )
+            assert r_cf_ok.status_code == 201
+            assert r_cf_ok.get_json()["confirmation"]["confirm_count"] == 1
+            assert siteverify_calls[-1]["remoteip"] == "198.51.100.210"

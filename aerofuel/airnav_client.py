@@ -699,6 +699,19 @@ class AirNavClient:
 
         return data, False, False
 
+    @staticmethod
+    def _strip_private_fbo_fields(fbos):
+        """Return copies of FBO dicts with private contact fields (e.g. email) removed."""
+        if not isinstance(fbos, list):
+            return fbos
+        cleaned = []
+        for fbo in fbos:
+            if isinstance(fbo, dict):
+                cleaned.append({k: v for k, v in fbo.items() if str(k).lower() != "email"})
+            else:
+                cleaned.append(fbo)
+        return cleaned
+
     def get_cache_entry(self, icao):
         """Retrieve cache metadata and data for an airport directly from SQLite."""
         clean_icao = re.sub(r"[^A-Z0-9]", "", (icao or "").upper().strip())
@@ -736,6 +749,8 @@ class AirNavClient:
             data = json.loads(row[0])
             if not isinstance(data, dict):
                 return None
+            if isinstance(data.get("fbos"), list):
+                data["fbos"] = self._strip_private_fbo_fields(data["fbos"])
             if data.get("fbos"):
                 data["best_price"] = self._prioritized_best_price(data["fbos"], data.get("best_price"))
             cached_time = float(row[1] or 0)
@@ -777,6 +792,8 @@ class AirNavClient:
             return
         now = time.time()
         to_store = dict(data) if isinstance(data, dict) else {}
+        if isinstance(to_store.get("fbos"), list):
+            to_store["fbos"] = self._strip_private_fbo_fields(to_store["fbos"])
         if not to_store.get("fetched_at"):
             to_store["fetched_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
         if not to_store.get("last_updated"):
@@ -895,6 +912,8 @@ class AirNavClient:
                 continue
             if not isinstance(data, dict):
                 continue
+            if isinstance(data.get("fbos"), list):
+                data["fbos"] = self._strip_private_fbo_fields(data["fbos"])
             if data.get("fbos"):
                 data["best_price"] = self._prioritized_best_price(data["fbos"], data.get("best_price"))
             icao = (data.get("icao") or row_icao or "").upper().strip()

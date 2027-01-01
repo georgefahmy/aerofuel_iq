@@ -9,6 +9,8 @@ and grants a signed HTTP-only session cookie so verified pilots can manage fuel 
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import logging
 import os
@@ -49,6 +51,15 @@ AUTH_VERIFY_IP_LIMIT = int(os.environ.get("AUTH_VERIFY_IP_LIMIT", "25"))
 AUTH_ACCOUNT_SENSITIVE_IP_WINDOW_SECONDS = int(os.environ.get("AUTH_ACCOUNT_SENSITIVE_IP_WINDOW_SECONDS", "900"))
 AUTH_ACCOUNT_SENSITIVE_IP_LIMIT = int(os.environ.get("AUTH_ACCOUNT_SENSITIVE_IP_LIMIT", "10"))
 DEFAULT_ADMIN_EMAILS = "geofahm@gmail.com"
+AUTH_PASSWORD_HASH_METHOD = "scrypt:16384:8:1"
+_KDF_SEMAPHORE = threading.BoundedSemaphore(2)
+_OTP_HMAC_PREFIX = "hmac-sha256:"
+_OTP_HMAC_DOMAIN = b"aerofuel-otp-hmac-v1"
+_OTP_FALLBACK_KEY_LOCK = threading.Lock()
+_OTP_FALLBACK_KEY: Optional[bytes] = None
+_OTP_FILE_KEY_CACHE_LOCK = threading.Lock()
+_OTP_FILE_KEY_CACHE: Dict[str, Tuple[int, bytes]] = {}
+_SUPPRESSED_CODE_EVENTS = ("CODE_REQUEST_SUPPRESSED", "PASSWORD_RESET_SUPPRESSED")
 _DUMMY_PASSWORD_HASH: Optional[str] = None
 _DUMMY_HASH_LOCK = threading.Lock()
 _LOG_ROTATION_LOCK = threading.Lock()
@@ -344,15 +355,97 @@ class AccountExistsError(ValueError):
     """Raised when registering an email that already belongs to a verified account."""
 
 
+class VerificationNotEligibleError(LookupError):
+    """Raised when a verification or password-reset code cannot be issued for an email."""
+
+    def __init__(self, message: str, reason: str = "not_eligible"):
+        super().__init__(message)
+        self.reason = str(reason or "not_eligible")
+
+
+def _hash_password(password: str) -> str:
+    """Hash a user password using scrypt:16384:8:1 gated by the bounded KDF semaphore."""
+    with _KDF_SEMAPHORE:
+        return generate_password_hash(password, method=AUTH_PASSWORD_HASH_METHOD)
+
+
+def _verify_password(pwhash: str, password: str) -> bool:
+    """Verify a password hash (scrypt:16384:8:1 or legacy scrypt:32768:8:1) under the KDF semaphore."""
+    with _KDF_SEMAPHORE:
+        return check_password_hash(pwhash, password)
+
+
+def _derive_otp_hmac_key(secret_material: bytes) -> bytes:
+    """Derive a domain-separated HMAC-SHA256 key for short-lived 6-digit OTPs."""
+    return hmac.new(secret_material, _OTP_HMAC_DOMAIN, hashlib.sha256).digest()
+
+
+def _get_otp_hmac_key(db_path: Optional[str] = None) -> bytes:
+    """Derive a deterministic OTP HMAC key from AEROFUEL_SECRET_KEY / .secret_key, with process fallback."""
+    env_key = os.environ.get("AEROFUEL_SECRET_KEY", "").strip() or os.environ.get("SECRET_KEY", "").strip()
+    if env_key:
+        return _derive_otp_hmac_key(env_key.encode("utf-8"))
+
+    candidates: List[str] = []
+    if db_path:
+        candidates.append(os.path.join(os.path.dirname(os.path.abspath(db_path)), ".secret_key"))
+    data_dir = os.environ.get("AEROFUEL_DATA_DIR") or os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data"
+    )
+    default_key_path = os.path.join(os.path.abspath(data_dir), ".secret_key")
+    if default_key_path not in candidates:
+        candidates.append(default_key_path)
+
+    for key_path in candidates:
+        try:
+            st = os.stat(key_path)
+        except OSError:
+            continue
+        mtime_ns = int(st.st_mtime_ns)
+        with _OTP_FILE_KEY_CACHE_LOCK:
+            cached = _OTP_FILE_KEY_CACHE.get(key_path)
+            if cached is not None and cached[0] == mtime_ns:
+                return cached[1]
+        try:
+            with open(key_path, "r", encoding="utf-8") as fh:
+                raw_secret = fh.read().strip()
+        except OSError:
+            continue
+        if raw_secret:
+            derived = _derive_otp_hmac_key(raw_secret.encode("utf-8"))
+            with _OTP_FILE_KEY_CACHE_LOCK:
+                _OTP_FILE_KEY_CACHE[key_path] = (mtime_ns, derived)
+            return derived
+
+    global _OTP_FALLBACK_KEY
+    if _OTP_FALLBACK_KEY is None:
+        with _OTP_FALLBACK_KEY_LOCK:
+            if _OTP_FALLBACK_KEY is None:
+                _OTP_FALLBACK_KEY = _derive_otp_hmac_key(secrets.token_bytes(32))
+    return _OTP_FALLBACK_KEY
+
+
+def _hash_otp_code(code: str, db_path: Optional[str] = None) -> str:
+    """Compute a fast keyed HMAC-SHA256 digest for a short-lived 6-digit OTP."""
+    key = _get_otp_hmac_key(db_path)
+    digest = hmac.new(key, code.encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"{_OTP_HMAC_PREFIX}{digest}"
+
+
+def _verify_otp_hmac(code_hash: str, code: str, db_path: Optional[str] = None) -> bool:
+    """Constant-time verification for an HMAC-SHA256 OTP digest."""
+    expected = _hash_otp_code(code, db_path)
+    return hmac.compare_digest(code_hash, expected)
+
+
 def _get_dummy_password_hash() -> str:
     """Return a lazily-initialized scrypt hash for constant-time unknown-account login checks."""
     global _DUMMY_PASSWORD_HASH
     if _DUMMY_PASSWORD_HASH is None:
         with _DUMMY_HASH_LOCK:
             if _DUMMY_PASSWORD_HASH is None:
-                _DUMMY_PASSWORD_HASH = generate_password_hash(
-                    "aerofuel-constant-time-dummy-password-v1",
-                    method="scrypt",
+                _DUMMY_PASSWORD_HASH = _hash_password(
+                    "aerofuel-constant-time-dummy-password-v1"
                 )
     return _DUMMY_PASSWORD_HASH
 
@@ -809,15 +902,27 @@ class AuthStore:
             )
 
     def _enforce_code_rate_limits(self, conn: sqlite3.Connection, email: str, clean_ip: str, now: float) -> None:
+        suppressed_placeholders = ",".join("?" for _ in _SUPPRESSED_CODE_EVENTS)
         if self.email_window_limit > 0:
             cutoff_email = now - self.email_window_seconds
-            email_rows = conn.execute(
-                "SELECT created_at FROM email_verification_codes "
-                "WHERE email = ? AND created_at >= ? ORDER BY created_at ASC",
-                (email, cutoff_email),
-            ).fetchall()
-            if len(email_rows) >= self.email_window_limit:
-                oldest = float(email_rows[0][0])
+            email_ts = [
+                float(row[0])
+                for row in conn.execute(
+                    "SELECT created_at FROM email_verification_codes "
+                    "WHERE email = ? AND created_at >= ?",
+                    (email, cutoff_email),
+                ).fetchall()
+            ]
+            email_ts.extend(
+                float(row[0])
+                for row in conn.execute(
+                    f"SELECT created_at FROM auth_events "
+                    f"WHERE email = ? AND event_type IN ({suppressed_placeholders}) AND created_at >= ?",
+                    (email, *_SUPPRESSED_CODE_EVENTS, cutoff_email),
+                ).fetchall()
+            )
+            if len(email_ts) >= self.email_window_limit:
+                oldest = min(email_ts)
                 retry_after = max(1, int((oldest + self.email_window_seconds) - now + 0.999))
                 raise AuthRateLimitError(
                     f"Too many verification codes sent to this email. Please try again in {retry_after}s.",
@@ -826,17 +931,63 @@ class AuthStore:
 
         if self.ip_hourly_limit > 0:
             cutoff_ip = now - 3600.0
-            ip_rows = conn.execute(
-                "SELECT created_at FROM email_verification_codes "
-                "WHERE ip_address = ? AND created_at >= ? ORDER BY created_at ASC",
-                (clean_ip, cutoff_ip),
-            ).fetchall()
-            if len(ip_rows) >= self.ip_hourly_limit:
-                oldest = float(ip_rows[0][0])
+            ip_ts = [
+                float(row[0])
+                for row in conn.execute(
+                    "SELECT created_at FROM email_verification_codes "
+                    "WHERE ip_address = ? AND created_at >= ?",
+                    (clean_ip, cutoff_ip),
+                ).fetchall()
+            ]
+            ip_ts.extend(
+                float(row[0])
+                for row in conn.execute(
+                    f"SELECT created_at FROM auth_events "
+                    f"WHERE ip_address = ? AND event_type IN ({suppressed_placeholders}) AND created_at >= ?",
+                    (clean_ip, *_SUPPRESSED_CODE_EVENTS, cutoff_ip),
+                ).fetchall()
+            )
+            if len(ip_ts) >= self.ip_hourly_limit:
+                oldest = min(ip_ts)
                 retry_after = max(1, int((oldest + 3600.0) - now + 0.999))
                 raise AuthRateLimitError(
                     f"Too many verification requests from your network. Please try again in {retry_after}s.",
                     retry_after=retry_after,
+                )
+
+    def _enforce_login_rate_limits(self, conn: sqlite3.Connection, email: str, clean_ip: str, now: float) -> None:
+        cutoff_fail = now - AUTH_LOGIN_FAIL_WINDOW_SECONDS
+        fail_rows = conn.execute(
+            "SELECT created_at FROM auth_events "
+            "WHERE ip_address = ? AND event_type = 'LOGIN_FAILED' AND created_at >= ? "
+            "ORDER BY created_at ASC",
+            (clean_ip, cutoff_fail),
+        ).fetchall()
+        if len(fail_rows) >= AUTH_LOGIN_FAIL_LIMIT:
+            oldest = float(fail_rows[0][0])
+            retry_after = max(1, int((oldest + AUTH_LOGIN_FAIL_WINDOW_SECONDS) - now + 0.999))
+            raise AuthRateLimitError(
+                f"Too many failed sign-in attempts. Please wait {retry_after}s and try again.",
+                retry_after=retry_after,
+            )
+
+        if AUTH_LOGIN_EMAIL_FAIL_LIMIT > 0:
+            cutoff_email_fail = now - AUTH_LOGIN_EMAIL_FAIL_WINDOW_SECONDS
+            email_fail_rows = conn.execute(
+                "SELECT created_at FROM auth_events "
+                "WHERE email = ? AND event_type = 'LOGIN_FAILED' AND created_at >= ? "
+                "ORDER BY created_at ASC",
+                (email, cutoff_email_fail),
+            ).fetchall()
+            if len(email_fail_rows) >= AUTH_LOGIN_EMAIL_FAIL_LIMIT:
+                oldest_e = float(email_fail_rows[0][0])
+                retry_after_e = max(
+                    1,
+                    int((oldest_e + AUTH_LOGIN_EMAIL_FAIL_WINDOW_SECONDS) - now + 0.999),
+                )
+                raise AuthRateLimitError(
+                    f"Too many failed sign-in attempts for this account. Please wait {retry_after_e}s and try again.",
+                    retry_after=retry_after_e,
                 )
 
     def _enforce_ip_event_limit(
@@ -867,6 +1018,33 @@ class AuthStore:
                 retry_after=retry_after,
             )
 
+    def _preverify_legacy_otp_if_needed(
+        self,
+        email: str,
+        code_clean: str,
+        expected_purpose: str,
+    ) -> Optional[Tuple[int, str, bool]]:
+        """Pre-verify any legacy scrypt OTP hash outside SQLite write locks."""
+        clean_purpose = "reset" if str(expected_purpose or "").strip().lower() == "reset" else "verify"
+        conn = self._connect()
+        try:
+            row = conn.execute(
+                "SELECT id, code_hash FROM email_verification_codes "
+                "WHERE email = ? AND purpose = ? AND used = 0 "
+                "ORDER BY id DESC LIMIT 1",
+                (email, clean_purpose),
+            ).fetchone()
+        finally:
+            conn.close()
+        if not row or not row[1]:
+            return None
+        code_id = int(row[0])
+        code_hash = str(row[1])
+        if code_hash.startswith(_OTP_HMAC_PREFIX):
+            return None
+        matched = _verify_password(code_hash, code_clean)
+        return (code_id, code_hash, bool(matched))
+
     def _issue_code_in_tx(
         self,
         conn: sqlite3.Connection,
@@ -880,7 +1058,7 @@ class AuthStore:
     ) -> str:
         clean_purpose = "reset" if str(purpose or "").strip().lower() == "reset" else "verify"
         code = f"{secrets.randbelow(1_000_000):06d}"
-        code_hash = generate_password_hash(code, method="scrypt")
+        code_hash = _hash_otp_code(code, self.db_path)
         expires_at = now + self.code_ttl_seconds
         conn.execute(
             "UPDATE email_verification_codes SET used = 1 WHERE email = ? AND purpose = ? AND used = 0",
@@ -911,6 +1089,7 @@ class AuthStore:
         clean_ip: str,
         now: float,
         expected_purpose: str = "verify",
+        preverified_legacy: Optional[Tuple[int, str, bool]] = None,
     ) -> Tuple[bool, str]:
         clean_purpose = "reset" if str(expected_purpose or "").strip().lower() == "reset" else "verify"
         self._enforce_ip_event_limit(
@@ -979,7 +1158,18 @@ class AuthStore:
             )
             return False, "Too many incorrect attempts. Request a new verification code."
 
-        if not check_password_hash(code_hash, code_clean):
+        if isinstance(code_hash, str) and code_hash.startswith(_OTP_HMAC_PREFIX):
+            code_ok = _verify_otp_hmac(code_hash, code_clean, self.db_path)
+        elif (
+            preverified_legacy is not None
+            and preverified_legacy[0] == code_id
+            and preverified_legacy[1] == code_hash
+        ):
+            code_ok = preverified_legacy[2]
+        else:
+            code_ok = _verify_password(code_hash, code_clean)
+
+        if not code_ok:
             new_attempts = attempts + 1
             lock_used = 1 if new_attempts >= self.max_attempts else 0
             conn.execute(
@@ -1009,49 +1199,97 @@ class AuthStore:
         self,
         raw_email: Any,
         ip: str = "unknown",
-        require_existing: bool = False,
+        require_existing: bool = True,
         event_type: str = "CODE_REQUESTED",
         purpose: str = "verify",
+        require_unverified_existing: Optional[bool] = None,
     ) -> Dict[str, Any]:
+        """Issue a 6-digit OTP for an existing eligible account without ever creating users rows.
+
+        - When purpose == 'verify': ONLY issues for existing, active, unverified (email_verified == 0)
+          accounts. Raises VerificationNotEligibleError (a LookupError subclass) otherwise.
+        - When purpose == 'reset': ONLY issues for existing, active accounts. Raises
+          VerificationNotEligibleError (LookupError) otherwise.
+        - Per-email and per-IP rate limits are enforced and tracked even for suppressed requests.
+        """
         ok, email_or_err = validate_email_address(raw_email)
         if not ok:
             raise ValueError(email_or_err)
 
         email = email_or_err
         clean_ip = str(ip or "unknown").strip()[:64] or "unknown"
+        clean_purpose = "reset" if str(purpose or "").strip().lower() == "reset" else "verify"
+        # Verification resend NEVER creates users and NEVER issues codes for verified/admin accounts
+        enforce_unverified = True if clean_purpose == "verify" else bool(require_unverified_existing)
+        suppressed_event_type = (
+            "PASSWORD_RESET_SUPPRESSED" if clean_purpose == "reset" else "CODE_REQUEST_SUPPRESSED"
+        )
         now = time.time()
-        now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+
+        user_id: Optional[int] = None
+        code: Optional[str] = None
+        suppressed_reason: Optional[str] = None
+        suppressed_msg = ""
 
         with self._write_tx() as conn:
             self._enforce_code_rate_limits(conn, email, clean_ip, now)
 
             user_row = conn.execute(
-                "SELECT id, status FROM users WHERE email = ?",
+                "SELECT id, status, email_verified FROM users WHERE email = ?",
                 (email,),
             ).fetchone()
-            if user_row:
-                user_id = int(user_row[0])
-                if (user_row[1] or "active") != "active":
-                    raise ValueError("This account is disabled.")
-            elif require_existing:
-                raise LookupError("No account found with that email address.")
-            else:
-                cur_u = conn.execute(
-                    "INSERT INTO users (email, email_verified, created_at, created_iso, last_ip, status, password_hash) "
-                    "VALUES (?, 0, ?, ?, ?, 'active', '')",
-                    (email, now, now_iso, clean_ip),
+            if not user_row:
+                self._insert_event(
+                    conn,
+                    event_type=suppressed_event_type,
+                    email=email,
+                    ip=clean_ip,
+                    detail=f"purpose={clean_purpose} reason=unknown_email",
+                    now=now,
                 )
-                user_id = int(cur_u.lastrowid)
+                suppressed_reason = "unknown_email"
+                suppressed_msg = "No account found with that email address."
+            else:
+                user_id = int(user_row[0])
+                status = (user_row[1] or "active")
+                already_verified = bool(user_row[2])
+                if status != "active":
+                    self._insert_event(
+                        conn,
+                        event_type=suppressed_event_type,
+                        email=email,
+                        user_id=user_id,
+                        ip=clean_ip,
+                        detail=f"purpose={clean_purpose} reason=account_disabled",
+                        now=now,
+                    )
+                    suppressed_reason = "account_disabled"
+                    suppressed_msg = "This account is disabled."
+                elif enforce_unverified and already_verified:
+                    self._insert_event(
+                        conn,
+                        event_type=suppressed_event_type,
+                        email=email,
+                        user_id=user_id,
+                        ip=clean_ip,
+                        detail=f"purpose={clean_purpose} reason=already_verified",
+                        now=now,
+                    )
+                    suppressed_reason = "already_verified"
+                    suppressed_msg = "This account is already verified. Please sign in with your password."
+                else:
+                    code = self._issue_code_in_tx(
+                        conn,
+                        email=email,
+                        user_id=user_id,
+                        clean_ip=clean_ip,
+                        now=now,
+                        event_type=event_type,
+                        purpose=clean_purpose,
+                    )
 
-            code = self._issue_code_in_tx(
-                conn,
-                email=email,
-                user_id=user_id,
-                clean_ip=clean_ip,
-                now=now,
-                event_type=event_type,
-                purpose=purpose,
-            )
+        if suppressed_reason is not None:
+            raise VerificationNotEligibleError(suppressed_msg, reason=suppressed_reason)
 
         return {
             "user_id": user_id,
@@ -1059,6 +1297,21 @@ class AuthStore:
             "code": code,
             "expires_in": self.code_ttl_seconds,
         }
+
+    def resend_verification_code(
+        self,
+        raw_email: Any,
+        ip: str = "unknown",
+    ) -> Dict[str, Any]:
+        """Resend a 6-digit email verification code for an existing, active, unverified account."""
+        return self.create_verification_code(
+            raw_email,
+            ip=ip,
+            require_existing=True,
+            event_type="CODE_REQUESTED",
+            purpose="verify",
+            require_unverified_existing=True,
+        )
 
     def register_with_password(
         self,
@@ -1075,13 +1328,36 @@ class AuthStore:
             raise ValueError(pw_or_err)
 
         email = email_or_err
-        pw_hash = generate_password_hash(pw_or_err, method="scrypt")
         clean_ip = str(ip or "unknown").strip()[:64] or "unknown"
         now = time.time()
-        now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
 
-        with self._write_tx() as conn:
+        # Pre-check rate limits and account state BEFORE calling scrypt KDF
+        conn = self._connect()
+        try:
             self._enforce_code_rate_limits(conn, email, clean_ip, now)
+            user_row = conn.execute(
+                "SELECT id, status, email_verified FROM users WHERE email = ?",
+                (email,),
+            ).fetchone()
+            if user_row:
+                status = (user_row[1] or "active")
+                already_verified = bool(user_row[2])
+                if status != "active":
+                    raise ValueError("This account is disabled.")
+                if already_verified:
+                    raise AccountExistsError(
+                        "An account with this email is already verified. Please sign in or reset your password."
+                    )
+        finally:
+            conn.close()
+
+        # Run password KDF completely outside any SQLite transaction/lock
+        pw_hash = _hash_password(pw_or_err)
+
+        now_write = time.time()
+        now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now_write))
+        with self._write_tx() as conn:
+            self._enforce_code_rate_limits(conn, email, clean_ip, now_write)
 
             user_row = conn.execute(
                 "SELECT id, status, email_verified, password_hash FROM users WHERE email = ?",
@@ -1105,7 +1381,7 @@ class AuthStore:
                 cur_u = conn.execute(
                     "INSERT INTO users (email, email_verified, created_at, created_iso, last_ip, status, password_hash) "
                     "VALUES (?, 0, ?, ?, ?, 'active', ?)",
-                    (email, now, now_iso, clean_ip, pw_hash),
+                    (email, now_write, now_iso, clean_ip, pw_hash),
                 )
                 user_id = int(cur_u.lastrowid)
 
@@ -1114,7 +1390,7 @@ class AuthStore:
                 email=email,
                 user_id=user_id,
                 clean_ip=clean_ip,
-                now=now,
+                now=now_write,
                 event_type="ACCOUNT_REGISTERED",
                 detail=f"pending_email_verification expires_in={self.code_ttl_seconds}s",
                 purpose="verify",
@@ -1143,50 +1419,22 @@ class AuthStore:
         email = email_or_err
         clean_ip = str(ip or "unknown").strip()[:64] or "unknown"
         now = time.time()
-        now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
 
-        with self._write_tx() as conn:
-            cutoff_fail = now - AUTH_LOGIN_FAIL_WINDOW_SECONDS
-            fail_rows = conn.execute(
-                "SELECT created_at FROM auth_events "
-                "WHERE ip_address = ? AND event_type = 'LOGIN_FAILED' AND created_at >= ? "
-                "ORDER BY created_at ASC",
-                (clean_ip, cutoff_fail),
-            ).fetchall()
-            if len(fail_rows) >= AUTH_LOGIN_FAIL_LIMIT:
-                oldest = float(fail_rows[0][0])
-                retry_after = max(1, int((oldest + AUTH_LOGIN_FAIL_WINDOW_SECONDS) - now + 0.999))
-                raise AuthRateLimitError(
-                    f"Too many failed sign-in attempts. Please wait {retry_after}s and try again.",
-                    retry_after=retry_after,
-                )
-
-            if AUTH_LOGIN_EMAIL_FAIL_LIMIT > 0:
-                cutoff_email_fail = now - AUTH_LOGIN_EMAIL_FAIL_WINDOW_SECONDS
-                email_fail_rows = conn.execute(
-                    "SELECT created_at FROM auth_events "
-                    "WHERE email = ? AND event_type = 'LOGIN_FAILED' AND created_at >= ? "
-                    "ORDER BY created_at ASC",
-                    (email, cutoff_email_fail),
-                ).fetchall()
-                if len(email_fail_rows) >= AUTH_LOGIN_EMAIL_FAIL_LIMIT:
-                    oldest_e = float(email_fail_rows[0][0])
-                    retry_after_e = max(
-                        1,
-                        int((oldest_e + AUTH_LOGIN_EMAIL_FAIL_WINDOW_SECONDS) - now + 0.999),
-                    )
-                    raise AuthRateLimitError(
-                        f"Too many failed sign-in attempts for this account. Please wait {retry_after_e}s and try again.",
-                        retry_after=retry_after_e,
-                    )
-
+        # Short read: enforce rate limits and fetch stored password hash outside any write lock
+        conn = self._connect()
+        try:
+            self._enforce_login_rate_limits(conn, email, clean_ip, now)
             row = conn.execute(
                 f"SELECT {_USER_COLUMNS} FROM users WHERE email = ?",
                 (email,),
             ).fetchone()
             user = self._user_row_to_dict(row)
+        finally:
+            conn.close()
 
-            if not _is_password_within_limit(raw_password):
+        if not _is_password_within_limit(raw_password):
+            with self._write_tx() as conn:
+                self._enforce_login_rate_limits(conn, email, clean_ip, now)
                 self._insert_event(
                     conn,
                     event_type="LOGIN_FAILED",
@@ -1196,14 +1444,20 @@ class AuthStore:
                     detail="password_too_long",
                     now=now,
                 )
-                return False, "Invalid email or password.", None, "invalid_credentials"
+            return False, "Invalid email or password.", None, "invalid_credentials"
 
-            if not user or not user["password_hash"]:
-                # Constant-time dummy scrypt check to avoid account-existence timing oracle
-                check_password_hash(_get_dummy_password_hash(), raw_password)
-                pw_ok = False
-            else:
-                pw_ok = check_password_hash(user["password_hash"], raw_password)
+        pw_hash_snapshot = user["password_hash"] if user else ""
+        if not user or not pw_hash_snapshot:
+            # Constant-time dummy scrypt check outside any DB lock to avoid account-existence timing oracle
+            _verify_password(_get_dummy_password_hash(), raw_password)
+            pw_ok = False
+        else:
+            pw_ok = _verify_password(pw_hash_snapshot, raw_password)
+
+        now_write = time.time()
+        now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now_write))
+        with self._write_tx() as conn:
+            self._enforce_login_rate_limits(conn, email, clean_ip, now_write)
 
             if not pw_ok:
                 self._insert_event(
@@ -1213,22 +1467,39 @@ class AuthStore:
                     user_id=user["id"] if user else None,
                     ip=clean_ip,
                     detail="invalid_password_or_missing",
-                    now=now,
+                    now=now_write,
                 )
                 return False, "Invalid email or password.", None, "invalid_credentials"
 
-            if (user["status"] or "active") != "active":
+            current_row = conn.execute(
+                f"SELECT {_USER_COLUMNS} FROM users WHERE email = ?",
+                (email,),
+            ).fetchone()
+            current_user = self._user_row_to_dict(current_row)
+            if not current_user or not current_user["password_hash"] or current_user["password_hash"] != pw_hash_snapshot:
+                self._insert_event(
+                    conn,
+                    event_type="LOGIN_FAILED",
+                    email=email,
+                    user_id=current_user["id"] if current_user else None,
+                    ip=clean_ip,
+                    detail="password_changed_concurrently",
+                    now=now_write,
+                )
+                return False, "Invalid email or password.", None, "invalid_credentials"
+
+            if (current_user["status"] or "active") != "active":
                 return False, "This account is disabled.", None, "account_disabled"
 
-            if not user["email_verified"]:
+            if not current_user["email_verified"]:
                 self._insert_event(
                     conn,
                     event_type="LOGIN_UNVERIFIED",
                     email=email,
-                    user_id=user["id"],
+                    user_id=current_user["id"],
                     ip=clean_ip,
                     detail="email_not_verified",
-                    now=now,
+                    now=now_write,
                 )
                 return (
                     False,
@@ -1237,28 +1508,28 @@ class AuthStore:
                     "verification_required",
                 )
 
-            if is_configured_admin_email(email) and (row[13] if len(row) > 13 else "user") != "admin":
+            if is_configured_admin_email(email) and (current_row[13] if len(current_row) > 13 else "user") != "admin":
                 conn.execute(
                     "UPDATE users SET last_login_at = ?, last_login_iso = ?, last_ip = ?, role = 'admin' WHERE id = ?",
-                    (now, now_iso, clean_ip, user["id"]),
+                    (now_write, now_iso, clean_ip, current_user["id"]),
                 )
             else:
                 conn.execute(
                     "UPDATE users SET last_login_at = ?, last_login_iso = ?, last_ip = ? WHERE id = ?",
-                    (now, now_iso, clean_ip, user["id"]),
+                    (now_write, now_iso, clean_ip, current_user["id"]),
                 )
             self._insert_event(
                 conn,
                 event_type="LOGIN_PASSWORD",
                 email=email,
-                user_id=user["id"],
+                user_id=current_user["id"],
                 ip=clean_ip,
                 detail="session_started",
-                now=now,
+                now=now_write,
             )
             fresh_row = conn.execute(
                 f"SELECT {_USER_COLUMNS} FROM users WHERE id = ?",
-                (user["id"],),
+                (current_user["id"],),
             ).fetchone()
             fresh_user = self._user_row_to_dict(fresh_row)
 
@@ -1280,26 +1551,51 @@ class AuthStore:
             return False, "Please enter the 6-digit verification code.", None
 
         clean_ip = str(ip or "unknown").strip()[:64] or "unknown"
+        preverified_legacy = self._preverify_legacy_otp_if_needed(email, code_clean, "verify")
         now = time.time()
         now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
 
         with self._write_tx() as conn:
             ok_code, err_msg = self._consume_code_in_tx(
-                conn, email, code_clean, clean_ip, now, expected_purpose="verify"
+                conn,
+                email,
+                code_clean,
+                clean_ip,
+                now,
+                expected_purpose="verify",
+                preverified_legacy=preverified_legacy,
             )
             if not ok_code:
                 return False, err_msg, None
 
             user_row = conn.execute(
-                "SELECT id, status, verified_at, verified_iso FROM users WHERE email = ?",
+                "SELECT id, status, email_verified, verified_at, verified_iso FROM users WHERE email = ?",
                 (email,),
             ).fetchone()
             if not user_row or (user_row[1] or "active") != "active":
                 return False, "Account unavailable.", None
 
             user_id = int(user_row[0])
-            verified_at = user_row[2] if user_row[2] is not None else now
-            verified_iso = user_row[3] if user_row[3] else now_iso
+            already_verified = bool(user_row[2])
+            if already_verified:
+                conn.execute(
+                    "UPDATE email_verification_codes SET used = 1 "
+                    "WHERE email = ? AND purpose = 'verify' AND used = 0",
+                    (email,),
+                )
+                self._insert_event(
+                    conn,
+                    event_type="CODE_FAILED",
+                    email=email,
+                    user_id=user_id,
+                    ip=clean_ip,
+                    detail="already_verified",
+                    now=now,
+                )
+                return False, "This account is already verified. Please sign in with your password.", None
+
+            verified_at = user_row[3] if user_row[3] is not None else now
+            verified_iso = user_row[4] if user_row[4] else now_iso
 
             if is_configured_admin_email(email):
                 conn.execute(
@@ -1352,27 +1648,47 @@ class AuthStore:
             return False, pw_or_err, None
 
         email = email_or_err
-        pw_hash = generate_password_hash(pw_or_err, method="scrypt")
         clean_ip = str(ip or "unknown").strip()[:64] or "unknown"
+        preverified_legacy = self._preverify_legacy_otp_if_needed(email, code_clean, "reset")
         now = time.time()
-        now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
 
+        # Tx 1: Rate-limit, verify & atomically consume reset OTP, and confirm active user BEFORE scrypt
         with self._write_tx() as conn:
             ok_code, err_msg = self._consume_code_in_tx(
-                conn, email, code_clean, clean_ip, now, expected_purpose="reset"
+                conn,
+                email,
+                code_clean,
+                clean_ip,
+                now,
+                expected_purpose="reset",
+                preverified_legacy=preverified_legacy,
             )
             if not ok_code:
                 return False, err_msg, None
 
             user_row = conn.execute(
-                "SELECT id, status, verified_at, verified_iso FROM users WHERE email = ?",
+                "SELECT id, status FROM users WHERE email = ?",
                 (email,),
             ).fetchone()
             if not user_row or (user_row[1] or "active") != "active":
                 return False, "Account unavailable.", None
-
             user_id = int(user_row[0])
-            verified_at = user_row[2] if user_row[2] is not None else now
+
+        # Hash new password outside any SQLite transaction/lock under bounded KDF concurrency
+        pw_hash = _hash_password(pw_or_err)
+
+        # Tx 2: Persist new password hash, invalidate any stray verify codes, and rotate session_version
+        now_done = time.time()
+        now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now_done))
+        with self._write_tx() as conn:
+            user_row = conn.execute(
+                "SELECT id, status, verified_at, verified_iso FROM users WHERE id = ?",
+                (user_id,),
+            ).fetchone()
+            if not user_row or (user_row[1] or "active") != "active":
+                return False, "Account unavailable.", None
+
+            verified_at = user_row[2] if user_row[2] is not None else now_done
             verified_iso = user_row[3] if user_row[3] else now_iso
 
             if is_configured_admin_email(email):
@@ -1380,15 +1696,20 @@ class AuthStore:
                     "UPDATE users SET password_hash = ?, email_verified = 1, "
                     "verified_at = ?, verified_iso = ?, last_login_at = ?, last_login_iso = ?, last_ip = ?, "
                     "role = 'admin', session_version = session_version + 1 WHERE id = ?",
-                    (pw_hash, verified_at, verified_iso, now, now_iso, clean_ip, user_id),
+                    (pw_hash, verified_at, verified_iso, now_done, now_iso, clean_ip, user_id),
                 )
             else:
                 conn.execute(
                     "UPDATE users SET password_hash = ?, email_verified = 1, "
                     "verified_at = ?, verified_iso = ?, last_login_at = ?, last_login_iso = ?, last_ip = ?, "
                     "session_version = session_version + 1 WHERE id = ?",
-                    (pw_hash, verified_at, verified_iso, now, now_iso, clean_ip, user_id),
+                    (pw_hash, verified_at, verified_iso, now_done, now_iso, clean_ip, user_id),
                 )
+            conn.execute(
+                "UPDATE email_verification_codes SET used = 1 "
+                "WHERE email = ? AND purpose = 'verify' AND used = 0",
+                (email,),
+            )
             self._insert_event(
                 conn,
                 event_type="PASSWORD_RESET",
@@ -1396,7 +1717,7 @@ class AuthStore:
                 user_id=user_id,
                 ip=clean_ip,
                 detail="reset_via_email_code",
-                now=now,
+                now=now_done,
             )
             fresh_row = conn.execute(
                 f"SELECT {_USER_COLUMNS} FROM users WHERE id = ?",
@@ -1426,7 +1747,9 @@ class AuthStore:
         clean_ip = str(ip or "unknown").strip()[:64] or "unknown"
         now = time.time()
 
-        with self._write_tx() as conn:
+        # Short read: enforce rate limits and fetch current hash outside any write lock
+        conn = self._connect()
+        try:
             self._enforce_ip_event_limit(
                 conn,
                 clean_ip=clean_ip,
@@ -1441,15 +1764,20 @@ class AuthStore:
                 (uid,),
             ).fetchone()
             user = self._user_row_to_dict(row)
-            if not user:
-                return False, "Account unavailable."
+        finally:
+            conn.close()
 
-            if user["password_hash"]:
-                if not current_password or not isinstance(current_password, str):
-                    return False, "Current password is required."
-                if not _is_password_within_limit(current_password) or not check_password_hash(
-                    user["password_hash"], current_password
-                ):
+        if not user:
+            return False, "Account unavailable."
+
+        pw_hash_snapshot = user["password_hash"]
+        if pw_hash_snapshot:
+            if not current_password or not isinstance(current_password, str):
+                return False, "Current password is required."
+            if not _is_password_within_limit(current_password) or not _verify_password(
+                pw_hash_snapshot, current_password
+            ):
+                with self._write_tx() as conn:
                     self._insert_event(
                         conn,
                         event_type="PASSWORD_CHANGE_FAILED",
@@ -1457,11 +1785,43 @@ class AuthStore:
                         user_id=uid,
                         ip=clean_ip,
                         detail="incorrect_current_password",
-                        now=now,
+                        now=time.time(),
                     )
-                    return False, "Current password is incorrect."
+                return False, "Current password is incorrect."
 
-            new_hash = generate_password_hash(pw_or_err, method="scrypt")
+        # Hash new password outside any SQLite lock AFTER current password verified
+        new_hash = _hash_password(pw_or_err)
+
+        now_write = time.time()
+        with self._write_tx() as conn:
+            self._enforce_ip_event_limit(
+                conn,
+                clean_ip=clean_ip,
+                event_types=("PASSWORD_CHANGE_FAILED",),
+                window_seconds=AUTH_ACCOUNT_SENSITIVE_IP_WINDOW_SECONDS,
+                limit=AUTH_ACCOUNT_SENSITIVE_IP_LIMIT,
+                now=now_write,
+                message_prefix="Too many failed password change attempts",
+            )
+            fresh_row = conn.execute(
+                f"SELECT {_USER_COLUMNS} FROM users WHERE id = ? AND status = 'active' AND email_verified = 1",
+                (uid,),
+            ).fetchone()
+            fresh_user = self._user_row_to_dict(fresh_row)
+            if not fresh_user:
+                return False, "Account unavailable."
+            if fresh_user["password_hash"] != pw_hash_snapshot:
+                self._insert_event(
+                    conn,
+                    event_type="PASSWORD_CHANGE_FAILED",
+                    email=fresh_user["email"],
+                    user_id=uid,
+                    ip=clean_ip,
+                    detail="password_changed_concurrently",
+                    now=now_write,
+                )
+                return False, "Current password is incorrect."
+
             conn.execute(
                 "UPDATE users SET password_hash = ?, last_ip = ?, session_version = session_version + 1 WHERE id = ?",
                 (new_hash, clean_ip, uid),
@@ -1469,11 +1829,11 @@ class AuthStore:
             self._insert_event(
                 conn,
                 event_type="PASSWORD_CHANGED",
-                email=user["email"],
+                email=fresh_user["email"],
                 user_id=uid,
                 ip=clean_ip,
                 detail="self_service_update",
-                now=now,
+                now=now_write,
             )
 
         return True, "Password updated successfully."
@@ -1497,7 +1857,9 @@ class AuthStore:
         clean_ip = str(ip or "unknown").strip()[:64] or "unknown"
         now = time.time()
 
-        with self._write_tx() as conn:
+        # Short read: enforce rate limits and fetch current hash outside any write lock
+        conn = self._connect()
+        try:
             self._enforce_ip_event_limit(
                 conn,
                 clean_ip=clean_ip,
@@ -1512,15 +1874,20 @@ class AuthStore:
                 (uid,),
             ).fetchone()
             user = self._user_row_to_dict(row)
-            if not user:
-                return False, "Account not found.", ""
+        finally:
+            conn.close()
 
-            if user["password_hash"]:
-                if not current_password or not isinstance(current_password, str):
-                    return False, "Current password is required to delete your account.", ""
-                if not _is_password_within_limit(current_password) or not check_password_hash(
-                    user["password_hash"], current_password
-                ):
+        if not user:
+            return False, "Account not found.", ""
+
+        pw_hash_snapshot = user["password_hash"]
+        if pw_hash_snapshot:
+            if not current_password or not isinstance(current_password, str):
+                return False, "Current password is required to delete your account.", ""
+            if not _is_password_within_limit(current_password) or not _verify_password(
+                pw_hash_snapshot, current_password
+            ):
+                with self._write_tx() as conn:
                     self._insert_event(
                         conn,
                         event_type="ACCOUNT_DELETE_FAILED",
@@ -1528,11 +1895,41 @@ class AuthStore:
                         user_id=uid,
                         ip=clean_ip,
                         detail="incorrect_password",
-                        now=now,
+                        now=time.time(),
                     )
-                    return False, "Current password is incorrect.", ""
+                return False, "Current password is incorrect.", ""
 
-            email = user["email"]
+        now_write = time.time()
+        with self._write_tx() as conn:
+            self._enforce_ip_event_limit(
+                conn,
+                clean_ip=clean_ip,
+                event_types=("ACCOUNT_DELETE_FAILED",),
+                window_seconds=AUTH_ACCOUNT_SENSITIVE_IP_WINDOW_SECONDS,
+                limit=AUTH_ACCOUNT_SENSITIVE_IP_LIMIT,
+                now=now_write,
+                message_prefix="Too many failed account deletion attempts",
+            )
+            fresh_row = conn.execute(
+                f"SELECT {_USER_COLUMNS} FROM users WHERE id = ? AND status = 'active'",
+                (uid,),
+            ).fetchone()
+            fresh_user = self._user_row_to_dict(fresh_row)
+            if not fresh_user:
+                return False, "Account not found.", ""
+            if fresh_user["password_hash"] != pw_hash_snapshot:
+                self._insert_event(
+                    conn,
+                    event_type="ACCOUNT_DELETE_FAILED",
+                    email=fresh_user["email"],
+                    user_id=uid,
+                    ip=clean_ip,
+                    detail="password_changed_concurrently",
+                    now=now_write,
+                )
+                return False, "Current password is incorrect.", ""
+
+            email = fresh_user["email"]
             tables = {
                 r[0]
                 for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
@@ -1571,7 +1968,7 @@ class AuthStore:
                 user_id=uid,
                 ip=clean_ip,
                 detail="self_service_delete",
-                now=now,
+                now=now_write,
             )
 
         return True, "Your account has been permanently deleted.", email

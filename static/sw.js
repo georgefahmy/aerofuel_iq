@@ -1,7 +1,7 @@
-/* AvGas Map Offline-Ready PWA Service Worker (v4.2.9) */
+/* AvGas Map Offline-Ready PWA Service Worker (v4.3.0) */
 'use strict';
 
-const CACHE_VERSION = '4.2.9';
+const CACHE_VERSION = '4.3.0';
 const SHELL_CACHE = `avgas-shell-v${CACHE_VERSION}`;
 const DATA_CACHE = `avgas-data-v${CACHE_VERSION}`;
 const EXPECTED_CACHES = [SHELL_CACHE, DATA_CACHE];
@@ -94,6 +94,7 @@ self.addEventListener('fetch', (event) => {
   if (isLocalDevOrigin()) return;
 
   const url = new URL(req.url);
+  // Never intercept/cache cross-origin requests (e.g. Cloudflare Turnstile at challenges.cloudflare.com)
   if (url.origin !== self.location.origin) return;
   if (isNetworkOnlyPath(url.pathname)) return;
 

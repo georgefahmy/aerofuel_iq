@@ -21,6 +21,291 @@
     return escHtml(val);
   }
 
+  // --- Cloudflare Turnstile Explicit-Render Manager ---
+  const TURNSTILE_SITE_KEY = (
+    document.querySelector('meta[name="aerofuel-turnstile-sitekey"]')?.content || ''
+  ).trim();
+
+  const TURNSTILE_SURFACES = {
+    register: { slotId: 'register-turnstile-slot', action: 'register' },
+    forgot_password: { slotId: 'forgot-turnstile-slot', action: 'forgot_password' },
+    feedback: { slotId: 'feedback-turnstile-slot', action: 'feedback' },
+    confirm_price: { slotId: 'confirm-price-turnstile-slot', action: 'confirm_price' }
+  };
+
+  const _turnstileState = Object.fromEntries(
+    Object.keys(TURNSTILE_SURFACES).map((key) => [
+      key,
+      {
+        widgetId: null,
+        token: '',
+        container: null,
+        retryTimer: null,
+        retryCount: 0,
+        interactive: false,
+        errored: false,
+        waiters: []
+      }
+    ])
+  );
+
+  function _resolveTurnstileWaiters(entry, result) {
+    if (!entry || !Array.isArray(entry.waiters) || entry.waiters.length === 0) return;
+    const pending = entry.waiters.splice(0, entry.waiters.length);
+    pending.forEach((resolve) => {
+      try {
+        resolve(result);
+      } catch (_err) {}
+    });
+  }
+
+  function isTurnstileConfigured() {
+    return Boolean(TURNSTILE_SITE_KEY);
+  }
+
+  function getTurnstileTheme() {
+    const explicit = document.documentElement?.dataset?.theme;
+    if (explicit === 'light' || explicit === 'dark') return explicit;
+    return 'dark';
+  }
+
+  function getTurnstileToken(surfaceKey) {
+    const entry = _turnstileState[surfaceKey];
+    if (!entry) return '';
+    if (entry.token) return entry.token;
+    if (
+      entry.widgetId !== null &&
+      entry.container &&
+      entry.container.isConnected &&
+      window.turnstile &&
+      typeof window.turnstile.getResponse === 'function'
+    ) {
+      try {
+        const resp = window.turnstile.getResponse(entry.widgetId);
+        if (typeof resp === 'string' && resp.trim()) {
+          entry.token = resp.trim();
+          return entry.token;
+        }
+      } catch (_err) {}
+    }
+    return '';
+  }
+
+  function cleanupTurnstileWidget(surfaceKey) {
+    const entry = _turnstileState[surfaceKey];
+    if (!entry) return;
+    if (entry.retryTimer) {
+      clearTimeout(entry.retryTimer);
+      entry.retryTimer = null;
+    }
+    entry.retryCount = 0;
+    entry.token = '';
+    entry.interactive = false;
+    entry.errored = false;
+    _resolveTurnstileWaiters(entry, { token: '', needsInteraction: false, errored: true });
+    const oldWidgetId = entry.widgetId;
+    if (entry.container && entry.container.classList) {
+      entry.container.classList.remove('turnstile-interactive');
+    }
+    entry.widgetId = null;
+    entry.container = null;
+    if (oldWidgetId !== null && window.turnstile && typeof window.turnstile.remove === 'function') {
+      try {
+        window.turnstile.remove(oldWidgetId);
+      } catch (_err) {}
+    }
+  }
+
+  function ensureTurnstileWidget(surfaceKey) {
+    if (!isTurnstileConfigured()) return;
+    const cfg = TURNSTILE_SURFACES[surfaceKey];
+    const entry = _turnstileState[surfaceKey];
+    if (!cfg || !entry) return;
+
+    const slotEl = document.getElementById(cfg.slotId);
+    if (!slotEl || !slotEl.isConnected) return;
+
+    // Never double-render an already-rendered connected slot
+    if (entry.widgetId !== null && entry.container === slotEl && slotEl.isConnected) {
+      return;
+    }
+
+    // Remove stale widget if the previous container was replaced (e.g. innerHTML re-render)
+    if (entry.widgetId !== null || (entry.container && entry.container !== slotEl)) {
+      cleanupTurnstileWidget(surfaceKey);
+    }
+
+    // Wait/retry cleanly while challenges.cloudflare.com/turnstile/v0/api.js loads asynchronously
+    if (!window.turnstile || typeof window.turnstile.render !== 'function') {
+      if (entry.retryTimer || entry.retryCount >= 60) return;
+      entry.retryCount += 1;
+      entry.retryTimer = setTimeout(() => {
+        entry.retryTimer = null;
+        ensureTurnstileWidget(surfaceKey);
+      }, 250);
+      return;
+    }
+
+    if (entry.retryTimer) {
+      clearTimeout(entry.retryTimer);
+      entry.retryTimer = null;
+    }
+    entry.retryCount = 0;
+    entry.token = '';
+    entry.interactive = false;
+    entry.errored = false;
+    slotEl.classList.remove('turnstile-interactive');
+    slotEl.innerHTML = '';
+
+    try {
+      const widgetId = window.turnstile.render(slotEl, {
+        sitekey: TURNSTILE_SITE_KEY,
+        action: cfg.action,
+        appearance: 'interaction-only',
+        theme: getTurnstileTheme(),
+        callback: (token) => {
+          if (entry.container === slotEl) {
+            entry.token = typeof token === 'string' ? token.trim() : '';
+            entry.interactive = false;
+            entry.errored = false;
+            slotEl.classList.remove('turnstile-interactive');
+            _resolveTurnstileWaiters(entry, {
+              token: entry.token,
+              needsInteraction: false,
+              errored: false
+            });
+          }
+        },
+        'before-interactive-callback': () => {
+          if (entry.container === slotEl) {
+            entry.interactive = true;
+            entry.errored = false;
+            slotEl.classList.add('turnstile-interactive');
+            slotEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            _resolveTurnstileWaiters(entry, {
+              token: '',
+              needsInteraction: true,
+              errored: false
+            });
+          }
+        },
+        'after-interactive-callback': () => {
+          if (entry.container === slotEl) {
+            entry.interactive = false;
+            slotEl.classList.remove('turnstile-interactive');
+          }
+        },
+        'expired-callback': () => {
+          if (entry.container === slotEl) {
+            entry.token = '';
+            entry.interactive = false;
+            slotEl.classList.remove('turnstile-interactive');
+          }
+        },
+        'error-callback': () => {
+          if (entry.container === slotEl) {
+            entry.token = '';
+            entry.interactive = false;
+            entry.errored = true;
+            slotEl.classList.remove('turnstile-interactive');
+            _resolveTurnstileWaiters(entry, {
+              token: '',
+              needsInteraction: false,
+              errored: true
+            });
+          }
+        }
+      });
+      entry.widgetId = widgetId;
+      entry.container = slotEl;
+    } catch (_err) {
+      entry.widgetId = null;
+      entry.container = null;
+      entry.token = '';
+      entry.interactive = false;
+      entry.errored = true;
+      _resolveTurnstileWaiters(entry, { token: '', needsInteraction: false, errored: true });
+    }
+  }
+
+  async function waitForTurnstileToken(surfaceKey, timeoutMs = 4500) {
+    if (!isTurnstileConfigured()) {
+      return { token: '', needsInteraction: false, errored: false };
+    }
+    const entry = _turnstileState[surfaceKey];
+    if (!entry) {
+      return { token: '', needsInteraction: false, errored: true };
+    }
+    ensureTurnstileWidget(surfaceKey);
+
+    const immediate = getTurnstileToken(surfaceKey);
+    if (immediate) {
+      return { token: immediate, needsInteraction: false, errored: false };
+    }
+
+    if (entry.interactive) {
+      if (entry.container && entry.container.isConnected) {
+        entry.container.classList.add('turnstile-interactive');
+        entry.container.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+      return { token: '', needsInteraction: true, errored: false };
+    }
+
+    if (entry.errored) {
+      resetTurnstileWidget(surfaceKey);
+    }
+
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (result) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        const idx = entry.waiters.indexOf(done);
+        if (idx >= 0) entry.waiters.splice(idx, 1);
+        resolve(result);
+      };
+      const timer = setTimeout(() => {
+        const lateToken = getTurnstileToken(surfaceKey);
+        if (lateToken) {
+          done({ token: lateToken, needsInteraction: false, errored: false });
+        } else if (entry.interactive) {
+          if (entry.container && entry.container.isConnected) {
+            entry.container.classList.add('turnstile-interactive');
+            entry.container.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          }
+          done({ token: '', needsInteraction: true, errored: false });
+        } else {
+          done({ token: '', needsInteraction: false, errored: true });
+        }
+      }, timeoutMs);
+      entry.waiters.push(done);
+    });
+  }
+
+  function resetTurnstileWidget(surfaceKey) {
+    const entry = _turnstileState[surfaceKey];
+    if (!entry) return;
+    entry.token = '';
+    entry.interactive = false;
+    entry.errored = false;
+    if (entry.container && entry.container.classList) {
+      entry.container.classList.remove('turnstile-interactive');
+    }
+    if (entry.widgetId !== null && entry.container && entry.container.isConnected) {
+      if (window.turnstile && typeof window.turnstile.reset === 'function') {
+        try {
+          window.turnstile.reset(entry.widgetId);
+          return;
+        } catch (_err) {}
+      }
+    }
+    if (isTurnstileConfigured()) {
+      cleanupTurnstileWidget(surfaceKey);
+      ensureTurnstileWidget(surfaceKey);
+    }
+  }
+
   // --- Storage Keys ---
   const PERSISTED_AIRPORTS_KEY = 'AEROFUEL_PERSISTED_AIRPORTS_V2';
   const ORIGIN_STORAGE_KEY = 'AEROFUEL_ORIGIN_AIRPORT';
@@ -3162,6 +3447,7 @@
 
   // --- SURFACE 2: Single Right Slide-Over Airport Inspector ---
   function closeInspector() {
+    cleanupTurnstileWidget('confirm_price');
     const panel = document.getElementById('airport-inspector');
     if (panel) {
       panel.classList.remove('open');
@@ -3565,6 +3851,7 @@
       fbosHtml = `<div class="fbo-unreported-notice">No active commercial FBO fuel pricing reported for this airfield.</div>`;
     }
 
+    const canConfirmPrice = Boolean(!isLoading && fuelInfo && !(fuelInfo.fbo?.quarantined || apt.has_personal_quarantined));
     const defaultReportFbo = ((apt.fbos || []).find(f => !f.pilot_reported && f.name) || {}).name || '';
     const encodedIcaoUrl = encodeURIComponent(apt.icao || '');
     const safeLat = Number(apt.lat);
@@ -3591,6 +3878,7 @@
         <div class="inspector-price-hero ${r.tierClass || ''}">
           ${heroPriceHtml}
         </div>
+        ${canConfirmPrice ? '<div id="confirm-price-turnstile-slot" class="turnstile-slot turnstile-slot-inspector"></div>' : ''}
 
         ${econStripHtml}
         ${pendingReportsHtml}
@@ -3683,6 +3971,11 @@
     `;
 
     // Bind Inspector Listeners
+    if (canConfirmPrice) {
+      ensureTurnstileWidget('confirm_price');
+    } else {
+      cleanupTurnstileWidget('confirm_price');
+    }
     document.getElementById('btn-inspector-close')?.addEventListener('click', closeInspector);
     document.getElementById('btn-inspector-fav')?.addEventListener('click', () => toggleFavoriteAirport(apt));
     document.getElementById('btn-confirm-price')?.addEventListener('click', function () {
@@ -5236,12 +5529,36 @@
       return;
     }
     if (btn) { btn.disabled = true; btn.textContent = '⏳...'; }
+    let shouldReRender = false;
+    let tokenSubmitted = false;
     try {
+      let turnstileToken = '';
+      if (isTurnstileConfigured()) {
+        const check = await waitForTurnstileToken('confirm_price');
+        turnstileToken = check.token;
+        if (!turnstileToken) {
+          if (check.needsInteraction) {
+            showToast('⚠️ Please complete the verification check above and click Confirm again.');
+          } else {
+            showToast('⚠️ Verification could not complete. Please wait a moment and try again.');
+          }
+          return;
+        }
+      }
+      const payload = {
+        fuel_type: eff.type || '100LL',
+        service_type: eff.service || 'Self-Serve',
+        price: eff.price
+      };
+      if (turnstileToken) {
+        payload['cf-turnstile-response'] = turnstileToken;
+        tokenSubmitted = true;
+      }
       const res = await fetch(`/api/airports/${encodeURIComponent(cleanIcao)}/confirm-price`, {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-        body: JSON.stringify({ fuel_type: eff.type || '100LL', service_type: eff.service || 'Self-Serve', price: eff.price })
+        body: JSON.stringify(payload)
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.status !== 'ok') {
@@ -5254,10 +5571,22 @@
         apt.last_confirmed_at = data.confirmation.last_confirmed_at;
       }
       refreshAllViews();
-      if (STATE.selectedAirport && STATE.selectedAirport.icao === cleanIcao) renderInspector(apt, false);
+      if (STATE.selectedAirport && STATE.selectedAirport.icao === cleanIcao) {
+        shouldReRender = true;
+      }
       showToast(`✓ Confirmed $${eff.price.toFixed(2)}/gal ${eff.type} at ${cleanIcao}`);
     } catch (err) {
       showToast(`⚠️ Confirmation failed (${err.message})`);
+    } finally {
+      if (tokenSubmitted && isTurnstileConfigured()) {
+        resetTurnstileWidget('confirm_price');
+      }
+      if (shouldReRender) {
+        renderInspector(apt, false);
+      } else if (btn && btn.isConnected) {
+        btn.disabled = false;
+        btn.textContent = '✓ Confirm';
+      }
     }
   }
 
@@ -5577,6 +5906,8 @@
   }
 
   function closeAuthModal() {
+    cleanupTurnstileWidget('register');
+    cleanupTurnstileWidget('forgot_password');
     document.getElementById('auth-modal-backdrop')?.classList.remove('open');
     pendingAuthCallback = null;
   }
@@ -5671,6 +6002,7 @@
             <label class="pilot-report-label" for="auth-reg-password-confirm">Confirm Password</label>
             ${renderPasswordToggleInput('auth-reg-password-confirm', 'required minlength="8" maxlength="128" autocomplete="new-password"')}
             <input type="text" id="auth-reg-website" name="website" tabindex="-1" style="position:absolute;left:-9999px;" aria-hidden="true" />
+            <div id="register-turnstile-slot" class="turnstile-slot"></div>
             <button type="submit" class="btn-hud btn-hud-primary" id="btn-auth-reg-submit" style="width:100%;">✉️ Create Account &amp; Send Code</button>
             <p class="auth-legal-consent">
               By creating an account, you agree to the
@@ -5694,6 +6026,7 @@
           <form id="auth-forgot-form" class="auth-step-form" style="display:none;">
             <label class="pilot-report-label" for="auth-forgot-email">Account Email</label>
             <input type="email" id="auth-forgot-email" class="auth-text-input" required maxlength="254" />
+            <div id="forgot-turnstile-slot" class="turnstile-slot"></div>
             <button type="submit" class="btn-hud btn-hud-primary" id="btn-auth-forgot-submit" style="width:100%;">✉️ Send Reset Code</button>
             <button type="button" class="auth-link-btn" id="btn-auth-forgot-back">Back to Sign In</button>
           </form>
@@ -5740,6 +6073,8 @@
       if (tabs) tabs.style.display = (v === 'login' || v === 'register') ? 'grid' : 'none';
       document.getElementById('auth-tab-signin')?.classList.toggle('active', v === 'login');
       document.getElementById('auth-tab-register')?.classList.toggle('active', v === 'register');
+      if (v === 'register') ensureTurnstileWidget('register');
+      if (v === 'forgot') ensureTurnstileWidget('forgot_password');
     };
     const finish = (user, msg) => {
       STATE.authUser = user;
@@ -5798,13 +6133,49 @@
       const password = document.getElementById('auth-reg-password').value;
       const confirm = document.getElementById('auth-reg-password-confirm').value;
       if (password !== confirm) { setBanner('Passwords do not match.', 'error'); return; }
-      const res = await postAuth('/api/auth/register', { email, password, website: document.getElementById('auth-reg-website').value });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || data.status !== 'ok') { setBanner(data.message || 'Registration failed.', 'error'); return; }
-      pendingEmail = data.email || email;
-      showView('code');
-      document.getElementById('auth-code-email-display').textContent = pendingEmail;
-      setBanner(data.message || 'Verification code sent!', 'success');
+      const submitBtn = document.getElementById('btn-auth-reg-submit');
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = '⏳ Creating Account...';
+      }
+      let tokenSubmitted = false;
+      try {
+        let turnstileToken = '';
+        if (isTurnstileConfigured()) {
+          const check = await waitForTurnstileToken('register');
+          turnstileToken = check.token;
+          if (!turnstileToken) {
+            if (check.needsInteraction) {
+              setBanner('Please complete the verification check below and try again.', 'warn');
+            } else {
+              setBanner('Verification could not complete. Please wait a moment and try again.', 'warn');
+            }
+            return;
+          }
+        }
+        const body = { email, password, website: document.getElementById('auth-reg-website').value };
+        if (turnstileToken) {
+          body['cf-turnstile-response'] = turnstileToken;
+          tokenSubmitted = true;
+        }
+        const res = await postAuth('/api/auth/register', body);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.status !== 'ok') { setBanner(data.message || 'Registration failed.', 'error'); return; }
+        pendingEmail = data.email || email;
+        showView('code');
+        document.getElementById('auth-code-email-display').textContent = pendingEmail;
+        setBanner(data.message || 'Verification code sent!', 'success');
+      } catch (err) {
+        setBanner(`Network error: ${err.message}`, 'error');
+      } finally {
+        if (submitBtn && submitBtn.isConnected) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = '✉️ Create Account & Send Code';
+        }
+        if (tokenSubmitted && isTurnstileConfigured()) {
+          resetTurnstileWidget('register');
+        }
+      }
     });
 
     document.getElementById('auth-code-form')?.addEventListener('submit', async (ev) => {
@@ -5828,12 +6199,48 @@
     document.getElementById('auth-forgot-form')?.addEventListener('submit', async (ev) => {
       ev.preventDefault();
       resetEmail = document.getElementById('auth-forgot-email').value.trim();
-      const res = await postAuth('/api/auth/forgot-password', { email: resetEmail });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || data.status !== 'ok') { setBanner(data.message || 'Failed to send code.', 'error'); return; }
-      showView('reset');
-      document.getElementById('auth-reset-email-display').textContent = resetEmail;
-      setBanner(data.message || 'Reset code sent!', 'success');
+      const submitBtn = document.getElementById('btn-auth-forgot-submit');
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = '⏳ Sending...';
+      }
+      let tokenSubmitted = false;
+      try {
+        let turnstileToken = '';
+        if (isTurnstileConfigured()) {
+          const check = await waitForTurnstileToken('forgot_password');
+          turnstileToken = check.token;
+          if (!turnstileToken) {
+            if (check.needsInteraction) {
+              setBanner('Please complete the verification check below and try again.', 'warn');
+            } else {
+              setBanner('Verification could not complete. Please wait a moment and try again.', 'warn');
+            }
+            return;
+          }
+        }
+        const body = { email: resetEmail };
+        if (turnstileToken) {
+          body['cf-turnstile-response'] = turnstileToken;
+          tokenSubmitted = true;
+        }
+        const res = await postAuth('/api/auth/forgot-password', body);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.status !== 'ok') { setBanner(data.message || 'Failed to send code.', 'error'); return; }
+        showView('reset');
+        document.getElementById('auth-reset-email-display').textContent = resetEmail;
+        setBanner(data.message || 'Reset code sent!', 'success');
+      } catch (err) {
+        setBanner(`Network error: ${err.message}`, 'error');
+      } finally {
+        if (submitBtn && submitBtn.isConnected) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = '✉️ Send Reset Code';
+        }
+        if (tokenSubmitted && isTurnstileConfigured()) {
+          resetTurnstileWidget('forgot_password');
+        }
+      }
     });
 
     document.getElementById('auth-reset-form')?.addEventListener('submit', async (ev) => {
@@ -6729,6 +7136,7 @@
             </div>
 
             <input type="text" id="feedback-website" name="website" tabindex="-1" style="position:absolute;left:-9999px;" aria-hidden="true" />
+            <div id="feedback-turnstile-slot" class="turnstile-slot"></div>
             <button type="submit" class="btn-hud btn-hud-primary" id="btn-feedback-submit" style="width:100%;">📨 Send Feedback</button>
           </form>
         </div>
@@ -6738,7 +7146,10 @@
       </div>
     `;
     backdrop.classList.add('open');
-    const closeSc = () => backdrop.classList.remove('open');
+    const closeSc = () => {
+      backdrop.classList.remove('open');
+      cleanupTurnstileWidget('feedback');
+    };
     document.getElementById('sc-modal-close')?.addEventListener('click', closeSc);
     document.getElementById('sc-modal-done')?.addEventListener('click', closeSc);
     backdrop.onclick = (e) => { if (e.target === backdrop) closeSc(); };
@@ -6766,7 +7177,10 @@
       tabShortcuts?.setAttribute('aria-pressed', isFb ? 'false' : 'true');
       tabFeedback?.classList.toggle('active', isFb);
       tabFeedback?.setAttribute('aria-pressed', isFb ? 'true' : 'false');
-      if (isFb) setTimeout(() => fbMsg?.focus(), 20);
+      if (isFb) {
+        ensureTurnstileWidget('feedback');
+        setTimeout(() => fbMsg?.focus(), 20);
+      }
     };
 
     tabShortcuts?.addEventListener('click', () => switchTab('shortcuts'));
@@ -6780,6 +7194,7 @@
     }
 
     if (activeTab === 'feedback') {
+      ensureTurnstileWidget('feedback');
       setTimeout(() => fbMsg?.focus(), 20);
     }
 
@@ -6803,7 +7218,33 @@
         submitBtn.disabled = true;
         submitBtn.textContent = '⏳ Sending...';
       }
+      let tokenSubmitted = false;
       try {
+        let turnstileToken = '';
+        if (isTurnstileConfigured()) {
+          const check = await waitForTurnstileToken('feedback');
+          turnstileToken = check.token;
+          if (!turnstileToken) {
+            if (check.needsInteraction) {
+              setFbBanner('Please complete the verification check below and try again.', 'warn');
+            } else {
+              setFbBanner('Verification could not complete. Please wait a moment and try again.', 'warn');
+            }
+            return;
+          }
+        }
+        const body = {
+          category,
+          airport_icao: airportIcao,
+          message,
+          contact_email: contactEmail,
+          page_context: `fuel=${STATE.selectedFuelType || 'all'} zoom=${map ? Math.round(map.getZoom()) : ''}`,
+          website: honeypot
+        };
+        if (turnstileToken) {
+          body['cf-turnstile-response'] = turnstileToken;
+          tokenSubmitted = true;
+        }
         const res = await fetch('/api/feedback', {
           method: 'POST',
           credentials: 'same-origin',
@@ -6811,14 +7252,7 @@
             'Content-Type': 'application/json',
             'X-Requested-With': 'XMLHttpRequest'
           },
-          body: JSON.stringify({
-            category,
-            airport_icao: airportIcao,
-            message,
-            contact_email: contactEmail,
-            page_context: `fuel=${STATE.selectedFuelType || 'all'} zoom=${map ? Math.round(map.getZoom()) : ''}`,
-            website: honeypot
-          })
+          body: JSON.stringify(body)
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || data.status !== 'ok') {
@@ -6832,9 +7266,12 @@
       } catch (err) {
         setFbBanner(`Network error: ${err.message}`, 'error');
       } finally {
-        if (submitBtn) {
+        if (submitBtn && submitBtn.isConnected) {
           submitBtn.disabled = false;
           submitBtn.textContent = '📨 Send Feedback';
+        }
+        if (tokenSubmitted && isTurnstileConfigured()) {
+          resetTurnstileWidget('feedback');
         }
       }
     });
@@ -7151,6 +7588,7 @@
         closeLocationHelpModal();
         document.getElementById('data-source-modal-backdrop')?.classList.remove('open');
         document.getElementById('shortcuts-modal-backdrop')?.classList.remove('open');
+        cleanupTurnstileWidget('feedback');
         closeInspector();
         return;
       }

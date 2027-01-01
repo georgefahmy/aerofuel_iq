@@ -9,6 +9,7 @@ honeypot spam checks, per-IP rate limiting, and non-destructive FBO merging.
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import os
 import re
 import sqlite3
@@ -27,7 +28,14 @@ PILOT_REPORT_TTL_SECONDS = int(os.environ.get("PILOT_REPORT_TTL_SECONDS", str(14
 PILOT_REPORT_MIN_PRICE = float(os.environ.get("PILOT_REPORT_MIN_PRICE", "2.0"))
 PILOT_REPORT_MAX_PRICE = float(os.environ.get("PILOT_REPORT_MAX_PRICE", "20.0"))
 PILOT_REPORT_IP_HOURLY_LIMIT = int(os.environ.get("PILOT_REPORT_IP_HOURLY_LIMIT", "5"))
+PILOT_REPORT_IP_DAILY_LIMIT = int(os.environ.get("PILOT_REPORT_IP_DAILY_LIMIT", "25"))
+PILOT_REPORT_USER_HOURLY_LIMIT = int(os.environ.get("PILOT_REPORT_USER_HOURLY_LIMIT", "5"))
+PILOT_REPORT_USER_DAILY_LIMIT = int(os.environ.get("PILOT_REPORT_USER_DAILY_LIMIT", "20"))
 PILOT_REPORT_DUP_COOLDOWN_SECONDS = int(os.environ.get("PILOT_REPORT_DUP_COOLDOWN_SECONDS", "1800"))
+PILOT_CORROBORATE_IP_HOURLY_LIMIT = int(os.environ.get("PILOT_CORROBORATE_IP_HOURLY_LIMIT", "15"))
+PILOT_CORROBORATE_IP_DAILY_LIMIT = int(os.environ.get("PILOT_CORROBORATE_IP_DAILY_LIMIT", "50"))
+PILOT_CORROBORATE_USER_HOURLY_LIMIT = int(os.environ.get("PILOT_CORROBORATE_USER_HOURLY_LIMIT", "15"))
+PILOT_CORROBORATE_USER_DAILY_LIMIT = int(os.environ.get("PILOT_CORROBORATE_USER_DAILY_LIMIT", "50"))
 PILOT_REPORT_QUARANTINE_FRESH_DAYS = int(os.environ.get("AEROFUEL_QUARANTINE_FRESH_DAYS", "14"))
 PILOT_REPORT_QUARANTINE_TOLERANCE = float(os.environ.get("AEROFUEL_QUARANTINE_PRICE_TOLERANCE", "0.05"))
 PILOT_REPORT_QUARANTINE_OUTLIER_DELTA = float(os.environ.get("AEROFUEL_QUARANTINE_OUTLIER_DELTA", "1.50"))
@@ -54,6 +62,43 @@ def _strip_html(val: str) -> str:
     cleaned = re.sub(r"<[^>]+>", " ", str(val))
     cleaned = re.sub(r"\s+", " ", cleaned)
     return cleaned.strip()
+
+
+def _normalize_ip_for_rate_limit(ip: str) -> str:
+    """Normalize client IP for hashing/rate-limiting: collapse IPv6 to /64 prefix, keep IPv4 unchanged."""
+    clean_ip = str(ip or "").strip()
+    if not clean_ip:
+        return "unknown"
+    candidate = clean_ip
+    if candidate.startswith("[") and candidate.endswith("]"):
+        candidate = candidate[1:-1]
+    if "%" in candidate:
+        candidate = candidate.split("%", 1)[0]
+    try:
+        addr = ipaddress.ip_address(candidate)
+    except ValueError:
+        return clean_ip
+    if isinstance(addr, ipaddress.IPv6Address):
+        if addr.ipv4_mapped is not None:
+            return str(addr.ipv4_mapped)
+        return str(ipaddress.IPv6Network((addr, 64), strict=False))
+    return str(addr)
+
+
+def _canonical_sybil_email(email: str) -> str:
+    """Canonicalize email for Sybil/self-corroboration checks (strip +tag; strip dots & unify gmail/googlemail)."""
+    raw = str(email or "").strip().lower()
+    if not raw or "@" not in raw:
+        return raw
+    local, domain = raw.rsplit("@", 1)
+    if not local or not domain:
+        return raw
+    if "+" in local:
+        local = local.split("+", 1)[0]
+    if domain in ("gmail.com", "googlemail.com"):
+        domain = "gmail.com"
+        local = local.replace(".", "")
+    return f"{local}@{domain}"
 
 
 def _normalize_fuel_grade(raw: str) -> Optional[str]:
@@ -223,6 +268,13 @@ class PilotReportStore:
         ttl_seconds: Optional[int] = None,
         ip_hourly_limit: Optional[int] = None,
         dup_cooldown_seconds: Optional[int] = None,
+        ip_daily_limit: Optional[int] = None,
+        user_hourly_limit: Optional[int] = None,
+        user_daily_limit: Optional[int] = None,
+        corrob_ip_hourly_limit: Optional[int] = None,
+        corrob_ip_daily_limit: Optional[int] = None,
+        corrob_user_hourly_limit: Optional[int] = None,
+        corrob_user_daily_limit: Optional[int] = None,
     ):
         self.db_path = os.path.abspath(db_path)
         db_dir = os.path.dirname(self.db_path)
@@ -230,8 +282,23 @@ class PilotReportStore:
             os.makedirs(db_dir, exist_ok=True)
         self.ttl_seconds = PILOT_REPORT_TTL_SECONDS if ttl_seconds is None else int(ttl_seconds)
         self.ip_hourly_limit = PILOT_REPORT_IP_HOURLY_LIMIT if ip_hourly_limit is None else int(ip_hourly_limit)
+        self.ip_daily_limit = PILOT_REPORT_IP_DAILY_LIMIT if ip_daily_limit is None else int(ip_daily_limit)
+        self.user_hourly_limit = PILOT_REPORT_USER_HOURLY_LIMIT if user_hourly_limit is None else int(user_hourly_limit)
+        self.user_daily_limit = PILOT_REPORT_USER_DAILY_LIMIT if user_daily_limit is None else int(user_daily_limit)
         self.dup_cooldown_seconds = (
             PILOT_REPORT_DUP_COOLDOWN_SECONDS if dup_cooldown_seconds is None else int(dup_cooldown_seconds)
+        )
+        self.corrob_ip_hourly_limit = (
+            PILOT_CORROBORATE_IP_HOURLY_LIMIT if corrob_ip_hourly_limit is None else int(corrob_ip_hourly_limit)
+        )
+        self.corrob_ip_daily_limit = (
+            PILOT_CORROBORATE_IP_DAILY_LIMIT if corrob_ip_daily_limit is None else int(corrob_ip_daily_limit)
+        )
+        self.corrob_user_hourly_limit = (
+            PILOT_CORROBORATE_USER_HOURLY_LIMIT if corrob_user_hourly_limit is None else int(corrob_user_hourly_limit)
+        )
+        self.corrob_user_daily_limit = (
+            PILOT_CORROBORATE_USER_DAILY_LIMIT if corrob_user_daily_limit is None else int(corrob_user_daily_limit)
         )
         self._lock = get_db_lock(self.db_path)
         self._init_db()
@@ -300,6 +367,18 @@ class PilotReportStore:
                     "CREATE INDEX IF NOT EXISTS idx_pilot_reports_user_status "
                     "ON pilot_reports(reporter_user_id, status, reported_at)"
                 )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_pilot_reports_user_time "
+                    "ON pilot_reports(reporter_user_id, reported_at)"
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_pr_corrob_ip_time "
+                    "ON pilot_report_corroborations(confirmer_ip_hash, confirmed_at)"
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_pr_corrob_user_time "
+                    "ON pilot_report_corroborations(confirmer_user_id, confirmed_at)"
+                )
             finally:
                 conn.close()
 
@@ -322,8 +401,133 @@ class PilotReportStore:
 
     @staticmethod
     def _hash_ip(ip: str) -> str:
-        clean_ip = (ip or "unknown").strip() or "unknown"
+        clean_ip = _normalize_ip_for_rate_limit(ip)
         return hashlib.sha256(f"aerofuel-pilot:{clean_ip}".encode("utf-8")).hexdigest()[:24]
+
+    @staticmethod
+    def _raise_if_window_exceeded(
+        rows: List[Tuple[Any, ...]],
+        limit: int,
+        window_seconds: float,
+        now: float,
+        label: str,
+    ) -> None:
+        if limit > 0 and len(rows) >= limit:
+            oldest = float(rows[0][0])
+            retry_after = max(1, int((oldest + window_seconds) - now + 0.999))
+            period = "hour" if window_seconds <= 3600.0 else "day"
+            raise PilotReportRateLimitError(
+                f"{label} limit reached ({limit}/{period}). Try again in {retry_after}s.",
+                retry_after=retry_after,
+            )
+
+    def _check_submit_rate_limits_tx(
+        self,
+        conn: sqlite3.Connection,
+        ip_hash: str,
+        uid_int: Optional[int],
+        clean_icao: str,
+        norm_fuel: str,
+        norm_service: str,
+        now: float,
+    ) -> None:
+        if self.ip_hourly_limit > 0:
+            hr_rows = conn.execute(
+                "SELECT reported_at FROM pilot_reports "
+                "WHERE reporter_ip_hash = ? AND reported_at >= ? ORDER BY reported_at ASC",
+                (ip_hash, now - 3600.0),
+            ).fetchall()
+            self._raise_if_window_exceeded(hr_rows, self.ip_hourly_limit, 3600.0, now, "Pilot price report")
+
+        if self.ip_daily_limit > 0:
+            day_rows = conn.execute(
+                "SELECT reported_at FROM pilot_reports "
+                "WHERE reporter_ip_hash = ? AND reported_at >= ? ORDER BY reported_at ASC",
+                (ip_hash, now - 86400.0),
+            ).fetchall()
+            self._raise_if_window_exceeded(day_rows, self.ip_daily_limit, 86400.0, now, "Pilot price report")
+
+        if uid_int is not None:
+            if self.user_hourly_limit > 0:
+                u_hr_rows = conn.execute(
+                    "SELECT reported_at FROM pilot_reports "
+                    "WHERE reporter_user_id = ? AND reported_at >= ? ORDER BY reported_at ASC",
+                    (uid_int, now - 3600.0),
+                ).fetchall()
+                self._raise_if_window_exceeded(u_hr_rows, self.user_hourly_limit, 3600.0, now, "Pilot price report")
+
+            if self.user_daily_limit > 0:
+                u_day_rows = conn.execute(
+                    "SELECT reported_at FROM pilot_reports "
+                    "WHERE reporter_user_id = ? AND reported_at >= ? ORDER BY reported_at ASC",
+                    (uid_int, now - 86400.0),
+                ).fetchall()
+                self._raise_if_window_exceeded(u_day_rows, self.user_daily_limit, 86400.0, now, "Pilot price report")
+
+        if self.dup_cooldown_seconds > 0:
+            dup_row = conn.execute(
+                "SELECT reported_at FROM pilot_reports "
+                "WHERE reporter_ip_hash = ? AND icao = ? AND fuel_type = ? AND service_type = ? "
+                "AND reported_at >= ? ORDER BY reported_at DESC LIMIT 1",
+                (ip_hash, clean_icao, norm_fuel, norm_service, now - self.dup_cooldown_seconds),
+            ).fetchone()
+            if not dup_row and uid_int is not None:
+                dup_row = conn.execute(
+                    "SELECT reported_at FROM pilot_reports "
+                    "WHERE reporter_user_id = ? AND icao = ? AND fuel_type = ? AND service_type = ? "
+                    "AND reported_at >= ? ORDER BY reported_at DESC LIMIT 1",
+                    (uid_int, clean_icao, norm_fuel, norm_service, now - self.dup_cooldown_seconds),
+                ).fetchone()
+            if dup_row:
+                retry_after = max(1, int((float(dup_row[0]) + self.dup_cooldown_seconds) - now + 0.999))
+                raise PilotReportRateLimitError(
+                    f"You recently reported {norm_fuel} ({norm_service}) for {clean_icao}. Try again in {retry_after}s.",
+                    retry_after=retry_after,
+                )
+
+    def _check_corroborate_rate_limits_tx(
+        self,
+        conn: sqlite3.Connection,
+        ip_hash: str,
+        uid_int: Optional[int],
+        now: float,
+    ) -> None:
+        if self.corrob_ip_hourly_limit > 0:
+            hr_rows = conn.execute(
+                "SELECT confirmed_at FROM pilot_report_corroborations "
+                "WHERE confirmer_ip_hash = ? AND confirmed_at >= ? ORDER BY confirmed_at ASC",
+                (ip_hash, now - 3600.0),
+            ).fetchall()
+            self._raise_if_window_exceeded(hr_rows, self.corrob_ip_hourly_limit, 3600.0, now, "Price confirmation")
+
+        if self.corrob_ip_daily_limit > 0:
+            day_rows = conn.execute(
+                "SELECT confirmed_at FROM pilot_report_corroborations "
+                "WHERE confirmer_ip_hash = ? AND confirmed_at >= ? ORDER BY confirmed_at ASC",
+                (ip_hash, now - 86400.0),
+            ).fetchall()
+            self._raise_if_window_exceeded(day_rows, self.corrob_ip_daily_limit, 86400.0, now, "Price confirmation")
+
+        if uid_int is not None:
+            if self.corrob_user_hourly_limit > 0:
+                u_hr_rows = conn.execute(
+                    "SELECT confirmed_at FROM pilot_report_corroborations "
+                    "WHERE confirmer_user_id = ? AND confirmed_at >= ? ORDER BY confirmed_at ASC",
+                    (uid_int, now - 3600.0),
+                ).fetchall()
+                self._raise_if_window_exceeded(
+                    u_hr_rows, self.corrob_user_hourly_limit, 3600.0, now, "Price confirmation"
+                )
+
+            if self.corrob_user_daily_limit > 0:
+                u_day_rows = conn.execute(
+                    "SELECT confirmed_at FROM pilot_report_corroborations "
+                    "WHERE confirmer_user_id = ? AND confirmed_at >= ? ORDER BY confirmed_at ASC",
+                    (uid_int, now - 86400.0),
+                ).fetchall()
+                self._raise_if_window_exceeded(
+                    u_day_rows, self.corrob_user_daily_limit, 86400.0, now, "Price confirmation"
+                )
 
     @staticmethod
     def _row_to_dict(row) -> Dict[str, Any]:
@@ -388,6 +592,7 @@ class PilotReportStore:
         now = time.time()
         reported_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
         clean_reporter_email = str(reporter_email or "").strip().lower()[:254]
+        canon_reporter_email = _canonical_sybil_email(clean_reporter_email)
         uid_int = int(user_id) if user_id is not None else None
 
         quarantine, q_reason = should_quarantine_price(
@@ -401,33 +606,9 @@ class PilotReportStore:
 
         with self._write_tx() as conn:
             if not is_admin:
-                if self.ip_hourly_limit > 0:
-                    hr_rows = conn.execute(
-                        "SELECT reported_at FROM pilot_reports "
-                        "WHERE reporter_ip_hash = ? AND reported_at >= ? ORDER BY reported_at ASC",
-                        (ip_hash, now - 3600.0),
-                    ).fetchall()
-                    if len(hr_rows) >= self.ip_hourly_limit:
-                        oldest = float(hr_rows[0][0])
-                        retry_after = max(1, int((oldest + 3600.0) - now + 0.999))
-                        raise PilotReportRateLimitError(
-                            f"Pilot price report limit reached ({self.ip_hourly_limit}/hour). Try again in {retry_after}s.",
-                            retry_after=retry_after,
-                        )
-
-                if self.dup_cooldown_seconds > 0:
-                    dup_row = conn.execute(
-                        "SELECT reported_at FROM pilot_reports "
-                        "WHERE reporter_ip_hash = ? AND icao = ? AND fuel_type = ? AND service_type = ? "
-                        "AND reported_at >= ? ORDER BY reported_at DESC LIMIT 1",
-                        (ip_hash, clean_icao, norm_fuel, norm_service, now - self.dup_cooldown_seconds),
-                    ).fetchone()
-                    if dup_row:
-                        retry_after = max(1, int((float(dup_row[0]) + self.dup_cooldown_seconds) - now + 0.999))
-                        raise PilotReportRateLimitError(
-                            f"You recently reported {norm_fuel} ({norm_service}) for {clean_icao}. Try again in {retry_after}s.",
-                            retry_after=retry_after,
-                        )
+                self._check_submit_rate_limits_tx(
+                    conn, ip_hash, uid_int, clean_icao, norm_fuel, norm_service, now
+                )
 
             # Check if a DIFFERENT pilot already has a matching quarantined report -> auto-corroborate & promote!
             cutoff = now - self.ttl_seconds
@@ -447,22 +628,31 @@ class PilotReportStore:
                     continue
                 q_uid = qrow[14]
                 q_email = str(qrow[15] or "").strip().lower()
+                q_canon_email = _canonical_sybil_email(q_email)
                 q_ip = str(qrow[16] or "")
                 same_person = (
                     (uid_int is not None and q_uid is not None and int(q_uid) == uid_int)
-                    or (clean_reporter_email and q_email and clean_reporter_email == q_email)
-                    or (uid_int is None and q_ip == ip_hash)
+                    or bool(canon_reporter_email and q_canon_email and canon_reporter_email == q_canon_email)
+                    or bool(q_ip and ip_hash and q_ip == ip_hash)
                 )
                 if same_person:
                     continue
 
                 q_id = int(qrow[0])
-                already = conn.execute(
-                    "SELECT 1 FROM pilot_report_corroborations WHERE report_id = ? AND "
-                    "((confirmer_user_id IS NOT NULL AND confirmer_user_id = ?) OR (confirmer_user_id IS NULL AND confirmer_ip_hash = ?))",
-                    (q_id, uid_int, ip_hash),
-                ).fetchone()
+                existing_corrobs = conn.execute(
+                    "SELECT confirmer_user_id, confirmer_email, confirmer_ip_hash "
+                    "FROM pilot_report_corroborations WHERE report_id = ?",
+                    (q_id,),
+                ).fetchall()
+                already = any(
+                    (uid_int is not None and c_uid is not None and int(c_uid) == uid_int)
+                    or bool(canon_reporter_email and _canonical_sybil_email(c_email or "") == canon_reporter_email)
+                    or bool(c_ip and ip_hash and str(c_ip) == ip_hash)
+                    for c_uid, c_email, c_ip in existing_corrobs
+                )
                 if not already:
+                    if not is_admin:
+                        self._check_corroborate_rate_limits_tx(conn, ip_hash, uid_int, now)
                     conn.execute(
                         "INSERT INTO pilot_report_corroborations "
                         "(report_id, confirmer_user_id, confirmer_email, confirmer_ip_hash, confirmed_at) "
@@ -579,13 +769,20 @@ class PilotReportStore:
         confirmer_email: str = "",
         ip: str = "unknown",
         is_admin: bool = False,
+        expected_icao: Optional[str] = None,
     ) -> Tuple[Dict[str, Any], bool]:
         """Confirm/corroborate a quarantined pilot report and promote it when consensus is reached."""
         now = time.time()
         cutoff = now - self.ttl_seconds
         ip_hash = self._hash_ip(ip)
         clean_email = str(confirmer_email or "").strip().lower()[:254]
+        canon_email = _canonical_sybil_email(clean_email)
         uid_int = int(confirmer_user_id) if confirmer_user_id is not None else None
+        clean_expected_icao = (
+            re.sub(r"[^A-Z0-9]", "", str(expected_icao).upper().strip())
+            if expected_icao is not None
+            else None
+        )
 
         with self._write_tx() as conn:
             row = conn.execute(
@@ -597,6 +794,10 @@ class PilotReportStore:
             ).fetchone()
             if not row:
                 raise LookupError("Pending report not found.")
+            if clean_expected_icao is not None:
+                row_icao = re.sub(r"[^A-Z0-9]", "", str(row[1] or "").upper().strip())
+                if not clean_expected_icao or row_icao != clean_expected_icao:
+                    raise ValueError("Report does not belong to that airport.")
             if row[9] != "quarantined":
                 raise ValueError(f"Report is no longer pending (status: {row[9]}).")
             if float(row[7]) < cutoff:
@@ -606,22 +807,31 @@ class PilotReportStore:
             if not is_admin:
                 rep_uid = row[14]
                 rep_email = str(row[15] or "").strip().lower()
+                rep_canon_email = _canonical_sybil_email(rep_email)
                 rep_ip = str(row[16] or "")
                 is_self = (
                     (uid_int is not None and rep_uid is not None and int(rep_uid) == uid_int)
-                    or (clean_email and rep_email and clean_email == rep_email)
-                    or (uid_int is None and rep_ip == ip_hash)
+                    or bool(canon_email and rep_canon_email and canon_email == rep_canon_email)
+                    or bool(rep_ip and ip_hash and rep_ip == ip_hash)
                 )
                 if is_self:
                     raise ValueError("You cannot confirm your own pending report — another pilot must confirm it.")
 
-                dup = conn.execute(
-                    "SELECT 1 FROM pilot_report_corroborations WHERE report_id = ? AND "
-                    "((confirmer_user_id IS NOT NULL AND confirmer_user_id = ?) OR (confirmer_user_id IS NULL AND confirmer_ip_hash = ?))",
-                    (int(report_id), uid_int, ip_hash),
-                ).fetchone()
+                existing_corrobs = conn.execute(
+                    "SELECT confirmer_user_id, confirmer_email, confirmer_ip_hash "
+                    "FROM pilot_report_corroborations WHERE report_id = ?",
+                    (int(report_id),),
+                ).fetchall()
+                dup = any(
+                    (uid_int is not None and c_uid is not None and int(c_uid) == uid_int)
+                    or bool(canon_email and _canonical_sybil_email(c_email or "") == canon_email)
+                    or bool(c_ip and ip_hash and str(c_ip) == ip_hash)
+                    for c_uid, c_email, c_ip in existing_corrobs
+                )
                 if dup:
                     raise ValueError("You have already confirmed this pending report.")
+
+                self._check_corroborate_rate_limits_tx(conn, ip_hash, uid_int, now)
 
             conn.execute(
                 "INSERT INTO pilot_report_corroborations "
@@ -659,6 +869,7 @@ class PilotReportStore:
         cutoff = time.time() - self.ttl_seconds
         v_uid = int(viewer_user_id) if viewer_user_id is not None else None
         v_email = str(viewer_email or "").strip().lower()
+        v_canon = _canonical_sybil_email(v_email)
 
         conn = self._connect()
         try:
@@ -687,14 +898,16 @@ class PilotReportStore:
             rep = self._row_to_dict(row[:14])
             rep_uid = row[14]
             rep_email = str(row[15] or "").strip().lower()
+            rep_canon = _canonical_sybil_email(rep_email)
             is_mine = bool(
                 (v_uid is not None and rep_uid is not None and int(rep_uid) == v_uid)
                 or (v_email and rep_email and v_email == rep_email)
             )
+            is_same_sybil = bool(v_canon and rep_canon and v_canon == rep_canon)
             already_confirmed = rep["id"] in confirmed_ids
             rep["is_mine"] = is_mine
             rep["already_confirmed"] = already_confirmed
-            rep["can_confirm"] = bool(not is_mine and not already_confirmed)
+            rep["can_confirm"] = bool(not is_mine and not is_same_sybil and not already_confirmed)
             out.append(rep)
         return out
 

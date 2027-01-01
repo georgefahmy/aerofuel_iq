@@ -44,7 +44,7 @@ class TestAeroFuelStandalone:
             data = json.loads(response.data.decode("utf-8"))
             assert data["status"] == "ok"
             assert data["service"] == "AvGas Map"
-            assert data["version"] == "4.2.9"
+            assert data["version"] == "4.3.0"
             assert data["total_airports"] > 4000
             assert data["cached_airports"] >= 3000
 
@@ -57,12 +57,12 @@ class TestAeroFuelStandalone:
             assert "AvGas Map" in html
             assert "viewport-fit=cover" in html
             assert 'rel="preload" href="/api/airports" as="fetch" crossorigin="anonymous"' in html
-            assert 'rel="manifest" href="/manifest.webmanifest?v=4.2.9"' in html
-            assert "/static/icons/apple-touch-icon.png?v=4.2.9" in html
-            assert "/static/css/style.css?v=4.2.9" in html
-            assert "/static/js/duo_init.js?v=4.2.9" in html
-            assert "/static/js/app.js?v=4.2.9" in html
-            assert "/static/js/duo_layout.js?v=4.2.9" in html
+            assert 'rel="manifest" href="/manifest.webmanifest?v=4.3.0"' in html
+            assert "/static/icons/apple-touch-icon.png?v=4.3.0" in html
+            assert "/static/css/style.css?v=4.3.0" in html
+            assert "/static/js/duo_init.js?v=4.3.0" in html
+            assert "/static/js/app.js?v=4.3.0" in html
+            assert "/static/js/duo_layout.js?v=4.3.0" in html
             assert 'id="task-rail"' in html
             assert 'id="airport-inspector"' in html
             assert "N890GF Tracker" not in html
@@ -1451,14 +1451,14 @@ class TestLocalRouterPilotReportsAndWarmer:
         self._setup_isolated_env(tmp_path, monkeypatch, min_request_delay=0.0)
         monkeypatch.setattr(routes, "evaluate_airnav_baseline", lambda *a, **k: None)
         captured_codes = []
-        orig_create = routes.auth_store.create_verification_code
+        orig_register = routes.auth_store.register_with_password
 
-        def spy_create(raw_email, ip="unknown"):
-            res = orig_create(raw_email, ip=ip)
+        def spy_register(raw_email, raw_password, ip="unknown"):
+            res = orig_register(raw_email, raw_password, ip=ip)
             captured_codes.append((res["email"], res["code"]))
             return res
 
-        monkeypatch.setattr(routes.auth_store, "create_verification_code", spy_create)
+        monkeypatch.setattr(routes.auth_store, "register_with_password", spy_register)
 
         with app.app_context():
             # Unauthenticated POST /report-price is rejected with 401 auth_required
@@ -1470,10 +1470,10 @@ class TestLocalRouterPilotReportsAndWarmer:
             assert unauth_res.status_code == 401
             assert unauth_res.get_json()["auth_required"] is True
 
-            # Verify pilot email via OTP and sign in
+            # Register pilot account and verify email via OTP to sign in
             req_res = client.post(
-                "/api/auth/request-code",
-                json={"email": "Pilot@Rv7Flyer.org"},
+                "/api/auth/register",
+                json={"email": "Pilot@Rv7Flyer.org", "password": "StrongPassword123!"},
                 headers={"CF-Connecting-IP": "198.51.100.10"},
             )
             assert req_res.status_code == 200
@@ -2692,8 +2692,8 @@ class TestPilotEmailAuthenticationAndAudit:
             monkeypatch.setattr(smtplib, "SMTP", _FakeSMTP)
 
             r_req = client.post(
-                "/api/auth/request-code",
-                json={"email": "cfi@bayareaflight.org"},
+                "/api/auth/register",
+                json={"email": "cfi@bayareaflight.org", "password": "StrongPassword123!"},
                 headers={"CF-Connecting-IP": "198.51.100.41"},
             )
             assert r_req.status_code == 200
@@ -2734,7 +2734,11 @@ class TestPilotEmailAuthenticationAndAudit:
             ).status_code == 400
 
             # Expired code is rejected
-            exp_issued = auth.create_verification_code("expired@bayareaflight.org", ip="198.51.100.41")
+            exp_issued = auth.register_with_password(
+                "expired@bayareaflight.org",
+                "StrongPassword123!",
+                ip="198.51.100.41",
+            )
             conn = auth._connect()
             try:
                 conn.execute(
@@ -4178,11 +4182,14 @@ class TestUserPriorityFuelPreference:
         r_anon = client.patch("/api/account/preferences", json={"priority_fuel": "94UL"})
         assert r_anon.status_code == 401
 
-        # Verify OTP & establish session
-        assert client.post("/api/auth/request-code", json={"email": "pilotpref@gmail.com"}).status_code == 200
+        # Legacy passwordless verified user sets a password via forgot-password + reset-password & establishes session
+        assert client.post("/api/auth/forgot-password", json={"email": "pilotpref@gmail.com"}).status_code == 200
         log_txt = open(app.config["AEROFUEL_LOG_FILE"], "r", encoding="utf-8").read()
-        code = re.findall(r"DEV_CODE_CODE \| .*email=pilotpref@gmail\.com \| code=(\d{6})", log_txt)[-1]
-        r_ver = client.post("/api/auth/verify-code", json={"email": "pilotpref@gmail.com", "code": code})
+        code = re.findall(r"DEV_RESET_CODE \| .*email=pilotpref@gmail\.com \| code=(\d{6})", log_txt)[-1]
+        r_ver = client.post(
+            "/api/auth/reset-password",
+            json={"email": "pilotpref@gmail.com", "code": code, "password": "StrongPassword123!"},
+        )
         assert r_ver.status_code == 200
         assert r_ver.get_json()["user"]["priority_fuel"] == "100LL"
 

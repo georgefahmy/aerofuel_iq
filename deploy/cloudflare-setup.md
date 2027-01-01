@@ -150,6 +150,26 @@ Block common automated vulnerability and SPA/API config scanners before they tra
   - Enable **HTTP Strict Transport Security (HSTS)**: `Max-Age: 12 months (31536000)`, `Include subdomains`, `No-Sniff Header: On`.
 - **Defense-in-Depth Headers**: Flask sets `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, and `Strict-Transport-Security` directly; optionally mirror `X-Content-Type-Options` and `X-Frame-Options` in a Cloudflare **Response Header Transform Rule** for cached/error responses.
 
+### 5. Cloudflare Turnstile Bot Verification (Public Write / Auth Endpoints)
+
+AvGas Map supports fail-closed server-side Cloudflare Turnstile verification (`aerofuel/turnstile.py`) on its four public unauthenticated write/SMTP-triggering endpoints:
+- `POST /api/auth/register` (`action="register"`)
+- `POST /api/auth/forgot-password` (`action="forgot_password"`)
+- `POST /api/feedback` (`action="feedback"`)
+- `POST /api/airports/<icao>/confirm-price` (`action="confirm_price"`)
+
+Configure these environment variables in `/media/georgefahmy/SSD1/apps/avgas_map/.env` on the Pi (mode `600`):
+
+```dotenv
+TURNSTILE_SITE_KEY=<your-production-turnstile-site-key>
+TURNSTILE_SECRET=<your-production-turnstile-secret-key>
+TURNSTILE_HOSTNAMES=avgas-map.com,www.avgas-map.com
+```
+
+- **Never include `localhost` or `127.0.0.1` in production `TURNSTILE_HOSTNAMES`.** Use a separate Cloudflare Turnstile test widget/keypair (or omit all `TURNSTILE_*` variables) for local development.
+- Verification fails closed whenever `TURNSTILE_SECRET`, `TURNSTILE_SITE_KEY`, or `TURNSTILE_REQUIRED=true` is set: missing secrets, missing `TURNSTILE_HOSTNAMES`, action/hostname mismatches, replayed tokens, or upstream `siteverify` failures return HTTP `403` (`code: "turnstile_failed"`) before rate limits, DB writes, password hashing, or SMTP.
+- Because Flask forwards the validated `CF-Connecting-IP` header as `remoteip`, Cloudflare Turnstile receives the true client IP behind the Cloudflare Tunnel.
+
 ---
 
 ## Pi Host Secrets & Permissions Checklist
@@ -161,6 +181,7 @@ Before or after deploying to the Raspberry Pi:
    - `AEROFUEL_COOKIE_SECURE=true`
    - `AEROFUEL_ADMIN_EMAILS=<owner-email>`
    - `AEROFUEL_PUBLIC_BASE_URL=https://avgas-map.com`
+   - `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET`, `TURNSTILE_HOSTNAMES=avgas-map.com,www.avgas-map.com` *(production domains only — never `localhost` or `127.0.0.1`)*
 2. **Verify `data/` ownership when migrating from an older root container**:
    - The container now runs as UID `1000` (`appuser`). If an earlier deployment created root-owned files in `/media/georgefahmy/SSD1/apps/avgas_map/data/`, run once on the Pi:
      ```sh

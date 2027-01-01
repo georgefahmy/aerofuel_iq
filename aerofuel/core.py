@@ -170,13 +170,17 @@ def _sanitize_public_fbo_strings(item: Dict[str, Any]) -> None:
     raw_name = item.get("name")
     if isinstance(raw_name, str) and "airnav" in raw_name.lower():
         cleaned = re.sub(r"\bAirNav Reported Fuel Island\b", "Airport Fuel Island", raw_name, flags=re.IGNORECASE)
-        cleaned = re.sub(r"\bAirNav\s+", "", cleaned, flags=re.IGNORECASE).strip()
+        cleaned = re.sub(r"\bAirNav\s+", "", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"\bAirNav\b", "", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"\s+", " ", cleaned).strip()
         item["name"] = cleaned or "Airport Fuel Island"
     raw_notes = item.get("notes")
     if isinstance(raw_notes, str) and "airnav" in raw_notes.lower():
         cleaned = re.sub(r"\bAirNav Public Retail Fuel Feed\b", "Public Retail Fuel Feed", raw_notes, flags=re.IGNORECASE)
         cleaned = re.sub(r"\bAirNav Local Fuel Feed\b", "Retail FBO Fuel Feed", cleaned, flags=re.IGNORECASE)
-        cleaned = re.sub(r"\bAirNav\s+", "", cleaned, flags=re.IGNORECASE).strip()
+        cleaned = re.sub(r"\bAirNav\s+", "", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"\bAirNav\b", "", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"\s+", " ", cleaned).strip()
         item["notes"] = cleaned
 
 
@@ -204,7 +208,7 @@ def merge_public_fbo_contacts(
     for fbo in fbos:
         if not isinstance(fbo, dict):
             continue
-        item = {k: v for k, v in fbo.items() if k != "email"}
+        item = {k: v for k, v in fbo.items() if str(k).lower() != "email"}
         _sanitize_public_fbo_strings(item)
         if not item.get("pilot_reported") and contacts_map:
             fkey = normalize_fbo_key(item.get("name"))
@@ -219,6 +223,40 @@ def merge_public_fbo_contacts(
                     item["unicom_freq"] = stored["unicom_freq"]
         enriched.append(item)
     return enriched
+
+
+def sanitize_public_airport_dict(
+    apt: Optional[Dict[str, Any]],
+    icao: Optional[str] = None,
+    directory: Optional[str] = None,
+    contacts_by_key: Optional[Dict[str, Dict[str, str]]] = None,
+) -> Optional[Dict[str, Any]]:
+    """
+    Return a public-safe shallow copy of an airport dict:
+    - Enriches public FBO contacts (phone, website, unicom_freq) via merge_public_fbo_contacts()
+    - Defensively strips private FBO 'email' fields from every FBO dict
+    - Sanitizes 'source' and FBO display strings so raw upstream feed labels never leak
+    """
+    if not isinstance(apt, dict):
+        return apt
+    eff_dir = DATA_DIR if directory is None else directory
+    sanitized = dict(apt)
+    clean_icao = (icao or sanitized.get("icao") or sanitized.get("faa") or "").upper().strip()
+    if "fbos" in sanitized and sanitized["fbos"] is not None:
+        clean_fbos = merge_public_fbo_contacts(
+            clean_icao,
+            sanitized["fbos"],
+            directory=eff_dir,
+            contacts_by_key=contacts_by_key,
+        )
+        for fbo in clean_fbos:
+            if isinstance(fbo, dict):
+                for key in [k for k in fbo.keys() if str(k).lower() == "email"]:
+                    fbo.pop(key, None)
+        sanitized["fbos"] = clean_fbos
+    if sanitized.get("source"):
+        sanitized["source"] = sanitize_public_source(sanitized["source"])
+    return sanitized
 
 
 def compute_best_piston_price(fbos: Any, fallback: Optional[float] = None) -> Optional[float]:
@@ -374,12 +412,15 @@ def find_catalog_airport(code: str, directory: str = DATA_DIR) -> Optional[Dict[
             matched = _catalog_ident_index.get(clean_code[1:])
         elif len(clean_code) == 3:
             matched = _catalog_ident_index.get("K" + clean_code)
-    if matched and matched.get("fbos"):
-        matched["fbos"] = merge_public_fbo_contacts(
-            matched.get("icao") or clean_code,
-            matched.get("fbos"),
-            directory=directory,
-        )
+    if matched:
+        if matched.get("fbos"):
+            matched["fbos"] = merge_public_fbo_contacts(
+                matched.get("icao") or clean_code,
+                matched.get("fbos"),
+                directory=directory,
+            )
+        if matched.get("source"):
+            matched["source"] = sanitize_public_source(matched.get("source"))
     return matched
 
 
@@ -406,7 +447,7 @@ def get_cached_nearby_airports(
         return []
     t_lat = target_apt.get("lat")
     t_lon = target_apt.get("lon")
-    target_copy = dict(target_apt)
+    target_copy = sanitize_public_airport_dict(target_apt, directory=directory)
     target_copy["distance_nm"] = 0.0
 
     if t_lat is None or t_lon is None:
@@ -435,8 +476,7 @@ def get_cached_nearby_airports(
             for k in ("fbos", "best_price", "primary_fuel", "fuels_available", "last_updated", "fetched_at", "source", "no_fuel_reported"):
                 if k in cached_fresh and cached_fresh[k] is not None:
                     merged[k] = cached_fresh[k]
-        if merged.get("fbos"):
-            merged["fbos"] = merge_public_fbo_contacts(icao, merged["fbos"], directory=directory)
+        merged = sanitize_public_airport_dict(merged, icao=icao, directory=directory)
         rep_list = pilot_reports.get_active_reports_for_icao(icao)
         if rep_list:
             merged = merge_pilot_reports_into_airport(merged, rep_list)
@@ -976,6 +1016,8 @@ def update_stored_fuel_data(
             target_apt["last_updated"] = scraped.get("last_updated") or time.strftime("%Y-%m-%d")
             if scraped.get("source"):
                 target_apt["source"] = sanitize_public_source(scraped["source"])
+            elif target_apt.get("source"):
+                target_apt["source"] = sanitize_public_source(target_apt["source"])
             if "no_fuel_reported" in scraped:
                 target_apt["no_fuel_reported"] = bool(scraped["no_fuel_reported"])
             elif target_apt.get("fbos") or target_apt.get("best_price") is not None:
@@ -1128,9 +1170,16 @@ def apply_pilot_reports_to_catalog(icao: str, directory: str = DATA_DIR) -> Opti
         for k in ("fbos", "best_price", "primary_fuel", "fuels_available", "last_updated", "fetched_at", "source", "no_fuel_reported"):
             if k in cached_airnav and cached_airnav[k] is not None:
                 base_apt[k] = cached_airnav[k]
+    base_apt = sanitize_public_airport_dict(base_apt, icao=canon_icao, directory=directory)
 
     reports = pilot_reports.get_active_reports_for_icao(canon_icao)
     updated_apt = merge_pilot_reports_into_airport(base_apt, reports)
+    for fbo in updated_apt.get("fbos") or []:
+        if isinstance(fbo, dict):
+            for key in [k for k in fbo.keys() if str(k).lower() == "email"]:
+                fbo.pop(key, None)
+    if updated_apt.get("source"):
+        updated_apt["source"] = sanitize_public_source(updated_apt["source"])
     conf_summary = price_intel.get_confirmation_summary(canon_icao)
     apply_confirmation_fields_to_airport(updated_apt, conf_summary)
     airports[matched_idx] = updated_apt
@@ -1225,7 +1274,9 @@ def apply_direct_fbo_prices(
         except Exception:
             pass
 
-    updated_apt = apply_pilot_reports_to_catalog(icao, directory=directory) or payload
+    updated_apt = apply_pilot_reports_to_catalog(icao, directory=directory) or sanitize_public_airport_dict(
+        payload, icao=icao, directory=directory
+    )
     return {
         "fbo": updated_fbo,
         "airport": updated_apt,
@@ -1343,12 +1394,16 @@ def apply_confirmations_to_catalog(icao: str, directory: str = DATA_DIR) -> Opti
         for k in ("fbos", "best_price", "primary_fuel", "fuels_available", "last_updated", "fetched_at", "source", "no_fuel_reported"):
             if k in cached_airnav and cached_airnav[k] is not None:
                 target_apt[k] = cached_airnav[k]
-        target_apt["fbos"] = merge_public_fbo_contacts(canon_icao, target_apt["fbos"], directory=directory)
-        if target_apt.get("source"):
-            target_apt["source"] = sanitize_public_source(target_apt["source"])
+    target_apt = sanitize_public_airport_dict(target_apt, icao=canon_icao, directory=directory)
     reports = pilot_reports.get_active_reports_for_icao(canon_icao)
     if reports:
         target_apt = merge_pilot_reports_into_airport(target_apt, reports)
+    for fbo in target_apt.get("fbos") or []:
+        if isinstance(fbo, dict):
+            for key in [k for k in fbo.keys() if str(k).lower() == "email"]:
+                fbo.pop(key, None)
+    if target_apt.get("source"):
+        target_apt["source"] = sanitize_public_source(target_apt["source"])
 
     conf_summary = price_intel.get_confirmation_summary(canon_icao)
     apply_confirmation_fields_to_airport(target_apt, conf_summary)

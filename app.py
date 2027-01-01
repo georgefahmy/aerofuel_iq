@@ -10,6 +10,7 @@ import json
 import os
 import re
 import secrets
+import sys
 import threading
 import time
 from collections import deque
@@ -22,7 +23,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 def _load_local_env() -> None:
     """Load local .env settings if present (skipped under pytest for hermetic offline runs)."""
-    if os.environ.get("PYTEST_CURRENT_TEST"):
+    if os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules:
         return
     env_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
     if not os.path.isfile(env_path):
@@ -35,9 +36,11 @@ def _load_local_env() -> None:
                     continue
                 k, v = line.split("=", 1)
                 k = k.strip()
+                if k.startswith("export "):
+                    k = k[7:].strip()
                 v = v.strip().strip("'\"")
-                if k and k not in os.environ:
-                    os.environ[k] = v
+                if k:
+                    os.environ.setdefault(k, v)
     except OSError:
         pass
 
@@ -49,8 +52,9 @@ from aerofuel.auth import get_rotating_file_logger
 from aerofuel.core import DATA_DIR, cache_warmer, prewarm_summary_catalog_async
 from aerofuel.routes import aerofuel_bp, get_client_ip
 
-APP_VERSION = "4.2.9"
+APP_VERSION = "4.3.0"
 _SENSITIVE_QS_KEYS = frozenset({"token", "code", "password", "secret", "key"})
+_FBO_UPDATE_TOKEN_RE = re.compile(r"(/fbo/update/+)[^/\s?#]+", flags=re.IGNORECASE)
 
 _SCANNER_EXACT_PATHS = frozenset({
     "/openapi.json",
@@ -202,13 +206,14 @@ class _ScannerShield:
 scanner_shield = _ScannerShield()
 _HTML_CSP = (
     "default-src 'self'; "
-    "script-src 'self' https://unpkg.com; "
+    "script-src 'self' https://unpkg.com https://challenges.cloudflare.com; "
     "worker-src 'self'; "
     "style-src 'self' 'unsafe-inline' https://unpkg.com; "
     "img-src 'self' data: https://unpkg.com https://*.basemaps.cartocdn.com https://*.tile.openstreetmap.org "
     "https://server.arcgisonline.com https://tiles.arcgis.com https://mesonet.agron.iastate.edu; "
     "connect-src 'self'; "
     "font-src 'self'; "
+    "frame-src https://challenges.cloudflare.com; "
     "object-src 'none'; "
     "base-uri 'self'; "
     "frame-ancestors 'none'; "
@@ -225,6 +230,13 @@ class _PreservePeerAddrMiddleware:
     def __call__(self, environ, start_response):
         environ["aerofuel.peer_addr"] = environ.get("REMOTE_ADDR", "")
         return self.wsgi_app(environ, start_response)
+
+
+def _redact_request_path(path: str) -> str:
+    """Replace single-use FBO update path bearer tokens with [REDACTED] before logging."""
+    if not path:
+        return ""
+    return _FBO_UPDATE_TOKEN_RE.sub(r"\1[REDACTED]", str(path))
 
 
 def _redact_query_string(raw_qs: bytes) -> str:
@@ -358,7 +370,7 @@ def _shield_scanner_probes():
             _write_app_log(
                 f"{ts} | [SCANNER_BLOCK] | ip={_sanitize_log_field(remote_ip)} "
                 f"| banned={retry_after}s | trigger={_sanitize_log_field(request.method)} "
-                f"{_sanitize_log_field(path)} | strikes={score}"
+                f"{_sanitize_log_field(_redact_request_path(path))} | strikes={score}"
             )
             resp = Response("Too Many Requests\n", status=429, mimetype="text/plain; charset=utf-8")
             resp.headers["Retry-After"] = str(retry_after)
@@ -511,7 +523,7 @@ def _log_request(response):
                 _write_app_log(
                     f"{ts} | [SCANNER_BLOCK] | ip={_sanitize_log_field(remote_ip)} "
                     f"| banned={retry_after}s | trigger={_sanitize_log_field(request.method)} "
-                    f"{_sanitize_log_field(path)} | strikes={score}"
+                    f"{_sanitize_log_field(_redact_request_path(path))} | strikes={score}"
                 )
 
     if (
@@ -532,7 +544,7 @@ def _log_request(response):
     ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     remote_ip = _sanitize_log_field(get_client_ip()) or "-"
     method = _sanitize_log_field(request.method)
-    clean_path = _sanitize_log_field(path)
+    clean_path = _sanitize_log_field(_redact_request_path(path))
     qs = _sanitize_log_field(_redact_query_string(request.query_string))
     line = f"{ts} | [ACCESS] | ip={remote_ip} | {method} {clean_path}{qs} | {response.status_code}"
     _write_app_log(line)

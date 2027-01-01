@@ -4450,6 +4450,36 @@ dialog.report-notice-dialog {
   font-family: inherit;
 }
 
+/* Cloudflare Turnstile Widget Mount Slots (hidden via interaction-only unless challenge needed) */
+.turnstile-slot {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  margin: 0;
+  min-height: 0;
+  overflow: visible;
+}
+
+.turnstile-slot.turnstile-interactive {
+  margin: 6px 0 4px;
+  min-height: 65px;
+}
+
+.turnstile-slot:empty {
+  display: none;
+  min-height: 0;
+  margin: 0;
+}
+
+.turnstile-slot-inspector {
+  margin: 0;
+}
+
+.turnstile-slot-inspector.turnstile-interactive {
+  margin: 4px 0 2px;
+}
+
 .auth-password-field {
   position: relative;
   display: flex;

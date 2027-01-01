@@ -45,6 +45,7 @@ from .core import (
     merge_public_fbo_contacts,
     pilot_reports,
     price_intel,
+    sanitize_public_airport_dict,
     sanitize_public_source,
     update_stored_fuel_data,
 )
@@ -74,6 +75,7 @@ from .pilot_reports import (
     merge_pilot_reports_into_airport,
 )
 from .price_intelligence import PISTON_FUEL_GRADES, PriceConfirmationRateLimitError, _normalize_fuel_grade, _normalize_service
+from .turnstile import get_turnstile_site_key, require_turnstile_for_request
 
 aerofuel_bp = Blueprint("aerofuel", __name__)
 _IDENT_RE = re.compile(r"^[A-Z0-9]{3,5}$")
@@ -379,11 +381,12 @@ def _send_or_log_code(
                 "message": "Unable to deliver verification email right now. Please try again later.",
             }), 503
         _audit_log("AUTH", f"{log_prefix}_SENT | ip={ip} | email={email} | delivered=true")
-        msg_text = (
-            "If an account exists for that email, a password reset code has been sent."
-            if purpose == "reset"
-            else "Verification code sent! Check your email inbox."
-        )
+        if purpose == "reset":
+            msg_text = "If an account exists for that email, a password reset code has been sent."
+        elif log_prefix == "CODE":
+            msg_text = "If an unverified account exists for that email, a verification code has been sent."
+        else:
+            msg_text = "Verification code sent! Check your email inbox."
         return jsonify({
             "status": "ok",
             "email": email,
@@ -449,10 +452,17 @@ def api_auth_status():
 def api_auth_register():
     """Register a pilot account with email + password and send a 6-digit email verification code."""
     payload = request.get_json(silent=True) or {}
+    if not isinstance(payload, dict):
+        return jsonify({"status": "error", "message": "Invalid request"}), 400
     if payload.get("website"):
         return jsonify({"status": "error", "message": "Invalid request"}), 400
 
     ip = _get_client_ip()
+    ok_ts, ts_err = require_turnstile_for_request(payload, "register", remote_ip=ip)
+    if not ok_ts:
+        _audit_log("AUTH", f"REGISTER_TURNSTILE_FAILED | ip={ip}")
+        return ts_err
+
     try:
         issued = auth_store.register_with_password(
             payload.get("email", ""),
@@ -513,17 +523,38 @@ def api_auth_login():
 
 @aerofuel_bp.route("/api/auth/request-code", methods=["POST"])
 def api_auth_request_code():
-    """Send a single-use 6-digit email verification code (or resend verification for an unverified account)."""
+    """Resend a single-use 6-digit email verification code for an existing unverified account."""
     payload = request.get_json(silent=True) or {}
     if payload.get("website"):
         return jsonify({"status": "error", "message": "Invalid request"}), 400
 
     ip = _get_client_ip()
     raw_email = payload.get("email", "")
+    ok_email, clean_email_or_err = validate_email_address(raw_email)
+    clean_email = clean_email_or_err if ok_email else str(raw_email or "").strip().lower()
+
+    if not is_smtp_configured() and not _dev_log_codes_allowed():
+        return jsonify({
+            "status": "error",
+            "message": "Email delivery is not configured on this server.",
+        }), 503
+
     try:
         issued = auth_store.create_verification_code(raw_email, ip=ip)
     except AuthRateLimitError as rl_err:
         return _rate_limit_response(ip, "CODE_RATE_LIMITED", rl_err)
+    except LookupError:
+        # Generic 200 prevents account/verification-state enumeration
+        _audit_log("AUTH", f"CODE_REQUEST_SUPPRESSED | ip={ip} | email={clean_email}")
+        return jsonify({
+            "status": "ok",
+            "email": clean_email,
+            "expires_in": AUTH_CODE_TTL_SECONDS,
+            "delivered": is_smtp_configured(),
+            "dev_log_only": not is_smtp_configured(),
+            "verification_required": True,
+            "message": "If an unverified account exists for that email, a verification code has been sent.",
+        })
     except ValueError as val_err:
         return jsonify({"status": "error", "message": str(val_err)}), 400
 
@@ -562,10 +593,17 @@ def api_auth_verify_code():
 def api_auth_forgot_password():
     """Send a 6-digit password-reset verification code to an existing account email."""
     payload = request.get_json(silent=True) or {}
+    if not isinstance(payload, dict):
+        return jsonify({"status": "error", "message": "Invalid request"}), 400
     if payload.get("website"):
         return jsonify({"status": "error", "message": "Invalid request"}), 400
 
     ip = _get_client_ip()
+    ok_ts, ts_err = require_turnstile_for_request(payload, "forgot_password", remote_ip=ip)
+    if not ok_ts:
+        _audit_log("AUTH", f"RESET_TURNSTILE_FAILED | ip={ip}")
+        return ts_err
+
     raw_email = payload.get("email", "")
     ok_email, clean_email_or_err = validate_email_address(raw_email)
     clean_email = clean_email_or_err if ok_email else str(raw_email or "").strip().lower()
@@ -804,7 +842,7 @@ def _count_cached_airports() -> int:
 @aerofuel_bp.route("/")
 def index():
     """Renders the AvGas Map interactive radar dashboard."""
-    return render_template("index.html")
+    return render_template("index.html", turnstile_site_key=get_turnstile_site_key())
 
 
 @aerofuel_bp.route("/robots.txt", methods=["GET"])
@@ -886,6 +924,11 @@ def api_submit_feedback():
         return jsonify({"status": "ok", "message": "Thank you for your feedback!"}), 200
 
     client_ip = _get_client_ip()
+    ok_ts, ts_err = require_turnstile_for_request(payload, "feedback", remote_ip=client_ip)
+    if not ok_ts:
+        _audit_log("FEEDBACK", f"TURNSTILE_FAILED | ip={client_ip}")
+        return ts_err
+
     current_user = _get_current_user()
     user_id = current_user.get("id") if current_user else None
     contact_email = str(payload.get("contact_email") or "").strip()
@@ -1093,6 +1136,7 @@ def api_submit_pilot_report(target_code):
             "last_updated": cached_feed.get("last_updated", baseline_apt.get("last_updated")),
             "fetched_at": cached_feed.get("fetched_at", baseline_apt.get("fetched_at")),
         }
+    baseline_apt = sanitize_public_airport_dict(baseline_apt, icao=canon, directory=DATA_DIR)
     baseline = evaluate_airnav_baseline(
         baseline_apt,
         payload.get("fuel_type", ""),
@@ -1172,7 +1216,9 @@ def api_submit_pilot_report(target_code):
             )
         except Exception:
             pass
-        updated_apt = apply_pilot_reports_to_catalog(canon, directory=DATA_DIR) or matched
+        updated_apt = apply_pilot_reports_to_catalog(canon, directory=DATA_DIR) or sanitize_public_airport_dict(
+            matched, icao=canon, directory=DATA_DIR
+        )
         if matched.get("no_fuel_reported") or not matched.get("faa_reports_fuel"):
             try:
                 cache_warmer.enqueue_demand(canon)
@@ -1237,6 +1283,10 @@ def api_confirm_quarantined_report(target_code, report_id):
             "message": "Please sign in with a verified email to confirm a pending price update.",
         }), 401
 
+    payload = request.get_json(silent=True) or {}
+    if isinstance(payload, dict) and (payload.get("website") or payload.get("_hp")):
+        return jsonify({"status": "error", "message": "Invalid submission"}), 400
+
     canon = matched["icao"]
     actor_email = current_user["email"] if current_user else "admin"
     actor_user_id = current_user["id"] if current_user else None
@@ -1248,7 +1298,18 @@ def api_confirm_quarantined_report(target_code, report_id):
             confirmer_email=actor_email,
             ip=ip,
             is_admin=is_admin,
+            expected_icao=canon,
         )
+    except PilotReportRateLimitError as rl_err:
+        resp = jsonify({
+            "status": "error",
+            "rate_limited": True,
+            "retry_after": rl_err.retry_after,
+            "message": str(rl_err),
+        })
+        resp.status_code = 429
+        resp.headers["Retry-After"] = str(rl_err.retry_after)
+        return resp
     except LookupError as lk_err:
         return jsonify({"status": "error", "message": str(lk_err)}), 404
     except ValueError as val_err:
@@ -1269,7 +1330,7 @@ def api_confirm_quarantined_report(target_code, report_id):
         f"ip={ip} | user={actor_email} | icao={canon} | quarantined_id={report_id} | promoted={promoted}",
     )
 
-    updated_apt = matched
+    updated_apt = sanitize_public_airport_dict(matched, icao=canon, directory=DATA_DIR)
     if promoted:
         try:
             price_intel.record_point(
@@ -1281,7 +1342,7 @@ def api_confirm_quarantined_report(target_code, report_id):
             )
         except Exception:
             pass
-        updated_apt = apply_pilot_reports_to_catalog(canon, directory=DATA_DIR) or matched
+        updated_apt = apply_pilot_reports_to_catalog(canon, directory=DATA_DIR) or updated_apt
         if matched.get("no_fuel_reported") or not matched.get("faa_reports_fuel"):
             try:
                 cache_warmer.enqueue_demand(canon)
@@ -1576,14 +1637,23 @@ def _collect_active_published_quotes(apt_obj: dict) -> list[tuple[str, str, floa
 @aerofuel_bp.route("/api/airports/<target_code>/confirm-price", methods=["POST"])
 def api_confirm_airport_price(target_code):
     """Record a 1-click pilot confirmation that an airport's active published fuel price is accurate."""
+    payload = request.get_json(silent=True) or {}
+    if not isinstance(payload, dict):
+        return jsonify({"status": "error", "message": "Invalid submission"}), 400
+    if payload.get("website"):
+        return jsonify({"status": "error", "message": "Invalid submission"}), 400
+
+    client_ip = _get_client_ip()
     clean_code = target_code.strip().upper()
+    ok_ts, ts_err = require_turnstile_for_request(payload, "confirm_price", remote_ip=client_ip)
+    if not ok_ts:
+        safe_code = re.sub(r"[\r\n|]+", " ", clean_code)[:12]
+        _audit_log("PRICE_CONFIRM", f"TURNSTILE_FAILED | ip={client_ip} | icao={safe_code}")
+        return ts_err
+
     matched = find_catalog_airport(clean_code, directory=DATA_DIR)
     if not matched:
         return jsonify({"status": "error", "message": f"Airport '{clean_code}' not found in catalog"}), 404
-
-    payload = request.get_json(silent=True) or {}
-    if payload.get("website"):
-        return jsonify({"status": "error", "message": "Invalid submission"}), 400
 
     canon = matched["icao"]
     # Build live view (catalog + cached AirNav FBOs + active pilot reports) so confirmation checks current quotes
@@ -1969,7 +2039,22 @@ def fbo_self_service_update(token: str):
         return jsonify({"status": "error", "message": str(val_err)}), 400
 
     _audit_log("FBO_SELF_UPDATE", f"ip={_get_client_ip()} | id={fbo['id']} | icao={fbo['icao']} | name={fbo['name']}")
-    return jsonify({"status": "ok", **res})
+    updated_fbo = res.get("fbo") or {}
+    safe_fbo = {
+        "id": updated_fbo.get("id", fbo["id"]),
+        "icao": updated_fbo.get("icao", fbo["icao"]),
+        "name": updated_fbo.get("name", fbo["name"]),
+        "best_price": updated_fbo.get("best_price"),
+        "primary_fuel": updated_fbo.get("primary_fuel"),
+        "fuels": updated_fbo.get("fuels") or {},
+        "last_price_source": updated_fbo.get("last_price_source"),
+        "last_price_update_iso": updated_fbo.get("last_price_update_iso"),
+    }
+    return jsonify({
+        "status": "ok",
+        "fbo": safe_fbo,
+        "updated_at": safe_fbo["last_price_update_iso"],
+    })
 
 
 @aerofuel_bp.route("/api/airnav/health", methods=["GET"])
