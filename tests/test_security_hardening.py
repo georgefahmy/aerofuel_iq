@@ -3516,3 +3516,143 @@ class TestPhase3SecurityHardening:
             rows_after = {row["ip"]: row for row in r_ips_after.get_json()["rows"]}
             assert rows_after[home_ip]["user"] == "-"
             assert rows_after[roam_ip]["user"] == "-"
+
+
+class TestPhase4InfraHardening:
+    """Phase 4 regression tests: container isolation, log safety, umask 077, encrypted backups, and supply-chain locks."""
+
+    def test_dockerfile_compose_and_requirements_lock_hardening(self):
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        dockerfile = open(os.path.join(repo_root, "Dockerfile"), encoding="utf-8").read()
+        compose = open(os.path.join(repo_root, "docker-compose.yml"), encoding="utf-8").read()
+        lock_text = open(os.path.join(repo_root, "requirements.lock"), encoding="utf-8").read()
+
+        # Dockerfile pins digest, uses --require-hashes on requirements.lock, and sets umask 077
+        assert re.search(r"FROM\s+python:3\.12-slim@sha256:[0-9a-f]{64}", dockerfile)
+        assert "--require-hashes -r requirements.lock" in dockerfile
+        assert "umask 077" in dockerfile
+
+        # requirements.lock pins hashes for every non-comment package line
+        pkg_lines = [
+            ln.strip()
+            for ln in lock_text.splitlines()
+            if ln.strip() and not ln.strip().startswith("#") and not ln.strip().startswith("--hash=")
+        ]
+        assert len(pkg_lines) >= 10
+        assert all("==" in ln for ln in pkg_lines)
+        assert lock_text.count("--hash=sha256:") >= len(pkg_lines)
+
+        # docker-compose.yml isolates avgas-warmer from .env secrets, uses warmer.log, mode=ro healthcheck, logging & cpus
+        assert "avgas-warmer:" in compose
+        warmer_section = compose.split("avgas-warmer:", 1)[1]
+        assert "env_file:" not in warmer_section
+        assert "AEROFUEL_LOG_FILE=/app/data/warmer.log" in warmer_section
+        assert "file:/app/data/aerofuel.db?mode=ro" in warmer_section
+        assert "umask 077" in warmer_section
+        assert compose.count("max-size:") == 2
+        assert compose.count("max-file:") == 2
+        assert compose.count("cpus:") == 2
+
+    def test_warmer_worker_load_local_env_excludes_secrets(self, tmp_path, monkeypatch):
+        import warmer_worker
+
+        fake_script = tmp_path / "warmer_worker.py"
+        fake_script.write_text("# stub\n", encoding="utf-8")
+        (tmp_path / ".env").write_text(
+            "AEROFUEL_SECRET_KEY=supersecret\n"
+            "SMTP_PASSWORD=gmailpass\n"
+            "TURNSTILE_SECRET=cfsecret\n"
+            "AIRNAV_WARMER_INTERVAL_SECONDS=900\n",
+            encoding="utf-8",
+        )
+        monkeypatch.setattr(warmer_worker, "__file__", str(fake_script))
+        for k in ("AEROFUEL_SECRET_KEY", "SMTP_PASSWORD", "TURNSTILE_SECRET", "AIRNAV_WARMER_INTERVAL_SECONDS"):
+            monkeypatch.delenv(k, raising=False)
+        warmer_worker._load_local_env()
+        assert os.environ.get("AIRNAV_WARMER_INTERVAL_SECONDS") == "900"
+        assert "AEROFUEL_SECRET_KEY" not in os.environ
+        assert "SMTP_PASSWORD" not in os.environ
+        assert "TURNSTILE_SECRET" not in os.environ
+
+    def test_locked_rotating_file_logger_handles_rollover_and_0600_perms(self, tmp_path):
+        from aerofuel.auth import _LockedRotatingFileHandler, get_rotating_file_logger
+
+        log_path = str(tmp_path / "multi_proc_test.log")
+        logger = get_rotating_file_logger(log_path, max_bytes=256, backup_count=2)
+        assert any(isinstance(h, _LockedRotatingFileHandler) for h in logger.handlers)
+        for i in range(25):
+            logger.info("2026-12-31 00:00:00 UTC | [ACCESS] | ip=1.2.3.4 | GET /api/airport/KSQL | 200 | #%02d", i)
+        assert os.path.isfile(log_path)
+        assert os.path.isfile(f"{log_path}.1")
+        mode = os.stat(log_path).st_mode & 0o777
+        assert mode == 0o600
+
+    def test_backup_db_script_encrypts_mirror_with_openssl_cert(self, tmp_path):
+        import gzip
+        import shutil
+        import subprocess
+
+        if not shutil.which("openssl"):
+            pytest.skip("openssl not installed")
+
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        script_path = os.path.join(repo_root, "deploy", "backup-db.sh")
+        db_file = tmp_path / "aerofuel.db"
+        conn = sqlite3.connect(str(db_file))
+        conn.execute("CREATE TABLE t (k TEXT)")
+        conn.execute("INSERT INTO t VALUES ('hello-phase4')")
+        conn.commit()
+        conn.close()
+
+        key_file = tmp_path / "priv.key"
+        cert_file = tmp_path / "pub.crt"
+        subprocess.run(
+            [
+                "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                "-keyout", str(key_file), "-out", str(cert_file),
+                "-days", "1", "-subj", "/CN=TestBackup",
+            ],
+            check=True,
+            capture_output=True,
+        )
+
+        ssd_dir = tmp_path / "ssd_backups"
+        usb_dir = tmp_path / "usb_backups"
+        env = os.environ.copy()
+        env.update(
+            {
+                "AEROFUEL_DB_PATH": str(db_file),
+                "AEROFUEL_BACKUP_DIR": str(ssd_dir),
+                "AEROFUEL_MIRROR_BACKUP_DIR": str(usb_dir),
+                "AEROFUEL_BACKUP_CERT": str(cert_file),
+                "AEROFUEL_BACKUP_REQUIRE_MOUNTPOINTS": "0",
+            }
+        )
+        res = subprocess.run(["bash", script_path], env=env, check=True, capture_output=True, text=True)
+        assert "OpenSSL-encrypted backup" in res.stdout
+
+        ssd_files = list(ssd_dir.glob("aerofuel-*.db.gz"))
+        usb_files = list(usb_dir.glob("aerofuel-*.db.gz.p7m"))
+        assert len(ssd_files) == 1
+        assert len(usb_files) == 1
+        assert (os.stat(ssd_files[0]).st_mode & 0o777) == 0o600
+        # Encrypted USB copy must NOT be plaintext gzip
+        assert usb_files[0].read_bytes()[:2] != b"\x1f\x8b"
+
+        # Decrypt USB copy with private key and verify SQLite contents
+        dec_gz = tmp_path / "restored.db.gz"
+        subprocess.run(
+            [
+                "openssl", "cms", "-decrypt", "-inform", "DER",
+                "-in", str(usb_files[0]), "-inkey", str(key_file), "-out", str(dec_gz),
+            ],
+            check=True,
+            capture_output=True,
+        )
+        dec_db = tmp_path / "restored.db"
+        dec_db.write_bytes(gzip.decompress(dec_gz.read_bytes()))
+        rconn = sqlite3.connect(str(dec_db))
+        try:
+            assert rconn.execute("SELECT k FROM t").fetchall() == [("hello-phase4",)]
+        finally:
+            rconn.close()

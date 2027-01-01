@@ -15,7 +15,18 @@ import signal
 import sys
 
 
+_ALLOWED_WARMER_ENV_PREFIXES = (
+    "AIRNAV_",
+    "FAA_NASR_",
+    "AEROFUEL_DATA_DIR",
+    "AEROFUEL_LOG_FILE",
+    "AEROFUEL_AUTH_EVENTS_RETENTION_DAYS",
+    "TZ",
+)
+
+
 def _load_local_env() -> None:
+    """Load strictly non-secret warmer configuration keys if a local .env exists."""
     env_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
     if not os.path.isfile(env_path):
         return
@@ -27,8 +38,10 @@ def _load_local_env() -> None:
                     continue
                 k, v = line.split("=", 1)
                 k = k.strip()
+                if not k or not any(k == p or k.startswith(p) for p in _ALLOWED_WARMER_ENV_PREFIXES):
+                    continue
                 v = v.strip().strip("'\"")
-                if k and k not in os.environ:
+                if k not in os.environ:
                     os.environ[k] = v
     except OSError:
         pass

@@ -20,6 +20,9 @@ data/airports_summary.json
 data/airports_summary.json.gz
 data/.ourairports_meta.json
 data/*.log*
+data/*.lock
 data/*.tmp
+data/backup_pub.crt
 data/docker-compose.portal.yml
 data/docker-compose.local.yml
+vaf_screenshots/

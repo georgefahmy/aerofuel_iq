@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
 # Safe daily online SQLite backup for AvGas Map (WAL-safe via sqlite3.Connection.backup).
-# Writes gzipped, integrity-verified snapshots to the Pi NVMe SSD and mirrors a copy
-# to the mounted FahmyCloud Toshiba USB drive, pruning backups older than RETENTION_DAYS.
+# Writes gzipped, integrity-verified snapshots to the Pi NVMe SSD and mirrors an
+# encrypted copy (when a public encryption cert/key is configured) to the mounted
+# FahmyCloud Toshiba USB drive, pruning backups older than RETENTION_DAYS.
 set -euo pipefail
+umask 077
 
 DB_PATH="${AEROFUEL_DB_PATH:-/media/georgefahmy/SSD1/apps/avgas_map/data/aerofuel.db}"
 SSD_MOUNT="${AEROFUEL_SSD_MOUNT:-/media/georgefahmy/SSD1}"
 SSD_BACKUP_DIR="${AEROFUEL_BACKUP_DIR:-/media/georgefahmy/SSD1/backups/avgas_map}"
 MIRROR_MOUNT="${AEROFUEL_MIRROR_MOUNT:-/mnt/fahmycloud/Toshiba}"
 MIRROR_BACKUP_DIR="${AEROFUEL_MIRROR_BACKUP_DIR:-/mnt/fahmycloud/Toshiba/backups/avgas_map}"
+BACKUP_CERT="${AEROFUEL_BACKUP_CERT:-/media/georgefahmy/SSD1/apps/avgas_map/data/backup_pub.crt}"
+BACKUP_AGE_RECIPIENT="${AEROFUEL_BACKUP_AGE_RECIPIENT:-}"
 RETENTION_DAYS="${AEROFUEL_BACKUP_RETENTION_DAYS:-14}"
 REQUIRE_MOUNTPOINTS="${AEROFUEL_BACKUP_REQUIRE_MOUNTPOINTS:-1}"
 PYTHON_BIN="${AEROFUEL_PYTHON_BIN:-python3}"
@@ -77,7 +81,7 @@ find "${SSD_BACKUP_DIR}" -maxdepth 1 -type f -name 'aerofuel-*.db.gz' -mtime +"$
 BACKUP_SIZE="$(wc -c < "${FINAL_GZ}" | tr -d ' ')"
 echo "[backup-db] Verified & saved SSD backup: ${FINAL_GZ} (${BACKUP_SIZE} bytes)"
 
-# 4. Mirror copy to FahmyCloud USB drive (exFAT-safe: atomic temp+mv, no chmod failure)
+# 4. Mirror copy to FahmyCloud USB drive (exFAT-safe: encrypted when public cert/key present, atomic temp+mv)
 if [ -n "${MIRROR_BACKUP_DIR}" ]; then
   MIRROR_OK=1
   if [ "${REQUIRE_MOUNTPOINTS}" = "1" ] && [ -n "${MIRROR_MOUNT}" ]; then
@@ -91,11 +95,27 @@ if [ -n "${MIRROR_BACKUP_DIR}" ]; then
 
   if [ "${MIRROR_OK}" = "1" ]; then
     mkdir -p "${MIRROR_BACKUP_DIR}"
-    MIRROR_STAGE="${MIRROR_BACKUP_DIR}/.${BASENAME}.gz.tmp"
-    MIRROR_FINAL="${MIRROR_BACKUP_DIR}/${BASENAME}.gz"
-    cp "${FINAL_GZ}" "${MIRROR_STAGE}"
-    mv "${MIRROR_STAGE}" "${MIRROR_FINAL}"
-    find "${MIRROR_BACKUP_DIR}" -maxdepth 1 -type f -name 'aerofuel-*.db.gz' -mtime +"${RETENTION_DAYS}" -delete
-    echo "[backup-db] Mirrored backup to FahmyCloud: ${MIRROR_FINAL}"
+    if [ -n "${BACKUP_AGE_RECIPIENT}" ] && command -v age >/dev/null 2>&1; then
+      MIRROR_STAGE="${MIRROR_BACKUP_DIR}/.${BASENAME}.gz.age.tmp"
+      MIRROR_FINAL="${MIRROR_BACKUP_DIR}/${BASENAME}.gz.age"
+      age -r "${BACKUP_AGE_RECIPIENT}" -o "${MIRROR_STAGE}" "${FINAL_GZ}"
+      test -s "${MIRROR_STAGE}"
+      mv "${MIRROR_STAGE}" "${MIRROR_FINAL}"
+      echo "[backup-db] Mirrored age-encrypted backup to FahmyCloud: ${MIRROR_FINAL}"
+    elif [ -n "${BACKUP_CERT}" ] && [ -f "${BACKUP_CERT}" ] && command -v openssl >/dev/null 2>&1; then
+      MIRROR_STAGE="${MIRROR_BACKUP_DIR}/.${BASENAME}.gz.p7m.tmp"
+      MIRROR_FINAL="${MIRROR_BACKUP_DIR}/${BASENAME}.gz.p7m"
+      openssl cms -encrypt -aes256 -binary -outform DER -in "${FINAL_GZ}" -out "${MIRROR_STAGE}" "${BACKUP_CERT}"
+      test -s "${MIRROR_STAGE}"
+      mv "${MIRROR_STAGE}" "${MIRROR_FINAL}"
+      echo "[backup-db] Mirrored OpenSSL-encrypted backup to FahmyCloud: ${MIRROR_FINAL}"
+    else
+      MIRROR_STAGE="${MIRROR_BACKUP_DIR}/.${BASENAME}.gz.tmp"
+      MIRROR_FINAL="${MIRROR_BACKUP_DIR}/${BASENAME}.gz"
+      cp "${FINAL_GZ}" "${MIRROR_STAGE}"
+      mv "${MIRROR_STAGE}" "${MIRROR_FINAL}"
+      echo "[backup-db] WARNING: No encryption cert/key configured; mirrored plaintext backup to FahmyCloud: ${MIRROR_FINAL}" >&2
+    fi
+    find "${MIRROR_BACKUP_DIR}" -maxdepth 1 -type f \( -name 'aerofuel-*.db.gz' -o -name 'aerofuel-*.db.gz.p7m' -o -name 'aerofuel-*.db.gz.age' \) -mtime +"${RETENTION_DAYS}" -delete
   fi
 fi

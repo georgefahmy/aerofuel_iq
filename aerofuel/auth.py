@@ -468,12 +468,76 @@ def _is_password_within_limit(raw_password: Any) -> bool:
     return isinstance(raw_password, str) and 0 < len(raw_password) <= AUTH_PASSWORD_MAX_LEN
 
 
+class _LockedRotatingFileHandler(RotatingFileHandler):
+    """Multi-process-safe RotatingFileHandler guarded by POSIX fcntl.flock and inode verification."""
+
+    def __init__(self, filename: str, *args: Any, **kwargs: Any) -> None:
+        self._lock_path = f"{filename}.lock"
+        super().__init__(filename, *args, **kwargs)
+        try:
+            if os.path.exists(self.baseFilename):
+                os.chmod(self.baseFilename, 0o600)
+        except OSError:
+            pass
+
+    def _reopen_if_rotated(self) -> None:
+        if self.stream is None:
+            self.stream = self._open()
+            return
+        try:
+            path_stat = os.stat(self.baseFilename)
+            stream_stat = os.fstat(self.stream.fileno())
+            if path_stat.st_ino != stream_stat.st_ino or path_stat.st_dev != stream_stat.st_dev:
+                self.stream.close()
+                self.stream = self._open()
+        except OSError:
+            try:
+                self.stream.close()
+            except Exception:
+                pass
+            self.stream = self._open()
+
+    def doRollover(self) -> None:
+        super().doRollover()
+        try:
+            if os.path.exists(self.baseFilename):
+                os.chmod(self.baseFilename, 0o600)
+        except OSError:
+            pass
+
+    def emit(self, record: logging.LogRecord) -> None:
+        lock_fd = None
+        try:
+            import fcntl
+
+            lock_fd = os.open(self._lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+            fcntl.flock(lock_fd, fcntl.LOCK_EX)
+            self._reopen_if_rotated()
+            super().emit(record)
+        except ImportError:
+            super().emit(record)
+        except Exception:
+            self.handleError(record)
+        finally:
+            if lock_fd is not None:
+                try:
+                    import fcntl
+
+                    fcntl.flock(lock_fd, fcntl.LOCK_UN)
+                except Exception:
+                    pass
+                try:
+                    os.close(lock_fd)
+                except OSError:
+                    pass
+
+
 def get_rotating_file_logger(
     log_file: str,
     max_bytes: int = 5 * 1024 * 1024,
     backup_count: int = 5,
 ) -> logging.Logger:
-    """Return a thread-safe RotatingFileHandler logger writing raw formatted lines to log_file."""
+    """Return a thread- and multi-process-safe RotatingFileHandler logger writing raw lines to log_file."""
     abs_path = os.path.abspath(log_file)
     with _LOG_ROTATION_LOCK:
         existing = _ROTATING_LOGGERS.get(abs_path)
@@ -487,7 +551,7 @@ def get_rotating_file_logger(
         logger.propagate = False
         for h in list(logger.handlers):
             logger.removeHandler(h)
-        handler = RotatingFileHandler(
+        handler = _LockedRotatingFileHandler(
             abs_path,
             maxBytes=max_bytes,
             backupCount=backup_count,

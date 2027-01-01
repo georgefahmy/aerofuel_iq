@@ -203,13 +203,14 @@ Clicking an airport marker opens the full intelligence modal:
 
 | Endpoint | Method | Description |
 | :--- | :--- | :--- |
-| `/api/airports` | `GET` | Streams the compact nationwide catalog summary (`airports_summary.json`) with real-time cached fuel rates. |
-| `/api/airport/<ICAO>` | `GET` | Retrieves full details (runways, harmonized frequencies, FBO prices) for a single airport. |
-| `/api/airnav?icao=<ICAO>` | `GET` | Fetches live AirNav fuel pricing and regional survey data for an ICAO (cached for 3 days). |
-| `/api/airnav/route` | `GET` | Computes multi-stop fuel flight routing between origin and destination with range constraints. |
-| `/api/airnav/sync` | `POST` | Triggers batch live fuel synchronization for specified airport ICAOs. |
-| `/api/ourairports/sync` | `GET` | Downloads fresh OurAirports CSVs into `/data/` and rebuilds the database. |
-| `/api/health` | `GET` | Returns server health status and version metadata. |
+| `/api/airports` | `GET` | Streams the compact nationwide catalog summary (`airports_summary.json`) with cached fuel rates. |
+| `/api/airport/<ICAO>` | `GET` | Retrieves full details (runways, harmonized frequencies, FBO prices, comments) for a single airport. |
+| `/api/airports/<ICAO>/history` | `GET` | Retrieves historical fuel price points for an airport (`days`, `fuel_type`). |
+| `/api/route/plan` | `GET`, `POST` | Computes local multi-stop tankering/fuel route plans between origin and destination with aircraft constraints. |
+| `/api/airnav?icao=<ICAO>` | `GET` | Admin-only read-only lookup of cached AirNav fuel pricing for an ICAO. |
+| `/api/admin/airports/<ICAO>/refresh` | `POST` | Admin-only live upstream refresh for a single airport. |
+| `/api/ourairports/sync` | `POST` | Admin-only sync downloading OurAirports CSVs into `/data/` and rebuilding the catalog. |
+| `/api/health` | `GET` | Returns server health status (`{"status":"ok"}` publicly; full diagnostics on loopback/admin). |
 
 ---
 
