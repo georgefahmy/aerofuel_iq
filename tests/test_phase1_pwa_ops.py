@@ -47,7 +47,7 @@ class TestOpenGraphAndSitemap:
             assert '<link rel="canonical" href="https://avgas-map.com/">' in html
             assert 'property="og:title"' in html
             assert 'property="og:description"' in html
-            assert 'property="og:image" content="https://avgas-map.com/static/icons/og-card.png?v=4.2.6"' in html
+            assert 'property="og:image" content="https://avgas-map.com/static/icons/og-card.png?v=4.2.7"' in html
             assert "tanker" not in html.lower()
             assert 'property="og:url" content="https://avgas-map.com/"' in html
             assert 'property="og:type" content="website"' in html
@@ -80,7 +80,7 @@ class TestServiceWorkerAndLocateMe:
             assert r_sw.headers.get("Cache-Control") == "no-cache"
 
             sw_js = r_sw.get_data(as_text=True)
-            assert "4.2.6" in sw_js
+            assert "4.2.7" in sw_js
             assert "/api/airports" in sw_js
             for sensitive in ("/api/auth/", "/api/account", "/api/admin/", "/api/feedback"):
                 assert sensitive in sw_js
@@ -584,6 +584,8 @@ class TestDedicatedWarmerAndAdminLockdown:
             html = r.get_data(as_text=True)
             assert '<dialog id="legal-modal-dialog" class="legal-dialog" closedby="any" aria-labelledby="legal-modal-title">' in html
             assert '<dialog id="report-submitted-dialog" class="legal-dialog report-notice-dialog" closedby="any" aria-labelledby="report-notice-title">' in html
+            assert "Unsearched" not in html
+            assert ">Unknown " in html
 
         js = open(os.path.join(PROJECT_ROOT, "static", "js", "app.js"), "r", encoding="utf-8").read()
         assert "function openLegalModal(" in js
@@ -861,7 +863,11 @@ class TestDedicatedWarmerAndAdminLockdown:
 
         assert c_b.delete(f"/api/airports/KSQL/fbo-comments/{c1['id']}", headers=hdr_b).status_code == 403
 
-        # 5. Pilot A can delete their own second comment; Admin can delete any comment
+        # 5. Pilot A can see their comments in /api/account/profile and delete their own second comment; Admin can delete any comment
+        prof_a = c_a.get("/api/account/profile").get_json()["activity"]
+        assert prof_a["comments_total"] == 2
+        assert len(prof_a["comments"]) == 2
+        assert prof_a["comments"][0]["icao"] == "KSQL"
         assert c_a.delete(f"/api/airports/KSQL/fbo-comments/{c2_id}", headers=hdr_a).status_code == 200
         assert len(c_anon.get("/api/airports/KSQL/fbo-comments").get_json()["comments_by_fbo"]["san carlos flight center"]) == 1
 
@@ -881,5 +887,159 @@ class TestDedicatedWarmerAndAdminLockdown:
         # Admin moderation delete works cleanly
         assert c_anon.delete(f"/api/airports/KSQL/fbo-comments/{c1['id']}", headers=hdr_adm).status_code == 200
         assert c_anon.get("/api/airports/KSQL/fbo-comments").get_json()["total"] == 0
+
+    def test_confirmation_resets_and_allows_reconfirm_when_price_changes(self, tmp_path, monkeypatch):
+        """When an airport's fuel price changes (e.g. $7.21 -> $7.01), old confirmation clears and the same pilot can immediately confirm the new price."""
+        from aerofuel import core, fetch_fuel_data, routes
+        from aerofuel.airnav_client import AirNavClient
+        from aerofuel.airnav_guard import AirNavGuard
+        from aerofuel.fbo_comments import FBOCommentStore
+        from aerofuel.fbo_directory import FBODirectoryStore
+        from aerofuel.pilot_reports import PilotReportStore
+        from aerofuel.price_intelligence import PriceIntelligenceStore
+
+        data_dir = tmp_path / "data"
+        data_dir.mkdir(parents=True, exist_ok=True)
+        db_path = str(data_dir / "aerofuel.db")
+
+        monkeypatch.setattr(
+            fetch_fuel_data,
+            "build_dataset",
+            lambda: [
+                {
+                    "icao": "KCVH",
+                    "faa": "CVH",
+                    "name": "Hollister Municipal Airport",
+                    "city": "Hollister",
+                    "state": "CA",
+                    "country": "US",
+                    "lat": 36.8933,
+                    "lon": -121.4103,
+                    "faa_reports_fuel": True,
+                    "fbos": [],
+                }
+            ],
+        )
+
+        guard = AirNavGuard(db_path=db_path, min_request_delay=0.0, jitter_max=0.0)
+        an = AirNavClient(db_path=db_path, request_delay=0.0, guard=guard)
+        fbo_dir = FBODirectoryStore(db_path)
+        fbo_comm = FBOCommentStore(db_path)
+        pilots = PilotReportStore(db_path)
+        intel = PriceIntelligenceStore(db_path)
+
+        an.save_to_cache("KCVH", {
+            "icao": "KCVH",
+            "faa": "CVH",
+            "best_price": 7.21,
+            "primary_fuel": "100LL",
+            "last_updated": "2026-12-20",
+            "fbos": [{
+                "name": "Hollister Self Serve",
+                "quote_date": "20-Dec",
+                "fuels": {"100LL_SS": {"type": "100LL", "service": "Self-Serve", "price": 7.21}},
+            }],
+        })
+
+        orig_state = (
+            core._catalog_cache,
+            core._cached_directory,
+            core._catalog_ident_index,
+            core._summary_bytes_cache,
+            core._summary_gzip_cache,
+            core._summary_etag_cache,
+            core._summary_cached_dir,
+            core._summary_dirty,
+        )
+        try:
+            for mod in (core, routes):
+                if hasattr(mod, "DATA_DIR"):
+                    monkeypatch.setattr(mod, "DATA_DIR", str(data_dir))
+                if hasattr(mod, "airnav"):
+                    monkeypatch.setattr(mod, "airnav", an)
+                if hasattr(mod, "fbo_directory"):
+                    monkeypatch.setattr(mod, "fbo_directory", fbo_dir)
+                if hasattr(mod, "fbo_comments"):
+                    monkeypatch.setattr(mod, "fbo_comments", fbo_comm)
+                if hasattr(mod, "pilot_reports"):
+                    monkeypatch.setattr(mod, "pilot_reports", pilots)
+                if hasattr(mod, "price_intel"):
+                    monkeypatch.setattr(mod, "price_intel", intel)
+
+            core._catalog_cache = None
+            core._cached_directory = None
+            core._catalog_ident_index = {}
+            core._summary_bytes_cache = None
+            core._summary_gzip_cache = None
+            core._summary_etag_cache = None
+            core._summary_cached_dir = None
+            core._summary_dirty = True
+
+            app.config["TESTING"] = True
+            hdr = {"CF-Connecting-IP": "198.51.100.77", "X-Requested-With": "XMLHttpRequest"}
+            with app.test_client() as client:
+                # 1. Pilot confirms $7.21 -> confirmed_count=1, duplicate at same price ($7.21) rate-limited (429)
+                r1 = client.post(
+                    "/api/airports/KCVH/confirm-price",
+                    json={"fuel_type": "100LL", "service_type": "Self-Serve", "price": 7.21},
+                    headers=hdr,
+                )
+                assert r1.status_code == 201
+                assert r1.get_json()["airport"]["confirm_count"] == 1
+                assert r1.get_json()["airport"]["last_confirmed_at"] is not None
+
+                r_dup = client.post(
+                    "/api/airports/KCVH/confirm-price",
+                    json={"fuel_type": "100LL", "service_type": "Self-Serve", "price": 7.21},
+                    headers=hdr,
+                )
+                assert r_dup.status_code == 429
+
+                # 2. Feed syncs new price $7.01 -> stale $7.21 confirmation immediately clears!
+                core.update_stored_fuel_data([{
+                    "icao": "KCVH",
+                    "faa": "CVH",
+                    "best_price": 7.01,
+                    "primary_fuel": "100LL",
+                    "last_updated": "2026-12-30",
+                    "fbos": [{
+                        "name": "Hollister Self Serve",
+                        "quote_date": "30-Dec",
+                        "fuels": {"100LL_SS": {"type": "100LL", "service": "Self-Serve", "price": 7.01}},
+                    }],
+                }], directory=str(data_dir))
+
+                apt_changed = client.get("/api/airport/KCVH").get_json()["airport"]
+                assert apt_changed["best_price"] == 7.01
+                assert apt_changed["confirm_count"] == 0
+                assert apt_changed["last_confirmed_at"] is None
+
+                hist_changed = client.get("/api/airports/KCVH/history").get_json()
+                assert hist_changed["confirmations"]["confirm_count"] == 0
+                assert hist_changed["confirmations"]["last_confirmed_at"] is None
+
+                # 3. Same pilot/IP can IMMEDIATELY confirm the new $7.01 price (not blocked by old $7.21 cooldown!)
+                r2 = client.post(
+                    "/api/airports/KCVH/confirm-price",
+                    json={"fuel_type": "100LL", "service_type": "Self-Serve", "price": 7.01},
+                    headers=hdr,
+                )
+                assert r2.status_code == 201
+                # Count only reflects confirmations for $7.01 (1, not 2!)
+                assert r2.get_json()["confirmation"]["confirm_count"] == 1
+                assert r2.get_json()["confirmation"]["confirmed_price"] == 7.01
+                assert r2.get_json()["airport"]["confirm_count"] == 1
+                assert r2.get_json()["airport"]["last_confirmed_at"] is not None
+        finally:
+            (
+                core._catalog_cache,
+                core._cached_directory,
+                core._catalog_ident_index,
+                core._summary_bytes_cache,
+                core._summary_gzip_cache,
+                core._summary_etag_cache,
+                core._summary_cached_dir,
+                core._summary_dirty,
+            ) = orig_state
 
 

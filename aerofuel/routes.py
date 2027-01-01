@@ -32,6 +32,7 @@ from .core import (
     auth_store,
     cache_warmer,
     compute_best_piston_price,
+    confirmation_matches_current_price,
     fbo_comments,
     fbo_directory,
     feedback_store,
@@ -427,7 +428,6 @@ def _rate_limit_response(ip: str, action_tag: str, rl_err: AuthRateLimitError):
 
 
 @aerofuel_bp.route("/api/auth/me", methods=["GET"])
-@aerofuel_bp.route("/api/auth/status", methods=["GET"])
 def api_auth_status():
     """Return current pilot authentication state."""
     user = _get_current_user()
@@ -859,12 +859,6 @@ def sitemap_xml():
     return resp
 
 
-@aerofuel_bp.route("/fuel_map")
-def fuel_map_redirect():
-    """Legacy route redirect from old tracker path to standalone root."""
-    return redirect("/", code=302)
-
-
 @aerofuel_bp.route("/api/health", methods=["GET"])
 def api_health():
     """Service health check endpoint for Docker, reverse proxy, and n890gf-home."""
@@ -929,7 +923,6 @@ def api_submit_feedback():
 
 
 @aerofuel_bp.route("/api/airports", methods=["GET"])
-@aerofuel_bp.route("/api/airports/", methods=["GET"])
 def api_airports():
     """Streams pre-compressed compact JSON summary of all US public airports with ETag/304 support."""
     force_reload = (request.args.get("reload", "").lower() in ("1", "true")) and _is_admin_request()
@@ -972,7 +965,6 @@ def api_airports():
 
 
 @aerofuel_bp.route("/api/airport/<target_code>", methods=["GET"])
-@aerofuel_bp.route("/api/airports/<target_code>", methods=["GET"])
 def api_single_airport(target_code):
     """Returns detailed airport metadata and cached FBO fuel details for a single airport."""
     clean_code = target_code.strip().upper()
@@ -1482,6 +1474,19 @@ def api_get_airport_history(target_code):
     fuel_type = (request.args.get("fuel_type", "all") or "all").strip()
     history = price_intel.get_airport_history(canon, fuel_type=fuel_type, days=days)
     confirmations = price_intel.get_confirmation_summary(canon)
+    live_apt = dict(matched)
+    cached_fuel = airnav.get_from_cache(canon, allow_expired=True)
+    if cached_fuel and cached_fuel.get("fbos"):
+        live_apt = _merge_catalog_with_cached(matched, cached_fuel)
+    if not confirmation_matches_current_price(live_apt, confirmations):
+        confirmations = {
+            "confirm_count": 0,
+            "last_confirmed_at": None,
+            "last_confirmed_iso": None,
+            "confirmed_price": None,
+            "confirmed_fuel_type": None,
+            "confirmed_service_type": None,
+        }
     return jsonify({
         "status": "ok",
         **history,
@@ -2228,9 +2233,8 @@ def _parse_icao_list_param(raw_val, max_items: int = 12) -> list[str]:
 
 
 @aerofuel_bp.route("/api/route/plan", methods=["GET", "POST"])
-@aerofuel_bp.route("/api/airnav/route", methods=["GET"])
 def api_route_plan():
-    """Computes 100% local optimal fuel & tankering cross-country route between origin and destination."""
+    """Computes 100% local optimal cross-country fuel route between origin and destination."""
     payload = request.get_json(silent=True) if request.method == "POST" else None
     if not isinstance(payload, dict):
         payload = {}
@@ -2367,9 +2371,6 @@ def api_route_plan():
     }), 404
 
 
-api_airnav_route = api_route_plan
-
-
 def _merge_catalog_with_cached(catalog_apt: dict, cached_data: dict) -> dict:
     merged = dict(catalog_apt)
     if isinstance(cached_data, dict):
@@ -2408,7 +2409,6 @@ def api_admin_refresh_airport(target_code):
 
 
 @aerofuel_bp.route("/api/airnav", methods=["GET"])
-@aerofuel_bp.route("/api/airnav/<icao_param>", methods=["GET"])
 def api_airnav(icao_param=None):
     """
     Admin-only live/cached fuel lookup endpoint for a validated public airport.
@@ -2670,15 +2670,3 @@ def api_airnav_sync():
         "updated_icaos": updated_icaos,
         "data": results,
     })
-
-
-@aerofuel_bp.route("/api/fuel-prices", methods=["GET"])
-def api_fuel_prices_catalog():
-    """Admin-only legacy endpoint returning full Master Public Airport catalog."""
-    auth_err = _require_strict_admin()
-    if auth_err is not None:
-        return auth_err
-    catalog = load_catalog(DATA_DIR, force_reload=False)
-    if catalog is not None:
-        return jsonify(catalog)
-    return jsonify({"status": "error", "message": "Airport catalog could not be assembled"}), 500

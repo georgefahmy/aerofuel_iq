@@ -996,7 +996,7 @@
   // --- 3-Tier Avionics Color Metadata ---
   function getFuelTierInfo(price) {
     if (price === null || price === undefined || isNaN(price)) {
-      return { tier: 'unpriced', tierClass: 'tier-ident', label: 'Unsearched', color: '#64748b' };
+      return { tier: 'unpriced', tierClass: 'tier-ident', label: 'Unknown', color: '#94a3b8' };
     }
     const p30 = STATE.p30 ?? 5.45;
     const p70 = STATE.p70 ?? 6.40;
@@ -1960,21 +1960,41 @@
         ctx.globalAlpha = 0.9;
         ctx.stroke();
       } else if (r.isNoFuel) {
-        if (zoom < 7) continue;
+        const explicitNoFuel = STATE.selectedPriceTier === 'no-fuel';
+        if (!explicitNoFuel && zoom < 7) continue;
+        const dotR = explicitNoFuel ? Math.max(2.6, baseR) : Math.max(1.8, baseR - 0.4);
+        if (explicitNoFuel) {
+          ctx.beginPath();
+          ctx.arc(x, y, dotR + 1.4, 0, Math.PI * 2);
+          ctx.fillStyle = haloStroke;
+          ctx.globalAlpha = 0.85;
+          ctx.fill();
+        }
         ctx.beginPath();
-        ctx.arc(x, y, Math.max(1.5, baseR - 0.5), 0, Math.PI * 2);
-        ctx.fillStyle = '#334155';
-        ctx.globalAlpha = zoom >= 10 ? 0.72 : 0.35;
+        ctx.arc(x, y, dotR, 0, Math.PI * 2);
+        ctx.fillStyle = explicitNoFuel ? '#334155' : '#475569';
+        ctx.globalAlpha = explicitNoFuel ? 0.94 : (zoom >= 10 ? 0.85 : 0.55);
         ctx.fill();
-        ctx.strokeStyle = '#f43f5e';
-        ctx.lineWidth = 1;
+        ctx.strokeStyle = '#fb7185';
+        ctx.lineWidth = explicitNoFuel ? 1.5 : 1.1;
         ctx.stroke();
       } else {
-        // Unsearched airport: subtle dot (dimmed unless zoomed >= 10)
+        // Unknown fuel status airport: crisp when explicitly filtered, legible at mid/high zoom
+        const explicitUnpriced = STATE.selectedPriceTier === 'unpriced';
+        const dotR = explicitUnpriced ? Math.max(2.8, baseR + 0.2) : Math.max(1.6, baseR - 0.5);
+        if (explicitUnpriced) {
+          ctx.beginPath();
+          ctx.arc(x, y, dotR + 1.4, 0, Math.PI * 2);
+          ctx.fillStyle = haloStroke;
+          ctx.globalAlpha = 0.85;
+          ctx.fill();
+        }
         ctx.beginPath();
-        ctx.arc(x, y, Math.max(1.3, baseR - 0.8), 0, Math.PI * 2);
-        ctx.fillStyle = STATE.basemapIsLight ? '#334155' : '#64748b';
-        ctx.globalAlpha = zoom >= 10 ? 0.58 : 0.28;
+        ctx.arc(x, y, dotR, 0, Math.PI * 2);
+        ctx.fillStyle = explicitUnpriced
+          ? (STATE.basemapIsLight ? '#334155' : '#cbd5e1')
+          : (STATE.basemapIsLight ? '#334155' : '#94a3b8');
+        ctx.globalAlpha = explicitUnpriced ? 0.94 : (zoom >= 10 ? 0.72 : 0.42);
         ctx.fill();
       }
     }
@@ -2075,7 +2095,7 @@
     } else if (routeInfo && routeInfo.stop && typeof routeInfo.stop.price_num === 'number') {
       badgeInner = `<span class="badge-code">${escIdent}</span><span class="badge-price">$${routeInfo.stop.price_num.toFixed(2)}</span>`;
     } else if (r.isNoFuel) {
-      badgeInner = `<span class="badge-code">${escIdent}</span><span>No Fuel</span>`;
+      badgeInner = `<span class="badge-code">${escIdent}</span>`;
     } else {
       badgeInner = `<span class="badge-code">${escIdent}</span>`;
     }
@@ -2268,6 +2288,9 @@
     const staleCands = [];
     const unfetchedCands = [];
 
+    const explicitUnfetchedTier = STATE.selectedPriceTier === 'no-fuel' || STATE.selectedPriceTier === 'unpriced';
+    const explicitStaleTier = STATE.selectedPriceTier === 'stale';
+
     for (let i = 0; i < STATE.airports.length; i++) {
       const apt = STATE.airports[i];
       if (!bounds.contains([apt.lat, apt.lon])) continue;
@@ -2278,8 +2301,8 @@
       if (r.fuelInfo && !r.isStale) {
         freshCands.push(apt);
       } else if (r.fuelInfo && r.isStale) {
-        if (zoom >= 7.5) staleCands.push(apt);
-      } else if (zoom >= 10.2) {
+        if (explicitStaleTier || zoom >= 7.5) staleCands.push(apt);
+      } else if (explicitUnfetchedTier || zoom >= 10.2) {
         unfetchedCands.push(apt);
       }
     }
@@ -2390,18 +2413,66 @@
       }, false);
     }
 
-    // Priority 3: Unfetched/No-fuel ident chips ONLY at zoom >= 10.2 in remaining open space
-    for (let i = 0; i < unfetchedCands.length && accepted.size < budget; i++) {
-      const apt = unfetchedCands[i];
-      tryPlace(apt, {
-        mode: 'compact',
-        routeInfo: null,
-        corridorAlt: null,
-        isOrigin: false,
-        isLowest: false,
-        isSelected: false,
-        zIndex: 250
-      }, false);
+    // Priority 3: Unknown / No-Fuel ident chips (at all zoom levels when explicitly filtered, or zoom >= 10.2 otherwise)
+    if (explicitUnfetchedTier && unfetchedCands.length > 0) {
+      unfetchedCands.sort((a, b) => {
+        const ra = Number(a._render?.maxRwyFt || 0);
+        const rb = Number(b._render?.maxRwyFt || 0);
+        if (rb !== ra) return rb - ra;
+        return (a.icao || '').localeCompare(b.icao || '');
+      });
+      if (cellLat > 0 && cellLon > 0) {
+        const uStage1 = pickBestPerGeoCell(unfetchedCands, cellLat, cellLon);
+        for (let i = 0; i < uStage1.champions.length && accepted.size < budget; i++) {
+          tryPlace(uStage1.champions[i], {
+            mode: 'compact',
+            routeInfo: null,
+            corridorAlt: null,
+            isOrigin: false,
+            isLowest: false,
+            isSelected: false,
+            zIndex: 450
+          }, false);
+        }
+        if (accepted.size < budget && uStage1.leftovers.length > 0) {
+          for (let i = 0; i < uStage1.leftovers.length && accepted.size < budget; i++) {
+            tryPlace(uStage1.leftovers[i], {
+              mode: 'compact',
+              routeInfo: null,
+              corridorAlt: null,
+              isOrigin: false,
+              isLowest: false,
+              isSelected: false,
+              zIndex: 420
+            }, false);
+          }
+        }
+      } else {
+        for (let i = 0; i < unfetchedCands.length && accepted.size < budget; i++) {
+          tryPlace(unfetchedCands[i], {
+            mode: 'compact',
+            routeInfo: null,
+            corridorAlt: null,
+            isOrigin: false,
+            isLowest: false,
+            isSelected: false,
+            zIndex: 450
+          }, false);
+        }
+      }
+    } else {
+      for (let i = 0; i < unfetchedCands.length && accepted.size < budget; i++) {
+        const apt = unfetchedCands[i];
+        tryPlace(apt, {
+          mode: 'compact',
+          routeInfo: null,
+          corridorAlt: null,
+          isOrigin: false,
+          isLowest: false,
+          isSelected: false,
+          zIndex: 250
+        }, false);
+      }
     }
 
     // Diff DOM markers cleanly
@@ -2508,7 +2579,7 @@
     const ident = apt.faa || apt.icao;
     const pricePart = r.fuelInfo
       ? `<span class="tt-price">$${r.price.toFixed(2)} ${escHtml(r.fuelInfo.type)} ${r.isSelfServe ? 'SS' : 'FS'}</span>`
-      : (r.isNoFuel ? '<span>No Fuel</span>' : '<span>Click to lookup</span>');
+      : (r.isNoFuel ? '<span>No Fuel</span>' : '<span>Unknown</span>');
     const rwyPart = r.maxRwyFt ? `${r.maxRwyFt.toLocaleString()}' ${escHtml(r.surfaceLabel)}` : '';
     const ctlPart = r.isTowered ? 'TWR' : 'CTAF';
 
@@ -2970,13 +3041,13 @@
     });
 
     if (unfetched.length > 0 && STATE.ringEnabled) {
-      html += `<div class="sidebar-section-divider">Unsearched In Ring (${unfetched.length}) • Click to Lookup</div>`;
+      html += `<div class="sidebar-section-divider">Unknown Fuel Status In Ring (${unfetched.length})</div>`;
       unfetched.slice(0, 25).forEach(({ apt, distRefMi }) => {
         const escIcao = escHtml(apt.icao);
         html += `
           <div class="radar-airport-card" data-icao="${escIcao}">
             <div class="card-top-row">
-              <div class="card-rank">⚡</div>
+              <div class="card-rank">?</div>
               <div class="card-main">
                 <div class="card-title-row">
                   <span class="card-icao">${escHtml(apt.faa || apt.icao)}</span>
@@ -2988,7 +3059,7 @@
                   <span class="card-dist-val">${escHtml(formatDistance(distRefMi))}</span>
                 </div>
               </div>
-              <div class="card-price-section"><span class="card-price-fetch">Lookup</span></div>
+              <div class="card-price-section"><span class="card-price-unreported">Unknown</span></div>
             </div>
           </div>
         `;
@@ -3291,7 +3362,6 @@
       heroPriceHtml = `
         <div>
           <div class="hero-price-val" style="font-size:1.15rem;color:var(--text-muted);">${r.isNoFuel ? 'No Fuel Reported' : 'No Quote Yet'}</div>
-          <div class="hero-price-meta">Updated automatically in the background, or submit a pilot report</div>
         </div>
         <div class="hero-quick-btns">
           <button type="button" class="btn-hud" id="btn-toggle-report-price">📝 Report</button>
@@ -5183,7 +5253,7 @@
       high: 'Filtered: Expensive (70–100%)',
       stale: 'Filtered: Outdated (>30d)',
       'no-fuel': 'Filtered: No Fuel Reported',
-      unpriced: 'Filtered: Unsearched',
+      unpriced: 'Filtered: Unknown',
       'priced-only': 'Filtered: Priced Only'
     };
     showToast(`🏷️ ${labelMap[STATE.selectedPriceTier] || STATE.selectedPriceTier}`);
@@ -5932,27 +6002,65 @@
         document.getElementById('profile-stat-airports').textContent = String(act.unique_airports_count ?? 0);
         const c = document.getElementById('profile-activity-content');
         const reps = act.reports || [];
-        if (reps.length === 0) {
-          c.innerHTML = '<div class="profile-empty-note">No price reports yet. Click any airport on the map to report or confirm fuel rates.</div>';
+        const confs = act.confirmations || [];
+        const comms = act.comments || [];
+        if (reps.length === 0 && confs.length === 0 && comms.length === 0) {
+          c.innerHTML = '<div class="profile-empty-note">No activity yet. Click any airport on the map to report or confirm fuel rates, or leave an FBO comment.</div>';
           return;
         }
-        c.innerHTML = `<div class="profile-activity-list">${reps.slice(0, 15).map(item => {
-          const st = item.status || 'active';
-          const statusChip = st === 'quarantined'
-            ? '<span class="activity-status-chip is-pending">⏳ Pending</span>'
-            : (st === 'confirmed_by_feed'
-              ? '<span class="activity-status-chip is-live">✓ Feed Matched</span>'
-              : (st === 'superseded'
-                ? '<span class="activity-status-chip is-muted">Superseded</span>'
-                : '<span class="activity-status-chip is-live">✓ Live</span>'));
-          return `
-          <button type="button" class="profile-activity-row" data-jump-icao="${escHtml(item.icao)}">
-            <span class="profile-activity-icao">${escHtml(item.icao)}</span>
-            <span class="profile-activity-meta"><span class="profile-activity-price">$${Number(item.price || 0).toFixed(2)}</span><span class="profile-activity-desc">${escHtml(item.fuel_type || '100LL')}</span>${statusChip}</span>
-            <span class="profile-activity-time">${escHtml(formatRelativeTime(item.created_iso))}</span>
-          </button>
-        `;
-        }).join('')}</div>`;
+        const sections = [];
+        if (reps.length > 0) {
+          sections.push(`
+            <div class="profile-section-heading">📝 Price Reports (${reps.length})</div>
+            <div class="profile-activity-list">${reps.slice(0, 15).map(item => {
+              const st = item.status || 'active';
+              const statusChip = st === 'quarantined'
+                ? '<span class="activity-status-chip is-pending">⏳ Pending</span>'
+                : (st === 'confirmed_by_feed'
+                  ? '<span class="activity-status-chip is-live">✓ Feed Matched</span>'
+                  : (st === 'superseded'
+                    ? '<span class="activity-status-chip is-muted">Superseded</span>'
+                    : '<span class="activity-status-chip is-live">✓ Live</span>'));
+              return `
+              <button type="button" class="profile-activity-row" data-jump-icao="${escHtml(item.icao)}">
+                <span class="profile-activity-icao">${escHtml(item.icao)}</span>
+                <span class="profile-activity-meta"><span class="profile-activity-price">$${Number(item.price || 0).toFixed(2)}</span><span class="profile-activity-desc">${escHtml(item.fuel_type || '100LL')}</span>${statusChip}</span>
+                <span class="profile-activity-time">${escHtml(formatRelativeTime(item.created_iso))}</span>
+              </button>
+            `;
+            }).join('')}</div>
+          `);
+        }
+        if (confs.length > 0) {
+          sections.push(`
+            <div class="profile-section-heading">✓ Price Confirmations (${confs.length})</div>
+            <div class="profile-activity-list">${confs.slice(0, 15).map(item => `
+              <button type="button" class="profile-activity-row" data-jump-icao="${escHtml(item.icao)}">
+                <span class="profile-activity-icao">${escHtml(item.icao)}</span>
+                <span class="profile-activity-meta"><span class="profile-activity-price">$${Number(item.price || 0).toFixed(2)}</span><span class="profile-activity-desc">${escHtml(item.fuel_type || '100LL')}</span><span class="activity-status-chip is-live">✓ Confirmed</span></span>
+                <span class="profile-activity-time">${escHtml(formatRelativeTime(item.confirmed_iso))}</span>
+              </button>
+            `).join('')}</div>
+          `);
+        }
+        if (comms.length > 0) {
+          sections.push(`
+            <div class="profile-section-heading">💬 FBO Comments (${comms.length})</div>
+            <div class="profile-activity-list">${comms.slice(0, 15).map(item => {
+              const snippet = String(item.comment || '').length > 52
+                ? `${String(item.comment || '').slice(0, 52)}…`
+                : String(item.comment || '');
+              return `
+              <button type="button" class="profile-activity-row" data-jump-icao="${escHtml(item.icao)}">
+                <span class="profile-activity-icao">${escHtml(item.icao)}</span>
+                <span class="profile-activity-meta"><span class="profile-activity-desc">${escHtml(item.fbo_name || 'FBO')} — ${escHtml(snippet)}</span></span>
+                <span class="profile-activity-time">${escHtml(formatRelativeTime(item.created_iso))}</span>
+              </button>
+            `;
+            }).join('')}</div>
+          `);
+        }
+        c.innerHTML = sections.join('');
         c.querySelectorAll('[data-jump-icao]').forEach(b => {
           b.addEventListener('click', () => {
             const apt = resolveAirport(b.getAttribute('data-jump-icao'));

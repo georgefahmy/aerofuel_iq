@@ -242,7 +242,7 @@ class TestAdminGatesAndAuthMechanisms:
             assert client.post("/api/airnav/warmer/run").status_code == 403
             assert client.post("/api/faa-nasr/sync").status_code == 403
             assert client.post("/api/ourairports/sync").status_code == 403
-            assert client.get("/api/fuel-prices").status_code == 403
+            assert client.get("/api/fuel-prices").status_code == 404
             assert client.get("/admin/fbos").status_code == 403
             assert client.get("/api/admin/fbos").status_code == 403
             assert client.get("/api/admin/views").status_code == 403
@@ -352,8 +352,8 @@ class TestPublicPayloadMinimization:
         admin_hdrs = {"X-Admin-Token": "min-admin-token"}
 
         with app.app_context():
-            assert client.get("/api/fuel-prices").status_code == 403
-            assert client.get("/api/fuel-prices", headers=admin_hdrs).status_code == 200
+            assert client.get("/api/fuel-prices").status_code == 404
+            assert client.get("/api/fuel-prices", headers=admin_hdrs).status_code == 404
 
             r_base = client.get("/api/airports")
             etag = r_base.headers["ETag"]
@@ -603,9 +603,8 @@ class TestConfirmPriceAndUpstreamRouteGates:
         monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **kw: calls.append(a))
 
         with app.app_context():
-            # AirNav fuel routing is retired everywhere (410 Gone) for both public and admin callers
-            r_unauth = client.get("/api/airnav/route?origin=KSQL&destination=KDEN&range=400&source=airnav")
-            assert r_unauth.status_code == 410
+            # Legacy /api/airnav/route alias is removed (404); source=airnav returns 410 Gone on /api/route/plan
+            assert client.get("/api/airnav/route?origin=KSQL&destination=KDEN&range=400&source=airnav").status_code == 404
             r_plan_get = client.get("/api/route/plan?origin=KSQL&destination=KDEN&source=airnav")
             assert r_plan_get.status_code == 410
             r_plan_post = client.post(
@@ -616,13 +615,13 @@ class TestConfirmPriceAndUpstreamRouteGates:
             assert r_plan_post.status_code == 410
             assert len(calls) == 0
 
-            # Local router sliding-window per-IP throttle applies across /api/airnav/route and /api/route/plan
+            # Local router sliding-window per-IP throttle applies across GET and POST /api/route/plan
             routes._LOCAL_ROUTE_IP_BUCKETS.clear()
             monkeypatch.setattr(routes, "_LOCAL_ROUTE_IP_LIMIT", 2)
             monkeypatch.setattr(routes, "_LOCAL_ROUTE_WINDOW_SECONDS", 60)
             hdrs = {"CF-Connecting-IP": "198.51.100.200"}
             # First two attempts consume budget (regardless of 200/404 route result)
-            r1 = client.get("/api/airnav/route?origin=KSQL&destination=KPAO&range=400", headers=hdrs)
+            r1 = client.get("/api/route/plan?origin=KSQL&destination=KPAO&range=400", headers=hdrs)
             r2 = client.post("/api/route/plan", json={"origin": "KSQL", "destination": "KPAO", "range": 400}, headers=hdrs)
             assert r1.status_code == 200
             assert r2.status_code == 200

@@ -480,14 +480,15 @@ class PriceIntelligenceStore:
             if not is_admin:
                 recent_airport = conn.execute(
                     "SELECT confirmed_at FROM price_confirmations "
-                    "WHERE confirmer_ip_hash = ? AND icao = ? AND confirmed_at > ? "
+                    "WHERE confirmer_ip_hash = ? AND icao = ? AND fuel_type = ? "
+                    "AND ABS(price - ?) <= 0.01 AND confirmed_at > ? "
                     "ORDER BY confirmed_at DESC LIMIT 1",
-                    (ip_hash, clean_icao, now - self.per_airport_cooldown),
+                    (ip_hash, clean_icao, norm_fuel, price_val, now - self.per_airport_cooldown),
                 ).fetchone()
                 if recent_airport:
                     wait_s = max(60, int(self.per_airport_cooldown - (now - float(recent_airport[0]))))
                     raise PriceConfirmationRateLimitError(
-                        f"You already confirmed {clean_icao} recently. Try again in {max(1, round(wait_s / 3600))}h.",
+                        f"You already confirmed {clean_icao} at ${price_val:.2f} recently. Try again in {max(1, round(wait_s / 3600))}h.",
                         retry_after=wait_s,
                     )
 
@@ -549,11 +550,14 @@ class PriceIntelligenceStore:
                 ).fetchone()
                 active_count = 0
                 if latest:
+                    latest_price = round(float(latest[0]), 2)
+                    latest_fuel = latest[1]
                     active_count = int(
                         conn.execute(
                             "SELECT COUNT(*) FROM price_confirmations "
-                            "WHERE icao = ? AND confirmed_at >= ?",
-                            (clean_icao, cutoff),
+                            "WHERE icao = ? AND confirmed_at >= ? "
+                            "AND fuel_type = ? AND ABS(price - ?) <= 0.01",
+                            (clean_icao, cutoff, latest_fuel, latest_price),
                         ).fetchone()[0]
                         or 0
                     )
@@ -594,17 +598,22 @@ class PriceIntelligenceStore:
 
         summaries: Dict[str, Dict[str, Any]] = {}
         for icao, price, fuel_type, service_type, cat, ciso in rows:
+            p_round = round(float(price), 2)
             is_active = 1 if (cat is not None and float(cat) >= cutoff) else 0
             if icao not in summaries:
                 summaries[icao] = {
                     "confirm_count": is_active,
                     "last_confirmed_at": ciso,
                     "last_confirmed_iso": ciso,
-                    "confirmed_price": round(float(price), 2),
+                    "confirmed_price": p_round,
                     "confirmed_fuel_type": fuel_type,
                     "confirmed_service_type": service_type,
                 }
-            elif is_active:
+            elif (
+                is_active
+                and fuel_type == summaries[icao]["confirmed_fuel_type"]
+                and abs(p_round - summaries[icao]["confirmed_price"]) <= 0.01
+            ):
                 summaries[icao]["confirm_count"] += 1
         return summaries
 

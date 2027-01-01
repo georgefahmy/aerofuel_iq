@@ -159,7 +159,7 @@ class TestWarmerOnlyAirNavPolicy:
             assert r_uncached.status_code == 403
 
             r_path = client.get("/api/airnav/KSQL", headers=pub_hdrs)
-            assert r_path.status_code == 403
+            assert r_path.status_code == 404
 
             r_health = client.get("/api/airnav/health", headers=pub_hdrs)
             assert r_health.status_code == 403

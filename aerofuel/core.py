@@ -29,7 +29,7 @@ try:
     from .fbo_directory import FBODirectoryStore, normalize_fbo_key
     from .feedback import FeedbackStore
     from .pilot_reports import PilotReportStore, merge_pilot_reports_into_airport
-    from .price_intelligence import PriceIntelligenceStore
+    from .price_intelligence import PriceIntelligenceStore, _normalize_fuel_grade, _normalize_service
 except ImportError:
     from airnav_client import AirNavClient
     from airnav_guard import DEFAULT_CACHE_TTL, DEFAULT_MIN_REQUEST_DELAY
@@ -40,7 +40,7 @@ except ImportError:
     from fbo_directory import FBODirectoryStore, normalize_fbo_key
     from feedback import FeedbackStore
     from pilot_reports import PilotReportStore, merge_pilot_reports_into_airport
-    from price_intelligence import PriceIntelligenceStore
+    from price_intelligence import PriceIntelligenceStore, _normalize_fuel_grade, _normalize_service
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.abspath(os.path.join(BASE_DIR, ".."))
@@ -49,7 +49,7 @@ CACHE_DIR = os.path.join(DATA_DIR, ".airnav_cache")  # Legacy path kept for back
 DB_PATH = get_default_db_path(DATA_DIR)
 os.makedirs(DATA_DIR, exist_ok=True)
 
-CATALOG_SCHEMA_VERSION = "3.4.0"
+CATALOG_SCHEMA_VERSION = "3.5.0"
 
 # One-time automatic migration from legacy .airnav_cache/*.json / .pilot_reports.db / .airnav_guard.db
 try:
@@ -1232,14 +1232,73 @@ def apply_direct_fbo_prices(
     }
 
 
+def confirmation_matches_current_price(
+    apt: Dict[str, Any],
+    conf_summary: Optional[Dict[str, Any]],
+) -> bool:
+    """
+    Return True only if the confirmed fuel price still matches an active published
+    quote on `apt` (within $0.01). Automatically invalidates stale confirmations
+    once a feed refresh or FBO update changes the airport's fuel price.
+    """
+    if not isinstance(apt, dict) or not isinstance(conf_summary, dict):
+        return False
+    raw_conf_price = conf_summary.get("confirmed_price")
+    if raw_conf_price is None:
+        return True
+    try:
+        conf_price = round(float(raw_conf_price), 2)
+    except (TypeError, ValueError):
+        return False
+
+    conf_fuel = _normalize_fuel_grade(str(conf_summary.get("confirmed_fuel_type") or ""))
+    conf_svc = _normalize_service(str(conf_summary.get("confirmed_service_type") or "Any"))
+
+    found_any_fbo_quote = False
+    for fbo in apt.get("fbos") or []:
+        if not isinstance(fbo, dict) or fbo.get("quarantined"):
+            continue
+        for _fk, fobj in (fbo.get("fuels") or {}).items():
+            if not isinstance(fobj, dict) or fobj.get("quarantined"):
+                continue
+            pval = fobj.get("price")
+            if pval is None:
+                continue
+            try:
+                pnum = round(float(pval), 2)
+            except (TypeError, ValueError):
+                continue
+            if pnum <= 0:
+                continue
+            found_any_fbo_quote = True
+            ftype = _normalize_fuel_grade(str(fobj.get("type") or ""))
+            fsvc = _normalize_service(str(fobj.get("service") or "Self-Serve"))
+            fuel_ok = (not conf_fuel) or (not ftype) or (ftype == conf_fuel)
+            svc_ok = (conf_svc == "Any") or (fsvc == "Any") or (fsvc == conf_svc)
+            if fuel_ok and svc_ok and abs(pnum - conf_price) <= 0.01:
+                return True
+
+    if found_any_fbo_quote:
+        return False
+
+    best_price = apt.get("best_price")
+    if best_price is not None:
+        try:
+            if abs(round(float(best_price), 2) - conf_price) <= 0.01:
+                return True
+        except (TypeError, ValueError):
+            pass
+    return False
+
+
 def apply_confirmation_fields_to_airport(
     apt: Dict[str, Any],
     conf_summary: Optional[Dict[str, Any]],
 ) -> None:
-    """Attach confirmation summary onto an airport dict and advance last_updated when newer."""
+    """Attach confirmation summary onto an airport dict when it still matches the current price."""
     if not isinstance(apt, dict):
         return
-    if not conf_summary:
+    if not conf_summary or not confirmation_matches_current_price(apt, conf_summary):
         apt["confirm_count"] = 0
         apt["last_confirmed_at"] = None
         return
@@ -1278,8 +1337,22 @@ def apply_confirmations_to_catalog(icao: str, directory: str = DATA_DIR) -> Opti
         return None
 
     canon_icao = (airports[matched_idx].get("icao") or clean_icao).upper()
+    target_apt = dict(airports[matched_idx])
+    cached_airnav = airnav.get_from_cache(canon_icao, allow_expired=True)
+    if cached_airnav and cached_airnav.get("fbos"):
+        for k in ("fbos", "best_price", "primary_fuel", "fuels_available", "last_updated", "fetched_at", "source", "no_fuel_reported"):
+            if k in cached_airnav and cached_airnav[k] is not None:
+                target_apt[k] = cached_airnav[k]
+        target_apt["fbos"] = merge_public_fbo_contacts(canon_icao, target_apt["fbos"], directory=directory)
+        if target_apt.get("source"):
+            target_apt["source"] = sanitize_public_source(target_apt["source"])
+    reports = pilot_reports.get_active_reports_for_icao(canon_icao)
+    if reports:
+        target_apt = merge_pilot_reports_into_airport(target_apt, reports)
+
     conf_summary = price_intel.get_confirmation_summary(canon_icao)
-    apply_confirmation_fields_to_airport(airports[matched_idx], conf_summary)
+    apply_confirmation_fields_to_airport(target_apt, conf_summary)
+    airports[matched_idx] = target_apt
     _catalog_ident_index = _rebuild_ident_index(airports)
     _summary_dirty = True
     if not os.environ.get("PYTEST_CURRENT_TEST"):

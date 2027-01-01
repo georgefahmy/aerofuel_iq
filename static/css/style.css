@@ -2396,16 +2396,30 @@ html, body {
 }
 
 .tier-unreported .fuel-price-badge {
-  background: rgba(30, 41, 59, 0.90);
-  border: 1px dashed rgba(244, 63, 94, 0.55);
-  color: #cbd5e1;
-  font-size: 0.68rem;
+  background: rgba(30, 41, 59, 0.95);
+  border: 1.5px solid rgba(251, 113, 133, 0.78);
+  color: #fda4af;
+  font-size: 0.70rem;
+  padding: 2px 7px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
+}
+
+.tier-unreported .badge-code {
+  color: #f8fafc;
+  font-weight: 800;
 }
 
 .tier-ident .fuel-price-badge {
-  background: rgba(15, 23, 42, 0.86);
-  border: 1px solid rgba(148, 163, 184, 0.35);
-  padding: 1px 6px;
+  background: rgba(15, 23, 42, 0.94);
+  border: 1.5px solid rgba(148, 163, 184, 0.72);
+  color: #f1f5f9;
+  padding: 2px 7px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
+}
+
+.tier-ident .badge-code {
+  color: #f8fafc;
+  font-weight: 800;
 }
 
 /* Selected / Origin / Best / Route Marker Emphasis (Static crisp elevation, NO infinite pulsing) */

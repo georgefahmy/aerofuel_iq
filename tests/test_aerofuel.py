@@ -44,7 +44,7 @@ class TestAeroFuelStandalone:
             data = json.loads(response.data.decode("utf-8"))
             assert data["status"] == "ok"
             assert data["service"] == "AvGas Map"
-            assert data["version"] == "4.2.6"
+            assert data["version"] == "4.2.7"
             assert data["total_airports"] > 4000
             assert data["cached_airports"] >= 3000
 
@@ -57,23 +57,25 @@ class TestAeroFuelStandalone:
             assert "AvGas Map" in html
             assert "viewport-fit=cover" in html
             assert 'rel="preload" href="/api/airports" as="fetch" crossorigin="anonymous"' in html
-            assert 'rel="manifest" href="/manifest.webmanifest?v=4.2.6"' in html
-            assert "/static/icons/apple-touch-icon.png?v=4.2.6" in html
-            assert "/static/css/style.css?v=4.2.6" in html
-            assert "/static/js/duo_init.js?v=4.2.6" in html
-            assert "/static/js/app.js?v=4.2.6" in html
-            assert "/static/js/duo_layout.js?v=4.2.6" in html
+            assert 'rel="manifest" href="/manifest.webmanifest?v=4.2.7"' in html
+            assert "/static/icons/apple-touch-icon.png?v=4.2.7" in html
+            assert "/static/css/style.css?v=4.2.7" in html
+            assert "/static/js/duo_init.js?v=4.2.7" in html
+            assert "/static/js/app.js?v=4.2.7" in html
+            assert "/static/js/duo_layout.js?v=4.2.7" in html
             assert 'id="task-rail"' in html
             assert 'id="airport-inspector"' in html
             assert "N890GF Tracker" not in html
             assert "tools_nav_bar" not in html
 
-    def test_legacy_fuel_map_redirect(self, app, client):
-        """Verify legacy /fuel_map path redirects to /."""
+    def test_legacy_aliases_removed(self, app, client):
+        """Verify retired legacy URL aliases return 404."""
         with app.app_context():
-            response = client.get("/fuel_map")
-            assert response.status_code == 302
-            assert response.headers["Location"].endswith("/")
+            assert client.get("/fuel_map").status_code == 404
+            assert client.get("/api/auth/status").status_code == 404
+            assert client.get("/api/airnav/route?origin=KSQL&destination=KDEN").status_code == 404
+            assert client.get("/api/fuel-prices").status_code == 404
+            assert client.get("/api/airports/KSQL").status_code == 404
 
     def test_web_app_manifest_and_icons(self, app, client):
         """Verify /manifest.webmanifest and all declared Chrome/PWA PNG icons serve cleanly."""
@@ -251,21 +253,15 @@ class TestAeroFuelStandalone:
             assert data["status"] == "ok"
             assert data["total_airports"] > 0
 
-    def test_api_fuel_prices_catalog(self, app, client, monkeypatch):
-        """Verify /api/fuel-prices requires admin auth and returns the master catalog for admins."""
+    def test_api_fuel_prices_removed(self, app, client, monkeypatch):
+        """Verify retired /api/fuel-prices legacy endpoint returns 404 even for admins."""
         monkeypatch.setenv("PORTAL_PROXY_SECRET", "catalog-admin-secret")
         with app.app_context():
-            unauth = client.get("/api/fuel-prices")
-            assert unauth.status_code == 403
-
-            response = client.get(
+            assert client.get("/api/fuel-prices").status_code == 404
+            assert client.get(
                 "/api/fuel-prices",
                 headers={"X-Auth-Proxy-Secret": "catalog-admin-secret", "X-Auth-User-Role": "admin"},
-            )
-            assert response.status_code == 200
-            data = json.loads(response.data.decode("utf-8"))
-            assert "airports" in data
-            assert data["total_airports"] > 0
+            ).status_code == 404
 
     def test_api_airnav_lookup_cached(self, app, client, monkeypatch):
         """Verify /api/airnav?icao=KSQL is admin-only (403 public, 200 admin with cached data)."""
@@ -292,11 +288,11 @@ class TestAeroFuelStandalone:
             response = client.get("/api/airnav", headers=admin_hdrs)
             assert response.status_code == 400
 
-    def test_api_airnav_route_missing_params(self, app, client):
-        """Verify /api/airnav/route without origin/destination returns 400."""
+    def test_api_route_plan_missing_params_and_legacy_alias_404(self, app, client):
+        """Verify /api/route/plan without destination returns 400 and legacy /api/airnav/route is 404."""
         with app.app_context():
-            response = client.get("/api/airnav/route?origin=KSQL")
-            assert response.status_code == 400
+            assert client.get("/api/route/plan?origin=KSQL").status_code == 400
+            assert client.get("/api/airnav/route?origin=KSQL").status_code == 404
 
     def test_api_airnav_sync_invalid_payload(self, app, client, monkeypatch):
         """Verify /api/airnav/sync fails closed with 403 when no admin credentials are configured."""
@@ -1243,16 +1239,16 @@ class TestAirNavAntiSpamGuardrails:
             importlib.import_module("aerofuel.airnav_route")
 
         with app.app_context():
-            # Unknown airport rejected with 404 and 0 upstream calls
+            # Legacy /api/airnav/route alias is removed (404); unknown airport on /api/route/plan is 404 with 0 upstream calls
             assert client.get("/api/airnav/route?origin=FAKE1&destination=KDEN").status_code == 404
             assert client.get("/api/route/plan?origin=FAKE1&destination=KDEN").status_code == 404
             assert len(calls) == 0
 
-            # source=airnav returns 410 Gone for both public and admin callers on both endpoints
-            r_unauth = client.get("/api/airnav/route?origin=KSQL&destination=KDEN&range=400&source=airnav")
+            # source=airnav returns 410 Gone for both public and admin callers on /api/route/plan
+            r_unauth = client.get("/api/route/plan?origin=KSQL&destination=KDEN&range=400&source=airnav")
             assert r_unauth.status_code == 410
             r_admin = client.get(
-                "/api/airnav/route?origin=KSQL&destination=KDEN&range=400&source=airnav",
+                "/api/route/plan?origin=KSQL&destination=KDEN&range=400&source=airnav",
                 headers=admin_hdrs,
             )
             assert r_admin.status_code == 410
@@ -1401,7 +1397,7 @@ class TestLocalRouterPilotReportsAndWarmer:
 
         with app.app_context():
             # Multi-stop KSQL -> KDEN with 400nm range
-            r0 = client.get("/api/airnav/route?origin=KSQL&destination=KDEN&range=400&speed=140&gph=8.5&selected=0")
+            r0 = client.get("/api/route/plan?origin=KSQL&destination=KDEN&range=400&speed=140&gph=8.5&selected=0")
             assert r0.status_code == 200
             d0 = r0.get_json()
             assert d0["status"] == "ok"
@@ -1417,28 +1413,28 @@ class TestLocalRouterPilotReportsAndWarmer:
             assert len(d0["routes"]) >= 1
 
             if len(d0["routes"]) > 1:
-                r1 = client.get("/api/airnav/route?origin=KSQL&destination=KDEN&range=400&speed=140&gph=8.5&selected=1")
+                r1 = client.get("/api/route/plan?origin=KSQL&destination=KDEN&range=400&speed=140&gph=8.5&selected=1")
                 assert r1.status_code == 200
                 assert r1.get_json()["selected_route_idx"] == 1
 
             # Short direct trip KSQL -> KMOD
-            r_short = client.get("/api/airnav/route?origin=KSQL&destination=KMOD&range=400")
+            r_short = client.get("/api/route/plan?origin=KSQL&destination=KMOD&range=400")
             assert r_short.status_code == 200
             assert r_short.get_json()["engine"] == "local_v2"
 
             # Filter constraints: min_runway=5000 & service=self
-            r_filt = client.get("/api/airnav/route?origin=KSQL&destination=KDEN&range=400&service=self&min_runway=5000")
+            r_filt = client.get("/api/route/plan?origin=KSQL&destination=KDEN&range=400&service=self&min_runway=5000")
             assert r_filt.status_code == 200
             filt_data = r_filt.get_json()
             for mid_stop in filt_data["stops"][1:-1]:
                 assert mid_stop["longest_runway_ft"] >= 5000
 
             # Fuel grade filter: 94UL
-            r_94 = client.get("/api/airnav/route?origin=KSQL&destination=KDEN&range=600&fuel_type=94UL")
+            r_94 = client.get("/api/route/plan?origin=KSQL&destination=KDEN&range=600&fuel_type=94UL")
             assert r_94.status_code in (200, 404)
 
             # Unreachable ultra-short range (50nm over ocean/Sierra gap) returns 404 cleanly
-            r_unreach = client.get("/api/airnav/route?origin=KSQL&destination=KDEN&range=50")
+            r_unreach = client.get("/api/route/plan?origin=KSQL&destination=KDEN&range=50")
             assert r_unreach.status_code == 404
             assert r_unreach.get_json()["engine"] == "local_v2"
 
@@ -4445,7 +4441,7 @@ class TestSummaryStaleWhileRevalidate:
         )
 
         try:
-            raw_seed = b'{"version":"3.4.0","total_airports":1,"airports":[{"icao":"KSQL"}]}'
+            raw_seed = b'{"version":"3.5.0","total_airports":1,"airports":[{"icao":"KSQL"}]}'
             core_mod._store_summary_bundle(raw_seed, core_mod.DATA_DIR)
             core_mod._summary_dirty = True
 

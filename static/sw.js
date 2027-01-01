@@ -1,7 +1,7 @@
-/* AvGas Map Offline-Ready PWA Service Worker (v4.2.6) */
+/* AvGas Map Offline-Ready PWA Service Worker (v4.2.7) */
 'use strict';
 
-const CACHE_VERSION = '4.2.6';
+const CACHE_VERSION = '4.2.7';
 const SHELL_CACHE = `avgas-shell-v${CACHE_VERSION}`;
 const DATA_CACHE = `avgas-data-v${CACHE_VERSION}`;
 const EXPECTED_CACHES = [SHELL_CACHE, DATA_CACHE];
@@ -47,7 +47,18 @@ async function notifyClientsOfflineCached() {
   }
 }
 
+function isLocalDevOrigin() {
+  const host = (self.location && self.location.hostname) || '';
+  return host === '127.0.0.1' || host === 'localhost';
+}
+
 self.addEventListener('install', (event) => {
+  if (isLocalDevOrigin()) {
+    event.waitUntil(
+      caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k)))).then(() => self.skipWaiting())
+    );
+    return;
+  }
   event.waitUntil(
     caches
       .open(SHELL_CACHE)
@@ -80,13 +91,14 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
+  if (isLocalDevOrigin()) return;
 
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (isNetworkOnlyPath(url.pathname)) return;
 
   // 1. Stale-while-revalidate for nationwide airport fuel catalog (/api/airports)
-  if (url.pathname === '/api/airports' || url.pathname === '/api/airports/') {
+  if (url.pathname === '/api/airports') {
     event.respondWith(
       caches.open(DATA_CACHE).then(async (cache) => {
         const cacheKey = new Request('/api/airports', { credentials: 'omit' });

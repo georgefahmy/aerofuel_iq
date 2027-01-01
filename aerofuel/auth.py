@@ -1592,8 +1592,10 @@ class AuthStore:
         lim = max(1, min(200, int(limit)))
         reports: List[Dict[str, Any]] = []
         confirmations: List[Dict[str, Any]] = []
+        comments: List[Dict[str, Any]] = []
         reports_total = 0
         confirmations_total = 0
+        comments_total = 0
         unique_icaos = set()
 
         conn = self._connect()
@@ -1669,14 +1671,44 @@ class AuthStore:
                             "price": float(r[4]),
                             "confirmed_iso": r[5],
                         })
+
+            if "fbo_comments" in tables:
+                fc_cols = {r[1] for r in conn.execute("PRAGMA table_info(fbo_comments)").fetchall()}
+                if "user_id" in fc_cols:
+                    comments_total = int(
+                        conn.execute(
+                            "SELECT COUNT(*) FROM fbo_comments WHERE user_id = ? AND status = 'active'",
+                            (uid,),
+                        ).fetchone()[0]
+                        or 0
+                    )
+                    fc_rows = conn.execute(
+                        "SELECT id, icao, fbo_name, comment, created_iso "
+                        "FROM fbo_comments WHERE user_id = ? AND status = 'active' "
+                        "ORDER BY created_at DESC, id DESC LIMIT ?",
+                        (uid, lim),
+                    ).fetchall()
+                    for r in fc_rows:
+                        icao = str(r[1] or "").upper()
+                        if icao:
+                            unique_icaos.add(icao)
+                        comments.append({
+                            "id": int(r[0]),
+                            "icao": icao,
+                            "fbo_name": r[2] or "",
+                            "comment": r[3] or "",
+                            "created_iso": r[4],
+                        })
         finally:
             conn.close()
 
         return {
             "reports": reports,
             "confirmations": confirmations,
+            "comments": comments,
             "reports_total": reports_total,
             "confirmations_total": confirmations_total,
+            "comments_total": comments_total,
             "unique_airports_count": len(unique_icaos),
         }
 

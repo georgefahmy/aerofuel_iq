@@ -638,31 +638,24 @@ class TestRoutePlanAPI:
             assert d_get["mission"]["dest_fuel_mode"] == "min_reserve"
             assert any(rt["stops_count"] == 0 for rt in d_get["routes"])
 
-            # 3. Legacy GET /api/airnav/route alias
+            # 3. Retired legacy GET /api/airnav/route alias returns 404
             r_alias = client.get("/api/airnav/route?origin=KSQL&destination=KDEN&range=450&speed=150&gph=9.0")
-            assert r_alias.status_code == 200
-            d_alias = r_alias.get_json()
-            assert d_alias["engine"] == "local_v2"
-            assert "corridor_geometry" in d_alias
-            assert "corridor_candidates" in d_alias
-            assert d_alias["stops"][0]["airport_code"] == "KSQL"
-            assert d_alias["stops"][-1]["airport_code"] == "KDEN"
+            assert r_alias.status_code == 404
 
         routes._LOCAL_ROUTE_IP_BUCKETS.clear()
 
     def test_source_airnav_returns_410_gone_on_all_route_endpoints(self, app, client, monkeypatch):
-        """source=airnav returns 410 Gone on POST /api/route/plan, GET /api/route/plan, and GET /api/airnav/route."""
+        """source=airnav returns 410 Gone on POST /api/route/plan and GET /api/route/plan; legacy alias is 404."""
         monkeypatch.setenv("AEROFUEL_ADMIN_TOKEN", "v4-route-admin")
         admin_hdrs = {"X-Admin-Token": "v4-route-admin"}
 
         with app.app_context():
-            r1 = client.get("/api/airnav/route?origin=KSQL&destination=KDEN&source=airnav")
-            assert r1.status_code == 410
-            assert r1.get_json()["success"] is False
-            assert "retired" in r1.get_json()["message"].lower()
+            assert client.get("/api/airnav/route?origin=KSQL&destination=KDEN&source=airnav").status_code == 404
 
             r2 = client.get("/api/route/plan?origin=KSQL&destination=KDEN&source=airnav", headers=admin_hdrs)
             assert r2.status_code == 410
+            assert r2.get_json()["success"] is False
+            assert "retired" in r2.get_json()["message"].lower()
 
             r3 = client.post(
                 "/api/route/plan",
@@ -694,8 +687,9 @@ class TestRoutePlanAPI:
                     "/api/route/plan?origin=KSQL&destination=KSAN",
                     headers=ip_a,
                 ).status_code == 200
-                assert client.get(
-                    "/api/airnav/route?origin=KSQL&destination=KSAN",
+                assert client.post(
+                    "/api/route/plan",
+                    json={"origin": "KSQL", "destination": "KSAN"},
                     headers=ip_a,
                 ).status_code == 200
 
