@@ -1749,24 +1749,28 @@ def _compute_local_route_uncached(
     o_lat_f, o_lon_f = float(o_lat), float(o_lon)
     d_lat_f, d_lon_f = float(d_lat), float(d_lon)
 
-    # Normalize mission physics
-    eff_tas = max(40.0, min(float(tas_kts if tas_kts is not None else (speed_kts if speed_kts is not None else 155.0)), 450.0))
-    eff_gph = max(2.0, min(float(gph or 9.0), 120.0))
+    # Normalize mission physics (uncapped fuel burn / tank capacity for turbine & jet aircraft)
+    raw_tas = float(tas_kts if tas_kts is not None else (speed_kts if speed_kts is not None else 155.0))
+    eff_tas = max(40.0, min(raw_tas if math.isfinite(raw_tas) else 155.0, 650.0))
+    raw_gph = float(gph if gph is not None else 9.0)
+    eff_gph = max(1.0, raw_gph if math.isfinite(raw_gph) else 9.0)
     eff_hw = max(-150.0, min(float(headwind_kts or 0.0), 150.0))
     gs_kts = max(30.0, eff_tas - eff_hw)
     eff_res_min = max(15.0, min(float(reserve_min if reserve_min is not None else 45.0), 180.0))
     reserve_gal = round((eff_res_min / 60.0) * eff_gph, 2)
+    raw_taxi = float(taxi_climb_gal) if taxi_climb_gal is not None else None
     eff_taxi_climb = round(
-        max(0.0, min(float(taxi_climb_gal), 30.0))
-        if taxi_climb_gal is not None
+        max(0.0, raw_taxi)
+        if (raw_taxi is not None and math.isfinite(raw_taxi))
         else max(1.0, 0.20 * eff_gph),
         2,
     )
     eff_stop_min = max(0.0, min(float(stop_overhead_min if stop_overhead_min is not None else 20.0), 120.0))
-    eff_time_val = max(0.0, min(float(time_value_per_hr or 0.0), 500.0))
+    raw_tv = float(time_value_per_hr or 0.0)
+    eff_time_val = max(0.0, raw_tv if math.isfinite(raw_tv) else 0.0)
 
-    if usable_gal is not None:
-        eff_usable = max(reserve_gal + eff_taxi_climb + 2.0, min(float(usable_gal), 600.0))
+    if usable_gal is not None and math.isfinite(float(usable_gal)):
+        eff_usable = max(reserve_gal + eff_taxi_climb + 2.0, float(usable_gal))
         safe_leg_fuel = eff_usable - reserve_gal
         fuel_safe_leg_nm = max(25.0, ((safe_leg_fuel - eff_taxi_climb) / eff_gph) * gs_kts)
     elif range_nm is not None:

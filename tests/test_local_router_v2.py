@@ -2226,3 +2226,72 @@ class TestWhatIfPriceOverrides:
         finally:
             routes._LOCAL_ROUTE_IP_BUCKETS.clear()
             clear_route_plan_cache()
+
+    def test_uncapped_jet_fuel_burn_and_tank_capacity(self, app, client, tmp_path):
+        """Jet aircraft profiles and route planning accept uncapped GPH, usable fuel, buy gallons, and operating $/hr."""
+        from aerofuel import routes
+        from aerofuel.auth import AuthStore
+        from aerofuel.local_router import clear_route_plan_cache
+
+        routes._LOCAL_ROUTE_IP_BUCKETS.clear()
+        clear_route_plan_cache()
+
+        # 1. AuthStore preferences accept jet-scale numbers (>120 GPH, >600 gal usable, >300 buy, >1000 $/hr, >450 kts)
+        temp_auth = AuthStore(db_path=str(tmp_path / "jet_auth.db"))
+        reg = temp_auth.register_with_password("jet.pilot@gmail.com", "SafePass123!", ip="127.0.0.1")
+        ok_v, _msg, user = temp_auth.verify_code("jet.pilot@gmail.com", reg["code"], ip="127.0.0.1")
+        assert ok_v and user is not None
+
+        ok_p, msg_p, saved_user = temp_auth.update_user_preferences(
+            user["id"],
+            preferences={
+                "airplanes": [{
+                    "id": "g550",
+                    "name": "Gulfstream G550",
+                    "fuelType": "Jet-A",
+                    "tas": 510,
+                    "gph": 480.5,
+                    "usableGal": 6100,
+                    "reserveMin": 45,
+                    "buyGal": 1500,
+                    "opCostPerHr": 4200,
+                    "pavedOnly": True,
+                }],
+                "active_airplane_id": "g550",
+                "default_airplane_id": "g550",
+            },
+        )
+        assert ok_p, msg_p
+        plane = saved_user["preferences"]["airplanes"][0]
+        assert plane["gph"] == 480.5
+        assert plane["usableGal"] == 6100
+        assert plane["tas"] == 510
+        assert plane["buyGal"] == 1500
+        assert plane["opCostPerHr"] == 4200
+
+        # 2. POST /api/route/plan honors high jet GPH & usable_gal without clamping to 120 GPH / 600 gal
+        try:
+            with app.app_context():
+                r_jet = client.post(
+                    "/api/route/plan",
+                    json={
+                        "origin": "KSQL",
+                        "destination": "KDEN",
+                        "tas_kts": 510,
+                        "gph": 480.5,
+                        "usable_gal": 2400,
+                        "start_gal": 2400,
+                        "reserve_min": 45,
+                        "fuel_type": "Jet-A",
+                    },
+                    headers={"X-Requested-With": "XMLHttpRequest"},
+                )
+                assert r_jet.status_code == 200, r_jet.get_json()
+                d_jet = r_jet.get_json()
+                assert d_jet["success"] is True
+                assert d_jet["aircraft"]["gph"] == 480.5
+                assert d_jet["aircraft"]["usable_gal"] == 2400.0
+                assert d_jet["aircraft"]["tas_kts"] == 510.0
+        finally:
+            routes._LOCAL_ROUTE_IP_BUCKETS.clear()
+            clear_route_plan_cache()

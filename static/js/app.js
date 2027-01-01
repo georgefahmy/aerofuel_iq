@@ -447,15 +447,15 @@
       id: sanitizeAirplaneId(p.id, idx),
       name: sanitizeAirplaneName(p.name, idx === 1 ? 'My Airplane' : `Airplane ${idx}`),
       fuelType: normalizeAirplaneFuelType(p.fuelType ?? p.fuel_type),
-      tas: Number.isFinite(tasVal) ? Math.round(Math.max(40, Math.min(450, tasVal))) : DEFAULT_AIRCRAFT.tas,
-      gph: Number.isFinite(gphVal) ? Math.round(Math.max(2, Math.min(120, gphVal)) * 10) / 10 : DEFAULT_AIRCRAFT.gph,
-      usableGal: Number.isFinite(usableVal) ? Math.round(Math.max(8, Math.min(600, usableVal))) : DEFAULT_AIRCRAFT.usableGal,
+      tas: Number.isFinite(tasVal) ? Math.round(Math.max(40, Math.min(650, tasVal))) : DEFAULT_AIRCRAFT.tas,
+      gph: Number.isFinite(gphVal) ? Math.round(Math.max(1, gphVal) * 10) / 10 : DEFAULT_AIRCRAFT.gph,
+      usableGal: Number.isFinite(usableVal) ? Math.round(Math.max(8, usableVal)) : DEFAULT_AIRCRAFT.usableGal,
       reserveMin: Number.isFinite(resVal) ? Math.round(Math.max(15, Math.min(180, resVal))) : DEFAULT_AIRCRAFT.reserveMin,
       maxLegHrs: normalizeMaxLegHrs(p.maxLegHrs ?? p.max_leg_hrs ?? p.max_leg_hours),
       cruiseAltFt: normalizeCruiseAltFt(p.cruiseAltFt ?? p.cruise_alt_ft),
       maxCeilingFt: normalizeMaxCeilingFt(p.maxCeilingFt ?? p.max_ceiling_ft),
-      buyGal: Number.isFinite(buyVal) ? Math.round(Math.max(1, Math.min(300, buyVal))) : DEFAULT_AIRCRAFT.buyGal,
-      opCostPerHr: Number.isFinite(opVal) ? Math.round(Math.max(0, Math.min(1000, opVal))) : DEFAULT_AIRCRAFT.opCostPerHr,
+      buyGal: Number.isFinite(buyVal) ? Math.round(Math.max(1, buyVal)) : DEFAULT_AIRCRAFT.buyGal,
+      opCostPerHr: Number.isFinite(opVal) ? Math.round(Math.max(0, opVal)) : DEFAULT_AIRCRAFT.opCostPerHr,
       pavedOnly: typeof p.pavedOnly === 'boolean' ? p.pavedOnly : (typeof p.paved_only === 'boolean' ? p.paved_only : DEFAULT_AIRCRAFT.pavedOnly)
     };
   }
@@ -485,12 +485,12 @@
       const rawV4 = localStorage.getItem(AIRCRAFT_STORAGE_KEY);
       if (rawV4) {
         const p = JSON.parse(rawV4);
-        if (Number.isFinite(Number(p.tas))) ac.tas = Math.max(40, Math.min(450, Number(p.tas)));
-        if (Number.isFinite(Number(p.gph))) ac.gph = Math.max(2, Math.min(120, Number(p.gph)));
-        if (Number.isFinite(Number(p.usableGal))) ac.usableGal = Math.max(8, Math.min(600, Number(p.usableGal)));
+        if (Number.isFinite(Number(p.tas))) ac.tas = Math.max(40, Math.min(650, Number(p.tas)));
+        if (Number.isFinite(Number(p.gph))) ac.gph = Math.max(1, Number(p.gph));
+        if (Number.isFinite(Number(p.usableGal))) ac.usableGal = Math.max(8, Number(p.usableGal));
         if (Number.isFinite(Number(p.reserveMin))) ac.reserveMin = Math.max(15, Math.min(180, Number(p.reserveMin)));
-        if (Number.isFinite(Number(p.buyGal))) ac.buyGal = Math.max(1, Math.min(300, Number(p.buyGal)));
-        if (Number.isFinite(Number(p.opCostPerHr))) ac.opCostPerHr = Math.max(0, Math.min(1000, Number(p.opCostPerHr)));
+        if (Number.isFinite(Number(p.buyGal))) ac.buyGal = Math.max(1, Number(p.buyGal));
+        if (Number.isFinite(Number(p.opCostPerHr))) ac.opCostPerHr = Math.max(0, Number(p.opCostPerHr));
         if (typeof p.pavedOnly === 'boolean') ac.pavedOnly = p.pavedOnly;
         if (p.fuelType) ac.fuelType = normalizeAirplaneFuelType(p.fuelType);
         if (p.maxLegHrs !== undefined) ac.maxLegHrs = normalizeMaxLegHrs(p.maxLegHrs);
@@ -506,9 +506,9 @@
       const rawLegacy = localStorage.getItem(LEGACY_FLIGHT_PARAMS_KEY);
       if (rawLegacy) {
         const p = JSON.parse(rawLegacy);
-        if (Number.isFinite(Number(p.speed))) ac.tas = Math.max(40, Math.min(450, Number(p.speed)));
-        if (Number.isFinite(Number(p.gph))) ac.gph = Math.max(2, Math.min(120, Number(p.gph)));
-        if (Number.isFinite(Number(p.gallons))) ac.buyGal = Math.max(1, Math.min(300, Number(p.gallons)));
+        if (Number.isFinite(Number(p.speed))) ac.tas = Math.max(40, Math.min(650, Number(p.speed)));
+        if (Number.isFinite(Number(p.gph))) ac.gph = Math.max(1, Number(p.gph));
+        if (Number.isFinite(Number(p.gallons))) ac.buyGal = Math.max(1, Number(p.gallons));
       }
     } catch (_e) {}
     return ac;
@@ -2333,7 +2333,7 @@
     const tasInput = document.getElementById('ac-tas');
     if (tasInput) {
       tasInput.min = stat ? '46' : '40';
-      tasInput.max = stat ? '518' : '450';
+      tasInput.max = stat ? '748' : '650';
     }
     const hwTag = document.getElementById('route-headwind-unit-tag');
     if (hwTag) hwTag.textContent = getSpeedUnitShort();
@@ -6165,7 +6165,7 @@
     const startEl = document.getElementById('route-start-gal');
     const maxLegEl = document.getElementById('route-max-leg-hrs');
 
-    const usableGal = Math.max(8, Math.min(600, Number(usableEl?.value) || ac.usableGal));
+    const usableGal = Math.max(8, Number(usableEl?.value) || ac.usableGal);
     const startGal = Math.min(usableGal, Math.max(5, Number(startEl?.value) || usableGal));
     if (startEl && Number(startEl.value) > usableGal) {
       startEl.value = String(Math.round(usableGal));
@@ -7683,7 +7683,7 @@
       setVal('route-usable-gal', ac.usableGal);
     }
     const activeRouteUsable = STATE.routeUsableGalCustom && usableEl
-      ? Math.max(8, Math.min(600, Math.round(Number(usableEl.value) || ac.usableGal)))
+      ? Math.max(8, Math.round(Number(usableEl.value) || ac.usableGal))
       : ac.usableGal;
     if (!STATE.routeStartGalCustom) {
       setVal('route-start-gal', activeRouteUsable);
@@ -10856,7 +10856,7 @@
       const opEl = document.getElementById('whatif-op-cost');
       if (buyEl) {
         const rawBuy = Number(buyEl.value);
-        if (Number.isFinite(rawBuy) && rawBuy >= 1 && rawBuy <= 300) {
+        if (Number.isFinite(rawBuy) && rawBuy >= 1) {
           STATE.aircraft.buyGal = Math.round(rawBuy);
           const activePlane = getActiveAirplane();
           if (activePlane) activePlane.buyGal = STATE.aircraft.buyGal;
@@ -10864,7 +10864,7 @@
       }
       if (opEl) {
         const rawOp = Number(opEl.value);
-        if (Number.isFinite(rawOp) && rawOp >= 0 && rawOp <= 1000) {
+        if (Number.isFinite(rawOp) && rawOp >= 0) {
           STATE.aircraft.opCostPerHr = Math.round(rawOp);
           const activePlane = getActiveAirplane();
           if (activePlane) activePlane.opCostPerHr = STATE.aircraft.opCostPerHr;
@@ -11096,7 +11096,7 @@
       if (!usableEl) return;
       const raw = Number(usableEl.value);
       if (!Number.isFinite(raw) || raw < 8) return;
-      const clamped = Math.round(Math.max(8, Math.min(600, raw)));
+      const clamped = Math.round(Math.max(8, raw));
       const ac = getActiveAirplane();
       STATE.routeUsableGalCustom = (clamped !== Math.round(Number(ac.usableGal)));
       const startEl = document.getElementById('route-start-gal');
@@ -11113,7 +11113,7 @@
     document.getElementById('route-usable-gal')?.addEventListener('change', onRouteUsableEdit);
 
     document.getElementById('btn-route-full-fuel')?.addEventListener('click', () => {
-      const usable = Math.max(8, Math.min(600, Math.round(Number(document.getElementById('route-usable-gal')?.value) || STATE.aircraft.usableGal)));
+      const usable = Math.max(8, Math.round(Number(document.getElementById('route-usable-gal')?.value) || STATE.aircraft.usableGal));
       const startEl = document.getElementById('route-start-gal');
       if (startEl) startEl.value = String(usable);
       STATE.routeStartGalCustom = false;

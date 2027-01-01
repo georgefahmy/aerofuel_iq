@@ -350,12 +350,12 @@ def _validate_airplane_profile(
     }
 
     numeric_bounds = (
-        ("tas", 40.0, 450.0, True),
-        ("gph", 2.0, 120.0, False),
-        ("usableGal", 8.0, 600.0, True),
+        ("tas", 40.0, 650.0, True),
+        ("gph", 1.0, None, False),
+        ("usableGal", 8.0, None, True),
         ("reserveMin", 15.0, 180.0, True),
-        ("buyGal", 1.0, 300.0, True),
-        ("opCostPerHr", 0.0, 1000.0, True),
+        ("buyGal", 1.0, None, True),
+        ("opCostPerHr", 0.0, None, True),
     )
     for field, lo, hi, as_int in numeric_bounds:
         if field not in raw_item or raw_item[field] is None or raw_item[field] == "":
@@ -370,8 +370,10 @@ def _validate_airplane_profile(
             if not lenient:
                 return False, f"Invalid airplane value for {field}.", None
             continue
-        if not math.isfinite(num) or not (lo <= num <= hi):
+        if not math.isfinite(num) or num < lo or (hi is not None and num > hi):
             if not lenient:
+                if hi is None:
+                    return False, f"Airplane {field} must be at least {int(lo)}.", None
                 return False, f"Airplane {field} must be between {int(lo)} and {int(hi)}.", None
             continue
         profile[field] = int(round(num)) if as_int else round(num, 1)
@@ -603,12 +605,12 @@ def validate_and_merge_preferences(
                 return False, "aircraft must be an object.", None
         else:
             ac_bounds = (
-                ("tas", 40.0, 450.0, True),
-                ("gph", 2.0, 120.0, False),
-                ("usableGal", 8.0, 600.0, True),
+                ("tas", 40.0, 650.0, True),
+                ("gph", 1.0, None, False),
+                ("usableGal", 8.0, None, True),
                 ("reserveMin", 15.0, 180.0, True),
-                ("buyGal", 1.0, 300.0, True),
-                ("opCostPerHr", 0.0, 1000.0, True),
+                ("buyGal", 1.0, None, True),
+                ("opCostPerHr", 0.0, None, True),
             )
             next_ac = dict(merged["aircraft"])
             for field, lo, hi, as_int in ac_bounds:
@@ -624,8 +626,10 @@ def validate_and_merge_preferences(
                     if not lenient:
                         return False, f"Invalid aircraft value for {field}.", None
                     continue
-                if not math.isfinite(num) or not (lo <= num <= hi):
+                if not math.isfinite(num) or num < lo or (hi is not None and num > hi):
                     if not lenient:
+                        if hi is None:
+                            return False, f"Aircraft {field} must be at least {int(lo)}.", None
                         return False, f"Aircraft {field} must be between {int(lo)} and {int(hi)}.", None
                     continue
                 next_ac[field] = int(round(num)) if as_int else round(num, 1)

@@ -2891,13 +2891,19 @@ def _parse_bool_param(raw_val, default: bool = False) -> bool:
     return str(raw_val).strip().lower() in ("1", "true", "yes", "on")
 
 
-def _parse_opt_float_param(raw_val, lo: float, hi: float, default=None):
+def _parse_opt_float_param(raw_val, lo: float, hi: Optional[float], default=None):
     if raw_val is None or str(raw_val).strip() == "":
         return default
     try:
-        return max(lo, min(float(raw_val), hi))
+        val = float(raw_val)
     except (TypeError, ValueError):
         return default
+    if not math.isfinite(val):
+        return default
+    val = max(lo, val)
+    if hi is not None:
+        val = min(val, hi)
+    return val
 
 
 def _parse_opt_int_param(raw_val, lo: int, hi: int, default=None):
@@ -3069,21 +3075,21 @@ def api_route_plan():
             return resp
 
     selected_idx = _parse_opt_int_param(_p("selected", "selected_route", default=0), 0, 9, default=0)
-    usable_gal = _parse_opt_float_param(_p("usable_gal", default=None), 8.0, 600.0, default=None)
+    usable_gal = _parse_opt_float_param(_p("usable_gal", default=None), 8.0, None, default=None)
     reserve_min = _parse_opt_float_param(_p("reserve_min", default=45.0), 15.0, 180.0, default=45.0)
-    start_gal = _parse_opt_float_param(_p("start_gal", default=None), 0.0, 600.0, default=None)
+    start_gal = _parse_opt_float_param(_p("start_gal", default=None), 0.0, None, default=None)
     max_leg_hours = _parse_opt_float_param(_p("max_leg_hours", "max_endurance_hours", default=None), 0.5, 24.0, default=None)
     can_fuel_at_origin = _parse_bool_param(_p("can_fuel_at_origin", default=True), default=True)
     dest_fuel_mode = str(_p("dest_fuel_mode", default="top_off_at_dest") or "top_off_at_dest").strip().lower()
     if dest_fuel_mode not in ("top_off_at_dest", "min_reserve"):
         dest_fuel_mode = "top_off_at_dest"
 
-    tas_kts = _parse_opt_float_param(_p("tas_kts", "speed", default=155.0), 40.0, 450.0, default=155.0)
-    gph = _parse_opt_float_param(_p("gph", "burn", default=9.0), 2.0, 120.0, default=9.0)
+    tas_kts = _parse_opt_float_param(_p("tas_kts", "speed", default=155.0), 40.0, 650.0, default=155.0)
+    gph = _parse_opt_float_param(_p("gph", "burn", default=9.0), 1.0, None, default=9.0)
     headwind_kts = _parse_opt_float_param(_p("headwind_kts", default=0.0), -150.0, 150.0, default=0.0)
-    taxi_climb_gal = _parse_opt_float_param(_p("taxi_climb_gal", default=None), 0.0, 30.0, default=None)
+    taxi_climb_gal = _parse_opt_float_param(_p("taxi_climb_gal", default=None), 0.0, None, default=None)
     stop_overhead_min = _parse_opt_float_param(_p("stop_overhead_min", default=20.0), 0.0, 120.0, default=20.0)
-    time_value_per_hr = _parse_opt_float_param(_p("time_value_per_hr", default=0.0), 0.0, 500.0, default=0.0)
+    time_value_per_hr = _parse_opt_float_param(_p("time_value_per_hr", default=0.0), 0.0, None, default=0.0)
     min_runway = _parse_opt_int_param(_p("min_runway", "min_runway_ft", default=0), 0, 15000, default=0)
     paved_only = _parse_bool_param(_p("paved_only", default=True), default=True)
     lighted_only = _parse_bool_param(_p("lighted_only", default=False), default=False)
