@@ -29,6 +29,10 @@ try:
         load_sua_data,
         route_leg_around_suas,
     )
+    from .terrain import (
+        load_terrain_grid,
+        route_leg_around_terrain_and_suas,
+    )
 except ImportError:
     from faa_sua import (
         filter_suas_for_flight,
@@ -36,6 +40,10 @@ except ImportError:
         format_sua_altitude_label,
         load_sua_data,
         route_leg_around_suas,
+    )
+    from terrain import (
+        load_terrain_grid,
+        route_leg_around_terrain_and_suas,
     )
 
 PISTON_FUELS = ("100LL", "94UL", "100UL", "100R", "Mogas")
@@ -323,6 +331,55 @@ def _normalize_cruise_alt_ft(raw: Any) -> Optional[int]:
     if not math.isfinite(val) or val <= 0.0:
         return None
     return int(round(max(1000.0, min(val, 45000.0))))
+
+
+def _normalize_max_ceiling_ft(raw: Any) -> Optional[int]:
+    """Normalize optional aircraft max service ceiling in feet (2000..45000) or None."""
+    if raw is None or isinstance(raw, bool):
+        return None
+    if isinstance(raw, str) and not raw.strip():
+        return None
+    try:
+        val = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(val) or val <= 0.0:
+        return None
+    return int(round(max(2000.0, min(val, 45000.0))))
+
+
+def _normalize_terrain_buffer_ft(raw: Any) -> int:
+    """Normalize terrain clearance buffer in feet (500..4000, default 1000)."""
+    if raw is None or isinstance(raw, bool):
+        return 1000
+    if isinstance(raw, str) and not raw.strip():
+        return 1000
+    try:
+        val = float(raw)
+    except (TypeError, ValueError):
+        return 1000
+    if not math.isfinite(val) or val <= 0.0:
+        return 1000
+    return int(round(max(500.0, min(val, 4000.0))))
+
+
+def _terrain_grid_fingerprint(terrain_grid: Optional[Any]) -> Tuple[Any, ...]:
+    """Build a compact cache key fingerprint for the terrain grid (auto-loaded or injected)."""
+    if terrain_grid is None:
+        g = load_terrain_grid()
+        if g is None:
+            return ("auto", None)
+        return ("auto", g.fingerprint())
+    fp_fn = getattr(terrain_grid, "fingerprint", None)
+    if callable(fp_fn):
+        return ("custom", fp_fn())
+    return ("custom", id(terrain_grid))
+
+
+def _estimate_terrain_crossing_detour_nm(peak_ft: int, max_allowed_ft: int) -> float:
+    """Smooth Stage-1 detour penalty estimate (NM) for a graph edge crossing high terrain."""
+    excess = max(0.0, float(peak_ft) - float(max_allowed_ft))
+    return max(12.0, min(75.0, 12.0 + (excess / 500.0) * 6.0))
 
 
 def _sua_airspaces_fingerprint(sua_airspaces: Optional[List[Dict[str, Any]]]) -> Tuple[Any, ...]:
@@ -1402,6 +1459,10 @@ def compute_local_route(
     avoid_moa: bool = False,
     cruise_alt_ft: Optional[int] = None,
     sua_airspaces: Optional[List[Dict[str, Any]]] = None,
+    avoid_terrain: bool = True,
+    max_ceiling_ft: Optional[int] = None,
+    terrain_buffer_ft: int = 1000,
+    terrain_grid: Optional[Any] = None,
 ) -> Dict[str, Any]:
     """
     Compute optimal multi-stop fuel & tankering routes purely from local catalog & cached data.
@@ -1412,6 +1473,9 @@ def compute_local_route(
     eff_cruise_alt_ft = _normalize_cruise_alt_ft(cruise_alt_ft)
     eff_avoid_restricted = bool(avoid_restricted)
     eff_avoid_moa = bool(avoid_moa)
+    eff_avoid_terrain = bool(avoid_terrain)
+    eff_max_ceiling_ft = _normalize_max_ceiling_ft(max_ceiling_ft)
+    eff_terrain_buffer_ft = _normalize_terrain_buffer_ft(terrain_buffer_ft)
     max_entries = _get_route_cache_max()
     ttl_seconds = _get_route_cache_ttl_seconds()
     cache_enabled = max_entries > 0 and ttl_seconds > 0.0
@@ -1454,6 +1518,10 @@ def compute_local_route(
             eff_avoid_moa,
             eff_cruise_alt_ft,
             _sua_airspaces_fingerprint(sua_airspaces),
+            eff_avoid_terrain,
+            eff_max_ceiling_ft,
+            eff_terrain_buffer_ft,
+            _terrain_grid_fingerprint(terrain_grid),
         )
         hit_result: Optional[Dict[str, Any]] = None
         now_mono = time.monotonic()
@@ -1503,6 +1571,10 @@ def compute_local_route(
         avoid_moa=eff_avoid_moa,
         cruise_alt_ft=eff_cruise_alt_ft,
         sua_airspaces=sua_airspaces,
+        avoid_terrain=eff_avoid_terrain,
+        max_ceiling_ft=eff_max_ceiling_ft,
+        terrain_buffer_ft=eff_terrain_buffer_ft,
+        terrain_grid=terrain_grid,
     )
 
     if cache_enabled and cache_key is not None:
@@ -1552,6 +1624,10 @@ def _compute_local_route_uncached(
     avoid_moa: bool = False,
     cruise_alt_ft: Optional[int] = None,
     sua_airspaces: Optional[List[Dict[str, Any]]] = None,
+    avoid_terrain: bool = True,
+    max_ceiling_ft: Optional[int] = None,
+    terrain_buffer_ft: int = 1000,
+    terrain_grid: Optional[Any] = None,
 ) -> Dict[str, Any]:
     """Uncached implementation of compute_local_route()."""
     now_ts = time.time()
@@ -1948,6 +2024,17 @@ def _compute_local_route_uncached(
     eff_avoid_restricted = bool(avoid_restricted)
     eff_avoid_moa = bool(avoid_moa)
     eff_cruise_alt_ft = _normalize_cruise_alt_ft(cruise_alt_ft)
+    eff_avoid_terrain = bool(avoid_terrain)
+    eff_max_ceiling_ft = _normalize_max_ceiling_ft(max_ceiling_ft)
+    eff_terrain_buffer_ft = _normalize_terrain_buffer_ft(terrain_buffer_ft)
+    _alt_cap_vals = [v for v in (eff_cruise_alt_ft, eff_max_ceiling_ft) if v is not None]
+    eff_alt_cap_ft: Optional[int] = max(_alt_cap_vals) if _alt_cap_vals else None
+    active_terrain_grid = terrain_grid if terrain_grid is not None else load_terrain_grid()
+    max_allowed_terrain_ft: Optional[int] = (
+        (eff_alt_cap_ft - eff_terrain_buffer_ft)
+        if (eff_avoid_terrain and eff_alt_cap_ft is not None)
+        else None
+    )
 
     # Pre-filter FAA SUA polygons once for the corridor bbox (+80 NM margin) and flight altitude/type prefs
     raw_suas = (
@@ -1981,30 +2068,49 @@ def _compute_local_route_uncached(
         cruise_alt_ft=eff_cruise_alt_ft,
     )
 
-    sua_leg_cache: Dict[Tuple[int, int], Dict[str, Any]] = {}
+    leg_avoid_cache: Dict[Tuple[int, int], Dict[str, Any]] = {}
 
-    def _get_exact_sua_leg(u_id: int, v_id: int) -> Dict[str, Any]:
+    def _get_exact_leg_avoidance(u_id: int, v_id: int) -> Dict[str, Any]:
         key = (u_id, v_id)
-        cached = sua_leg_cache.get(key)
+        cached = leg_avoid_cache.get(key)
         if cached is not None:
             return cached
         nu = nodes[u_id]
         nv = nodes[v_id]
         lat_u, lon_u = nu["lat"], nu["lon"]
         lat_v, lon_v = nv["lat"], nv["lon"]
-        if not corridor_suas:
+        if not corridor_suas and active_terrain_grid is None:
             straight_nm = _vec_dist_nm(*vecs[u_id], *vecs[v_id])
             res = {
                 "rerouted": False,
+                "terrain_rerouted": False,
+                "airspace_rerouted": False,
+                "terrain_impassable": False,
+                "min_required_alt_ft": None,
+                "max_terrain_ft": None,
+                "direct_max_terrain_ft": None,
                 "path_coords": [[round(lat_u, 5), round(lon_u, 5)], [round(lat_v, 5), round(lon_v, 5)]],
                 "dogleg_waypoints": [],
                 "distance_nm": round(straight_nm, 2),
                 "detour_nm": 0.0,
+                "terrain_detour_nm": 0.0,
+                "airspace_detour_nm": 0.0,
                 "avoided_names": [],
             }
         else:
-            res = route_leg_around_suas(lat_u, lon_u, lat_v, lon_v, corridor_suas)
-        sua_leg_cache[key] = res
+            res = route_leg_around_terrain_and_suas(
+                lat_u,
+                lon_u,
+                lat_v,
+                lon_v,
+                terrain_grid=active_terrain_grid,
+                max_allowed_terrain_ft=max_allowed_terrain_ft,
+                suas=corridor_suas,
+                buffer_nm=2.0,
+                endpoint_exempt_nm=8.0,
+                terrain_buffer_ft=eff_terrain_buffer_ft,
+            )
+        leg_avoid_cache[key] = res
         return res
 
     adj: List[List[Tuple[int, float, float]]] = [[] for _ in range(n_nodes)]
@@ -2033,28 +2139,53 @@ def _compute_local_route_uncached(
             if d_nm * burn_per_nm + eff_taxi_climb > safe_leg_fuel + 1e-5:
                 continue
 
-            # Stage 1: SUA crossing detour penalty / exact check on direct or range-boundary edges
+            # Stage 1: SUA & terrain crossing detour penalty / exact check on direct or range-boundary edges
+            lat_j, lon_j = nodes[j]["lat"], nodes[j]["lon"]
+            est_detour = 0.0
+            has_obstacle = False
             if corridor_suas:
-                lat_j, lon_j = nodes[j]["lat"], nodes[j]["lon"]
                 hits = find_intersecting_suas(lat_i, lon_i, lat_j, lon_j, corridor_suas)
                 if hits:
-                    if i == 0 and j == dest_idx:
-                        exact_res = _get_exact_sua_leg(i, j)
+                    has_obstacle = True
+                    est_detour += _estimate_sua_crossing_detour_nm(hits, cos_mid)
+
+            if (
+                eff_avoid_terrain
+                and max_allowed_terrain_ft is not None
+                and active_terrain_grid is not None
+            ):
+                interior_fn = getattr(active_terrain_grid, "sample_leg_interior_max_ft", None)
+                if callable(interior_fn):
+                    interior_peak = interior_fn(
+                        lat_i, lon_i, lat_j, lon_j, endpoint_exempt_nm=8.0, step_nm=4.0
+                    )
+                else:
+                    interior_peak = active_terrain_grid.sample_leg_terrain(
+                        lat_i, lon_i, lat_j, lon_j, step_nm=4.0
+                    ).get("max_terrain_ft")
+                if interior_peak is not None and interior_peak > max_allowed_terrain_ft:
+                    has_obstacle = True
+                    est_detour += _estimate_terrain_crossing_detour_nm(
+                        interior_peak, max_allowed_terrain_ft
+                    )
+
+            if has_obstacle:
+                if i == 0 and j == dest_idx:
+                    exact_res = _get_exact_leg_avoidance(i, j)
+                    if exact_res["rerouted"]:
+                        d_nm = float(exact_res["distance_nm"])
+                else:
+                    d_est = d_nm + est_detour
+                    b_est = d_est * burn_per_nm + eff_taxi_climb
+                    if (
+                        (max_leg_nm_endurance is not None and d_est > max_leg_nm_endurance + 1e-6)
+                        or b_est > safe_leg_fuel + 1e-5
+                    ):
+                        exact_res = _get_exact_leg_avoidance(i, j)
                         if exact_res["rerouted"]:
                             d_nm = float(exact_res["distance_nm"])
                     else:
-                        est_detour = _estimate_sua_crossing_detour_nm(hits, cos_mid)
-                        d_est = d_nm + est_detour
-                        b_est = d_est * burn_per_nm + eff_taxi_climb
-                        if (
-                            (max_leg_nm_endurance is not None and d_est > max_leg_nm_endurance + 1e-6)
-                            or b_est > safe_leg_fuel + 1e-5
-                        ):
-                            exact_res = _get_exact_sua_leg(i, j)
-                            if exact_res["rerouted"]:
-                                d_nm = float(exact_res["distance_nm"])
-                        else:
-                            d_nm = d_est
+                        d_nm = d_est
 
             if max_leg_nm_endurance is not None and d_nm > max_leg_nm_endurance + 1e-6:
                 continue
@@ -2199,7 +2330,7 @@ def _compute_local_route_uncached(
             "route_string": "",
         }
 
-    # Stage 2: Exact SUA dogleg geometry, fuel/endurance verification, and tankering re-solve on final routes
+    # Stage 2: Exact combined Terrain + SUA dogleg geometry, fuel/endurance verification, and tankering re-solve
     refined_solutions: List[Tuple[str, str, Dict[str, Any]]] = []
     fallback_capped: List[Tuple[str, str, Dict[str, Any]]] = []
     for tag, label, sol in solutions:
@@ -2213,7 +2344,7 @@ def _compute_local_route_uncached(
         for li in range(len(path) - 1):
             u_id = path[li]
             v_id = path[li + 1]
-            ls = _get_exact_sua_leg(u_id, v_id)
+            ls = _get_exact_leg_avoidance(u_id, v_id)
             leg_suas.append(ls)
             exact_nm = float(ls["distance_nm"]) if ls["rerouted"] else _vec_dist_nm(*vecs[u_id], *vecs[v_id])
             exact_burn = exact_nm * burn_per_nm + eff_taxi_climb
@@ -2265,10 +2396,22 @@ def _compute_local_route_uncached(
                     seen_av.add(nm)
                     route_avoided_names.append(nm)
 
+        leg_peaks = [ls["max_terrain_ft"] for ls in leg_suas if ls.get("max_terrain_ft") is not None]
+        impass_reqs = [
+            ls["min_required_alt_ft"]
+            for ls in leg_suas
+            if ls.get("terrain_impassable") and ls.get("min_required_alt_ft") is not None
+        ]
+
         sol["leg_suas"] = leg_suas
-        sol["airspace_rerouted"] = any(bool(ls.get("rerouted")) for ls in leg_suas)
-        sol["airspace_detour_nm"] = round(sum(float(ls.get("detour_nm") or 0.0) for ls in leg_suas), 1)
+        sol["airspace_rerouted"] = any(bool(ls.get("airspace_rerouted")) for ls in leg_suas)
+        sol["airspace_detour_nm"] = round(sum(float(ls.get("airspace_detour_nm") or 0.0) for ls in leg_suas), 1)
         sol["airspace_avoided_names"] = route_avoided_names
+        sol["max_terrain_ft"] = max(leg_peaks) if leg_peaks else None
+        sol["terrain_rerouted"] = any(bool(ls.get("terrain_rerouted")) for ls in leg_suas)
+        sol["terrain_detour_nm"] = round(sum(float(ls.get("terrain_detour_nm") or 0.0) for ls in leg_suas), 1)
+        sol["terrain_impassable"] = any(bool(ls.get("terrain_impassable")) for ls in leg_suas)
+        sol["min_required_alt_ft"] = max(impass_reqs) if impass_reqs else None
 
         if exceeds_cap:
             fallback_capped.append((tag, label, sol))
@@ -2277,17 +2420,18 @@ def _compute_local_route_uncached(
 
     solutions = refined_solutions if refined_solutions else fallback_capped
 
-    # Sort returned routes: Cheapest Total first (with 100LL priority in "all" mode), then cost, then NM
-    def _route_sort_key(item: Tuple[str, str, Dict[str, Any]]) -> Tuple[int, int, float, float]:
+    # Sort returned routes: Cheapest Total first (with 100LL & passable-terrain priority), then cost, then NM
+    def _route_sort_key(item: Tuple[str, str, Dict[str, Any]]) -> Tuple[int, int, int, float, float]:
         tag, _lbl, sol = item
         non_100ll = (
             sum(1 for m in sol["path"][1:-1] if not nodes[m]["fuel"]["is_100ll"] and not nodes[m]["is_pinned"])
             if req_fuel == "all"
             else 0
         )
+        impass_pen = 1 if sol.get("terrain_impassable") else 0
         # Keep optimal_cost at idx 0
         prio = 0 if tag == "optimal_cost" else 1
-        return (non_100ll, prio, sol["total_fuel_cost"], sol["total_nm"])
+        return (non_100ll, impass_pen, prio, sol["total_fuel_cost"], sol["total_nm"])
 
     solutions.sort(key=_route_sort_key)
     solutions = solutions[:max_routes]
@@ -2329,6 +2473,14 @@ def _compute_local_route_uncached(
                     [round(nodes[v_id]["lat"], 5), round(nodes[v_id]["lon"], 5)],
                 ]
             )
+            leg_max_terr = ls.get("max_terrain_ft") if ls else None
+            leg_direct_terr = ls.get("direct_max_terrain_ft") if ls else None
+            leg_terr_clr = (
+                int(eff_alt_cap_ft - leg_max_terr)
+                if (eff_alt_cap_ft is not None and leg_max_terr is not None)
+                else None
+            )
+            leg_terr_impass = bool(ls.get("terrain_impassable")) if ls else False
             legs_out.append({
                 "leg_index": li,
                 "from_icao": nodes[u_id]["icao"],
@@ -2344,8 +2496,15 @@ def _compute_local_route_uncached(
                 "path_coords": path_coords,
                 "dogleg_waypoints": list(ls["dogleg_waypoints"]) if ls else [],
                 "airspace_avoided": list(ls["avoided_names"]) if ls else [],
-                "airspace_detour_nm": round(float(ls["detour_nm"]), 1) if ls else 0.0,
-                "airspace_rerouted": bool(ls["rerouted"]) if ls else False,
+                "airspace_detour_nm": round(float(ls.get("airspace_detour_nm") or 0.0), 1) if ls else 0.0,
+                "airspace_rerouted": bool(ls.get("airspace_rerouted")) if ls else False,
+                "max_terrain_ft": leg_max_terr,
+                "direct_max_terrain_ft": leg_direct_terr,
+                "terrain_clearance_ft": leg_terr_clr,
+                "terrain_rerouted": bool(ls.get("terrain_rerouted")) if ls else False,
+                "terrain_detour_nm": round(float(ls.get("terrain_detour_nm") or 0.0), 1) if ls else 0.0,
+                "terrain_impassable": leg_terr_impass,
+                "min_required_alt_ft": ls.get("min_required_alt_ft") if (ls and leg_terr_impass) else None,
             })
         longest_leg_hours = round(max((lg["flight_time_hr"] for lg in legs_out), default=0.0), 2)
         route_endurance_limited = bool(
@@ -2372,6 +2531,15 @@ def _compute_local_route_uncached(
             "airspace_rerouted": bool(sol.get("airspace_rerouted", False)),
             "airspace_detour_nm": round(float(sol.get("airspace_detour_nm") or 0.0), 1),
             "airspace_avoided_names": list(sol.get("airspace_avoided_names") or []),
+            "avoid_terrain": eff_avoid_terrain,
+            "max_ceiling_ft": eff_max_ceiling_ft,
+            "terrain_buffer_ft": eff_terrain_buffer_ft,
+            "eff_alt_cap_ft": eff_alt_cap_ft,
+            "max_terrain_ft": sol.get("max_terrain_ft"),
+            "terrain_rerouted": bool(sol.get("terrain_rerouted", False)),
+            "terrain_detour_nm": round(float(sol.get("terrain_detour_nm") or 0.0), 1),
+            "terrain_impassable": bool(sol.get("terrain_impassable", False)),
+            "min_required_alt_ft": sol.get("min_required_alt_ft"),
             "legs": legs_out,
             "flight_time_min": sol["flight_time_min"],
             "stop_time_min": sol["stop_time_min"],
@@ -2449,6 +2617,13 @@ def _compute_local_route_uncached(
         leg_airspace_avoided: List[str] = []
         leg_airspace_detour_nm: float = 0.0
         leg_airspace_rerouted = False
+        leg_max_terrain_ft: Optional[int] = None
+        leg_direct_max_terrain_ft: Optional[int] = None
+        leg_terrain_clearance_ft: Optional[int] = None
+        leg_terrain_rerouted = False
+        leg_terrain_detour_nm: float = 0.0
+        leg_terrain_impassable = False
+        leg_min_required_alt_ft: Optional[int] = None
         if not is_last:
             next_nd = nodes[chosen_path[stop_i + 1]]
             leg_nm_f = chosen["leg_nms"][stop_i]
@@ -2478,8 +2653,21 @@ def _compute_local_route_uncached(
                 leg_path_coords = chosen_ls["path_coords"]
                 leg_dogleg_wps = list(chosen_ls["dogleg_waypoints"])
                 leg_airspace_avoided = list(chosen_ls["avoided_names"])
-                leg_airspace_detour_nm = round(float(chosen_ls["detour_nm"]), 1)
-                leg_airspace_rerouted = bool(chosen_ls["rerouted"])
+                leg_airspace_detour_nm = round(float(chosen_ls.get("airspace_detour_nm") or 0.0), 1)
+                leg_airspace_rerouted = bool(chosen_ls.get("airspace_rerouted"))
+                leg_max_terrain_ft = chosen_ls.get("max_terrain_ft")
+                leg_direct_max_terrain_ft = chosen_ls.get("direct_max_terrain_ft")
+                leg_terrain_clearance_ft = (
+                    int(eff_alt_cap_ft - leg_max_terrain_ft)
+                    if (eff_alt_cap_ft is not None and leg_max_terrain_ft is not None)
+                    else None
+                )
+                leg_terrain_rerouted = bool(chosen_ls.get("terrain_rerouted"))
+                leg_terrain_detour_nm = round(float(chosen_ls.get("terrain_detour_nm") or 0.0), 1)
+                leg_terrain_impassable = bool(chosen_ls.get("terrain_impassable"))
+                leg_min_required_alt_ft = (
+                    chosen_ls.get("min_required_alt_ft") if leg_terrain_impassable else None
+                )
 
         # Compute detour break-even gallons for intermediate stops
         detour_be_gal: Optional[float] = None
@@ -2541,6 +2729,13 @@ def _compute_local_route_uncached(
             "airspace_avoided": leg_airspace_avoided,
             "airspace_detour_nm": leg_airspace_detour_nm,
             "airspace_rerouted": leg_airspace_rerouted,
+            "max_terrain_ft": leg_max_terrain_ft,
+            "direct_max_terrain_ft": leg_direct_max_terrain_ft,
+            "terrain_clearance_ft": leg_terrain_clearance_ft,
+            "terrain_rerouted": leg_terrain_rerouted,
+            "terrain_detour_nm": leg_terrain_detour_nm,
+            "terrain_impassable": leg_terrain_impassable,
+            "min_required_alt_ft": leg_min_required_alt_ft,
         })
 
     # Score top ~25 corridor alternate stops with exact 1D tankering swap deltas
@@ -2721,6 +2916,8 @@ def _compute_local_route_uncached(
         "max_leg_nm_endurance": max_leg_nm_endurance_out,
         "endurance_limited": aircraft_endurance_limited,
         "cruise_alt_ft": eff_cruise_alt_ft,
+        "max_ceiling_ft": eff_max_ceiling_ft,
+        "eff_alt_cap_ft": eff_alt_cap_ft,
     }
 
     mission_out = {
@@ -2753,6 +2950,10 @@ def _compute_local_route_uncached(
         "avoid_restricted": eff_avoid_restricted,
         "avoid_moa": eff_avoid_moa,
         "cruise_alt_ft": eff_cruise_alt_ft,
+        "avoid_terrain": eff_avoid_terrain,
+        "max_ceiling_ft": eff_max_ceiling_ft,
+        "terrain_buffer_ft": eff_terrain_buffer_ft,
+        "eff_alt_cap_ft": eff_alt_cap_ft,
     }
 
     return {
@@ -2776,6 +2977,15 @@ def _compute_local_route_uncached(
         "airspace_rerouted": bool(chosen_meta["airspace_rerouted"]),
         "airspace_detour_nm": chosen_meta["airspace_detour_nm"],
         "airspace_avoided_names": list(chosen_meta["airspace_avoided_names"]),
+        "avoid_terrain": eff_avoid_terrain,
+        "max_ceiling_ft": eff_max_ceiling_ft,
+        "terrain_buffer_ft": eff_terrain_buffer_ft,
+        "eff_alt_cap_ft": eff_alt_cap_ft,
+        "max_terrain_ft": chosen_meta["max_terrain_ft"],
+        "terrain_rerouted": bool(chosen_meta["terrain_rerouted"]),
+        "terrain_detour_nm": chosen_meta["terrain_detour_nm"],
+        "terrain_impassable": bool(chosen_meta["terrain_impassable"]),
+        "min_required_alt_ft": chosen_meta["min_required_alt_ft"],
         # Legacy top-level fields preserved for compatibility
         "range_nm": int(round(effective_safe_leg_nm)),
         "speed_kts": int(round(gs_kts)),

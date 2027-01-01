@@ -368,6 +368,7 @@
     reserveMin: 45,
     maxLegHrs: null,
     cruiseAltFt: null,
+    maxCeilingFt: null,
     buyGal: 30,
     opCostPerHr: 0,
     pavedOnly: true
@@ -406,6 +407,19 @@
     return `${n.toLocaleString()}'`;
   }
 
+  function normalizeMaxCeilingFt(val) {
+    if (val === null || val === undefined || val === '' || val === 0 || val === '0') return null;
+    const n = Number(val);
+    if (!Number.isFinite(n) || n < 2000) return null;
+    return Math.round(Math.min(45000, Math.max(2000, n)));
+  }
+
+  function formatMaxCeilingShort(val) {
+    const n = normalizeMaxCeilingFt(val);
+    if (n === null) return '';
+    return `${n.toLocaleString()}'`;
+  }
+
   function sanitizeAirplaneId(rawId, fallbackIdx = 1) {
     const cleaned = String(rawId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40);
     return cleaned || `plane-${fallbackIdx}`;
@@ -437,6 +451,7 @@
       reserveMin: Number.isFinite(resVal) ? Math.round(Math.max(15, Math.min(180, resVal))) : DEFAULT_AIRCRAFT.reserveMin,
       maxLegHrs: normalizeMaxLegHrs(p.maxLegHrs ?? p.max_leg_hrs ?? p.max_leg_hours),
       cruiseAltFt: normalizeCruiseAltFt(p.cruiseAltFt ?? p.cruise_alt_ft),
+      maxCeilingFt: normalizeMaxCeilingFt(p.maxCeilingFt ?? p.max_ceiling_ft),
       buyGal: Number.isFinite(buyVal) ? Math.round(Math.max(1, Math.min(300, buyVal))) : DEFAULT_AIRCRAFT.buyGal,
       opCostPerHr: Number.isFinite(opVal) ? Math.round(Math.max(0, Math.min(1000, opVal))) : DEFAULT_AIRCRAFT.opCostPerHr,
       pavedOnly: typeof p.pavedOnly === 'boolean' ? p.pavedOnly : (typeof p.paved_only === 'boolean' ? p.paved_only : DEFAULT_AIRCRAFT.pavedOnly)
@@ -479,6 +494,9 @@
         if (p.maxLegHrs !== undefined) ac.maxLegHrs = normalizeMaxLegHrs(p.maxLegHrs);
         if (p.cruiseAltFt !== undefined || p.cruise_alt_ft !== undefined) {
           ac.cruiseAltFt = normalizeCruiseAltFt(p.cruiseAltFt ?? p.cruise_alt_ft);
+        }
+        if (p.maxCeilingFt !== undefined || p.max_ceiling_ft !== undefined) {
+          ac.maxCeilingFt = normalizeMaxCeilingFt(p.maxCeilingFt ?? p.max_ceiling_ft);
         }
         if (p.name) ac.name = sanitizeAirplaneName(p.name, 'My Airplane');
         return ac;
@@ -585,9 +603,12 @@
     airports: [],
     airportsMap: new Map(),
     privateAirportsMap: new Map(),
-    showPrivateFueledOnMap: false,
+    showPrivateFueledOnMap: true,
     privateFueledAirports: [],
     privateFueledLoaded: false,
+    privateIndexAirports: [],
+    privateIndexLoaded: false,
+    privateSpatialGrid: new Map(),
     spatialGrid: new Map(),
     gridBucketSize: 1.0,
     circleCenter: _initialSavedMapView
@@ -603,6 +624,7 @@
     routeStartGalCustom: false,
     routeMaxLegHrsCustom: false,
     routeCruiseAltCustom: false,
+    routeMaxCeilingCustom: false,
     routeInputsCollapsed: false,
     ringEnabled: _initialSavedMapView ? _initialSavedMapView.ringEnabled : true,
     radiusValue: _initialSavedMapView ? _initialSavedMapView.radiusValue : 50,
@@ -768,6 +790,118 @@
       return canonical;
     }
     return apt;
+  }
+
+  let _privateIndexPromise = null;
+  function buildPrivateSpatialGrid() {
+    STATE.privateSpatialGrid.clear();
+    const step = STATE.gridBucketSize || 1.0;
+    for (let i = 0; i < STATE.privateIndexAirports.length; i++) {
+      const a = STATE.privateIndexAirports[i];
+      if (!a || typeof a.lat !== 'number' || typeof a.lon !== 'number') continue;
+      const key = `${Math.floor(a.lat / step)},${Math.floor(a.lon / step)}`;
+      let bucket = STATE.privateSpatialGrid.get(key);
+      if (!bucket) {
+        bucket = [];
+        STATE.privateSpatialGrid.set(key, bucket);
+      }
+      bucket.push(a);
+    }
+  }
+
+  function queryPrivateSpatialCandidates(lat, lon, radiusMiles) {
+    if (!STATE.privateSpatialGrid || STATE.privateSpatialGrid.size === 0) return [];
+    const step = STATE.gridBucketSize || 1.0;
+    const dLat = radiusMiles / 69.0;
+    const dLon = radiusMiles / (69.0 * Math.max(0.2, Math.cos((lat * Math.PI) / 180)));
+    const minLatB = Math.floor((lat - dLat) / step);
+    const maxLatB = Math.floor((lat + dLat) / step);
+    const minLonB = Math.floor((lon - dLon) / step);
+    const maxLonB = Math.floor((lon + dLon) / step);
+    const out = [];
+    for (let lb = minLatB; lb <= maxLatB; lb++) {
+      for (let nb = minLonB; nb <= maxLonB; nb++) {
+        const bucket = STATE.privateSpatialGrid.get(`${lb},${nb}`);
+        if (bucket) {
+          for (let k = 0; k < bucket.length; k++) out.push(bucket[k]);
+        }
+      }
+    }
+    return out;
+  }
+
+  function privateAirportMatchesRunwayFilter(apt) {
+    const rwyF = STATE.minRunwayFilter || '0';
+    if (rwyF === '0') return true;
+    const longest = Number(apt._ops?.maxRwyFt ?? apt.longest_runway_ft ?? 0);
+    const paved = Boolean(apt._ops?.isPaved ?? apt.paved);
+    if (rwyF === 'paved') return paved;
+    const minFt = parseInt(rwyF, 10) || 0;
+    return paved && longest >= minFt;
+  }
+
+  async function ensurePrivateIndexLoaded() {
+    if (STATE.privateIndexLoaded) return STATE.privateIndexAirports;
+    if (_privateIndexPromise) return _privateIndexPromise;
+
+    _privateIndexPromise = (async () => {
+      try {
+        const res = await fetch('/api/airports/private-index', { credentials: 'omit' });
+        if (!res.ok) return STATE.privateIndexAirports;
+        const data = await res.json().catch(() => null);
+        const rows = Array.isArray(data?.airports) ? data.airports : [];
+        const hydrated = [];
+        for (let i = 0; i < rows.length; i++) {
+          const row = rows[i];
+          if (!Array.isArray(row) || row.length < 7) continue;
+          const [icao, faa, name, city, state, lat, lon, bestPrice, longestRwy, pavedInt] = row;
+          const stub = {
+            icao,
+            faa: faa || icao,
+            name: name || icao,
+            city: city || '',
+            state: state || '',
+            lat: Number(lat),
+            lon: Number(lon),
+            is_private: true,
+            facility_type: 'private',
+            best_price: typeof bestPrice === 'number' ? bestPrice : null,
+            longest_runway_ft: Number(longestRwy || 0),
+            paved: Boolean(pavedInt),
+            _isPrivateStub: true
+          };
+          const canon = registerPrivateAirport(stub);
+          if (!canon._ops) {
+            canon._ops = { maxRwyFt: Number(longestRwy || 0), isPaved: Boolean(pavedInt), isTowered: false };
+          }
+          if (!canon._render) {
+            canon._render = {
+              visible: true,
+              tier: 'private',
+              color: '#a855f7',
+              price: typeof canon.best_price === 'number' ? canon.best_price : null,
+              fuelInfo: null,
+              isStale: false,
+              isNoFuel: false
+            };
+          }
+          hydrated.push(canon);
+        }
+        STATE.privateIndexAirports = hydrated;
+        STATE.privateIndexLoaded = true;
+        buildPrivateSpatialGrid();
+        const privCntEl = document.getElementById('legend-count-private');
+        if (privCntEl) privCntEl.textContent = `(${hydrated.length.toLocaleString()})`;
+        redrawAirportCanvas();
+        return hydrated;
+      } catch (_err) {
+        return STATE.privateIndexAirports;
+      } finally {
+        _privateIndexPromise = null;
+      }
+    })();
+
+    return _privateIndexPromise;
   }
 
   async function ensurePrivateFueledAirportsLoaded() {
@@ -1428,6 +1562,7 @@
         STATE.routeStartGalCustom = false;
         STATE.routeMaxLegHrsCustom = false;
         STATE.routeCruiseAltCustom = false;
+        STATE.routeMaxCeilingCustom = false;
         if (VALID_AIRPLANE_FUEL_TYPES.has(STATE.aircraft.fuelType)) {
           if (STATE.aircraft.fuelType !== 'all' || fromExplicitSave) {
             if (STATE.selectedFuelType !== STATE.aircraft.fuelType) {
@@ -1463,6 +1598,13 @@
         const normAlt = normalizeCruiseAltFt(ac.cruiseAltFt ?? ac.cruise_alt_ft);
         if (target.cruiseAltFt !== normAlt) {
           target.cruiseAltFt = normAlt;
+          acChanged = true;
+        }
+      }
+      if (ac.maxCeilingFt !== undefined || ac.max_ceiling_ft !== undefined) {
+        const normCeil = normalizeMaxCeilingFt(ac.maxCeilingFt ?? ac.max_ceiling_ft);
+        if (target.maxCeilingFt !== normCeil) {
+          target.maxCeilingFt = normCeil;
           acChanged = true;
         }
       }
@@ -2484,6 +2626,19 @@
       maxNativeZoom: 18,
       attribution: '&copy; Esri, Maxar, Earthstar Geographics'
     });
+    const terrainTopo = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
+      ...commonOpts,
+      maxNativeZoom: 18,
+      attribution: '&copy; Esri, USGS, NOAA'
+    });
+    const terrainHillshadeLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}', {
+      minZoom: 2,
+      maxZoom: 20,
+      maxNativeZoom: 15,
+      opacity: 0.38,
+      zIndex: 250,
+      attribution: 'Terrain &copy; Esri, USGS, Airbus DS'
+    });
     const faaVfrSectional = L.tileLayer('https://tiles.arcgis.com/tiles/ssFJjBXIUyZDrSYZ/arcgis/rest/services/VFR_Sectional/MapServer/tile/{z}/{y}/{x}', {
       minZoom: 3,
       maxZoom: 20,
@@ -2556,13 +2711,21 @@
     const baseMaps = {
       'Aero Midnight (Dark)': cartoMidnight,
       'FAA VFR Sectional': faaVfrSectional,
+      '⛰️ Terrain & Topo': terrainTopo,
       'Aviation VFR (Light)': cartoLight,
       'OpenStreetMap': osm,
       'Satellite Imagery': satellite
     };
-    const lightBasemaps = new Set(['FAA VFR Sectional', 'Aviation VFR (Light)', 'OpenStreetMap']);
+    const lightBasemaps = new Set(['FAA VFR Sectional', '⛰️ Terrain & Topo', 'Aviation VFR (Light)', 'OpenStreetMap']);
 
-    L.control.layers(baseMaps, { '🌧️ NEXRAD Weather Radar': nexradLayer }, { position: 'topright' }).addTo(map);
+    L.control.layers(
+      baseMaps,
+      {
+        '⛰️ Terrain Relief': terrainHillshadeLayer,
+        '🌧️ NEXRAD Weather Radar': nexradLayer
+      },
+      { position: 'topright' }
+    ).addTo(map);
 
     map.on('baselayerchange', (e) => {
       STATE.activeBasemapName = (e && e.name) ? e.name : 'Aero Midnight (Dark)';
@@ -2935,8 +3098,10 @@
     const zoom = map.getZoom();
     const baseR = Math.max(1.8, Math.min(4.8, 0.42 * zoom));
     const haloStroke = STATE.basemapIsLight ? '#090d16' : 'rgba(9, 13, 22, 0.92)';
+    const onlyPrivateTier = STATE.selectedPriceTier === 'private';
 
-    for (let i = 0; i < STATE.airports.length; i++) {
+    if (!onlyPrivateTier) {
+      for (let i = 0; i < STATE.airports.length; i++) {
       const apt = STATE.airports[i];
       if (apt.lat < minLat || apt.lat > maxLat || apt.lon < minLon || apt.lon > maxLon) continue;
       if (STATE.markers.has(apt.icao)) continue;
@@ -3014,9 +3179,48 @@
         ctx.fill();
       }
     }
+    }
 
-    // Optional overlay: Private-use airparks with reported fuel (OFF by default)
-    if (STATE.showPrivateFueledOnMap && STATE.privateFueledAirports.length > 0) {
+    // Purple dots for Private-use airports & airparks:
+    // - Fueled private airparks appear at ALL zoom levels when Private toggle is ON
+    // - Unpriced private airparks appear at regional zoom >= 8 (or all zooms when Private tier is filtered)
+    const showAnyPrivateDots = onlyPrivateTier || STATE.showPrivateFueledOnMap;
+    if (showAnyPrivateDots && STATE.privateIndexAirports.length > 0) {
+      const privR = onlyPrivateTier ? Math.max(2.6, baseR) : Math.max(2.1, baseR - 0.35);
+      for (let i = 0; i < STATE.privateIndexAirports.length; i++) {
+        const apt = STATE.privateIndexAirports[i];
+        if (!apt || typeof apt.lat !== 'number' || typeof apt.lon !== 'number') continue;
+        if (apt.lat < minLat || apt.lat > maxLat || apt.lon < minLon || apt.lon > maxLon) continue;
+        if (STATE.markers.has(apt.icao)) continue;
+
+        const hasFuel = Boolean(
+          (typeof apt.best_price === 'number' && apt.best_price > 0) ||
+          (apt._render && apt._render.fuelInfo)
+        );
+        if (!onlyPrivateTier && !hasFuel && zoom < 8) continue;
+        if (!onlyPrivateTier && !privateAirportMatchesRunwayFilter(apt)) continue;
+
+        const pt = map.latLngToLayerPoint([apt.lat, apt.lon]);
+        const x = pt.x - topLeft.x;
+        const y = pt.y - topLeft.y;
+        if (x < -12 || x > size.x + 12 || y < -12 || y > size.y + 12) continue;
+
+        ctx.beginPath();
+        ctx.arc(x, y, privR + (hasFuel ? 1.6 : 1.1), 0, Math.PI * 2);
+        ctx.fillStyle = hasFuel ? '#e9d5ff' : haloStroke;
+        ctx.globalAlpha = hasFuel ? 0.92 : 0.80;
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(x, y, privR, 0, Math.PI * 2);
+        ctx.fillStyle = '#a855f7';
+        ctx.globalAlpha = (onlyPrivateTier || hasFuel) ? 0.95 : (zoom >= 10 ? 0.90 : 0.72);
+        ctx.fill();
+      }
+    }
+
+    // Optional overlay: Private-use airparks with reported fuel (fallback if index not yet loaded)
+    if (STATE.showPrivateFueledOnMap && STATE.privateFueledAirports.length > 0 && !STATE.privateIndexLoaded) {
       for (let i = 0; i < STATE.privateFueledAirports.length; i++) {
         const apt = STATE.privateFueledAirports[i];
         if (!apt || typeof apt.lat !== 'number' || typeof apt.lon !== 'number') continue;
@@ -3357,19 +3561,21 @@
       }
     }
 
-    // Optional overlay: Private-use airparks with reported fuel (OFF by default)
-    if (STATE.showPrivateFueledOnMap && STATE.privateFueledAirports.length > 0) {
+    // Private-use airparks with reported fuel show normal price pills (with P badge)
+    if ((STATE.showPrivateFueledOnMap || STATE.selectedPriceTier === 'private') && STATE.privateFueledAirports.length > 0) {
+      const onlyPrivTier = STATE.selectedPriceTier === 'private';
       for (let i = 0; i < STATE.privateFueledAirports.length; i++) {
         const apt = STATE.privateFueledAirports[i];
         if (!apt || typeof apt.lat !== 'number' || typeof apt.lon !== 'number') continue;
         if (!bounds.contains([apt.lat, apt.lon])) continue;
         if (accepted.has(apt.icao)) continue;
         const r = apt._render || computePrivateAirportRender(apt);
-        if (!r || !r.visible || !r.fuelInfo) continue;
+        if (!r || !r.fuelInfo) continue;
+        if (!onlyPrivTier && !r.visible) continue;
 
         if (!r.isStale) {
           freshCands.push(apt);
-        } else if (explicitStaleTier || zoom >= 7.5) {
+        } else if (onlyPrivTier || explicitStaleTier || zoom >= 7.5) {
           staleCands.push(apt);
         }
       }
@@ -3696,8 +3902,27 @@
       searchMi = Math.max(20, haversineMiles(latlng.lat, latlng.lng, p2.lat, p2.lng) * 1.6);
     } catch (_e) {}
 
-    const cands = querySpatialCandidates(latlng.lat, latlng.lng, searchMi);
-    if (STATE.showPrivateFueledOnMap && STATE.privateFueledAirports.length > 0) {
+    const onlyPrivateTier = STATE.selectedPriceTier === 'private';
+    const cands = onlyPrivateTier ? [] : querySpatialCandidates(latlng.lat, latlng.lng, searchMi);
+    const curZoom = map.getZoom();
+    if ((onlyPrivateTier || STATE.showPrivateFueledOnMap) && STATE.privateIndexAirports.length > 0) {
+      const pCands = queryPrivateSpatialCandidates(latlng.lat, latlng.lng, searchMi);
+      for (let i = 0; i < pCands.length; i++) {
+        const pApt = pCands[i];
+        if (!pApt) continue;
+        const hasFuel = Boolean(
+          (typeof pApt.best_price === 'number' && pApt.best_price > 0) ||
+          (pApt._render && pApt._render.fuelInfo)
+        );
+        if (!onlyPrivateTier && !hasFuel && curZoom < 8) continue;
+        if (!onlyPrivateTier && !privateAirportMatchesRunwayFilter(pApt)) continue;
+        if (!pApt._render) {
+          pApt._render = { visible: true, tier: 'private', color: '#a855f7', price: pApt.best_price ?? null, fuelInfo: null };
+        }
+        pApt._render.visible = true;
+        cands.push(pApt);
+      }
+    } else if (STATE.showPrivateFueledOnMap && STATE.privateFueledAirports.length > 0) {
       for (let i = 0; i < STATE.privateFueledAirports.length; i++) {
         const pApt = STATE.privateFueledAirports[i];
         if (pApt && pApt._render && pApt._render.visible && pApt._render.fuelInfo) {
@@ -5300,10 +5525,18 @@
     const avoidResEl = document.getElementById('route-avoid-restricted');
     const avoidRestricted = avoidResEl ? Boolean(avoidResEl.checked) : true;
     const avoidMoa = Boolean(document.getElementById('route-avoid-moa')?.checked);
+    const avoidTerrainEl = document.getElementById('route-avoid-terrain');
+    const avoidTerrain = avoidTerrainEl ? Boolean(avoidTerrainEl.checked) : true;
+    const terrainBufferFt = document.getElementById('route-terrain-mtn')?.checked ? 2000 : 1000;
     const rawCruiseAlt = (document.getElementById('route-cruise-alt')?.value ?? '').trim();
     const parsedCruiseAlt = rawCruiseAlt !== '' ? Number(rawCruiseAlt) : NaN;
     const cruiseAltFt = (Number.isFinite(parsedCruiseAlt) && parsedCruiseAlt >= 1000 && parsedCruiseAlt <= 45000)
       ? Math.round(parsedCruiseAlt)
+      : null;
+    const rawMaxCeiling = (document.getElementById('route-max-ceiling')?.value ?? '').trim();
+    const parsedMaxCeiling = rawMaxCeiling !== '' ? Number(rawMaxCeiling) : NaN;
+    const maxCeilingFt = (Number.isFinite(parsedMaxCeiling) && parsedMaxCeiling >= 2000 && parsedMaxCeiling <= 45000)
+      ? Math.round(parsedMaxCeiling)
       : null;
 
     let minRwyFt = 0;
@@ -5362,6 +5595,8 @@
       lighted_only: lightedOnly,
       avoid_restricted: avoidRestricted,
       avoid_moa: avoidMoa,
+      avoid_terrain: avoidTerrain,
+      terrain_buffer_ft: terrainBufferFt,
       exclude_military_seaplane: true,
       max_price_age_days: routeFresh ? 30 : null,
       selected: selectedIdx,
@@ -5373,6 +5608,9 @@
     }
     if (cruiseAltFt !== null) {
       payload.cruise_alt_ft = cruiseAltFt;
+    }
+    if (maxCeilingFt !== null) {
+      payload.max_ceiling_ft = maxCeilingFt;
     }
 
     try {
@@ -5522,7 +5760,7 @@
     }
     const activeLegs = getActiveRouteLegs(routeData);
     const out = [];
-    let suaSeq = 1;
+    let wptSeq = 1;
 
     routeData.stops.forEach((s, idx) => {
       const code = String(s.airport_code || '').toUpperCase().trim();
@@ -5549,13 +5787,13 @@
         const doglegs = Array.isArray(leg?.dogleg_waypoints) ? leg.dogleg_waypoints : [];
         doglegs.forEach((wp) => {
           if (!wp || !Number.isFinite(Number(wp.lat)) || !Number.isFinite(Number(wp.lon))) return;
-          const suaId = `SUA${String(suaSeq).padStart(2, '0')}`;
-          suaSeq += 1;
-          const reason = String(wp.reason || 'Avoid Restricted Airspace').trim();
+          const wptId = `WPT${String(wptSeq).padStart(2, '0')}`;
+          wptSeq += 1;
+          const reason = String(wp.reason || 'Route turning waypoint').trim();
           out.push({
             isDogleg: true,
-            code: suaId,
-            label: String(wp.label || suaId).trim(),
+            code: wptId,
+            label: String(wp.label || wptId).trim(),
             reason,
             name: reason,
             lat: Number(wp.lat),
@@ -5605,7 +5843,7 @@
           '      <country-code></country-code>',
           `      <lat>${w.lat.toFixed(6)}</lat>`,
           `      <lon>${w.lon.toFixed(6)}</lon>`,
-          `      <comment>${escXml((w.reason || 'Avoid Restricted Airspace').slice(0, 60))}</comment>`,
+          `      <comment>${escXml((w.reason || 'Route turning waypoint').slice(0, 60))}</comment>`,
           '    </waypoint>'
         ].join('\n');
       }
@@ -5665,7 +5903,7 @@
     const nowIso = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
     const wptsXml = waypoints.map((w) => {
       const desc = w.isDogleg
-        ? (w.reason || 'Avoid Restricted Airspace')
+        ? (w.reason || 'Route turning waypoint')
         : (w.buyGal > 0.2
           ? `${w.name} — Buy +${w.buyGal.toFixed(1)} gal${w.priceNum !== null ? ' @ $' + w.priceNum.toFixed(2) + '/gal' : ''}`
           : w.name);
@@ -5682,7 +5920,7 @@
         return [
           `    <rtept lat="${w.lat.toFixed(6)}" lon="${w.lon.toFixed(6)}">`,
           `      <name>${escXml(w.code)}</name>`,
-          `      <desc>${escXml(w.reason || 'Avoid Restricted Airspace')}</desc>`,
+          `      <desc>${escXml(w.reason || 'Route turning waypoint')}</desc>`,
           '    </rtept>'
         ].join('\n');
       }
@@ -5869,7 +6107,7 @@
         doglegWrap.style.display = 'block';
         doglegChk.checked = true;
         if (doglegLbl) {
-          doglegLbl.textContent = `Include airspace turning waypoints (${doglegCount})`;
+          doglegLbl.textContent = `Include route turning waypoints (${doglegCount})`;
         }
       } else {
         doglegWrap.style.display = 'none';
@@ -6104,8 +6342,8 @@
           if (!wp || !Number.isFinite(Number(wp.lat)) || !Number.isFinite(Number(wp.lon))) return;
           const lat = Number(wp.lat);
           const lon = Number(wp.lon);
-          const label = String(wp.label || `WP${doglegIdx}`);
-          const reason = String(wp.reason || 'Airspace detour');
+          const label = String(wp.label || `WPT${String(doglegIdx).padStart(2, '0')}`);
+          const reason = String(wp.reason || 'Route detour');
           doglegIdx += 1;
           const marker = L.circleMarker([lat, lon], {
             radius: 4.5,
@@ -6248,6 +6486,29 @@
         ? `<div class="route-leg-airspace-badge">${escHtml(formatAirspaceAvoidBadgeText(legAvoidNames, legAirspaceDetourNm))}</div>`
         : '';
 
+      let legTerrainBadgeHtml = '';
+      if (!isLast && legObj) {
+        if (legObj.terrain_impassable) {
+          const peakTxt = Number(legObj.max_terrain_ft).toLocaleString();
+          const reqTxt = Number(legObj.min_required_alt_ft).toLocaleString();
+          legTerrainBadgeHtml = `<div class="route-leg-terrain-badge is-warn">${escHtml(`⚠️ Peak ${peakTxt}' — needs ≥${reqTxt}'`)}</div>`;
+        } else if (legObj.terrain_rerouted) {
+          const peakTxt = Number(legObj.max_terrain_ft).toLocaleString();
+          const detourTxt = formatNmDist(legObj.terrain_detour_nm || 0);
+          legTerrainBadgeHtml = `<div class="route-leg-terrain-badge is-rerouted">${escHtml(`⛰️ Pass reroute · Peak ${peakTxt}' (+${detourTxt})`)}</div>`;
+        } else if (typeof legObj.max_terrain_ft === 'number') {
+          const peakTxt = Number(legObj.max_terrain_ft).toLocaleString();
+          const clrPart = typeof legObj.terrain_clearance_ft === 'number'
+            ? ` (+${Number(legObj.terrain_clearance_ft).toLocaleString()}' clr)`
+            : '';
+          legTerrainBadgeHtml = `<div class="route-leg-terrain-badge">${escHtml(`⛰️ Peak ${peakTxt}'${clrPart}`)}</div>`;
+        }
+      }
+
+      const legBadgesRowHtml = (legAirspaceBadgeHtml || legTerrainBadgeHtml)
+        ? `<div class="route-leg-badges-row">${legAirspaceBadgeHtml}${legTerrainBadgeHtml}</div>`
+        : '';
+
       const legText = s.distance_to_next_nm
         ? `Next leg: ${formatNmDist(s.distance_to_next_nm)}${s.leg_burn_gal ? ' · ' + Number(s.leg_burn_gal).toFixed(1) + 'g' : ''}`
         : (isLast ? 'Final Destination' : (s.distance_to_next || ''));
@@ -6287,7 +6548,7 @@
             </div>
           ` : ''}
 
-          ${legAirspaceBadgeHtml}
+          ${legBadgesRowHtml}
 
           <div class="route-stop-footer">
             <span class="route-stop-leg-meta">${escHtml(legText)} ${legTimeBadgeHtml}</span>
@@ -6321,7 +6582,7 @@
       ${altTabsHtml}
       <div class="route-stops-list">${stopsHtml}</div>
       <div class="price-disclaimer-note route-airspace-disclaimer">
-        ⚠️ Planning use only — static FAA SUA boundaries. Verify live TFRs and active airspace status via official briefing or EFB before flight.
+        ⚠️ Planning use only — static FAA SUA boundaries &amp; ~2 NM terrain grid. Verify live TFRs, Sectionals, MEAs/OROCAs &amp; EFB Hazard Advisor before flight.
       </div>
     `;
 
@@ -6643,6 +6904,7 @@
     STATE.routeStartGalCustom = false;
     STATE.routeMaxLegHrsCustom = false;
     STATE.routeCruiseAltCustom = false;
+    STATE.routeMaxCeilingCustom = false;
 
     if (opts.applyFuel !== false && VALID_AIRPLANE_FUEL_TYPES.has(plane.fuelType)) {
       STATE.selectedFuelType = plane.fuelType;
@@ -6683,7 +6945,7 @@
     }
 
     const hasRouteOverride = Boolean(
-      STATE.routeUsableGalCustom || STATE.routeStartGalCustom || STATE.routeMaxLegHrsCustom || STATE.routeCruiseAltCustom
+      STATE.routeUsableGalCustom || STATE.routeStartGalCustom || STATE.routeMaxLegHrsCustom || STATE.routeCruiseAltCustom || STATE.routeMaxCeilingCustom
     );
     const routeSel = document.getElementById('route-airplane-select');
     if (routeSel) {
@@ -6714,7 +6976,8 @@
     if (specsPill) {
       const maxPart = ac.maxLegHrs != null ? ` • Max ${formatMaxLegHrsShort(ac.maxLegHrs)}h` : '';
       const altPart = ac.cruiseAltFt != null ? ` • ${formatCruiseAltShort(ac.cruiseAltFt)}` : '';
-      specsPill.textContent = `${formatSpeedShort(ac.tas)} • ${Number(ac.gph).toFixed(1)}gph • ${ac.usableGal}g tank • ${ac.reserveMin}m res${maxPart}${altPart}`;
+      const ceilPart = ac.maxCeilingFt != null ? ` • Ceil ${formatMaxCeilingShort(ac.maxCeilingFt)}` : '';
+      specsPill.textContent = `${formatSpeedShort(ac.tas)} • ${Number(ac.gph).toFixed(1)}gph • ${ac.usableGal}g tank • ${ac.reserveMin}m res${maxPart}${altPart}${ceilPart}`;
     }
 
     const setVal = (id, v) => {
@@ -6743,6 +7006,9 @@
     if (!STATE.routeCruiseAltCustom) {
       setVal('route-cruise-alt', ac.cruiseAltFt != null ? String(ac.cruiseAltFt) : '');
     }
+    if (!STATE.routeMaxCeilingCustom) {
+      setVal('route-max-ceiling', ac.maxCeilingFt != null ? String(ac.maxCeilingFt) : '');
+    }
 
     const dlg = document.getElementById('airplane-editor-dialog');
     if (!dlg || !dlg.open) {
@@ -6764,6 +7030,7 @@
     const rawReserve = Number(document.getElementById('ac-reserve')?.value);
     const rawMaxLeg = document.getElementById('ac-max-leg-hrs')?.value;
     const rawCruiseAlt = document.getElementById('ac-cruise-alt')?.value;
+    const rawMaxCeiling = document.getElementById('ac-max-ceiling')?.value;
     const rawBuy = Number(document.getElementById('ac-gallons')?.value);
     const rawOp = Number(document.getElementById('ac-op-cost')?.value);
     const pavedEl = document.getElementById('ac-paved-only');
@@ -6778,6 +7045,7 @@
       reserveMin: Number.isFinite(rawReserve) && rawReserve > 0 ? rawReserve : base.reserveMin,
       maxLegHrs: rawMaxLeg !== undefined ? rawMaxLeg : base.maxLegHrs,
       cruiseAltFt: rawCruiseAlt !== undefined ? rawCruiseAlt : base.cruiseAltFt,
+      maxCeilingFt: rawMaxCeiling !== undefined ? rawMaxCeiling : base.maxCeilingFt,
       buyGal: Number.isFinite(rawBuy) && rawBuy > 0 ? rawBuy : base.buyGal,
       opCostPerHr: Number.isFinite(rawOp) && rawOp >= 0 ? rawOp : base.opCostPerHr,
       pavedOnly: pavedEl ? Boolean(pavedEl.checked) : base.pavedOnly
@@ -6841,6 +7109,7 @@
     setVal('ac-reserve', plane.reserveMin);
     setVal('ac-max-leg-hrs', plane.maxLegHrs != null ? String(plane.maxLegHrs) : '');
     setVal('ac-cruise-alt', plane.cruiseAltFt != null ? String(plane.cruiseAltFt) : '');
+    setVal('ac-max-ceiling', plane.maxCeilingFt != null ? String(plane.maxCeilingFt) : '');
     setVal('ac-gallons', plane.buyGal);
     setVal('ac-op-cost', plane.opCostPerHr);
     const pavedEl = document.getElementById('ac-paved-only');
@@ -6930,7 +7199,7 @@
       saveAirplanesLocal();
     };
 
-    ['ac-name', 'ac-fuel-type', 'ac-tas', 'ac-gph', 'ac-usable', 'ac-reserve', 'ac-max-leg-hrs', 'ac-cruise-alt', 'ac-gallons', 'ac-op-cost', 'ac-paved-only'].forEach((id) => {
+    ['ac-name', 'ac-fuel-type', 'ac-tas', 'ac-gph', 'ac-usable', 'ac-reserve', 'ac-max-leg-hrs', 'ac-cruise-alt', 'ac-max-ceiling', 'ac-gallons', 'ac-op-cost', 'ac-paved-only'].forEach((id) => {
       const el = document.getElementById(id);
       if (!el) return;
       el.addEventListener('input', onFormEdit);
@@ -7025,6 +7294,7 @@
         STATE.routeStartGalCustom = false;
         STATE.routeMaxLegHrsCustom = false;
         STATE.routeCruiseAltCustom = false;
+        STATE.routeMaxCeilingCustom = false;
       }
       _editingAirplaneId = STATE.activeAirplaneId;
       saveAirplanesLocal();
@@ -7078,8 +7348,9 @@
       STATE.routeStartGalCustom = false;
       STATE.routeMaxLegHrsCustom = false;
       STATE.routeCruiseAltCustom = false;
+      STATE.routeMaxCeilingCustom = false;
       syncAircraftUI();
-      showToast(`↺ Reloaded ${ac.name} fuel, endurance & cruise altitude defaults`);
+      showToast(`↺ Reloaded ${ac.name} fuel, endurance & altitude defaults`);
     };
 
     document.getElementById('btn-route-reset-overrides')?.addEventListener('click', reloadActiveRouteOverrides);
@@ -7780,6 +8051,9 @@
     setCnt('legend-count-stale', counts.stale);
     setCnt('legend-count-no-fuel', counts['no-fuel']);
     setCnt('legend-count-unpriced', counts.unpriced);
+    if (STATE.privateIndexLoaded) {
+      setCnt('legend-count-private', STATE.privateIndexAirports.length);
+    }
 
     const activeChip = document.getElementById('legend-active-filter-chip');
     const tier = STATE.selectedPriceTier || 'all';
@@ -7798,6 +8072,21 @@
 
   function setPriceTierFilter(tier) {
     STATE.selectedPriceTier = (STATE.selectedPriceTier === tier) ? 'all' : (tier || 'all');
+    if (STATE.selectedPriceTier === 'private') {
+      STATE.showPrivateFueledOnMap = true;
+      const privBtn = document.getElementById('btn-private-fuel-toggle');
+      if (privBtn) {
+        privBtn.classList.add('active');
+        privBtn.setAttribute('aria-pressed', 'true');
+      }
+      if (!STATE.privateIndexLoaded) ensurePrivateIndexLoaded();
+      if (!STATE.privateFueledLoaded) {
+        ensurePrivateFueledAirportsLoaded().then(() => {
+          applyPersonalQuarantinedOverlay();
+          refreshAllViews();
+        });
+      }
+    }
     refreshAllViews();
     const labelMap = {
       all: 'Showing all tiers',
@@ -7807,6 +8096,7 @@
       stale: 'Filtered: Outdated (>30d)',
       'no-fuel': 'Filtered: No Fuel Reported',
       unpriced: 'Filtered: Unknown',
+      private: 'Filtered: Private Airports (Purple Dots)',
       'priced-only': 'Filtered: Priced Only'
     };
     showToast(`🏷️ ${labelMap[STATE.selectedPriceTier] || STATE.selectedPriceTier}`);
@@ -8450,7 +8740,8 @@
       const isDef = p.id === STATE.defaultAirplaneId;
       const maxPart = p.maxLegHrs != null ? ` • Max ${formatMaxLegHrsShort(p.maxLegHrs)}h` : '';
       const altPart = p.cruiseAltFt != null ? ` • ${formatCruiseAltShort(p.cruiseAltFt)}` : '';
-      const specs = `${formatSpeedShort(p.tas)} • ${Number(p.gph).toFixed(1)}gph • ${p.usableGal}g • ${p.reserveMin}m${maxPart}${altPart}`;
+      const ceilPart = p.maxCeilingFt != null ? ` • Ceil ${formatMaxCeilingShort(p.maxCeilingFt)}` : '';
+      const specs = `${formatSpeedShort(p.tas)} • ${Number(p.gph).toFixed(1)}gph • ${p.usableGal}g • ${p.reserveMin}m${maxPart}${altPart}${ceilPart}`;
       return `
         <div class="account-airplane-card${isActive ? ' is-active' : ''}">
           <div class="account-airplane-header">
@@ -8518,6 +8809,7 @@
           STATE.routeStartGalCustom = false;
           STATE.routeMaxLegHrsCustom = false;
           STATE.routeCruiseAltCustom = false;
+          STATE.routeMaxCeilingCustom = false;
         }
         saveAirplanesLocal();
         syncAircraftUI();
@@ -9584,7 +9876,7 @@
     if (STATE.selectedService && STATE.selectedService !== 'any') activeCount += 1;
     if (STATE.minRunwayFilter && STATE.minRunwayFilter !== '0') activeCount += 1;
     if (STATE.freshOnly) activeCount += 1;
-    if (STATE.showPrivateFueledOnMap) activeCount += 1;
+    if (!STATE.showPrivateFueledOnMap) activeCount += 1;
     const badge = document.getElementById('mobile-filters-badge');
     if (badge) {
       badge.textContent = String(activeCount);
@@ -9890,23 +10182,29 @@
       this.setAttribute('aria-pressed', String(STATE.showPrivateFueledOnMap));
       updateMobileFilterBadge();
       if (STATE.showPrivateFueledOnMap) {
-        if (!STATE.privateFueledLoaded) {
+        if (!STATE.privateIndexLoaded) {
           this.disabled = true;
           try {
-            await ensurePrivateFueledAirportsLoaded();
+            await ensurePrivateIndexLoaded();
           } finally {
             this.disabled = false;
           }
-          applyPersonalQuarantinedOverlay();
+        }
+        if (!STATE.privateFueledLoaded) {
+          ensurePrivateFueledAirportsLoaded().then(() => {
+            applyPersonalQuarantinedOverlay();
+            refreshAllViews();
+          });
         }
         refreshAllViews();
-        const cnt = STATE.privateFueledAirports.length;
+        const cnt = STATE.privateIndexAirports.length;
         showToast(cnt > 0
-          ? `🔒 Showing ${cnt.toLocaleString()} private airpark${cnt === 1 ? '' : 's'} with fuel`
-          : '🔒 Private w/ Fuel overlay ON');
+          ? `🟣 Showing ${cnt.toLocaleString()} private airports (purple dots, zoom ≥ 8)`
+          : '🟣 Private airports ON');
       } else {
+        if (STATE.selectedPriceTier === 'private') STATE.selectedPriceTier = 'all';
         refreshAllViews();
-        showToast('🔒 Private airparks hidden from map');
+        showToast('🟣 Private airport dots hidden');
       }
     });
     document.getElementById('btn-reset-mobile-filters')?.addEventListener('click', () => {
@@ -9914,7 +10212,7 @@
       STATE.selectedService = 'any';
       STATE.minRunwayFilter = '0';
       STATE.freshOnly = false;
-      STATE.showPrivateFueledOnMap = false;
+      STATE.showPrivateFueledOnMap = true;
       const fuelSel = document.getElementById('fuel-type-select');
       const svcSel = document.getElementById('service-type-select');
       const rwySel = document.getElementById('min-runway-select');
@@ -9928,8 +10226,8 @@
         freshBtn.setAttribute('aria-pressed', 'false');
       }
       if (privBtn) {
-        privBtn.classList.remove('active');
-        privBtn.setAttribute('aria-pressed', 'false');
+        privBtn.classList.add('active');
+        privBtn.setAttribute('aria-pressed', 'true');
       }
       updateMobileFilterBadge();
       refreshAllViews();
@@ -10030,6 +10328,8 @@
     document.getElementById('route-max-leg-hrs')?.addEventListener('change', () => { STATE.routeMaxLegHrsCustom = true; syncAircraftUI(); });
     document.getElementById('route-cruise-alt')?.addEventListener('input', () => { STATE.routeCruiseAltCustom = true; syncAircraftUI(); });
     document.getElementById('route-cruise-alt')?.addEventListener('change', () => { STATE.routeCruiseAltCustom = true; syncAircraftUI(); });
+    document.getElementById('route-max-ceiling')?.addEventListener('input', () => { STATE.routeMaxCeilingCustom = true; syncAircraftUI(); });
+    document.getElementById('route-max-ceiling')?.addEventListener('change', () => { STATE.routeMaxCeilingCustom = true; syncAircraftUI(); });
 
     document.getElementById('btn-plan-route')?.addEventListener('click', () => planFuelRoute(0));
     document.getElementById('btn-clear-route')?.addEventListener('click', clearFuelRoute);
@@ -10169,6 +10469,21 @@
 
     applyPersistedLocalData();
     applyPersonalQuarantinedOverlay();
+    // Lazily fetch compact private airpark index + fueled private airparks after initial public paint
+    setTimeout(() => {
+      if (STATE.showPrivateFueledOnMap) {
+        const jobs = [];
+        if (!STATE.privateIndexLoaded) jobs.push(ensurePrivateIndexLoaded());
+        if (!STATE.privateFueledLoaded) jobs.push(ensurePrivateFueledAirportsLoaded());
+        if (jobs.length > 0) {
+          Promise.all(jobs).then(() => {
+            applyPersonalQuarantinedOverlay();
+            rebuildRenderCache();
+            updateVisiblePillMarkers();
+          });
+        }
+      }
+    }, 350);
   }
 
   let _geoPermState = 'unknown';

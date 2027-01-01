@@ -1384,6 +1384,7 @@ class TestAirspaceSUARouting:
             dest_fuel_mode="min_reserve",
             avoid_restricted=True,
             avoid_moa=False,
+            avoid_terrain=False,
             cruise_alt_ft=8500,
             sua_airspaces=[r_high_floor],
         )
@@ -1497,6 +1498,442 @@ class TestAirspaceSUARouting:
                 )
                 assert r_alias.status_code == 200
                 assert r_alias.get_json()["cruise_alt_ft"] == 7500
+        finally:
+            routes._LOCAL_ROUTE_IP_BUCKETS.clear()
+            clear_route_plan_cache()
+
+
+def _make_synthetic_mountain_grid(
+    *,
+    rows: int = 120,
+    cols: int = 180,
+    min_lat: float = 34.0,
+    max_lat: float = 38.0,
+    min_lon: float = -122.0,
+    max_lon: float = -116.0,
+    base_ft: int = 1000,
+    wall_ft: int = 12500,
+    wall_lon_min: float = -119.3,
+    wall_lon_max: float = -118.7,
+    wall_lat_min: float = 34.0,
+    wall_lat_max: float = 38.0,
+    pass_lat_min: Optional[float] = 34.5,
+    pass_lat_max: Optional[float] = 35.1,
+    pass_ft: int = 6500,
+):
+    """Build a fast synthetic in-memory TerrainGrid using south-to-north row indexing (r=0 at min_lat)."""
+    from array import array
+    from aerofuel.terrain import TerrainGrid
+
+    data = array("H", [base_ft]) * (rows * cols)
+    lat_step = (max_lat - min_lat) / float(rows)
+    lon_step = (max_lon - min_lon) / float(cols)
+    for r in range(rows):
+        lat = min_lat + (r + 0.5) * lat_step
+        if not (wall_lat_min <= lat <= wall_lat_max):
+            continue
+        in_pass = (
+            pass_lat_min is not None
+            and pass_lat_max is not None
+            and (pass_lat_min <= lat <= pass_lat_max)
+        )
+        elev = pass_ft if in_pass else wall_ft
+        row_offset = r * cols
+        for c in range(cols):
+            lon = min_lon + (c + 0.5) * lon_step
+            if wall_lon_min <= lon <= wall_lon_max:
+                data[row_offset + c] = elev
+    return TerrainGrid(rows, cols, min_lat, max_lat, min_lon, max_lon, data)
+
+
+class TestTerrainMountainRouting:
+    """Phase D2 (v4.7.0) tests for offline terrain elevation grid, mountain-pass rerouting, ceiling overrides, combined SUA+terrain routing, and /api/route/plan."""
+
+    def test_mountain_wall_reroutes_through_southern_pass(self):
+        """At cruise_alt_ft=10000 and terrain_buffer_ft=1000 (max_allowed=9000), leg & route reroute through the 6,500 ft southern pass."""
+        from aerofuel.local_router import clear_route_plan_cache
+        from aerofuel.terrain import route_leg_around_terrain_and_suas
+
+        clear_route_plan_cache()
+        grid = _make_synthetic_mountain_grid()
+        orig = _make_airport("KORG", lat=35.9, lon=-120.8, price=6.50)
+        dest = _make_airport("KDST", lat=35.9, lon=-117.2, price=6.50)
+        catalog = [orig, dest]
+
+        # 1. Direct leg pathfinder check
+        direct_check = route_leg_around_terrain_and_suas(
+            orig["lat"], orig["lon"], dest["lat"], dest["lon"],
+            terrain_grid=grid,
+            max_allowed_terrain_ft=None,
+            suas=[],
+            terrain_buffer_ft=1000,
+        )
+        assert direct_check["terrain_rerouted"] is False
+        assert direct_check["direct_max_terrain_ft"] >= 12000
+
+        rerouted_leg = route_leg_around_terrain_and_suas(
+            orig["lat"], orig["lon"], dest["lat"], dest["lon"],
+            terrain_grid=grid,
+            max_allowed_terrain_ft=9000,
+            suas=[],
+            terrain_buffer_ft=1000,
+        )
+        assert rerouted_leg["rerouted"] is True
+        assert rerouted_leg["terrain_rerouted"] is True
+        assert rerouted_leg["terrain_impassable"] is False
+        assert rerouted_leg["max_terrain_ft"] is not None
+        assert rerouted_leg["max_terrain_ft"] <= 9000
+        assert len(rerouted_leg["dogleg_waypoints"]) >= 1
+        assert rerouted_leg["distance_nm"] > direct_check["distance_nm"]
+        assert rerouted_leg["detour_nm"] > 0.0
+        assert any(34.3 <= pt[0] <= 35.3 for pt in rerouted_leg["path_coords"])
+
+        # 2. Full compute_local_route() check vs avoid_terrain=False direct baseline
+        direct_res = compute_local_route(
+            orig, dest, catalog,
+            usable_gal=42.0, tas_kts=155.0, gph=9.0,
+            dest_fuel_mode="min_reserve",
+            cruise_alt_ft=10000,
+            avoid_terrain=False,
+            terrain_buffer_ft=1000,
+            terrain_grid=grid,
+            sua_airspaces=[],
+        )
+        assert direct_res["success"] is True
+
+        pass_res = compute_local_route(
+            orig, dest, catalog,
+            usable_gal=42.0, tas_kts=155.0, gph=9.0,
+            dest_fuel_mode="min_reserve",
+            cruise_alt_ft=10000,
+            avoid_terrain=True,
+            terrain_buffer_ft=1000,
+            terrain_grid=grid,
+            sua_airspaces=[],
+        )
+        assert pass_res["success"] is True
+        assert pass_res["terrain_rerouted"] is True
+        assert pass_res["terrain_impassable"] is False
+        assert pass_res["max_terrain_ft"] <= 9000
+
+        rt = pass_res["routes"][0]
+        leg = rt["legs"][0]
+        assert rt["terrain_rerouted"] is True
+        assert rt["terrain_impassable"] is False
+        assert leg["terrain_rerouted"] is True
+        assert leg["terrain_impassable"] is False
+        assert leg["max_terrain_ft"] <= 9000
+        assert leg["terrain_clearance_ft"] >= 1000
+        assert len(leg["dogleg_waypoints"]) >= 1
+        assert rt["total_nm"] > direct_res["routes"][0]["total_nm"]
+        assert leg["flight_time_hr"] > direct_res["routes"][0]["legs"][0]["flight_time_hr"]
+        assert rt["total_burn_gal"] > direct_res["routes"][0]["total_burn_gal"]
+        clear_route_plan_cache()
+
+    def test_max_ceiling_ft_flies_straight_over_ridge(self):
+        """With max_ceiling_ft=14500 and cruise_alt_ft=10000, router flies straight over the 12,500 ft ridge."""
+        from aerofuel.local_router import clear_route_plan_cache
+
+        clear_route_plan_cache()
+        grid = _make_synthetic_mountain_grid()
+        orig = _make_airport("KORG", lat=35.9, lon=-120.8, price=6.50)
+        dest = _make_airport("KDST", lat=35.9, lon=-117.2, price=6.50)
+
+        res = compute_local_route(
+            orig, dest, [orig, dest],
+            usable_gal=42.0, tas_kts=155.0, gph=9.0,
+            dest_fuel_mode="min_reserve",
+            cruise_alt_ft=10000,
+            max_ceiling_ft=14500,
+            avoid_terrain=True,
+            terrain_buffer_ft=1000,
+            terrain_grid=grid,
+            sua_airspaces=[],
+        )
+        assert res["success"] is True
+        assert res["max_ceiling_ft"] == 14500
+        assert res["eff_alt_cap_ft"] == 14500
+        assert res["terrain_rerouted"] is False
+        assert res["terrain_impassable"] is False
+        assert res["max_terrain_ft"] >= 12000
+
+        leg = res["routes"][0]["legs"][0]
+        assert leg["terrain_rerouted"] is False
+        assert leg["max_terrain_ft"] >= 12000
+        assert leg["terrain_clearance_ft"] >= 1000
+        assert leg["dogleg_waypoints"] == []
+        clear_route_plan_cache()
+
+    def test_avoid_terrain_false_flies_direct_and_separates_lru_cache(self):
+        """avoid_terrain=False flies direct regardless of cruise_alt_ft=10000 and keeps LRU cache keys distinct."""
+        from aerofuel.local_router import clear_route_plan_cache
+
+        clear_route_plan_cache()
+        grid = _make_synthetic_mountain_grid()
+        orig = _make_airport("KORG", lat=35.9, lon=-120.8, price=6.50)
+        dest = _make_airport("KDST", lat=35.9, lon=-117.2, price=6.50)
+        catalog = [orig, dest]
+
+        res_avoid = compute_local_route(
+            orig, dest, catalog,
+            usable_gal=42.0, tas_kts=155.0, gph=9.0,
+            dest_fuel_mode="min_reserve",
+            cruise_alt_ft=10000,
+            avoid_terrain=True,
+            terrain_buffer_ft=1000,
+            terrain_grid=grid,
+            sua_airspaces=[],
+        )
+        assert res_avoid["success"] is True
+        assert res_avoid["avoid_terrain"] is True
+        assert res_avoid["terrain_rerouted"] is True
+
+        res_direct = compute_local_route(
+            orig, dest, catalog,
+            usable_gal=42.0, tas_kts=155.0, gph=9.0,
+            dest_fuel_mode="min_reserve",
+            cruise_alt_ft=10000,
+            avoid_terrain=False,
+            terrain_buffer_ft=1000,
+            terrain_grid=grid,
+            sua_airspaces=[],
+        )
+        assert res_direct["success"] is True
+        assert res_direct["avoid_terrain"] is False
+        assert res_direct["terrain_rerouted"] is False
+        assert res_direct["max_terrain_ft"] >= 12000
+        assert res_direct["routes"][0]["legs"][0]["dogleg_waypoints"] == []
+        assert res_direct["routes"][0]["total_nm"] < res_avoid["routes"][0]["total_nm"]
+
+        # Calling avoid_terrain=True again must hit its own cached rerouted result (not the direct one)
+        res_avoid_again = compute_local_route(
+            orig, dest, catalog,
+            usable_gal=42.0, tas_kts=155.0, gph=9.0,
+            dest_fuel_mode="min_reserve",
+            cruise_alt_ft=10000,
+            avoid_terrain=True,
+            terrain_buffer_ft=1000,
+            terrain_grid=grid,
+            sua_airspaces=[],
+        )
+        assert res_avoid_again["avoid_terrain"] is True
+        assert res_avoid_again["terrain_rerouted"] is True
+        assert res_avoid_again["routes"][0]["total_nm"] == res_avoid["routes"][0]["total_nm"]
+        clear_route_plan_cache()
+
+    def test_walled_in_ridge_returns_terrain_impassable_without_crashing(self):
+        """With no pass below 6,000 ft at cruise_alt_ft=8000 and terrain_buffer_ft=2000, returns terrain_impassable=True and min_required_alt_ft >= 14000."""
+        from aerofuel.local_router import clear_route_plan_cache
+        from aerofuel.terrain import route_leg_around_terrain_and_suas
+
+        clear_route_plan_cache()
+        # Wall is 12,500 ft and southern pass is 6,500 ft -> both exceed max_allowed = 8000 - 2000 = 6000 ft
+        grid = _make_synthetic_mountain_grid()
+        orig = _make_airport("KORG", lat=35.9, lon=-120.8, price=6.50)
+        dest = _make_airport("KDST", lat=35.9, lon=-117.2, price=6.50)
+
+        leg_res = route_leg_around_terrain_and_suas(
+            orig["lat"], orig["lon"], dest["lat"], dest["lon"],
+            terrain_grid=grid,
+            max_allowed_terrain_ft=6000,
+            suas=[],
+            terrain_buffer_ft=2000,
+        )
+        assert leg_res["terrain_impassable"] is True
+        assert leg_res["min_required_alt_ft"] is not None
+        assert leg_res["min_required_alt_ft"] >= 14000
+
+        res = compute_local_route(
+            orig, dest, [orig, dest],
+            usable_gal=42.0, tas_kts=155.0, gph=9.0,
+            dest_fuel_mode="min_reserve",
+            cruise_alt_ft=8000,
+            avoid_terrain=True,
+            terrain_buffer_ft=2000,
+            terrain_grid=grid,
+            sua_airspaces=[],
+        )
+        assert res["success"] is True
+        assert res["terrain_impassable"] is True
+        assert res["min_required_alt_ft"] is not None
+        assert res["min_required_alt_ft"] >= 14000
+        leg = res["routes"][0]["legs"][0]
+        assert leg["terrain_impassable"] is True
+        assert leg["min_required_alt_ft"] >= 14000
+        clear_route_plan_cache()
+
+    def test_combined_terrain_and_sua_threads_clean_corridor(self):
+        """Mountain wall blocks north while Restricted R-9999 blocks center/south except a clean corridor -> path clears BOTH."""
+        from aerofuel.faa_sua import point_in_ring, segment_intersects_ring
+        from aerofuel.local_router import clear_route_plan_cache
+        from aerofuel.terrain import route_leg_around_terrain_and_suas
+
+        clear_route_plan_cache()
+        # Mountain wall (12,500 ft) blocks north & direct 36.0N track down to 35.45N
+        grid = _make_synthetic_mountain_grid(
+            wall_lon_min=-119.8,
+            wall_lon_max=-119.2,
+            wall_lat_min=35.45,
+            wall_lat_max=38.0,
+            pass_lat_min=None,
+            pass_lat_max=None,
+        )
+        # Restricted R-9999 blocks direct 36.0N & upper-south down to 35.20N, leaving clean corridor 34.4..35.1N
+        r9999 = _make_sua_box("R-9999", "R", 35.20, -118.80, 36.25, -118.20, lower_ft=0, upper_ft=18000)
+        ring = r9999["rings"][0]
+
+        orig = _make_airport("KORG", lat=36.0, lon=-120.8, price=6.50)
+        dest = _make_airport("KDST", lat=36.0, lon=-117.2, price=6.50)
+
+        leg_res = route_leg_around_terrain_and_suas(
+            orig["lat"], orig["lon"], dest["lat"], dest["lon"],
+            terrain_grid=grid,
+            max_allowed_terrain_ft=9000,
+            suas=[r9999],
+            buffer_nm=2.0,
+            terrain_buffer_ft=1000,
+        )
+        assert leg_res["rerouted"] is True
+        assert leg_res["terrain_impassable"] is False
+        assert leg_res["max_terrain_ft"] <= 9000
+        assert len(leg_res["dogleg_waypoints"]) >= 1
+        for pt in leg_res["path_coords"]:
+            assert point_in_ring(pt[0], pt[1], ring) is False
+        for i in range(len(leg_res["path_coords"]) - 1):
+            p_a, p_b = leg_res["path_coords"][i], leg_res["path_coords"][i + 1]
+            assert segment_intersects_ring(p_a[0], p_a[1], p_b[0], p_b[1], ring) is False
+
+        res = compute_local_route(
+            orig, dest, [orig, dest],
+            usable_gal=42.0, tas_kts=155.0, gph=9.0,
+            dest_fuel_mode="min_reserve",
+            cruise_alt_ft=10000,
+            avoid_terrain=True,
+            terrain_buffer_ft=1000,
+            avoid_restricted=True,
+            avoid_moa=False,
+            terrain_grid=grid,
+            sua_airspaces=[r9999],
+        )
+        assert res["success"] is True
+        assert res["terrain_impassable"] is False
+        assert res["max_terrain_ft"] <= 9000
+        path = res["routes"][0]["legs"][0]["path_coords"]
+        assert len(path) >= 3
+        for pt in path:
+            assert point_in_ring(pt[0], pt[1], ring) is False
+        for i in range(len(path) - 1):
+            p_a, p_b = path[i], path[i + 1]
+            assert segment_intersects_ring(p_a[0], p_a[1], p_b[0], p_b[1], ring) is False
+        sampled = grid.sample_path_terrain(path)
+        assert sampled["max_terrain_ft"] <= 9000
+        clear_route_plan_cache()
+
+    def test_api_route_plan_honors_terrain_parameters_post_and_get(self, app, client, monkeypatch):
+        """POST and GET /api/route/plan honor avoid_terrain, max_ceiling_ft, terrain_buffer_ft and return them in JSON."""
+        from aerofuel import faa_sua, local_router, routes, terrain
+        from aerofuel.local_router import clear_route_plan_cache
+
+        # Cover KSQL (37.51, -122.25) -> KSAN (32.73, -117.19) with a 12,500 ft ridge right across track midpoint (35.12, -119.72)
+        grid = _make_synthetic_mountain_grid(
+            rows=180,
+            cols=210,
+            min_lat=32.0,
+            max_lat=38.0,
+            min_lon=-123.0,
+            max_lon=-116.0,
+            wall_lon_min=-120.3,
+            wall_lon_max=-119.1,
+            wall_lat_min=34.8,
+            wall_lat_max=35.4,
+            pass_lat_min=None,
+            pass_lat_max=None,
+        )
+        empty_suas = {"airspaces": []}
+
+        monkeypatch.setattr(terrain, "load_terrain_grid", lambda *a, **kw: grid)
+        if hasattr(local_router, "load_terrain_grid"):
+            monkeypatch.setattr(local_router, "load_terrain_grid", lambda *a, **kw: grid)
+        monkeypatch.setattr(faa_sua, "load_sua_data", lambda *a, **kw: empty_suas)
+        if hasattr(local_router, "load_sua_data"):
+            monkeypatch.setattr(local_router, "load_sua_data", lambda *a, **kw: empty_suas)
+
+        routes._LOCAL_ROUTE_IP_BUCKETS.clear()
+        clear_route_plan_cache()
+        try:
+            with app.app_context():
+                # 1. POST with avoid_terrain=True, max_ceiling_ft=11000, terrain_buffer_ft=2000 (max_allowed=9000)
+                r_post = client.post(
+                    "/api/route/plan",
+                    json={
+                        "origin": "KSQL",
+                        "destination": "KSAN",
+                        "usable_gal": 42,
+                        "tas_kts": 155,
+                        "gph": 9.0,
+                        "dest_fuel_mode": "min_reserve",
+                        "cruise_alt_ft": 10000,
+                        "max_ceiling_ft": 11000,
+                        "avoid_terrain": True,
+                        "terrain_buffer_ft": 2000,
+                    },
+                    headers={"X-Requested-With": "XMLHttpRequest"},
+                )
+                assert r_post.status_code == 200, r_post.get_json()
+                dp = r_post.get_json()
+                assert dp["success"] is True
+                assert dp["avoid_terrain"] is True
+                assert dp["max_ceiling_ft"] == 11000
+                assert dp["terrain_buffer_ft"] == 2000
+                assert dp["eff_alt_cap_ft"] == 11000
+                assert dp["terrain_rerouted"] is True
+                assert dp["max_terrain_ft"] <= 9000
+
+                # 2. POST with avoid_terrain=False flies direct over ridge
+                r_post_off = client.post(
+                    "/api/route/plan",
+                    json={
+                        "origin": "KSQL",
+                        "destination": "KSAN",
+                        "usable_gal": 42,
+                        "tas_kts": 155,
+                        "gph": 9.0,
+                        "dest_fuel_mode": "min_reserve",
+                        "cruise_alt_ft": 10000,
+                        "avoid_terrain": False,
+                        "terrain_buffer_ft": 1000,
+                    },
+                    headers={"X-Requested-With": "XMLHttpRequest"},
+                )
+                assert r_post_off.status_code == 200
+                dp_off = r_post_off.get_json()
+                assert dp_off["avoid_terrain"] is False
+                assert dp_off["terrain_rerouted"] is False
+                assert dp_off["max_terrain_ft"] >= 12000
+
+                # 3. GET with avoid_terrain=1, max_ceiling_ft=14500, terrain_buffer_ft=1500 clears ridge directly
+                r_get = client.get(
+                    "/api/route/plan?origin=KSQL&destination=KSAN&usable_gal=42&tas_kts=155&gph=9.0"
+                    "&dest_fuel_mode=min_reserve&cruise_alt_ft=10000&avoid_terrain=1"
+                    "&max_ceiling_ft=14500&terrain_buffer_ft=1500"
+                )
+                assert r_get.status_code == 200, r_get.get_json()
+                dg = r_get.get_json()
+                assert dg["avoid_terrain"] is True
+                assert dg["max_ceiling_ft"] == 14500
+                assert dg["terrain_buffer_ft"] == 1500
+                assert dg["terrain_rerouted"] is False
+                assert dg["max_terrain_ft"] >= 12000
+
+                # 4. GET aliases max_ceiling & terrain_buffer work too
+                r_alias = client.get(
+                    "/api/route/plan?origin=KSQL&destination=KSAN&dest_fuel_mode=min_reserve"
+                    "&max_ceiling=13500&terrain_buffer=2000"
+                )
+                assert r_alias.status_code == 200
+                da = r_alias.get_json()
+                assert da["max_ceiling_ft"] == 13500
+                assert da["terrain_buffer_ft"] == 2000
         finally:
             routes._LOCAL_ROUTE_IP_BUCKETS.clear()
             clear_route_plan_cache()

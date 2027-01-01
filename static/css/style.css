@@ -1798,6 +1798,14 @@ html, body {
   font-weight: 700;
 }
 
+.route-leg-badges-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 5px;
+}
+
 .route-leg-airspace-badge {
   display: inline-flex;
   align-items: center;
@@ -1811,6 +1819,38 @@ html, body {
   font-family: var(--font-mono);
   font-size: 0.63rem;
   font-weight: 700;
+}
+
+.route-leg-terrain-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 5px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.13);
+  border: 1px solid rgba(52, 211, 153, 0.36);
+  color: #a7f3d0;
+  font-family: var(--font-mono);
+  font-size: 0.63rem;
+  font-weight: 700;
+}
+
+.route-leg-terrain-badge.is-rerouted {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+}
+
+.route-leg-terrain-badge.is-warn {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(248, 113, 113, 0.55);
+  color: #fecaca;
+}
+
+.route-leg-badges-row .route-leg-airspace-badge,
+.route-leg-badges-row .route-leg-terrain-badge {
+  margin-top: 0;
 }
 
 .route-airspace-disclaimer {
@@ -3057,6 +3097,13 @@ body.basemap-light .airport-marker-container.is-lowest .fuel-price-badge {
 .dot-high { background: var(--tier-high); }
 .dot-nofuel { background: #475569; border: 1.5px solid #f43f5e; }
 .dot-unpriced { background: #64748b; }
+.dot-private { background: #a855f7; }
+.private-val { color: #c084fc; }
+.btn-private-fuel-pill.active {
+  background: rgba(168, 85, 247, 0.22);
+  border-color: rgba(192, 132, 252, 0.65);
+  color: #e9d5ff;
+}
 .dot-priced-only { background: var(--accent-cyan); }
 
 .legend-active-chip {

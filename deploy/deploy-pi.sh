@@ -110,6 +110,11 @@ if [ -f "${PROJECT_DIR}/data/faa_sua.json" ]; then
   rsync -avz "${PROJECT_DIR}/data/faa_sua.json" "${HOST}:${REMOTE_DIR}/data/faa_sua.json"
 fi
 
+if [ -f "${PROJECT_DIR}/data/us_terrain_grid.bin.gz" ]; then
+  echo "⛰️  Syncing offline US terrain DEM grid..."
+  rsync -avz "${PROJECT_DIR}/data/us_terrain_grid.bin.gz" "${HOST}:${REMOTE_DIR}/data/us_terrain_grid.bin.gz"
+fi
+
 if [ -d "${PROJECT_DIR}/data" ]; then
   echo "🗂️  Seeding missing airport reference CSVs (preserving existing Pi database)..."
   rsync -avz --ignore-existing \

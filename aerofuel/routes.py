@@ -42,6 +42,7 @@ from .core import (
     find_catalog_airport,
     get_cached_nearby_airports,
     get_private_fueled_airports,
+    get_private_map_index,
     get_public_ourairports_lookup,
     get_summary_catalog_bundle,
     get_summary_catalog_bytes,
@@ -1351,6 +1352,45 @@ def api_airports():
     else:
         resp = Response(raw_bytes, mimetype="application/json; charset=utf-8")
 
+    resp.headers["ETag"] = etag
+    resp.headers["Vary"] = "Accept-Encoding"
+    resp.headers["Cache-Control"] = cache_ctrl
+    return resp
+
+
+@aerofuel_bp.route("/api/airports/private-index", methods=["GET"])
+def api_private_airports_index():
+    """Return compact gzipped/ETag-cached index of operational US private airports for map dots."""
+    rl_resp = _enforce_detail_rate_limit()
+    if rl_resp is not None:
+        return rl_resp
+
+    rows = get_private_map_index(directory=DATA_DIR)
+    payload_obj = {
+        "status": "ok",
+        "count": len(rows),
+        "airports": rows,
+    }
+    raw_bytes = json.dumps(payload_obj, separators=(",", ":")).encode("utf-8")
+    etag = f'"prividx-{hashlib.sha256(raw_bytes).hexdigest()[:16]}"'
+    cache_ctrl = "public, max-age=3600, stale-while-revalidate=600"
+
+    if_none_match = (request.headers.get("If-None-Match") or "").strip()
+    if if_none_match and (if_none_match == etag or if_none_match == f"W/{etag}"):
+        resp = Response(status=304)
+        resp.headers["ETag"] = etag
+        resp.headers["Vary"] = "Accept-Encoding"
+        resp.headers["Cache-Control"] = cache_ctrl
+        return resp
+
+    accept_enc = (request.headers.get("Accept-Encoding") or "").lower()
+    if "gzip" in accept_enc:
+        gz_bytes = gzip.compress(raw_bytes, compresslevel=5)
+        resp = Response(gz_bytes, mimetype="application/json; charset=utf-8")
+        resp.headers["Content-Encoding"] = "gzip"
+        resp.headers["Content-Length"] = str(len(gz_bytes))
+    else:
+        resp = Response(raw_bytes, mimetype="application/json; charset=utf-8")
     resp.headers["ETag"] = etag
     resp.headers["Vary"] = "Accept-Encoding"
     resp.headers["Cache-Control"] = cache_ctrl
@@ -2990,6 +3030,9 @@ def api_route_plan():
     avoid_restricted = _parse_bool_param(_p("avoid_restricted", default=True), default=True)
     avoid_moa = _parse_bool_param(_p("avoid_moa", default=False), default=False)
     cruise_alt_ft = _parse_opt_int_param(_p("cruise_alt_ft", "cruise_alt", default=None), 1000, 45000, default=None)
+    avoid_terrain = _parse_bool_param(_p("avoid_terrain", default=True), default=True)
+    max_ceiling_ft = _parse_opt_int_param(_p("max_ceiling_ft", "max_ceiling", default=None), 2000, 45000, default=None)
+    terrain_buffer_ft = _parse_opt_int_param(_p("terrain_buffer_ft", "terrain_buffer", default=1000), 500, 4000, default=1000)
     max_price_age_days = _parse_opt_int_param(_p("max_price_age_days", default=None), 1, 365, default=None)
     corridor_nm = _parse_opt_float_param(_p("corridor_nm", default=None), 15.0, 250.0, default=None)
     fuel_type = str(_p("fuel_type", default="all") or "all").strip()
@@ -3051,6 +3094,9 @@ def api_route_plan():
         avoid_restricted=avoid_restricted,
         avoid_moa=avoid_moa,
         cruise_alt_ft=cruise_alt_ft,
+        avoid_terrain=avoid_terrain,
+        max_ceiling_ft=max_ceiling_ft,
+        terrain_buffer_ft=terrain_buffer_ft,
     )
     if route_res.get("success"):
         resp = jsonify({"status": "ok", **route_res})

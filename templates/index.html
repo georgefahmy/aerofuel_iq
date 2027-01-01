@@ -19,20 +19,20 @@
   <meta property="og:url" content="https://avgas-map.com/">
   <meta property="og:title" content="AvGas Map — US Aviation Fuel Prices &amp; Optimal Route Planner">
   <meta property="og:description" content="Compare live 100LL, unleaded avgas, and Jet-A prices across 5,200+ US public airports and plan optimal cross-country fuel stops.">
-  <meta property="og:image" content="https://avgas-map.com/static/icons/og-card.png?v=4.6.0">
+  <meta property="og:image" content="https://avgas-map.com/static/icons/og-card.png?v=4.7.0">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="AvGas Map — US Aviation Fuel Prices and Optimal Route Planner">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="AvGas Map — US Aviation Fuel Prices &amp; Optimal Route Planner">
   <meta name="twitter:description" content="Compare live 100LL, unleaded avgas, and Jet-A prices across 5,200+ US public airports and plan optimal cross-country fuel stops.">
-  <meta name="twitter:image" content="https://avgas-map.com/static/icons/og-card.png?v=4.6.0">
+  <meta name="twitter:image" content="https://avgas-map.com/static/icons/og-card.png?v=4.7.0">
 
   <!-- Web App Manifest & App Icons (Chrome App / PWA / iOS / Favicons) -->
-  <link rel="manifest" href="/manifest.webmanifest?v=4.6.0">
-  <link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png?v=4.6.0">
-  <link rel="icon" type="image/png" sizes="16x16" href="/static/icons/favicon-16.png?v=4.6.0">
-  <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png?v=4.6.0">
+  <link rel="manifest" href="/manifest.webmanifest?v=4.7.0">
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png?v=4.7.0">
+  <link rel="icon" type="image/png" sizes="16x16" href="/static/icons/favicon-16.png?v=4.7.0">
+  <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png?v=4.7.0">
 
   <!-- Early network hints & airport catalog preload (eliminates JS/Leaflet boot waterfall) -->
   <link rel="preload" href="/api/airports" as="fetch" crossorigin="anonymous">
@@ -42,7 +42,7 @@
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css?v=1.9.4">
 
   <!-- Application CSS -->
-  <link rel="stylesheet" href="/static/css/style.css?v=4.6.0">
+  <link rel="stylesheet" href="/static/css/style.css?v=4.7.0">
   {% if turnstile_site_key %}
   <!-- Cloudflare Turnstile (explicit render; zero inline handlers for strict CSP) -->
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
@@ -56,7 +56,7 @@
     <header id="top-nav">
       <!-- Brand Section -->
       <div class="brand-section">
-        <img src="/static/icons/icon-192.png?v=4.6.0" alt="" class="brand-logo-img" width="28" height="28" aria-hidden="true" />
+        <img src="/static/icons/icon-192.png?v=4.7.0" alt="" class="brand-logo-img" width="28" height="28" aria-hidden="true" />
         <div class="brand-text">
           <h1>AvGas Map</h1>
         </div>
@@ -143,11 +143,11 @@
             </button>
           </div>
 
-          <!-- Optional Private Airparks w/ Fuel Overlay Toggle (OFF by default) -->
+          <!-- Private Airports Map Dots Toggle (ON by default at zoom >= 8) -->
           <div class="filter-group filter-group-private">
             <span class="mobile-filter-label">Airparks</span>
-            <button type="button" id="btn-private-fuel-toggle" class="btn-hud btn-filter-pill btn-private-fuel-pill" aria-pressed="false" title="Overlay private-use airparks with reported fuel on the map">
-              <span>🔒 Private w/ Fuel</span>
+            <button type="button" id="btn-private-fuel-toggle" class="btn-hud btn-filter-pill btn-private-fuel-pill active" aria-pressed="true" title="Show private-use airports as purple dots on the map (zoom ≥ 8)">
+              <span>🟣 Private</span>
             </button>
           </div>
 
@@ -329,7 +329,7 @@
               </div>
               <div class="route-airplane-specs-row">
                 <div id="route-airplane-specs-pill" class="route-airplane-specs-pill">155kt • 9.0gph • 42g tank • 45m res</div>
-                <button type="button" id="btn-route-reset-overrides" class="btn-inline-chip" style="display: none;" title="Restore Usable Tank, Start Fuel, Max Leg &amp; Cruise Alt from active airplane profile">↺ Reset</button>
+                <button type="button" id="btn-route-reset-overrides" class="btn-inline-chip" style="display: none;" title="Restore Usable Tank, Start Fuel, Max Leg, Cruise Alt &amp; Max Ceiling from active airplane profile">↺ Reset</button>
               </div>
             </div>
 
@@ -403,9 +403,16 @@
                 </div>
               </div>
               <div class="ac-field">
-                <label for="route-cruise-alt" title="Optional cruise altitude (MSL) for 3D airspace filtering">Cruise Alt</label>
+                <label for="route-cruise-alt" title="Optional cruise altitude (MSL) for 3D airspace &amp; terrain clearance routing">Cruise Alt</label>
                 <div class="param-input-group">
-                  <input type="number" id="route-cruise-alt" class="hud-number-input" min="1000" max="45000" step="500" placeholder="Auto (&lt;18k)" title="Optional cruise altitude (MSL) for 3D airspace filtering" />
+                  <input type="number" id="route-cruise-alt" class="hud-number-input" min="1000" max="45000" step="500" placeholder="Auto (&lt;18k)" title="Optional cruise altitude (MSL) for 3D airspace &amp; terrain clearance routing" />
+                  <span class="param-unit-tag">ft</span>
+                </div>
+              </div>
+              <div class="ac-field">
+                <label for="route-max-ceiling" title="Optional max service or pilot ceiling (MSL) for terrain clearance routing">Max Ceiling</label>
+                <div class="param-input-group">
+                  <input type="number" id="route-max-ceiling" class="hud-number-input" min="2000" max="45000" step="500" placeholder="No cap" title="Optional max service or pilot ceiling (MSL) for terrain clearance routing" />
                   <span class="param-unit-tag">ft</span>
                 </div>
               </div>
@@ -427,6 +434,14 @@
               <label class="hud-check-label" title="Also route around Military Operations Areas (MOAs)">
                 <input type="checkbox" id="route-avoid-moa" class="hud-checkbox" />
                 <span>Avoid MOAs</span>
+              </label>
+              <label class="hud-check-label" title="Route through lower terrain passes when high terrain exceeds cruise altitude or ceiling">
+                <input type="checkbox" id="route-avoid-terrain" class="hud-checkbox" checked />
+                <span>Avoid Terrain</span>
+              </label>
+              <label class="hud-check-label" title="Use +2,000 ft mountainous terrain clearance buffer instead of +1,000 ft standard">
+                <input type="checkbox" id="route-terrain-mtn" class="hud-checkbox" />
+                <span>+2,000' Mtn Buffer</span>
               </label>
             </div>
 
@@ -514,22 +529,29 @@
           <div class="legend-tier-row tier-stale" data-tier="stale" title="Quotes older than 30 days — updated in background or via pilot report">
             <div class="legend-color-dot legend-dot-stale"></div>
             <div class="legend-tier-info">
-              <span class="legend-tier-name">Outdated (&gt;30d) <span class="legend-tier-count" id="legend-count-stale">(--)</span></span>
-              <span class="legend-tier-val muted-val">Dashed</span>
+              <span class="legend-tier-name">Outdated <span class="legend-tier-count" id="legend-count-stale">(--)</span></span>
+              <span class="legend-tier-val muted-val">&gt;30d</span>
             </div>
           </div>
           <div class="legend-tier-row tier-no-fuel" data-tier="no-fuel" title="Checked with no retail fuel reported">
             <div class="legend-color-dot dot-nofuel"></div>
             <div class="legend-tier-info">
               <span class="legend-tier-name">No Fuel <span class="legend-tier-count" id="legend-count-no-fuel">(--)</span></span>
-              <span class="legend-tier-val danger-val">None</span>
+              <span class="legend-tier-val danger-val">No retail</span>
             </div>
           </div>
           <div class="legend-tier-row tier-unpriced" data-tier="unpriced" title="Fuel availability or pricing not yet confirmed — updated in background or via pilot report">
             <div class="legend-color-dot dot-unpriced"></div>
             <div class="legend-tier-info">
               <span class="legend-tier-name">Unknown <span class="legend-tier-count" id="legend-count-unpriced">(--)</span></span>
-              <span class="legend-tier-val muted-val">None</span>
+              <span class="legend-tier-val muted-val">Unverified</span>
+            </div>
+          </div>
+          <div class="legend-tier-row tier-private" data-tier="private" title="Private-use airports &amp; airparks (Prior Permission Required) — shown at regional zoom or when filtered">
+            <div class="legend-color-dot dot-private"></div>
+            <div class="legend-tier-info">
+              <span class="legend-tier-name">Private <span class="legend-tier-count" id="legend-count-private">(--)</span></span>
+              <span class="legend-tier-val private-val">PPR</span>
             </div>
           </div>
           <div class="legend-tier-row tier-priced-only" data-tier="priced-only" title="Show only airports with reported fuel prices">
@@ -780,18 +802,26 @@
             </div>
 
             <div class="ac-field">
-              <label for="ac-max-leg-hrs" title="Optional personal endurance limit per leg">Max Leg Time</label>
+              <label for="ac-cruise-alt" title="Optional typical cruise altitude (MSL) for 3D airspace &amp; terrain clearance routing">Cruise Alt</label>
               <div class="param-input-group">
-                <input type="number" id="ac-max-leg-hrs" class="hud-number-input" min="0.5" max="24" step="0.25" placeholder="Fuel limit" />
-                <span class="param-unit-tag">hr</span>
+                <input type="number" id="ac-cruise-alt" class="hud-number-input" min="1000" max="45000" step="500" placeholder="Auto (&lt;18k)" />
+                <span class="param-unit-tag">ft</span>
               </div>
             </div>
 
             <div class="ac-field">
-              <label for="ac-cruise-alt" title="Optional typical cruise altitude (MSL) for 3D airspace filtering">Cruise Alt</label>
+              <label for="ac-max-ceiling" title="Optional max service or pilot ceiling (MSL) for terrain clearance routing">Max Ceiling</label>
               <div class="param-input-group">
-                <input type="number" id="ac-cruise-alt" class="hud-number-input" min="1000" max="45000" step="500" placeholder="Auto (&lt;18k)" />
+                <input type="number" id="ac-max-ceiling" class="hud-number-input" min="2000" max="45000" step="500" placeholder="No cap" />
                 <span class="param-unit-tag">ft</span>
+              </div>
+            </div>
+
+            <div class="ac-field">
+              <label for="ac-max-leg-hrs" title="Optional personal endurance limit per leg">Max Leg Time</label>
+              <div class="param-input-group">
+                <input type="number" id="ac-max-leg-hrs" class="hud-number-input" min="0.5" max="24" step="0.25" placeholder="Fuel limit" />
+                <span class="param-unit-tag">hr</span>
               </div>
             </div>
 
@@ -856,7 +886,7 @@
           <div id="route-export-dogleg-wrap" class="route-export-dogleg-wrap" style="display: none;">
             <label class="hud-check-label route-export-dogleg-toggle">
               <input type="checkbox" id="chk-export-include-doglegs" class="hud-checkbox" checked />
-              <span id="route-export-dogleg-label">Include airspace turning waypoints (0)</span>
+              <span id="route-export-dogleg-label">Include route turning waypoints (0)</span>
             </label>
           </div>
 
@@ -917,14 +947,14 @@
   </div>
 
   <!-- Immediate pre-render placement for mobile filter drawer to prevent layout flash -->
-  <script src="/static/js/duo_init.js?v=4.6.0"></script>
+  <script src="/static/js/duo_init.js?v=4.7.0"></script>
 
   <!-- Leaflet Map JS (Self-Hosted 1.9.4) -->
   <script src="/static/vendor/leaflet/leaflet.js?v=1.9.4"></script>
 
   <!-- Application JS -->
-  <script src="/static/js/app.js?v=4.6.0"></script>
-  <script src="/static/js/duo_layout.js?v=4.6.0"></script>
+  <script src="/static/js/app.js?v=4.7.0"></script>
+  <script src="/static/js/duo_layout.js?v=4.7.0"></script>
 
 </body>
 </html>

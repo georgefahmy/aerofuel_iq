@@ -94,6 +94,7 @@ DEFAULT_AIRCRAFT_PREFS = {
     "reserveMin": 45,
     "maxLegHrs": None,
     "cruiseAltFt": None,
+    "maxCeilingFt": None,
     "buyGal": 30,
     "opCostPerHr": 0,
     "pavedOnly": True,
@@ -252,6 +253,38 @@ def _parse_cruise_alt_ft_pref(raw: Any, *, lenient: bool = False) -> Tuple[bool,
     return True, "ok", int(round(num))
 
 
+def _parse_max_ceiling_ft_pref(raw: Any, *, lenient: bool = False) -> Tuple[bool, str, Optional[int]]:
+    """Validate optional maxCeilingFt (None/''/0 -> None, otherwise int 2000..45000)."""
+    if raw is None:
+        return True, "ok", None
+    if isinstance(raw, bool):
+        if lenient:
+            return True, "ok", None
+        return False, "Invalid aircraft value for maxCeilingFt.", None
+    if isinstance(raw, str):
+        stripped = raw.strip()
+        if not stripped:
+            return True, "ok", None
+        raw = stripped
+    try:
+        num = float(raw)
+    except (TypeError, ValueError):
+        if lenient:
+            return True, "ok", None
+        return False, "Invalid aircraft value for maxCeilingFt.", None
+    if not math.isfinite(num):
+        if lenient:
+            return True, "ok", None
+        return False, "Invalid aircraft value for maxCeilingFt.", None
+    if num == 0.0:
+        return True, "ok", None
+    if not (2000.0 <= num <= 45000.0):
+        if lenient:
+            return True, "ok", None
+        return False, "Aircraft maxCeilingFt must be between 2000 and 45000 ft (or blank).", None
+    return True, "ok", int(round(num))
+
+
 def _validate_airplane_profile(
     raw_item: Any,
     idx: int,
@@ -310,6 +343,7 @@ def _validate_airplane_profile(
         "reserveMin": DEFAULT_AIRCRAFT_PREFS["reserveMin"],
         "maxLegHrs": DEFAULT_AIRCRAFT_PREFS["maxLegHrs"],
         "cruiseAltFt": DEFAULT_AIRCRAFT_PREFS["cruiseAltFt"],
+        "maxCeilingFt": DEFAULT_AIRCRAFT_PREFS["maxCeilingFt"],
         "buyGal": DEFAULT_AIRCRAFT_PREFS["buyGal"],
         "opCostPerHr": DEFAULT_AIRCRAFT_PREFS["opCostPerHr"],
         "pavedOnly": DEFAULT_AIRCRAFT_PREFS["pavedOnly"],
@@ -354,6 +388,12 @@ def _validate_airplane_profile(
             return False, err_ca, None
         profile["cruiseAltFt"] = ca_val
 
+    if "maxCeilingFt" in raw_item:
+        ok_mc, err_mc, mc_val = _parse_max_ceiling_ft_pref(raw_item["maxCeilingFt"], lenient=lenient)
+        if not ok_mc:
+            return False, err_mc, None
+        profile["maxCeilingFt"] = mc_val
+
     if "pavedOnly" in raw_item and raw_item["pavedOnly"] is not None:
         parsed_paved = _parse_bool_pref(raw_item["pavedOnly"])
         if parsed_paved is None:
@@ -374,6 +414,7 @@ def _aircraft_dict_from_airplane(plane: Dict[str, Any]) -> Dict[str, Any]:
         "reserveMin": plane["reserveMin"],
         "maxLegHrs": plane.get("maxLegHrs"),
         "cruiseAltFt": plane.get("cruiseAltFt"),
+        "maxCeilingFt": plane.get("maxCeilingFt"),
         "buyGal": plane["buyGal"],
         "opCostPerHr": plane["opCostPerHr"],
         "pavedOnly": bool(plane.get("pavedOnly", True)),
@@ -600,6 +641,12 @@ def validate_and_merge_preferences(
                 if not ok_ca:
                     return False, err_ca, None
                 next_ac["cruiseAltFt"] = ca_val
+
+            if "maxCeilingFt" in raw_ac:
+                ok_mc, err_mc, mc_val = _parse_max_ceiling_ft_pref(raw_ac["maxCeilingFt"], lenient=lenient)
+                if not ok_mc:
+                    return False, err_mc, None
+                next_ac["maxCeilingFt"] = mc_val
 
             if "pavedOnly" in raw_ac and raw_ac["pavedOnly"] is not None:
                 parsed_paved = _parse_bool_pref(raw_ac["pavedOnly"])

@@ -11,6 +11,7 @@ __pycache__/
 data/*.csv
 data/faa_nasr/
 data/faa_sua.json
+data/us_terrain_grid.bin.gz
 data/.airnav_cache/
 data/.airnav_guard.db*
 data/.airnav_route_cache/

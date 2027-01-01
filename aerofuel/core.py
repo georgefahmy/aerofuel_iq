@@ -837,6 +837,63 @@ def search_airports(
     return results
 
 
+def get_private_map_index(directory: str = DATA_DIR) -> List[List[Any]]:
+    """
+    Return a compact array-of-arrays index of operational US private airports
+    for fast purple-dot Canvas map rendering:
+      [icao, faa, name, city, state, lat, lon, best_price, longest_rwy_ft, paved]
+    """
+    priv_cat = load_private_catalog(directory=directory, force_reload=False) or {}
+    priv_airports = priv_cat.get("airports", [])
+    if not priv_airports:
+        return []
+
+    use_live_reports = _db_matches_dir(pilot_reports, directory)
+    active_reports_map = (
+        pilot_reports.get_all_active_reports_by_icao() if use_live_reports else {}
+    )
+
+    rows: List[List[Any]] = []
+    for apt in priv_airports:
+        lat = apt.get("lat")
+        lon = apt.get("lon")
+        if lat is None or lon is None:
+            continue
+        icao = (apt.get("icao") or "").upper().strip()
+        if not icao:
+            continue
+        faa = (apt.get("faa") or icao).upper().strip()
+        best_price = apt.get("best_price")
+        if icao in active_reports_map:
+            merged = merge_pilot_reports_into_airport(apt, active_reports_map[icao])
+            best_price = merged.get("best_price")
+        rwys = apt.get("runways") or []
+        longest_rwy = 0
+        paved = False
+        for rw in rwys:
+            if not isinstance(rw, dict):
+                continue
+            rlen = int(rw.get("length") or 0)
+            if rlen > longest_rwy:
+                longest_rwy = rlen
+            surf = str(rw.get("surface") or "").lower()
+            if any(k in surf for k in ("asphalt", "concrete", "paved", "bitum", "macadam")):
+                paved = True
+        rows.append([
+            icao,
+            faa,
+            apt.get("name") or icao,
+            apt.get("city") or "",
+            apt.get("state") or "",
+            round(float(lat), 4),
+            round(float(lon), 4),
+            round(float(best_price), 2) if isinstance(best_price, (int, float)) else None,
+            longest_rwy,
+            1 if paved else 0,
+        ])
+    return rows
+
+
 def get_private_fueled_airports(directory: str = DATA_DIR) -> List[Dict[str, Any]]:
     """
     Return private airports that currently have fuel prices, FBOs, or active
