@@ -2891,7 +2891,7 @@ def _parse_bool_param(raw_val, default: bool = False) -> bool:
     return str(raw_val).strip().lower() in ("1", "true", "yes", "on")
 
 
-def _parse_opt_float_param(raw_val, lo: float, hi: Optional[float], default=None):
+def _parse_opt_float_param(raw_val, lo: float, hi: float | None, default=None):
     if raw_val is None or str(raw_val).strip() == "":
         return default
     try:
