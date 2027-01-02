@@ -44,7 +44,8 @@
         retryCount: 0,
         interactive: false,
         errored: false,
-        waiters: []
+        waiters: [],
+        onResolved: null
       }
     ])
   );
@@ -102,10 +103,12 @@
     entry.token = '';
     entry.interactive = false;
     entry.errored = false;
+    entry.onResolved = null;
     _resolveTurnstileWaiters(entry, { token: '', needsInteraction: false, errored: true });
     const oldWidgetId = entry.widgetId;
-    if (entry.container && entry.container.classList) {
-      entry.container.classList.remove('turnstile-interactive');
+    const oldContainer = entry.container;
+    if (oldContainer && oldContainer.classList) {
+      oldContainer.classList.remove('turnstile-interactive');
     }
     entry.widgetId = null;
     entry.container = null;
@@ -113,6 +116,9 @@
       try {
         window.turnstile.remove(oldWidgetId);
       } catch (_err) {}
+    }
+    if (oldContainer && oldContainer.isConnected) {
+      oldContainer.innerHTML = '';
     }
   }
 
@@ -174,6 +180,15 @@
               needsInteraction: false,
               errored: false
             });
+            if (entry.token && typeof entry.onResolved === 'function') {
+              const resumeCb = entry.onResolved;
+              entry.onResolved = null;
+              setTimeout(() => {
+                try {
+                  resumeCb(entry.token);
+                } catch (_err) {}
+              }, 0);
+            }
           }
         },
         'before-interactive-callback': () => {
@@ -3576,8 +3591,8 @@
     if (stateBordersLoaded || stateBordersLoading) return;
     stateBordersLoading = true;
     Promise.all([
-      fetch('/static/data/us-state-borders.json?v=4.13.0', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null),
-      fetch('/static/data/ca-province-borders.json?v=4.13.0', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null)
+      fetch('/static/data/us-state-borders.json?v=4.14.0', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null),
+      fetch('/static/data/ca-province-borders.json?v=4.14.0', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null)
     ])
       .then(([usGeo, caGeo]) => {
         stateBordersLoading = false;
@@ -5524,16 +5539,25 @@
       ? '<span class="facility-badge is-military">🎖️ Military</span>'
       : (apt.facility_type === 'seaplane' ? '<span class="facility-badge is-seaplane">🌊 Seaplane</span>' : '');
 
-    // Known FBO fuel facilities (e.g. Canadian 100ll.ca airports with quarantined/unknown current pricing)
-    const knownFbos = (!isLoading && !r.fuelInfo && !fuelInfo && Array.isArray(apt.known_fbos))
+    // Published FAA fuel grades & Known FBO fuel facilities (US & Canada airports without active priced fuel)
+    const faaFuelTypes = Array.isArray(apt.faa_fuel_types)
+      ? apt.faa_fuel_types.map((ft) => String(ft || '').trim()).filter(Boolean)
+      : [];
+    const faaFuelRemarks = Array.isArray(apt.faa_fuel_remarks)
+      ? apt.faa_fuel_remarks.map((rmk) => String(rmk || '').trim()).filter(Boolean)
+      : [];
+    const knownFbos = (!isLoading && !fuelInfo && Array.isArray(apt.known_fbos))
       ? apt.known_fbos.filter((kf) => kf && typeof kf === 'object' && (kf.name || (Array.isArray(kf.fuel_types) && kf.fuel_types.length > 0)))
       : [];
     const knownFuelGradesSummary = (() => {
-      if (knownFbos.length === 0) return '';
+      if (isLoading || fuelInfo) return '';
       const seen = new Set();
       const ordered = [];
       knownFbos.forEach((kf) => {
-        (Array.isArray(kf.fuel_types) ? kf.fuel_types : []).forEach((ft) => {
+        const kfGrades = (Array.isArray(kf.fuel_types) && kf.fuel_types.length > 0)
+          ? kf.fuel_types
+          : faaFuelTypes;
+        kfGrades.forEach((ft) => {
           const clean = String(ft || '').trim();
           if (clean && !seen.has(clean)) {
             seen.add(clean);
@@ -5541,6 +5565,14 @@
           }
         });
       });
+      if (ordered.length === 0 && faaFuelTypes.length > 0) {
+        faaFuelTypes.forEach((ft) => {
+          if (ft && !seen.has(ft)) {
+            seen.add(ft);
+            ordered.push(ft);
+          }
+        });
+      }
       return ordered.join(', ');
     })();
 
@@ -5616,9 +5648,12 @@
       const knownHeroMeta = knownFuelGradesSummary
         ? `Available: ${escHtml(knownFuelGradesSummary)} • Price Unknown`
         : '';
+      const unpricedHeroHeading = (knownFuelGradesSummary || knownFbos.length > 0)
+        ? 'No Quote Yet'
+        : (r.isNoFuel ? 'No Fuel Reported' : (isPrivate ? 'No Fuel Price Reported' : 'No Quote Yet'));
       heroPriceHtml = `
         <div>
-          <div class="hero-price-val" id="inspector-hero-price-val" style="font-size:1.15rem;color:var(--text-muted);">${r.isNoFuel ? 'No Fuel Reported' : (isPrivate ? 'No Fuel Price Reported' : 'No Quote Yet')}</div>
+          <div class="hero-price-val" id="inspector-hero-price-val" style="font-size:1.15rem;color:var(--text-muted);">${escHtml(unpricedHeroHeading)}</div>
           <div class="hero-price-meta" id="inspector-hero-price-meta"${knownHeroMeta ? ' style="color:var(--accent-cyan);"' : ''}>${knownHeroMeta}</div>
           <div class="hero-price-meta" id="inspector-hero-date-meta" style="color:var(--text-muted);"></div>
         </div>
@@ -5733,21 +5768,28 @@
       ? apt.runways.map(rw => `<strong>${escHtml(rw.id)}</strong> ${Number(rw.length || 0).toLocaleString()}' (${escHtml(rw.surface || 'Unknown')}${rw.lighted ? ', Lgt' : ''})`).join(' • ')
       : 'Not listed';
 
-    // Known FBO Fuel Facilities List (when current price is unknown / quarantined)
+    // Known FBO Fuel Facilities / Published FAA Fuel Grades (when current price is unknown / quarantined)
     let knownFbosHtml = '';
-    if (knownFbos.length > 0) {
+    if (!isLoading && !fuelInfo && knownFbos.length > 0) {
       const knownCardsHtml = knownFbos.map((kf) => {
         const fboName = cleanFboDisplayName(kf.name || 'Local Fuel');
         const serviceTag = (typeof kf.service === 'string' && kf.service.trim())
           ? `<span class="ops-chip">${escHtml(kf.service.trim())}</span>`
           : '';
-        const fuelTypes = Array.isArray(kf.fuel_types)
-          ? kf.fuel_types.filter((ft) => typeof ft === 'string' && ft.trim())
+        const rawPhone = typeof kf.phone === 'string' ? kf.phone.trim() : '';
+        const sanitizedTel = rawPhone.replace(/[^0-9+\-()]/g, '');
+        const digitCount = rawPhone.replace(/\D/g, '').length;
+        const phoneHtml = (rawPhone && digitCount >= 7)
+          ? `<a href="tel:${escHtml(sanitizedTel)}" class="ca-known-fbo-phone">📞 ${escHtml(rawPhone)}</a>`
+          : (rawPhone ? `<span class="ca-known-fbo-phone">📞 ${escHtml(rawPhone)}</span>` : '');
+        const kfGrades = Array.isArray(kf.fuel_types)
+          ? kf.fuel_types.map((ft) => String(ft || '').trim()).filter(Boolean)
           : [];
+        const fuelTypes = kfGrades.length > 0 ? kfGrades : faaFuelTypes;
         const fuelRowsHtml = fuelTypes.length > 0
           ? fuelTypes.map((ft) => `
               <div class="ca-known-fuel-row">
-                <span class="ca-known-fuel-grade">${escHtml(ft.trim())}</span>
+                <span class="ca-known-fuel-grade">${escHtml(ft)}</span>
                 <span class="ca-known-fuel-unknown">Price Unknown</span>
               </div>
             `).join('')
@@ -5760,11 +5802,14 @@
         const kfNotes = (typeof kf.notes === 'string' && kf.notes.trim())
           ? cleanFboNotes(kf.notes)
           : '';
+        const headMetaHtml = (serviceTag || phoneHtml)
+          ? `<div class="ca-known-fbo-head-meta">${serviceTag}${phoneHtml}</div>`
+          : '';
         return `
           <div class="ca-known-fbo-card">
             <div class="ca-known-fbo-head">
               <span class="fbo-name">🏢 ${escHtml(fboName)}</span>
-              ${serviceTag}
+              ${headMetaHtml}
             </div>
             ${kfNotes ? `<p class="fbo-notes-line">${escHtml(kfNotes)}</p>` : ''}
             <div class="ca-known-fuel-rows">${fuelRowsHtml}</div>
@@ -5775,6 +5820,23 @@
         <div class="ca-known-fbo-list" aria-label="Known FBO Fuel Facilities">
           <div class="section-heading" style="margin-bottom:4px;">⛽ Known Fuel Facilities</div>
           ${knownCardsHtml}
+        </div>
+      `;
+    } else if (!isLoading && !fuelInfo && !r.hasOtherFuelOnly && faaFuelTypes.length > 0) {
+      const gradeRowsHtml = faaFuelTypes.map((ft) => `
+        <div class="ca-known-fuel-row">
+          <span class="ca-known-fuel-grade">${escHtml(ft)}</span>
+          <span class="ca-known-fuel-unknown">Price Unknown</span>
+        </div>
+      `).join('');
+      knownFbosHtml = `
+        <div class="ca-known-fbo-list" aria-label="Available Fuel Grades">
+          <div class="ca-known-fbo-card">
+            <div class="ca-known-fbo-head">
+              <span class="fbo-name">⛽ Available Fuel Grades (Price Unknown)</span>
+            </div>
+            <div class="ca-known-fuel-rows">${gradeRowsHtml}</div>
+          </div>
         </div>
       `;
     }
@@ -5893,17 +5955,55 @@
             : `<div class="fbo-unreported-notice">No fuel prices reported yet for this Canadian airfield. Pilots can crowdsource local pump prices in <strong>CA$/L</strong> or <strong>US$/gal</strong> using <strong>Report Price</strong> above.</div>`))
         : (isPrivate
           ? `<div class="fbo-unreported-notice">No fuel prices reported yet for this private airpark. Residents or pilots with PPR can crowdsource current fuel rates using <strong>Report Price</strong> above.</div>`
-          : `<div class="fbo-unreported-notice">No active commercial FBO fuel pricing reported for this airfield.</div>`);
+          : ((knownFbos.length > 0 || faaFuelTypes.length > 0)
+            ? `<div class="fbo-unreported-notice">Published fuel is available on field, but no current retail price is on file. Submit today's pump rate using <strong>Report Price</strong> above.</div>`
+            : `<div class="fbo-unreported-notice">No active commercial FBO fuel pricing reported for this airfield.</div>`));
     }
+    const faaFuelRemarksHtml = faaFuelRemarks.length > 0
+      ? `<div class="faa-fuel-remarks-note" role="note"><span class="faa-fuel-remarks-label">📋 FAA Fuel Notes:</span> ${escHtml(faaFuelRemarks.join(' • '))}</div>`
+      : '';
 
     const canConfirmPrice = Boolean(!isLoading && fuelInfo && !fuelInfo.isSimulated && !(fuelInfo.fbo?.quarantined || apt.has_personal_quarantined));
-    const firstKnownFboName = (Array.isArray(apt.known_fbos) && apt.known_fbos[0] && typeof apt.known_fbos[0].name === 'string')
-      ? apt.known_fbos[0].name.trim()
+    const GENERIC_REPORT_FBO_NAMES = new Set([
+      'local fuel',
+      'pilot reported pump',
+      'self-serve island',
+      'local fuel / self-serve',
+      'airport fuel facility',
+      'airport fuel island'
+    ]);
+    const quickPickFboNames = (() => {
+      const seen = new Set();
+      const out = [];
+      const addFboCandidate = (rawName) => {
+        if (typeof rawName !== 'string') return;
+        const clean = rawName.trim();
+        if (!clean) return;
+        const lower = clean.toLowerCase();
+        if (GENERIC_REPORT_FBO_NAMES.has(lower) || seen.has(lower)) return;
+        seen.add(lower);
+        out.push(clean);
+      };
+      (Array.isArray(apt.fbos) ? apt.fbos : []).forEach((f) => {
+        if (f && typeof f === 'object') addFboCandidate(f.name);
+      });
+      (Array.isArray(apt.known_fbos) ? apt.known_fbos : []).forEach((kf) => {
+        if (kf && typeof kf === 'object') addFboCandidate(kf.name);
+      });
+      return out;
+    })();
+    const preferredKnownFbo = (Array.isArray(apt.known_fbos) ? apt.known_fbos : [])
+      .map((kf) => (kf && typeof kf.name === 'string' ? kf.name.trim() : ''))
+      .find((nm) => nm && !GENERIC_REPORT_FBO_NAMES.has(nm.toLowerCase())) || '';
+    const defaultReportFbo = ((apt.fbos || []).find((f) => f && !f.pilot_reported && typeof f.name === 'string' && f.name.trim() && !GENERIC_REPORT_FBO_NAMES.has(f.name.trim().toLowerCase())) || {}).name?.trim()
+      || preferredKnownFbo
+      || '';
+    const reportFboQuickPicksHtml = quickPickFboNames.length > 0
+      ? `<div class="report-fbo-quickpicks" role="group" aria-label="Quick-pick FBO">${quickPickFboNames.map((name) => {
+          const isMatch = Boolean(defaultReportFbo && defaultReportFbo.toLowerCase() === name.toLowerCase());
+          return `<button type="button" class="report-fbo-chip${isMatch ? ' active' : ''}" data-pick-fbo="${escHtml(name)}" aria-pressed="${isMatch ? 'true' : 'false'}">⛽ ${escHtml(name)}</button>`;
+        }).join('')}</div>`
       : '';
-    const preferredKnownFbo = (firstKnownFboName && firstKnownFboName.toLowerCase() !== 'local fuel')
-      ? firstKnownFboName
-      : '';
-    const defaultReportFbo = ((apt.fbos || []).find(f => !f.pilot_reported && f.name) || {}).name || preferredKnownFbo || '';
     const reportFboPlaceholder = apt.country === 'CA'
       ? 'Local Fuel / Self-Serve'
       : (isPrivate ? 'Airpark Co-Op / Self-Serve' : 'Self-Serve Island');
@@ -6038,7 +6138,7 @@
                 <option value="Full-Serve">Full-Serve</option>
               </select>
             </div>
-            <div>
+            <div class="pilot-report-field-wide">
               <label class="pilot-report-label" id="pilot-report-price-label" for="pilot-report-price">${defaultReportUnit === 'CAD_L' ? 'Price (CA$/L)' : 'Price (US$/gal)'}</label>
               <div class="price-unit-row">
                 <input type="number" id="pilot-report-price" class="hud-number-input" min="${defaultReportUnit === 'CAD_L' ? '0.50' : '2.00'}" max="${defaultReportUnit === 'CAD_L' ? '6.00' : '20.00'}" step="0.01" placeholder="${defaultReportUnit === 'CAD_L' ? '2.45' : '6.25'}" required />
@@ -6048,8 +6148,9 @@
                 </select>
               </div>
             </div>
-            <div>
+            <div class="pilot-report-field-wide">
               <label class="pilot-report-label" for="pilot-report-fbo">FBO / Pump</label>
+              ${reportFboQuickPicksHtml}
               <input type="text" id="pilot-report-fbo" class="hud-number-input" maxlength="80" placeholder="${escHtml(reportFboPlaceholder)}" value="${escHtml(defaultReportFbo)}" />
             </div>
           </div>
@@ -6079,6 +6180,7 @@
         <div>
           <div class="section-heading">⛽ FBO Fuel Rates</div>
           ${fbosHtml}
+          ${faaFuelRemarksHtml}
         </div>
 
         <!-- 90-Day Price History Sparkline -->
@@ -6115,12 +6217,8 @@
       </div>
     `;
 
-    // Bind Inspector Listeners
-    if (canConfirmPrice) {
-      ensureTurnstileWidget('confirm_price');
-    } else {
-      cleanupTurnstileWidget('confirm_price');
-    }
+    // Bind Inspector Listeners (keep confirm_price Turnstile lazy on click so browsing never pops up a challenge)
+    cleanupTurnstileWidget('confirm_price');
     document.getElementById('btn-inspector-close')?.addEventListener('click', closeInspector);
     document.getElementById('btn-inspector-fav')?.addEventListener('click', () => toggleFavoriteAirport(apt));
     document.getElementById('btn-confirm-price')?.addEventListener('click', function () {
@@ -6380,11 +6478,37 @@
       reportPriceInput?.addEventListener('input', syncPilotReportUnitUI);
       syncPilotReportUnitUI();
 
+      const reportFboInput = document.getElementById('pilot-report-fbo');
+      const reportFboChips = Array.from(reportForm.querySelectorAll('.report-fbo-chip[data-pick-fbo]'));
+      const syncFboQuickPickChips = () => {
+        if (!reportFboInput || reportFboChips.length === 0) return;
+        const current = reportFboInput.value.trim().toLowerCase();
+        reportFboChips.forEach((chip) => {
+          const pickVal = (chip.getAttribute('data-pick-fbo') || '').trim().toLowerCase();
+          const isActive = Boolean(current && pickVal && current === pickVal);
+          chip.classList.toggle('active', isActive);
+          chip.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+        });
+      };
+      reportFboChips.forEach((chip) => {
+        chip.addEventListener('click', () => {
+          if (!reportFboInput) return;
+          const pickName = (chip.getAttribute('data-pick-fbo') || '').trim();
+          if (pickName) {
+            reportFboInput.value = pickName;
+            syncFboQuickPickChips();
+            reportFboInput.focus();
+          }
+        });
+      });
+      reportFboInput?.addEventListener('input', syncFboQuickPickChips);
+      syncFboQuickPickChips();
+
       const prefillKnownFboIfEmpty = () => {
-        const fboInput = document.getElementById('pilot-report-fbo');
-        if (fboInput && !fboInput.value.trim() && preferredKnownFbo) {
-          fboInput.value = preferredKnownFbo;
+        if (reportFboInput && !reportFboInput.value.trim() && preferredKnownFbo) {
+          reportFboInput.value = preferredKnownFbo;
         }
+        syncFboQuickPickChips();
       };
 
       const openPilotReportForm = ({ forceCad = false, toggle = false } = {}) => {
@@ -10527,15 +10651,27 @@
     if (btn) { btn.disabled = true; btn.textContent = '⏳...'; }
     let shouldReRender = false;
     let tokenSubmitted = false;
+    if (_turnstileState.confirm_price) {
+      _turnstileState.confirm_price.onResolved = null;
+    }
     try {
       let turnstileToken = '';
       if (isTurnstileConfigured()) {
-        const check = await waitForTurnstileToken('confirm_price');
+        const check = await waitForTurnstileToken('confirm_price', 6000);
         turnstileToken = check.token;
         if (!turnstileToken) {
           if (check.needsInteraction) {
-            showToast('⚠️ Please complete the verification check above and click Confirm again.');
+            if (_turnstileState.confirm_price) {
+              _turnstileState.confirm_price.onResolved = () => {
+                if (STATE.selectedAirport && STATE.selectedAirport.icao === cleanIcao) {
+                  const freshBtn = document.getElementById('btn-confirm-price') || btn;
+                  confirmAirportPrice(apt, eff, freshBtn);
+                }
+              };
+            }
+            showToast('🛡️ Please complete the Cloudflare check below — confirmation will submit automatically.');
           } else {
+            cleanupTurnstileWidget('confirm_price');
             showToast('⚠️ Verification could not complete. Please wait a moment and try again.');
           }
           return;
@@ -10578,7 +10714,7 @@
       showToast(`⚠️ Confirmation failed (${err.message})`);
     } finally {
       if (tokenSubmitted && isTurnstileConfigured()) {
-        resetTurnstileWidget('confirm_price');
+        cleanupTurnstileWidget('confirm_price');
       }
       if (shouldReRender) {
         renderInspector(apt, false);
@@ -11572,7 +11708,7 @@
               <option value="Full-Serve"${curSvc === 'Full-Serve' ? ' selected' : ''}>Full-Serve</option>
             </select>
           </div>
-          <div class="admin-edit-field">
+          <div class="admin-edit-field admin-edit-field-price">
             <label class="pilot-report-label admin-edit-price-label">${defaultUnit === 'CAD_L' ? 'Price (CA$/L)' : 'Price (US$/gal)'}</label>
             <div class="price-unit-row">
               <input type="number" name="price" class="hud-number-input" min="${defaultUnit === 'CAD_L' ? '0.50' : '2.00'}" max="${defaultUnit === 'CAD_L' ? '6.00' : '20.00'}" step="0.01" value="${escHtml(defaultPrice)}" required />
@@ -11582,7 +11718,7 @@
               </select>
             </div>
           </div>
-          <div class="admin-edit-field">
+          <div class="admin-edit-field admin-edit-field-status">
             <label class="pilot-report-label">Status</label>
             <select name="status" class="hud-select compact-select">
               <option value="active"${curStatus === 'active' ? ' selected' : ''}>✓ Active (Live)</option>
@@ -11990,7 +12126,7 @@
             <div class="admin-hub-toolbar">
               <div class="admin-hub-toolbar-left">
                 <span class="admin-hub-title">🛡️ Admin Hub</span>
-                <span id="admin-hub-version-pill" class="admin-hub-version-pill" title="Live server version">v4.13.0</span>
+                <span id="admin-hub-version-pill" class="admin-hub-version-pill" title="Live server version">v4.14.0</span>
               </div>
               <div class="admin-hub-toolbar-actions">
                 <button type="button" class="btn-hud btn-hud-subtle" id="btn-admin-sync-ca" title="Sync Canadian fuel prices from live feed">🔄 Sync CA Fuel</button>

@@ -6,6 +6,8 @@ Provides in-memory caching, OurAirports CSV parsing, AirNav cache indexing,
 and lightweight pre-serialized JSON streaming.
 """
 
+from __future__ import annotations
+
 import csv
 import gzip
 import hashlib
@@ -31,7 +33,7 @@ try:
     )
     from .cache_warmer import AirNavCacheWarmer
     from .customs_aoe import compact_customs_badge, get_customs_aoe, load_customs_aoe_map
-    from .db import get_default_db_path, migrate_legacy_files_to_db, sanitize_cached_fuel_data
+    from .db import connect_db, get_default_db_path, migrate_legacy_files_to_db, sanitize_cached_fuel_data
     from .fbo_comments import FBOCommentStore
     from .fbo_directory import FBODirectoryStore, normalize_fbo_key
     from .feedback import FeedbackStore
@@ -49,7 +51,7 @@ except ImportError:
     )
     from cache_warmer import AirNavCacheWarmer
     from customs_aoe import compact_customs_badge, get_customs_aoe, load_customs_aoe_map
-    from db import get_default_db_path, migrate_legacy_files_to_db, sanitize_cached_fuel_data
+    from db import connect_db, get_default_db_path, migrate_legacy_files_to_db, sanitize_cached_fuel_data
     from fbo_comments import FBOCommentStore
     from fbo_directory import FBODirectoryStore, normalize_fbo_key
     from feedback import FeedbackStore
@@ -64,7 +66,7 @@ CACHE_DIR = os.path.join(DATA_DIR, ".airnav_cache")  # Legacy path kept for back
 DB_PATH = get_default_db_path(DATA_DIR)
 os.makedirs(DATA_DIR, exist_ok=True)
 
-CATALOG_SCHEMA_VERSION = "3.8.0"
+CATALOG_SCHEMA_VERSION = "3.9.0"
 
 # One-time automatic migration from legacy .airnav_cache/*.json / .pilot_reports.db / .airnav_guard.db
 try:
@@ -90,6 +92,7 @@ pilot_reports = PilotReportStore(DB_PATH)
 price_intel = PriceIntelligenceStore(DB_PATH)
 auth_store = AuthStore(DB_PATH)
 fbo_directory = FBODirectoryStore(DB_PATH)
+_INITIAL_FBO_DIRECTORY = fbo_directory
 fbo_comments = FBOCommentStore(DB_PATH)
 feedback_store = FeedbackStore(DB_PATH)
 fx_store = FXStore(DB_PATH)
@@ -571,6 +574,354 @@ def merge_public_fbo_contacts(
     return enriched
 
 
+_GENERIC_KNOWN_FBO_PLACEHOLDERS = frozenset({
+    "airport fuel facility",
+    "airport fuel island",
+    "fbo",
+    "fuel",
+})
+
+
+def _should_use_fbo_directory(directory: str = DATA_DIR) -> bool:
+    """Return True when fbo_directory matches the requested catalog directory or was swapped in tests."""
+    cur_dir = fbo_directory
+    if cur_dir is None:
+        return False
+    if cur_dir is not _INITIAL_FBO_DIRECTORY:
+        return True
+    return _db_matches_dir(cur_dir, directory)
+
+
+def _ident_lookup_aliases(icao: str, faa: str = "", country: str = "US") -> List[str]:
+    aliases: List[str] = []
+    is_us = (country or "US").upper().strip() == "US"
+    for code in (icao, faa):
+        clean = (code or "").upper().strip()
+        if clean and clean not in aliases:
+            aliases.append(clean)
+        if is_us and clean:
+            if clean.startswith("K") and len(clean) == 4 and clean[1:].isalpha():
+                alt = clean[1:]
+                if alt not in aliases:
+                    aliases.append(alt)
+            elif len(clean) == 3 and clean.isalpha():
+                alt = "K" + clean
+                if alt not in aliases:
+                    aliases.append(alt)
+    return aliases
+
+
+def _load_all_fbo_dir_entries_by_icao(directory: str = DATA_DIR) -> Dict[str, List[Dict[str, str]]]:
+    """
+    Bulk-load all active public-safe FBO directory entries in ONE SQL query
+    (never selects email or contact_name; zero N+1 queries).
+    """
+    if not _should_use_fbo_directory(directory):
+        return {}
+    dbp = getattr(fbo_directory, "db_path", None)
+    if not dbp:
+        return {}
+    by_icao: Dict[str, List[Dict[str, str]]] = {}
+    try:
+        conn = connect_db(dbp)
+        try:
+            rows = conn.execute(
+                "SELECT icao, name, name_key, phone, website, unicom_freq, notes "
+                "FROM fbos WHERE status = 'active' ORDER BY icao ASC, name ASC"
+            ).fetchall()
+        finally:
+            conn.close()
+    except Exception:
+        return {}
+
+    for row_icao, name, name_key, phone, website, unicom_freq, notes in rows:
+        clean_icao = str(row_icao or "").upper().strip()
+        clean_name = str(name or "").strip()
+        if not clean_icao or not clean_name:
+            continue
+        item = {
+            "name": clean_name,
+            "name_key": str(name_key or "").strip() or normalize_fbo_key(clean_name),
+            "phone": str(phone or "").strip(),
+            "website": str(website or "").strip(),
+            "unicom_freq": str(unicom_freq or "").strip(),
+            "notes": str(notes or "").strip(),
+        }
+        _sanitize_public_fbo_strings(item)
+        by_icao.setdefault(clean_icao, []).append(item)
+    return by_icao
+
+
+def _lookup_fbo_dir_entries(
+    fbo_dir_map: Dict[str, List[Dict[str, str]]],
+    icao: str,
+    faa: str = "",
+    country: str = "US",
+) -> List[Dict[str, str]]:
+    if not fbo_dir_map:
+        return []
+    merged: List[Dict[str, str]] = []
+    seen_keys: set[str] = set()
+    for alias in _ident_lookup_aliases(icao, faa=faa, country=country):
+        for entry in fbo_dir_map.get(alias) or []:
+            key = str(entry.get("name_key") or "").strip() or normalize_fbo_key(entry.get("name"))
+            if key and key not in seen_keys:
+                seen_keys.add(key)
+                merged.append(entry)
+    return merged
+
+
+def _load_fbo_dir_entries_for_icao(
+    icao: str,
+    faa: str = "",
+    country: str = "US",
+    directory: str = DATA_DIR,
+) -> List[Dict[str, str]]:
+    """Load active public-safe FBO directory entries for a single airport (never selects email)."""
+    if not _should_use_fbo_directory(directory):
+        return []
+    aliases = _ident_lookup_aliases(icao, faa=faa, country=country)
+    if not aliases:
+        return []
+    dbp = getattr(fbo_directory, "db_path", None)
+    if dbp:
+        try:
+            placeholders = ",".join("?" for _ in aliases)
+            conn = connect_db(dbp)
+            try:
+                rows = conn.execute(
+                    f"SELECT name, name_key, phone, website, unicom_freq, notes "
+                    f"FROM fbos WHERE status = 'active' AND icao IN ({placeholders}) "
+                    f"ORDER BY name ASC",
+                    tuple(aliases),
+                ).fetchall()
+            finally:
+                conn.close()
+            out: List[Dict[str, str]] = []
+            seen_keys: set[str] = set()
+            for name, name_key, phone, website, unicom_freq, notes in rows:
+                clean_name = str(name or "").strip()
+                if not clean_name:
+                    continue
+                k = str(name_key or "").strip() or normalize_fbo_key(clean_name)
+                if k in seen_keys:
+                    continue
+                seen_keys.add(k)
+                item = {
+                    "name": clean_name,
+                    "name_key": k,
+                    "phone": str(phone or "").strip(),
+                    "website": str(website or "").strip(),
+                    "unicom_freq": str(unicom_freq or "").strip(),
+                    "notes": str(notes or "").strip(),
+                }
+                _sanitize_public_fbo_strings(item)
+                out.append(item)
+            return out
+        except Exception:
+            pass
+    try:
+        raw_fbos = fbo_directory.get_fbos_for_icao(icao)
+        out = []
+        for row in raw_fbos or []:
+            if not isinstance(row, dict):
+                continue
+            cname = str(row.get("name") or "").strip()
+            if not cname:
+                continue
+            item = {
+                "name": cname,
+                "name_key": normalize_fbo_key(cname),
+                "phone": str(row.get("phone") or "").strip(),
+                "website": str(row.get("website") or "").strip(),
+                "unicom_freq": str(row.get("unicom_freq") or "").strip(),
+                "notes": str(row.get("notes") or "").strip(),
+            }
+            _sanitize_public_fbo_strings(item)
+            out.append(item)
+        return out
+    except Exception:
+        return []
+
+
+def _clean_known_phone(raw_phone: Any) -> str:
+    val = str(raw_phone or "").strip()
+    if not val or val.upper() in ("N/A", "NONE", "UNKNOWN", "-"):
+        return ""
+    return val
+
+
+def _merge_known_fbos(
+    apt: Dict[str, Any],
+    icao: str,
+    cached_fuel: Optional[Dict[str, Any]] = None,
+    fbo_dir_entries: Optional[List[Dict[str, Any]]] = None,
+    ca_known_fbos: Optional[List[Dict[str, Any]]] = None,
+) -> List[Dict[str, Any]]:
+    """
+    Merge unpriced/directory known FBO metadata for US and Canadian airports from:
+      1. fbo_directory entries (e.g. admin-added Skyservice at KBDN, seeded CA/OSM FBOs)
+      2. AirNav unpriced FBOs preserved in cached_fuel.get("known_fbos")
+      3. Canadian ca_fuel_store quarantined known_fbos
+    Deduplicated by lowercase name / normalized key against each other AND against
+    currently active priced apt.get("fbos") names. Never leaks private email fields.
+    """
+    active_priced_lower: set[str] = set()
+    active_priced_keys: set[str] = set()
+    for fbo in apt.get("fbos") or []:
+        if not isinstance(fbo, dict):
+            continue
+        fname = str(fbo.get("name") or "").strip()
+        if fname:
+            active_priced_lower.add(fname.lower())
+            active_priced_keys.add(normalize_fbo_key(fname))
+
+    default_fuel_types = [
+        str(ft).strip()
+        for ft in (apt.get("faa_fuel_types") or [])
+        if str(ft).strip()
+    ]
+
+    merged: List[Dict[str, Any]] = []
+    by_lower: Dict[str, Dict[str, Any]] = {}
+    by_key: Dict[str, Dict[str, Any]] = {}
+
+    def _add_or_enrich(
+        raw_name: Any,
+        raw_phone: Any = "",
+        raw_fuel_types: Any = None,
+        raw_notes: Any = "",
+        raw_service: Any = "",
+        allow_generic: bool = False,
+    ) -> None:
+        name = str(raw_name or "").strip()
+        if not name:
+            return
+        name_low = name.lower()
+        name_key = normalize_fbo_key(name)
+        if not allow_generic and name_low in _GENERIC_KNOWN_FBO_PLACEHOLDERS:
+            return
+        if name_low in active_priced_lower or (name_key and name_key in active_priced_keys):
+            return
+
+        phone = _clean_known_phone(raw_phone)
+        notes = str(raw_notes or "").strip()
+        service = str(raw_service or "").strip()
+        ftypes = [
+            str(ft).strip()
+            for ft in (raw_fuel_types or [])
+            if str(ft).strip()
+        ]
+        if not ftypes and default_fuel_types:
+            ftypes = list(default_fuel_types)
+
+        existing = by_lower.get(name_low) or (by_key.get(name_key) if name_key else None)
+        if existing is not None:
+            if not existing.get("phone") and phone:
+                existing["phone"] = phone
+            if not existing.get("notes") and notes:
+                existing["notes"] = notes
+            if service and not existing.get("service"):
+                existing["service"] = service
+            if ftypes:
+                cur_ft = list(existing.get("fuel_types") or [])
+                for ft in ftypes:
+                    if ft not in cur_ft:
+                        cur_ft.append(ft)
+                existing["fuel_types"] = cur_ft
+            return
+
+        item: Dict[str, Any] = {
+            "name": name,
+            "phone": phone,
+            "fuel_types": ftypes,
+            "notes": notes,
+        }
+        if service:
+            item["service"] = service
+        _sanitize_public_fbo_strings(item)
+        item.pop("email", None)
+        by_lower[name_low] = item
+        if name_key:
+            by_key[name_key] = item
+        merged.append(item)
+
+    # 1. FBO directory entries (admin-added, CA seeds, OSM seeds)
+    for entry in fbo_dir_entries or []:
+        if not isinstance(entry, dict):
+            continue
+        _add_or_enrich(
+            raw_name=entry.get("name"),
+            raw_phone=entry.get("phone"),
+            raw_fuel_types=entry.get("fuel_types") or default_fuel_types,
+            raw_notes=entry.get("notes"),
+            allow_generic=False,
+        )
+
+    # 2. Unpriced FBOs preserved from AirNav cache
+    cached_known = (
+        cached_fuel.get("known_fbos")
+        if isinstance(cached_fuel, dict) and isinstance(cached_fuel.get("known_fbos"), list)
+        else []
+    )
+    for kf in cached_known:
+        if not isinstance(kf, dict):
+            continue
+        _add_or_enrich(
+            raw_name=kf.get("name"),
+            raw_phone=kf.get("phone"),
+            raw_fuel_types=kf.get("fuel_types") or default_fuel_types,
+            raw_notes=kf.get("notes"),
+            allow_generic=False,
+        )
+
+    # 3. Canadian ca_fuel_store quarantined known_fbos
+    for kf in ca_known_fbos or []:
+        if not isinstance(kf, dict):
+            continue
+        ktypes = [str(ft).strip() for ft in (kf.get("fuel_types") or []) if str(ft).strip()]
+        if not ktypes:
+            continue
+        _add_or_enrich(
+            raw_name=str(kf.get("name") or "").strip() or "Local Fuel",
+            raw_phone=kf.get("phone"),
+            raw_fuel_types=ktypes,
+            raw_notes=kf.get("notes"),
+            raw_service=str(kf.get("service") or "Self-Serve").strip() or "Self-Serve",
+            allow_generic=True,
+        )
+
+    return merged
+
+
+def _compact_summary_known_fbos(known_fbos: Any) -> List[Dict[str, Any]]:
+    """Return a lean public-safe copy of known_fbos for /api/airports summary JSON."""
+    if not isinstance(known_fbos, list):
+        return []
+    compact_list: List[Dict[str, Any]] = []
+    for kf in known_fbos:
+        if not isinstance(kf, dict):
+            continue
+        name = str(kf.get("name") or "").strip()
+        if not name:
+            continue
+        item: Dict[str, Any] = {"name": name}
+        phone = _clean_known_phone(kf.get("phone"))
+        if phone:
+            item["phone"] = phone
+        service = str(kf.get("service") or "").strip()
+        if service:
+            item["service"] = service
+        ftypes = [str(ft).strip() for ft in (kf.get("fuel_types") or []) if str(ft).strip()]
+        if ftypes:
+            item["fuel_types"] = ftypes
+        notes = str(kf.get("notes") or "").strip()
+        if notes:
+            item["notes"] = notes
+        compact_list.append(item)
+    return compact_list
+
+
 def sanitize_public_airport_dict(
     apt: Optional[Dict[str, Any]],
     icao: Optional[str] = None,
@@ -601,6 +952,14 @@ def sanitize_public_airport_dict(
                 for key in [k for k in fbo.keys() if str(k).lower() == "email"]:
                     fbo.pop(key, None)
         sanitized["fbos"] = clean_fbos
+    if isinstance(sanitized.get("known_fbos"), list):
+        clean_known = []
+        for kf in sanitized["known_fbos"]:
+            if isinstance(kf, dict):
+                kf_copy = {k: v for k, v in kf.items() if str(k).lower() != "email"}
+                _sanitize_public_fbo_strings(kf_copy)
+                clean_known.append(kf_copy)
+        sanitized["known_fbos"] = clean_known
     if sanitized.get("source"):
         sanitized["source"] = sanitize_public_source(sanitized["source"])
     if sanitized.get("fetched_at"):
@@ -697,10 +1056,25 @@ def load_catalog(directory: str = DATA_DIR, force_reload: bool = False) -> Dict[
             with open(fuel_file, "r", encoding="utf-8") as f:
                 _catalog_cache = json.load(f)
                 aoe_map = load_customs_aoe_map(directory=directory)
+                fbo_dir_map_fixture = _load_all_fbo_dir_entries_by_icao(directory=directory)
                 for apt_item in _catalog_cache.get("airports", []) if isinstance(_catalog_cache, dict) else []:
                     if isinstance(apt_item, dict):
                         if apt_item.get("fetched_at"):
                             apt_item["fetched_at"] = coarsen_public_timestamp(apt_item["fetched_at"])
+                        if fbo_dir_map_fixture:
+                            fix_icao = (apt_item.get("icao") or "").upper().strip()
+                            fix_faa = (apt_item.get("faa") or "").upper().strip()
+                            fix_country = (apt_item.get("country") or "US").upper().strip()
+                            fix_entries = _lookup_fbo_dir_entries(fbo_dir_map_fixture, fix_icao, faa=fix_faa, country=fix_country)
+                            merged_fix_known = _merge_known_fbos(
+                                apt_item,
+                                fix_icao,
+                                cached_fuel=None,
+                                fbo_dir_entries=fix_entries,
+                                ca_known_fbos=apt_item.get("known_fbos"),
+                            )
+                            if merged_fix_known:
+                                apt_item["known_fbos"] = merged_fix_known
                         if aoe_map:
                             _attach_customs_aoe_to_apt(apt_item, directory=directory, aoe_map=aoe_map)
                 _cached_directory = directory
@@ -721,7 +1095,8 @@ def load_catalog(directory: str = DATA_DIR, force_reload: bool = False) -> Dict[
         cache_map = load_all_airnav_cache() if directory == DATA_DIR else load_all_airnav_cache(cache_dir=os.path.join(directory, ".airnav_cache"))
         active_reports_map = pilot_reports.get_all_active_reports_by_icao() if directory == DATA_DIR else {}
         confirmations_map = price_intel.get_all_confirmation_summaries() if directory == DATA_DIR else {}
-        public_contacts_map = fbo_directory.get_all_public_contacts_by_icao() if directory == DATA_DIR else {}
+        public_contacts_map = fbo_directory.get_all_public_contacts_by_icao() if _should_use_fbo_directory(directory) else {}
+        fbo_dir_map = _load_all_fbo_dir_entries_by_icao(directory=directory)
         ca_store = _resolve_ca_fuel_store(directory)
         ca_fuel_map = ca_store.get_all_records() if ca_store is not None else {}
         customs_aoe_map = load_customs_aoe_map(directory=directory)
@@ -742,6 +1117,8 @@ def load_catalog(directory: str = DATA_DIR, force_reload: bool = False) -> Dict[
                 or (public_contacts_map.get(icao[1:]) if (apt_country == "US" and icao.startswith("K")) else None)
                 or {}
             )
+            fbo_dir_entries = _lookup_fbo_dir_entries(fbo_dir_map, icao, faa=faa, country=apt_country)
+            ca_rec = None
             if apt_country == "CA":
                 ca_rec = (
                     ca_fuel_map.get(icao)
@@ -764,6 +1141,19 @@ def load_catalog(directory: str = DATA_DIR, force_reload: bool = False) -> Dict[
                 if icao in active_reports_map:
                     airports_list[idx_apt] = merge_pilot_reports_into_airport(apt, active_reports_map[icao])
             cur_apt = airports_list[idx_apt]
+            merged_known = _merge_known_fbos(
+                cur_apt,
+                icao,
+                cached_fuel=cached_fuel,
+                fbo_dir_entries=fbo_dir_entries,
+                ca_known_fbos=ca_rec.get("known_fbos") if isinstance(ca_rec, dict) else None,
+            )
+            if merged_known:
+                cur_apt["known_fbos"] = merged_known
+                if apt_country == "CA" and not cur_apt.get("fbos") and cur_apt.get("best_price") is None:
+                    cur_apt["no_fuel_reported"] = False
+            else:
+                cur_apt.pop("known_fbos", None)
             if cur_apt.get("fetched_at"):
                 cur_apt["fetched_at"] = coarsen_public_timestamp(cur_apt["fetched_at"])
             if (
@@ -856,9 +1246,10 @@ def load_private_catalog(directory: str = DATA_DIR, force_reload: bool = False) 
         )
         public_contacts_map = (
             fbo_directory.get_all_public_contacts_by_icao()
-            if _db_matches_dir(fbo_directory, directory)
+            if _should_use_fbo_directory(directory)
             else {}
         )
+        fbo_dir_map = _load_all_fbo_dir_entries_by_icao(directory=directory)
         ca_store = _resolve_ca_fuel_store(directory)
         ca_fuel_map = ca_store.get_all_records() if ca_store is not None else {}
 
@@ -876,9 +1267,11 @@ def load_private_catalog(directory: str = DATA_DIR, force_reload: bool = False) 
                 or (public_contacts_map.get(icao[1:]) if (is_us and icao.startswith("K")) else None)
                 or {}
             )
+            fbo_dir_entries = _lookup_fbo_dir_entries(fbo_dir_map, icao, faa=arpt_id, country=apt_country)
             rep_list = active_reports_map.get(icao) or (
                 active_reports_map.get(arpt_id) if arpt_id else None
             )
+            ca_rec = None
             if apt_country == "CA":
                 ca_rec = ca_fuel_map.get(icao) or (ca_fuel_map.get(arpt_id) if arpt_id else None)
                 apt = _apply_canadian_fuel_precedence(
@@ -895,6 +1288,17 @@ def load_private_catalog(directory: str = DATA_DIR, force_reload: bool = False) 
                     _apply_airnav_cache_to_apt(apt, cached_fuel, icao, directory, apt_contacts)
                 if rep_list:
                     apt = merge_pilot_reports_into_airport(apt, rep_list)
+            merged_known = _merge_known_fbos(
+                apt,
+                icao,
+                cached_fuel=cached_fuel,
+                fbo_dir_entries=fbo_dir_entries,
+                ca_known_fbos=ca_rec.get("known_fbos") if isinstance(ca_rec, dict) else None,
+            )
+            if merged_known:
+                apt["known_fbos"] = merged_known
+            else:
+                apt.pop("known_fbos", None)
             if apt.get("fetched_at"):
                 apt["fetched_at"] = coarsen_public_timestamp(apt["fetched_at"])
 
@@ -993,6 +1397,8 @@ def load_private_catalog(directory: str = DATA_DIR, force_reload: bool = False) 
                     "fetched_at": None,
                     "source": f"FAA NASR 28-Day Subscription ({nasr_eff})",
                 }
+                if prec.get("faa_fuel_remarks"):
+                    apt["faa_fuel_remarks"] = list(prec["faa_fuel_remarks"])
                 apt = _attach_fuel_and_reports(apt, icao, arpt_id)
                 seen_private_icaos.add(icao)
                 airports_list.append(apt)
@@ -1190,12 +1596,19 @@ def get_airport_details(
     cached_fuel = airnav.get_from_cache(canon_icao, allow_expired=True)
     rep_list = pilot_reports.get_active_reports_for_icao(canon_icao)
     apt_contacts: Dict[str, Dict[str, str]] = {}
-    if directory == DATA_DIR and canon_icao:
+    if _should_use_fbo_directory(directory) and canon_icao:
         try:
             apt_contacts = fbo_directory.get_public_contacts_for_icao(canon_icao) or {}
         except Exception:
             apt_contacts = {}
+    fbo_dir_entries = _load_fbo_dir_entries_for_icao(
+        canon_icao,
+        faa=str(apt.get("faa") or ""),
+        country=apt_country,
+        directory=directory,
+    )
 
+    ca_rec = None
     if apt_country == "CA":
         ca_store = _resolve_ca_fuel_store(directory)
         ca_rec = ca_store.get_record(canon_icao) if ca_store is not None else None
@@ -1222,6 +1635,20 @@ def get_airport_details(
                 rep_list,
                 personal_quarantined=personal_quarantined,
             )
+
+    merged_known = _merge_known_fbos(
+        apt,
+        canon_icao,
+        cached_fuel=cached_fuel,
+        fbo_dir_entries=fbo_dir_entries,
+        ca_known_fbos=ca_rec.get("known_fbos") if isinstance(ca_rec, dict) else None,
+    )
+    if merged_known:
+        apt["known_fbos"] = merged_known
+        if apt_country == "CA" and not apt.get("fbos") and apt.get("best_price") is None:
+            apt["no_fuel_reported"] = False
+    else:
+        apt.pop("known_fbos", None)
 
     apt = sanitize_public_airport_dict(
         apt,
@@ -1698,7 +2125,8 @@ def _build_and_persist_summary_bundle(
                 "last_updated": apt.get("last_updated"),
                 "fetched_at": coarsen_public_timestamp(apt.get("fetched_at")),
                 "ca_freshness": apt.get("ca_freshness"),
-                "known_fbos": apt.get("known_fbos") if (not apt.get("fbos") and apt.get("known_fbos")) else None,
+                "faa_fuel_types": apt.get("faa_fuel_types") if (not apt.get("fbos") and apt.get("faa_fuel_types")) else None,
+                "known_fbos": _compact_summary_known_fbos(apt.get("known_fbos")) if (not apt.get("fbos") and apt.get("known_fbos")) else None,
                 "historical_fuel_note": apt.get("historical_fuel_note"),
                 "historical_updated": apt.get("historical_updated"),
                 "customs_aoe": compact_customs_badge(apt.get("customs_aoe")),
@@ -2317,6 +2745,8 @@ def update_stored_fuel_data(
 
             if "fbos" in scraped and scraped["fbos"] is not None:
                 target_apt["fbos"] = scraped["fbos"]
+            if "known_fbos" in scraped and isinstance(scraped["known_fbos"], list):
+                target_apt["known_fbos"] = scraped["known_fbos"]
 
             # Compute or update best_price (prioritize 100LL over UL when both are sold)
             if target_apt.get("fbos"):
@@ -2542,11 +2972,18 @@ def apply_pilot_reports_to_catalog(icao: str, directory: str = DATA_DIR) -> Opti
     cached_airnav = airnav.get_from_cache(canon_icao, allow_expired=True)
     reports = pilot_reports.get_active_reports_for_icao(canon_icao)
     apt_country = (base_apt.get("country") or "US").upper().strip()
+    ca_rec = None
+    fbo_dir_entries = _load_fbo_dir_entries_for_icao(
+        canon_icao,
+        faa=str(base_apt.get("faa") or ""),
+        country=apt_country,
+        directory=directory,
+    )
     if apt_country == "CA":
         ca_store = _resolve_ca_fuel_store(directory)
         ca_rec = ca_store.get_record(canon_icao) if ca_store is not None else None
         apt_contacts = {}
-        if directory == DATA_DIR:
+        if _should_use_fbo_directory(directory):
             try:
                 apt_contacts = fbo_directory.get_public_contacts_for_icao(canon_icao) or {}
             except Exception:
@@ -2572,6 +3009,17 @@ def apply_pilot_reports_to_catalog(icao: str, directory: str = DATA_DIR) -> Opti
                     base_apt[k] = cached_airnav[k]
         base_apt = sanitize_public_airport_dict(base_apt, icao=canon_icao, directory=directory)
         updated_apt = merge_pilot_reports_into_airport(base_apt, reports)
+    merged_known = _merge_known_fbos(
+        updated_apt,
+        canon_icao,
+        cached_fuel=cached_airnav,
+        fbo_dir_entries=fbo_dir_entries,
+        ca_known_fbos=ca_rec.get("known_fbos") if isinstance(ca_rec, dict) else None,
+    )
+    if merged_known:
+        updated_apt["known_fbos"] = merged_known
+    else:
+        updated_apt.pop("known_fbos", None)
     if is_private_match:
         updated_apt["is_private"] = True
         updated_apt["facility_type"] = "private"
@@ -2822,11 +3270,19 @@ def apply_confirmations_to_catalog(icao: str, directory: str = DATA_DIR) -> Opti
     target_apt = dict(target_list[matched_idx])
     cached_airnav = airnav.get_from_cache(canon_icao, allow_expired=True)
     reports = pilot_reports.get_active_reports_for_icao(canon_icao)
-    if (target_apt.get("country") or "US").upper().strip() == "CA":
+    ca_rec = None
+    apt_country_conf = (target_apt.get("country") or "US").upper().strip()
+    fbo_dir_entries = _load_fbo_dir_entries_for_icao(
+        canon_icao,
+        faa=str(target_apt.get("faa") or ""),
+        country=apt_country_conf,
+        directory=directory,
+    )
+    if apt_country_conf == "CA":
         ca_store = _resolve_ca_fuel_store(directory)
         ca_rec = ca_store.get_record(canon_icao) if ca_store is not None else None
         apt_contacts = {}
-        if directory == DATA_DIR:
+        if _should_use_fbo_directory(directory):
             try:
                 apt_contacts = fbo_directory.get_public_contacts_for_icao(canon_icao) or {}
             except Exception:
@@ -2853,6 +3309,17 @@ def apply_confirmations_to_catalog(icao: str, directory: str = DATA_DIR) -> Opti
         target_apt = sanitize_public_airport_dict(target_apt, icao=canon_icao, directory=directory)
         if reports:
             target_apt = merge_pilot_reports_into_airport(target_apt, reports)
+    merged_known = _merge_known_fbos(
+        target_apt,
+        canon_icao,
+        cached_fuel=cached_airnav,
+        fbo_dir_entries=fbo_dir_entries,
+        ca_known_fbos=ca_rec.get("known_fbos") if isinstance(ca_rec, dict) else None,
+    )
+    if merged_known:
+        target_apt["known_fbos"] = merged_known
+    else:
+        target_apt.pop("known_fbos", None)
     if is_private_match:
         target_apt["is_private"] = True
         target_apt["facility_type"] = "private"

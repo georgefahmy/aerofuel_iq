@@ -7,6 +7,8 @@ from AirNav (https://www.airnav.com/airport/{ICAO}).
 Provides caching with TTL and polite request throttling.
 """
 
+from __future__ import annotations
+
 import gzip
 import html
 import json
@@ -79,6 +81,12 @@ BOGUS_FBO_NAME_SUBSTRINGS = (
     "fuel prices",
 )
 BOGUS_FBO_EXACT_NAMES = {"fbo", "fuel", "airport fuel facility"}
+GENERIC_FALLBACK_FBO_NAMES = frozenset({
+    "airport fuel facility",
+    "airport fuel island",
+    "local fuel",
+    "self-serve island",
+})
 
 
 def _is_bogus_fbo_name(name: str) -> bool:
@@ -88,6 +96,13 @@ def _is_bogus_fbo_name(name: str) -> bool:
     if clean in BOGUS_FBO_EXACT_NAMES:
         return True
     return any(sub in clean for sub in BOGUS_FBO_NAME_SUBSTRINGS)
+
+
+def _clean_fbo_phone(raw_phone) -> str:
+    val = str(raw_phone or "").strip()
+    if not val or val.upper() in ("N/A", "NONE", "UNKNOWN", "-"):
+        return ""
+    return val
 
 
 def validate_allowed_https_url(url: str, allowed_hosts) -> str:
@@ -751,6 +766,8 @@ class AirNavClient:
                 return None
             if isinstance(data.get("fbos"), list):
                 data["fbos"] = self._strip_private_fbo_fields(data["fbos"])
+            if isinstance(data.get("known_fbos"), list):
+                data["known_fbos"] = self._strip_private_fbo_fields(data["known_fbos"])
             if data.get("fbos"):
                 data["best_price"] = self._prioritized_best_price(data["fbos"], data.get("best_price"))
             cached_time = float(row[1] or 0)
@@ -794,6 +811,8 @@ class AirNavClient:
         to_store = dict(data) if isinstance(data, dict) else {}
         if isinstance(to_store.get("fbos"), list):
             to_store["fbos"] = self._strip_private_fbo_fields(to_store["fbos"])
+        if isinstance(to_store.get("known_fbos"), list):
+            to_store["known_fbos"] = self._strip_private_fbo_fields(to_store["known_fbos"])
         if not to_store.get("fetched_at"):
             to_store["fetched_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
         if not to_store.get("last_updated"):
@@ -914,6 +933,8 @@ class AirNavClient:
                 continue
             if isinstance(data.get("fbos"), list):
                 data["fbos"] = self._strip_private_fbo_fields(data["fbos"])
+            if isinstance(data.get("known_fbos"), list):
+                data["known_fbos"] = self._strip_private_fbo_fields(data["known_fbos"])
             if data.get("fbos"):
                 data["best_price"] = self._prioritized_best_price(data["fbos"], data.get("best_price"))
             icao = (data.get("icao") or row_icao or "").upper().strip()
@@ -1037,6 +1058,7 @@ class AirNavClient:
 
         # 2. Extract FBO Sections
         fbos = []
+        unpriced_known_candidates = []
         ll_prices = []
         piston_prices = []
         fuels_available_set = set()
@@ -1059,6 +1081,20 @@ class AirNavClient:
                             piston_prices.append(f_data["price"])
                             if ftype == "100LL":
                                 ll_prices.append(f_data["price"])
+            elif fbo_obj:
+                raw_name = str(fbo_obj.get("name") or "").strip()
+                phone_clean = _clean_fbo_phone(fbo_obj.get("phone"))
+                low_name = raw_name.lower()
+                has_real_name = bool(
+                    raw_name
+                    and len(raw_name) >= 2
+                    and not _is_bogus_fbo_name(raw_name)
+                    and low_name not in GENERIC_FALLBACK_FBO_NAMES
+                )
+                if has_real_name:
+                    unpriced_known_candidates.append((raw_name, phone_clean))
+                elif phone_clean and not any(sub in low_name for sub in BOGUS_FBO_NAME_SUBSTRINGS):
+                    unpriced_known_candidates.append((raw_name or "Airport Fuel Facility", phone_clean))
 
         # Fallback table scanning if structured FBO block extraction returned 0 fuels
         if not piston_prices:
@@ -1073,6 +1109,31 @@ class AirNavClient:
                             piston_prices.append(f_data["price"])
                             if ftype == "100LL":
                                 ll_prices.append(f_data["price"])
+
+        priced_names_lower = {
+            str(f.get("name") or "").strip().lower()
+            for f in fbos
+            if isinstance(f, dict) and str(f.get("name") or "").strip()
+        }
+        known_fbos = []
+        known_by_key = {}
+        for cand_name, cand_phone in unpriced_known_candidates:
+            key = cand_name.strip().lower()
+            if not key or key in priced_names_lower:
+                continue
+            existing = known_by_key.get(key)
+            if existing is not None:
+                if not existing["phone"] and cand_phone:
+                    existing["phone"] = cand_phone
+                continue
+            entry = {
+                "name": cand_name,
+                "phone": cand_phone,
+                "fuel_types": [],
+                "notes": "",
+            }
+            known_by_key[key] = entry
+            known_fbos.append(entry)
 
         best_pool = ll_prices or piston_prices
         best_price = min(best_pool) if best_pool else None
@@ -1090,6 +1151,7 @@ class AirNavClient:
             "ctaf_freq": ctaf_freq,
             "unicom_freq": unicom_freq,
             "fbos": fbos,
+            "known_fbos": known_fbos,
             "best_price": round(best_price, 2) if best_price else None,
             "primary_fuel": primary_fuel,
             "fuels_available": sorted(list(fuels_available_set)),
@@ -2649,6 +2711,8 @@ class AirNavClient:
                             parsed["count"] = len(parsed["airports"])
                         else:
                             neg_rec = self._build_negative_record(clean_ident)
+                            if isinstance(single, dict) and single.get("known_fbos"):
+                                neg_rec["known_fbos"] = single["known_fbos"]
                             if use_cache:
                                 self.save_to_cache(clean_ident, neg_rec, negative=True)
                             parsed["airports"].insert(0, neg_rec)

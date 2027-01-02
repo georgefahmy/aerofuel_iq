@@ -2,9 +2,10 @@
 """
 faa_nasr.py
 Authoritative FAA 28-Day NASR Subscription CSV ingester and overlay for AvGas Map.
-Downloads and parses APT_BASE.csv, APT_RWY.csv, and FRQ.csv from nfdc.faa.gov
+Downloads and parses APT_BASE.csv, APT_RWY.csv, APT_RMK.csv, and FRQ.csv from nfdc.faa.gov
 so tower status (VFR Sectional ATCT), runways, elevations, facility classification,
-and civil VHF radio frequencies are sourced directly from the FAA active AIRAC cycle.
+published fuel grades/remarks, and civil VHF radio frequencies are sourced directly
+from the FAA active AIRAC cycle.
 """
 
 from __future__ import annotations
@@ -160,33 +161,184 @@ def _format_faa_airport_name(raw_name: str, site_type: str = "A") -> str:
     return formatted
 
 
-def _parse_faa_fuel_types(raw_fuel: str) -> List[str]:
-    """Parse FAA APT_BASE.csv FUEL_TYPES field into canonical fuel grade tokens."""
-    raw = (raw_fuel or "").strip().upper()
+CANONICAL_FAA_FUEL_ORDER: Tuple[str, ...] = (
+    "100LL",
+    "94UL",
+    "100UL",
+    "Mogas",
+    "Jet-A",
+    "Jet-B",
+)
+
+_FAA_FUEL_CODE_MAP: Dict[str, str] = {
+    "100LL": "100LL",
+    "100": "100LL",
+    "80": "100LL",
+    "115": "100LL",
+    "UL94": "94UL",
+    "94UL": "94UL",
+    "UL100": "100UL",
+    "100UL": "100UL",
+    "G100UL": "100UL",
+    "MOGAS": "Mogas",
+    "AUTOGAS": "Mogas",
+    "A": "Jet-A",
+    "A+": "Jet-A",
+    "A++": "Jet-A",
+    "A++10": "Jet-A",
+    "A1": "Jet-A",
+    "A1+": "Jet-A",
+    "A1++": "Jet-A",
+    "J": "Jet-A",
+    "J4": "Jet-A",
+    "J5": "Jet-A",
+    "J8": "Jet-A",
+    "B": "Jet-B",
+    "B+": "Jet-B",
+}
+
+FUEL_REMARK_KEYWORDS: Tuple[str, ...] = (
+    "FUEL",
+    "100LL",
+    "AVGAS",
+    "JET",
+    "SELF-SERVE",
+    "SELF SERVE",
+    "CARDLOCK",
+    "CARD LOCK",
+    "FBO",
+)
+
+MAX_FUEL_REMARKS_PER_AIRPORT = 2
+MAX_FUEL_REMARKS_TOTAL_CHARS = 220
+
+_FUEL_REMARK_RE = re.compile(
+    r"(?:\bFBO\b|\b100LL\b|\bAVGAS\b|\bJET(?:[-\s]?[AB1+]+)?\b|\bSELF[-\s]SERVE\b|\bCARD\s?LOCK\b|\b(?:RE)?FUEL\w*)",
+    re.IGNORECASE,
+)
+
+
+def normalize_faa_fuel_types(raw_fuel_str: str) -> List[str]:
+    """
+    Normalize FAA APT_BASE.csv FUEL_TYPES codes into deduplicated canonical fuel grades:
+      100LL, 100 -> 100LL
+      UL94, 94UL -> 94UL
+      UL100, 100UL, G100UL -> 100UL
+      MOGAS -> Mogas
+      A, A1, A1+, A+ (and military/additive jet codes) -> Jet-A
+      B -> Jet-B
+    Returned in canonical order: ["100LL", "94UL", "100UL", "Mogas", "Jet-A", "Jet-B"].
+    """
+    raw = (raw_fuel_str or "").strip().upper()
     if not raw:
         return []
-    out: List[str] = []
-    seen = set()
-    for part in re.split(r"[,\s;]+", raw):
+    found: set[str] = set()
+    for part in re.split(r"[,\s;/]+", raw):
         p = part.strip()
         if not p:
             continue
-        if p in ("A", "A+", "A1", "A1+", "B", "B+", "J", "J4", "J5", "J8"):
-            tok = "Jet-A"
-        elif "100LL" in p or p in ("100", "80", "115"):
-            tok = "100LL"
+        mapped = _FAA_FUEL_CODE_MAP.get(p)
+        if mapped:
+            found.add(mapped)
+        elif "100LL" in p:
+            found.add("100LL")
         elif "MOGAS" in p:
-            tok = "Mogas"
-        elif "94" in p:
-            tok = "94UL"
-        elif "100UL" in p:
-            tok = "100UL"
-        else:
-            tok = p
-        if tok not in seen:
-            seen.add(tok)
-            out.append(tok)
-    return out
+            found.add("Mogas")
+        elif "94UL" in p or "UL94" in p:
+            found.add("94UL")
+        elif "100UL" in p or "UL100" in p:
+            found.add("100UL")
+    return [grade for grade in CANONICAL_FAA_FUEL_ORDER if grade in found]
+
+
+def _parse_faa_fuel_types(raw_fuel: str) -> List[str]:
+    """Backward-compatible alias for normalize_faa_fuel_types()."""
+    return normalize_faa_fuel_types(raw_fuel)
+
+
+def _truncate_remark(text: str, max_len: int) -> str:
+    if len(text) <= max_len:
+        return text
+    if max_len <= 1:
+        return text[:max_len]
+    cut = text[: max_len - 1].rstrip()
+    if " " in cut and len(cut) > 20:
+        word_cut = cut.rsplit(" ", 1)[0].rstrip(" ,;:-")
+        if len(word_cut) >= max_len // 2:
+            cut = word_cut
+    return cut + "…"
+
+
+def parse_apt_rmk_fuel_remarks(
+    apt_rmk_path: str,
+) -> Tuple[Dict[str, List[str]], Dict[str, List[str]]]:
+    """
+    Parse FAA NASR APT_RMK.csv (when present) for concise fuel/FBO remarks.
+    Filters rows matching FUEL_REMARK_KEYWORDS and retains at most 2 concise remarks
+    (<= 220 chars total) per airport keyed by SITE_NO and ARPT_ID.
+    """
+    remarks_by_site: Dict[str, List[str]] = {}
+    remarks_by_ident: Dict[str, List[str]] = {}
+    if not apt_rmk_path or not os.path.isfile(apt_rmk_path):
+        return remarks_by_site, remarks_by_ident
+
+    seen_by_site: Dict[str, set[str]] = {}
+    seen_by_ident: Dict[str, set[str]] = {}
+
+    def _append_remark(
+        buckets: Dict[str, List[str]],
+        seen_map: Dict[str, set[str]],
+        key: str,
+        remark_text: str,
+    ) -> None:
+        if not key:
+            return
+        bucket = buckets.setdefault(key, [])
+        if len(bucket) >= MAX_FUEL_REMARKS_PER_AIRPORT:
+            return
+        seen = seen_map.setdefault(key, set())
+        norm_key = remark_text.lower()
+        if norm_key in seen:
+            return
+        used_chars = sum(len(item) for item in bucket)
+        remaining = MAX_FUEL_REMARKS_TOTAL_CHARS - used_chars
+        if remaining < 20:
+            return
+        concise = _truncate_remark(remark_text, remaining)
+        if not concise:
+            return
+        seen.add(norm_key)
+        seen.add(concise.lower())
+        bucket.append(concise)
+
+    try:
+        with open(apt_rmk_path, "r", encoding="utf-8-sig", errors="ignore") as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                site_type = (row.get("SITE_TYPE_CODE") or "").strip().upper()
+                if site_type == "H":
+                    continue
+                raw_rmk = (
+                    row.get("REMARK")
+                    or row.get("RMK_TEXT")
+                    or row.get("REMARK_TEXT")
+                    or ""
+                )
+                cleaned = re.sub(r"\s+", " ", str(raw_rmk)).strip()
+                if not cleaned:
+                    continue
+                if not _FUEL_REMARK_RE.search(cleaned):
+                    continue
+                site_no = (row.get("SITE_NO") or "").strip()
+                arpt_id = (row.get("ARPT_ID") or "").strip().upper()
+                if site_no:
+                    _append_remark(remarks_by_site, seen_by_site, site_no, cleaned)
+                if arpt_id:
+                    _append_remark(remarks_by_ident, seen_by_ident, arpt_id, cleaned)
+    except OSError:
+        return {}, {}
+
+    return remarks_by_site, remarks_by_ident
 
 
 def _parse_int_round(val: Any) -> Optional[int]:
@@ -396,7 +548,7 @@ def _atomic_write_bytes(dest_path: str, payload: bytes) -> None:
 def sync_faa_nasr_data(data_dir: Optional[str] = None) -> Dict[str, Any]:
     """
     Downloads the active FAA 28-Day NASR APT and FRQ CSV bundles and extracts
-    APT_BASE.csv, APT_RWY.csv, and FRQ.csv into <data_dir>/faa_nasr/.
+    APT_BASE.csv, APT_RWY.csv, APT_RMK.csv (when present), and FRQ.csv into <data_dir>/faa_nasr/.
     """
     nasr_dir = get_nasr_dir(data_dir)
     os.makedirs(nasr_dir, exist_ok=True)
@@ -407,11 +559,17 @@ def sync_faa_nasr_data(data_dir: Optional[str] = None) -> Dict[str, Any]:
     extracted_sizes: Dict[str, int] = {}
     total_uncompressed = 0
     targets = {
-        _validate_faa_url(urls["APT"]): ("APT_BASE.csv", "APT_RWY.csv"),
-        _validate_faa_url(urls["FRQ"]): ("FRQ.csv",),
+        _validate_faa_url(urls["APT"]): (
+            ("APT_BASE.csv", "APT_RWY.csv"),
+            ("APT_RMK.csv",),
+        ),
+        _validate_faa_url(urls["FRQ"]): (
+            ("FRQ.csv",),
+            (),
+        ),
     }
 
-    for zip_url, member_names in targets.items():
+    for zip_url, (required_members, optional_members) in targets.items():
         req = urllib.request.Request(zip_url, headers=headers)
         tmp_zip_path = None
         try:
@@ -424,10 +582,25 @@ def sync_faa_nasr_data(data_dir: Optional[str] = None) -> Dict[str, Any]:
                 )
             with zipfile.ZipFile(tmp_zip_path, "r") as zf:
                 available = {os.path.basename(n).upper(): n for n in zf.namelist()}
-                for target_name in member_names:
+                for target_name in required_members:
                     member_key = target_name.upper()
                     if member_key not in available:
                         raise RuntimeError(f"{target_name} missing from FAA NASR archive {zip_url}")
+                    remaining = MAX_NASR_UNCOMPRESSED_BYTES - total_uncompressed
+                    if remaining <= 0:
+                        raise ValueError("FAA NASR uncompressed extraction byte cap exceeded.")
+                    written = _extract_zip_member_atomic(
+                        zf,
+                        available[member_key],
+                        os.path.join(nasr_dir, target_name),
+                        remaining_bytes=remaining,
+                    )
+                    total_uncompressed += written
+                    extracted_sizes[target_name] = written
+                for target_name in optional_members:
+                    member_key = target_name.upper()
+                    if member_key not in available:
+                        continue
                     remaining = MAX_NASR_UNCOMPRESSED_BYTES - total_uncompressed
                     if remaining <= 0:
                         raise ValueError("FAA NASR uncompressed extraction byte cap exceeded.")
@@ -647,8 +820,11 @@ def load_faa_nasr_overlay(data_dir: Optional[str] = None) -> Optional[Dict[str, 
         return None
 
     apt_rwy_path = os.path.join(nasr_dir, "APT_RWY.csv")
+    apt_rmk_path = os.path.join(nasr_dir, "APT_RMK.csv")
     frq_path = os.path.join(nasr_dir, "FRQ.csv")
     meta_path = os.path.join(nasr_dir, ".nasr_meta.json")
+
+    remarks_by_site, remarks_by_ident = parse_apt_rmk_fuel_remarks(apt_rmk_path)
 
     effective_date = None
     if os.path.isfile(meta_path):
@@ -710,7 +886,13 @@ def load_faa_nasr_overlay(data_dir: Optional[str] = None) -> Optional[Dict[str, 
             lat_val = _parse_float_safe(row.get("LAT_DECIMAL"))
             lon_val = _parse_float_safe(row.get("LONG_DECIMAL"))
             raw_fuel_types = (row.get("FUEL_TYPES") or "").strip()
-            faa_fuel_types = _parse_faa_fuel_types(raw_fuel_types)
+            faa_fuel_types = normalize_faa_fuel_types(raw_fuel_types)
+            faa_fuel_remarks = list(
+                (remarks_by_site.get(site_no) if site_no else None)
+                or (remarks_by_ident.get(arpt_id) if arpt_id else None)
+                or (remarks_by_ident.get(icao_id) if icao_id else None)
+                or []
+            )
 
             if site_type == "C":
                 fac_class = "seaplane"
@@ -750,6 +932,7 @@ def load_faa_nasr_overlay(data_dir: Optional[str] = None) -> Optional[Dict[str, 
                 "ownership": ownership,
                 "arpt_status": status,
                 "faa_fuel_types": faa_fuel_types,
+                "faa_fuel_remarks": faa_fuel_remarks,
                 "faa_reports_fuel": bool(raw_fuel_types),
                 "ctaf_base": _parse_float_safe(row.get("CTAF_FREQ")),
                 "unicom_base": _parse_float_safe(row.get("UNICOM_FREQ")),
@@ -896,6 +1079,8 @@ def load_faa_nasr_overlay(data_dir: Optional[str] = None) -> Optional[Dict[str, 
         "runways_by_site": runways_by_site,
         "runways_by_ident": runways_by_ident,
         "freqs_by_ident": freqs_by_ident,
+        "remarks_by_site": remarks_by_site,
+        "remarks_by_ident": remarks_by_ident,
     }
 
 

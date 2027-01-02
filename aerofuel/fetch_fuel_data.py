@@ -894,6 +894,9 @@ def build_dataset():
         else:
             source_out = "FAA National Airspace System Resource (NASR) / OurAirports"
 
+        nasr_fuel_types = list(nasr_apt.get("faa_fuel_types") or []) if (nasr_apt and not is_ca) else []
+        nasr_fuel_remarks = list(nasr_apt.get("faa_fuel_remarks") or []) if (nasr_apt and not is_ca) else []
+
         entry = {
             "icao": icao,
             "faa": faa,
@@ -907,7 +910,6 @@ def build_dataset():
             "elevation_ft": elev_out,
             "facility_type": fac_type_out,
             "faa_reports_fuel": bool(nasr_apt.get("faa_reports_fuel", False)) if (nasr_apt and not is_ca) else False,
-            "faa_fuel_types": list(nasr_apt.get("faa_fuel_types", [])) if (nasr_apt and not is_ca) else [],
             "tower": has_tower,
             "tower_freq": round(tower_freq, 3) if tower_freq else None,
             "ctaf_freq": round(ctaf_freq, 3) if ctaf_freq is not None else None,
@@ -934,6 +936,10 @@ def build_dataset():
             "raw_ident": raw_ident,
             "airport_ref": ref,
         }
+        if nasr_fuel_types:
+            entry["faa_fuel_types"] = nasr_fuel_types
+        if nasr_fuel_remarks:
+            entry["faa_fuel_remarks"] = nasr_fuel_remarks
         dataset.append(entry)
 
     return dataset

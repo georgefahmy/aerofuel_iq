@@ -5166,34 +5166,48 @@ dialog.report-notice-dialog {
   font-family: inherit;
 }
 
-/* Cloudflare Turnstile Widget Mount Slots (hidden via interaction-only unless challenge needed) */
+/* Cloudflare Turnstile Widget Mount Slots (collapsed unless interactive challenge is active) */
 .turnstile-slot {
   display: flex;
   justify-content: center;
   align-items: center;
+  flex-shrink: 0;
   width: 100%;
-  margin: 0;
+  height: 0;
   min-height: 0;
-  overflow: visible;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .turnstile-slot.turnstile-interactive {
+  height: auto;
+  min-height: 68px;
   margin: 6px 0 4px;
-  min-height: 65px;
+  overflow: visible;
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .turnstile-slot:empty {
   display: none;
+  height: 0;
   min-height: 0;
   margin: 0;
 }
 
-.turnstile-slot-inspector {
-  margin: 0;
+.turnstile-slot-inspector:not(.turnstile-interactive):not(:empty) {
+  margin: -12px 0 0;
 }
 
 .turnstile-slot-inspector.turnstile-interactive {
-  margin: 4px 0 2px;
+  margin: 0;
+}
+
+.auth-step-form .turnstile-slot:not(.turnstile-interactive):not(:empty) {
+  margin: -8px 0 0;
 }
 
 .auth-password-field {
@@ -7782,11 +7796,14 @@ body.basemap-light .leaflet-tooltip.route-drag-tooltip {
 .admin-report-edit-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px;
+  gap: 8px;
+  min-width: 0;
 }
 
+.admin-report-edit-grid > *,
 .admin-edit-field {
   min-width: 0;
+  max-width: 100%;
 }
 
 .admin-edit-field-wide {
@@ -7796,9 +7813,12 @@ body.basemap-light .leaflet-tooltip.route-drag-tooltip {
 .admin-report-edit-form .hud-number-input,
 .admin-report-edit-form .hud-select {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   height: 30px;
+  box-sizing: border-box;
   font-size: 0.74rem;
-  background: rgba(30, 41, 59, 0.9);
+  background-color: rgba(30, 41, 59, 0.9);
   border: 1px solid rgba(148, 163, 184, 0.34);
   border-radius: var(--radius-sm);
   color: var(--text-main);
@@ -7806,6 +7826,58 @@ body.basemap-light .leaflet-tooltip.route-drag-tooltip {
 
 .admin-report-edit-form .hud-number-input {
   padding: 4px 8px;
+}
+
+.admin-report-edit-form select.hud-select,
+.pilot-report-panel select.hud-select,
+select.admin-feedback-status-select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding: 4px 24px 4px 8px;
+  background-color: rgba(30, 41, 59, 0.94);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M2.5 4.25L6 7.75L9.5 4.25' stroke='%2394a3b8' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 7px center;
+  background-size: 12px 12px;
+  border-color: rgba(148, 163, 184, 0.44);
+  cursor: pointer;
+}
+
+.admin-report-edit-form select.hud-select:hover,
+.admin-report-edit-form select.hud-select:focus,
+.pilot-report-panel select.hud-select:hover,
+.pilot-report-panel select.hud-select:focus,
+select.admin-feedback-status-select:hover,
+select.admin-feedback-status-select:focus {
+  border-color: var(--accent-cyan);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M2.5 4.25L6 7.75L9.5 4.25' stroke='%2338bdf8' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+.admin-report-edit-form .price-unit-row {
+  display: grid;
+  grid-template-columns: minmax(76px, 1fr) 86px;
+  gap: 6px;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+
+.admin-report-edit-form .price-unit-row .hud-number-input,
+.admin-report-edit-form .price-unit-row .hud-select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.admin-report-edit-form .price-unit-row .hud-select {
+  padding-left: 7px;
+  padding-right: 22px;
+}
+
+#airport-inspector .admin-edit-field-price,
+#airport-inspector .admin-edit-field-status {
+  grid-column: 1 / -1;
 }
 
 .admin-edit-fx-hint {
@@ -8416,4 +8488,147 @@ body.basemap-light .admin-status-chip.is-pending {
   background: rgba(146, 64, 14, 0.48);
   border-color: rgba(251, 191, 36, 0.72);
   color: #fef3c7;
+}
+
+/* ==========================================================================
+   Phase H2 (v4.14.0): Unified Fuel Grades, FAA Fuel Notes & FBO Quick-Pick Chips
+   ========================================================================== */
+
+.pilot-report-field-wide {
+  grid-column: 1 / -1;
+}
+
+.pilot-report-field-wide .hud-number-input {
+  width: 100%;
+}
+
+.ca-known-fbo-head-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.ca-known-fbo-phone {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-family: var(--font-mono);
+  font-size: 0.70rem;
+  font-weight: 700;
+  color: #7dd3fc;
+  text-decoration: none;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(14, 165, 233, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+a.ca-known-fbo-phone:hover {
+  background: rgba(14, 165, 233, 0.28);
+  border-color: rgba(125, 211, 252, 0.72);
+  color: #e0f2fe;
+}
+
+.faa-fuel-remarks-note {
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(30, 41, 59, 0.56);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  line-height: 1.42;
+  word-break: break-word;
+}
+
+.faa-fuel-remarks-label {
+  font-weight: 700;
+  color: #cbd5e1;
+}
+
+.report-fbo-quickpicks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 6px;
+}
+
+.report-fbo-chip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.84);
+  border: 1px solid rgba(148, 163, 184, 0.34);
+  color: #cbd5e1;
+  font-size: 0.70rem;
+  font-weight: 700;
+  line-height: 1.25;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.report-fbo-chip:hover {
+  background: rgba(14, 165, 233, 0.20);
+  border-color: rgba(56, 189, 248, 0.56);
+  color: #f8fafc;
+}
+
+.report-fbo-chip.active {
+  background: rgba(14, 165, 233, 0.28);
+  border-color: rgba(56, 189, 248, 0.82);
+  color: #e0f2fe;
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.32);
+}
+
+/* Light Basemap Theme Overrides (Phase H2) */
+body.basemap-light .ca-known-fbo-phone {
+  background: rgba(2, 132, 199, 0.26);
+  border-color: rgba(56, 189, 248, 0.58);
+  color: #e0f2fe;
+}
+
+body.basemap-light a.ca-known-fbo-phone:hover {
+  background: rgba(2, 132, 199, 0.44);
+  border-color: rgba(125, 211, 252, 0.85);
+  color: #ffffff;
+}
+
+body.basemap-light .faa-fuel-remarks-note {
+  background: rgba(15, 23, 42, 0.76);
+  border-color: rgba(148, 163, 184, 0.34);
+  color: #cbd5e1;
+}
+
+body.basemap-light .faa-fuel-remarks-label {
+  color: #f1f5f9;
+}
+
+body.basemap-light .report-fbo-chip {
+  background: rgba(15, 23, 42, 0.82);
+  border-color: rgba(148, 163, 184, 0.42);
+  color: #e2e8f0;
+}
+
+body.basemap-light .report-fbo-chip:hover {
+  background: rgba(2, 132, 199, 0.32);
+  border-color: rgba(56, 189, 248, 0.70);
+  color: #ffffff;
+}
+
+body.basemap-light .report-fbo-chip.active {
+  background: rgba(2, 132, 199, 0.46);
+  border-color: #38bdf8;
+  color: #ffffff;
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.42);
 }
