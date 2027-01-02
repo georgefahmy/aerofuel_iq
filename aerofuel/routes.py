@@ -4,6 +4,8 @@ routes.py
 Flask Blueprint for AvGas Map radar and API endpoints in N890GF Tracker.
 """
 
+from __future__ import annotations
+
 import gzip
 import hashlib
 import hmac
@@ -79,7 +81,7 @@ from .auth import (
 )
 from .db import get_default_db_path, rate_limit_ip_key
 from .fbo_comments import FBOCommentRateLimitError
-from .fbo_directory import validate_price_submission
+from .fbo_directory import normalize_fbo_key, validate_price_submission
 from .feedback import FeedbackRateLimitError, FeedbackValidationError
 from .fetch_fuel_data import ALLOWED_OURAIRPORTS_HOSTS
 from .local_router import MAX_VIA_WAYPOINTS, compute_local_route, normalize_via_waypoints
@@ -169,12 +171,20 @@ _CSRF_GUARDED_PREFIXES = (
     "/api/account",
     "/api/admin/",
     "/api/airports/",
+    "/api/reports/",
     "/api/airnav/",
     "/api/ourairports/sync",
     "/api/faa-nasr/sync",
     "/api/feedback",
     "/api/route/plan",
 )
+_GENERIC_FBO_PLACEHOLDERS = frozenset({
+    "local fuel",
+    "self-serve island",
+    "local fuel / self-serve",
+    "pilot reported pump",
+    "airpark / self-serve",
+})
 
 
 def _get_trusted_proxy_networks():
@@ -1622,12 +1632,14 @@ def api_single_airport(target_code):
         apt_country = (matched.get("country") or "US").strip().upper() or "US"
         matched["country"] = apt_country
         current_user = _get_current_user()
+        is_adm_viewer = _is_admin_request()
         viewer_uid = current_user["id"] if current_user else None
         viewer_email = current_user["email"] if current_user else ""
         pending_reports = pilot_reports.get_quarantined_reports_for_icao(
             matched["icao"],
             viewer_user_id=viewer_uid,
             viewer_email=viewer_email,
+            include_reporter_email=is_adm_viewer,
         )
         my_quarantined = [r for r in pending_reports if r.get("is_mine")] if current_user else []
         if apt_country == "CA":
@@ -1674,7 +1686,6 @@ def api_single_airport(target_code):
             apply_confirmation_fields_to_airport(matched, conf_summary)
             if "fetched_at" in matched:
                 matched["fetched_at"] = coarsen_public_timestamp(matched["fetched_at"])
-        is_adm_viewer = _is_admin_request()
         comments_map = fbo_comments.get_comments_for_icao(
             matched["icao"],
             viewer_user_id=viewer_uid,
@@ -2480,12 +2491,285 @@ def api_delete_pilot_report(report_id: int):
     if not affected_icao:
         return jsonify({"status": "error", "message": f"Pilot report #{report_id} not found"}), 404
     updated_apt = apply_pilot_reports_to_catalog(affected_icao, directory=DATA_DIR)
-    return jsonify({
+    invalidate_summary_cache(directory=DATA_DIR, force_catalog_reload=False)
+    actor = (_get_current_user() or {}).get("email") or "admin"
+    _audit_log(
+        "ADMIN",
+        f"ADMIN_REPORT_DELETE | ip={sanitize_audit_value(_get_client_ip(), 64)} "
+        f"| actor={sanitize_audit_value(actor)} | id={report_id} | icao={sanitize_audit_value(affected_icao, 16)}",
+    )
+    resp = jsonify({
         "status": "ok",
+        "deleted": True,
         "removed_id": report_id,
         "icao": affected_icao,
         "airport": updated_apt,
     })
+    resp.headers["Cache-Control"] = "no-store, private"
+    return resp
+
+
+@aerofuel_bp.route("/api/reports/<int:report_id>", methods=["DELETE"])
+def api_delete_report(report_id: int):
+    """Allow admins to delete any pilot report (active or quarantined) or authors to withdraw their own pending report."""
+    current_user = _get_current_user()
+    is_admin = _is_admin_request()
+    if not current_user and not is_admin:
+        return jsonify({
+            "status": "error",
+            "auth_required": True,
+            "message": "Please sign in to delete a fuel price report.",
+        }), 401
+
+    existing = pilot_reports.get_report_by_id(report_id)
+    if not existing:
+        return jsonify({"status": "error", "message": f"Pilot report #{report_id} not found"}), 404
+
+    if not is_admin:
+        is_owner = (
+            (current_user is not None and existing.get("reporter_user_id") is not None and int(existing["reporter_user_id"]) == int(current_user["id"]))
+            or bool(
+                current_user
+                and current_user.get("email")
+                and existing.get("reporter_email")
+                and str(current_user["email"]).strip().lower() == str(existing["reporter_email"]).strip().lower()
+            )
+        )
+        if not is_owner or existing.get("status") != "quarantined":
+            return jsonify({"status": "error", "message": "Forbidden."}), 403
+
+    affected_icao = pilot_reports.remove_report(report_id)
+    if not affected_icao:
+        return jsonify({"status": "error", "message": f"Pilot report #{report_id} not found"}), 404
+    updated_apt = apply_pilot_reports_to_catalog(affected_icao, directory=DATA_DIR)
+    invalidate_summary_cache(directory=DATA_DIR, force_catalog_reload=False)
+    actor = (current_user or {}).get("email") or "admin"
+    _audit_log(
+        "ADMIN" if is_admin else "PRICE_UPDATE",
+        f"{'ADMIN_REPORT_DELETE' if is_admin else 'REPORT_DELETE'} "
+        f"| ip={sanitize_audit_value(_get_client_ip(), 64)} | actor={sanitize_audit_value(actor)} "
+        f"| id={report_id} | icao={sanitize_audit_value(affected_icao, 16)}",
+    )
+    resp = jsonify({
+        "status": "ok",
+        "deleted": True,
+        "removed_id": report_id,
+        "icao": affected_icao,
+        "airport": updated_apt,
+    })
+    resp.headers["Cache-Control"] = "no-store, private"
+    return resp
+
+
+@aerofuel_bp.route("/api/admin/reports", methods=["GET"])
+def api_admin_list_reports():
+    """Admin endpoint to list and filter recent active/quarantined pilot fuel reports."""
+    auth_err = _require_strict_admin()
+    if auth_err is not None:
+        return auth_err
+    status_param = (request.args.get("status") or "all").strip().lower()
+    icao_param = (request.args.get("icao") or "").strip().upper() or None
+    q_param = (request.args.get("q") or "").strip() or None
+    limit = _parse_opt_int_param(request.args.get("limit"), 1, 300, default=100)
+    reports, counts = pilot_reports.list_reports(
+        status=status_param,
+        icao=icao_param,
+        limit=limit,
+        q=q_param,
+    )
+    resp = jsonify({
+        "status": "ok",
+        "reports": reports,
+        "counts": counts,
+    })
+    resp.headers["Cache-Control"] = "no-store, private"
+    return resp
+
+
+@aerofuel_bp.route("/api/admin/reports/<int:report_id>", methods=["PATCH"])
+def api_admin_update_report(report_id: int):
+    """Admin endpoint to edit or approve/quarantine a pilot fuel report and optionally save FBO to directory."""
+    auth_err = _require_strict_admin()
+    if auth_err is not None:
+        return auth_err
+    payload, body_err = _parse_json_dict_body()
+    if body_err is not None:
+        return body_err
+
+    raw_currency = payload.get("currency")
+    if raw_currency is None and "native_currency" in payload:
+        raw_currency = payload.get("native_currency")
+    raw_unit = payload.get("unit")
+    if raw_unit is None and "native_unit" in payload:
+        raw_unit = payload.get("native_unit")
+
+    usd_cad_val = payload.get("usd_cad")
+    if usd_cad_val is None and payload.get("price") is not None:
+        fx_snap = get_fx_snapshot(_resolve_fx_db_path(), allow_network=not _is_testing_env())
+        usd_cad_val = float(fx_snap.get("usd_cad") or DEFAULT_USD_CAD_RATE)
+
+    try:
+        updated = pilot_reports.update_report(
+            report_id,
+            fbo_name=payload.get("fbo_name") if "fbo_name" in payload else None,
+            fuel_type=payload.get("fuel_type") if "fuel_type" in payload else None,
+            service_type=payload.get("service_type") if "service_type" in payload else None,
+            price=payload.get("price") if "price" in payload else None,
+            currency=raw_currency,
+            unit=raw_unit,
+            notes=payload.get("notes") if "notes" in payload else None,
+            status=payload.get("status") if "status" in payload else None,
+            usd_cad=usd_cad_val,
+        )
+    except ValueError as val_err:
+        return jsonify({"status": "error", "message": str(val_err)}), 400
+
+    if not updated:
+        return jsonify({"status": "error", "message": f"Pilot report #{report_id} not found"}), 404
+
+    saved_fbo = False
+    if bool(payload.get("save_fbo_to_directory")):
+        fbo_name_clean = str(updated.get("fbo_name") or "").strip()
+        if fbo_name_clean and fbo_name_clean.lower() not in _GENERIC_FBO_PLACEHOLDERS:
+            try:
+                target_key = normalize_fbo_key(fbo_name_clean)
+                existing_fbos = fbo_directory.get_fbos_for_icao(updated["icao"], include_inactive=True)
+                matched_fbo = next(
+                    (f for f in existing_fbos if normalize_fbo_key(f.get("name")) == target_key),
+                    None,
+                )
+                if matched_fbo:
+                    fbo_directory.update_fbo(matched_fbo["id"], name=fbo_name_clean, status="active")
+                else:
+                    fbo_directory.upsert_fbo(icao=updated["icao"], name=fbo_name_clean)
+                saved_fbo = True
+            except ValueError:
+                pass
+
+    updated_apt = apply_pilot_reports_to_catalog(updated["icao"], directory=DATA_DIR)
+    invalidate_summary_cache(directory=DATA_DIR, force_catalog_reload=False)
+    actor = (_get_current_user() or {}).get("email") or "admin"
+    _audit_log(
+        "ADMIN",
+        f"ADMIN_REPORT_EDIT | ip={sanitize_audit_value(_get_client_ip(), 64)} "
+        f"| actor={sanitize_audit_value(actor)} | id={report_id} "
+        f"| icao={sanitize_audit_value(updated['icao'], 16)} "
+        f"| fbo={sanitize_audit_value(updated['fbo_name'], 100)} "
+        f"| {sanitize_audit_value(updated['fuel_type'], 24)} {sanitize_audit_value(updated['service_type'], 24)} "
+        f"${updated['price']:.2f} | status={sanitize_audit_value(updated['status'], 24)} "
+        f"| saved_fbo={saved_fbo}",
+    )
+    resp = jsonify({
+        "status": "ok",
+        "report": updated,
+        "saved_fbo_to_directory": saved_fbo,
+        "airport": updated_apt,
+    })
+    resp.headers["Cache-Control"] = "no-store, private"
+    return resp
+
+
+@aerofuel_bp.route("/api/admin/reports/<int:report_id>", methods=["DELETE"])
+def api_admin_delete_report(report_id: int):
+    """Admin endpoint to delete any pilot fuel report (active or quarantined)."""
+    auth_err = _require_strict_admin()
+    if auth_err is not None:
+        return auth_err
+    affected_icao = pilot_reports.remove_report(report_id)
+    if not affected_icao:
+        return jsonify({"status": "error", "message": f"Pilot report #{report_id} not found"}), 404
+    updated_apt = apply_pilot_reports_to_catalog(affected_icao, directory=DATA_DIR)
+    invalidate_summary_cache(directory=DATA_DIR, force_catalog_reload=False)
+    actor = (_get_current_user() or {}).get("email") or "admin"
+    _audit_log(
+        "ADMIN",
+        f"ADMIN_REPORT_DELETE | ip={sanitize_audit_value(_get_client_ip(), 64)} "
+        f"| actor={sanitize_audit_value(actor)} | id={report_id} | icao={sanitize_audit_value(affected_icao, 16)}",
+    )
+    resp = jsonify({
+        "status": "ok",
+        "deleted": True,
+        "icao": affected_icao,
+        "airport": updated_apt,
+    })
+    resp.headers["Cache-Control"] = "no-store, private"
+    return resp
+
+
+@aerofuel_bp.route("/api/admin/feedback", methods=["GET"])
+def api_admin_list_feedback():
+    """Admin endpoint to list pilot feedback submissions with status triage counts."""
+    auth_err = _require_strict_admin()
+    if auth_err is not None:
+        return auth_err
+    status_param = (request.args.get("status") or "").strip().lower() or None
+    limit = _parse_opt_int_param(request.args.get("limit"), 1, 300, default=100)
+    try:
+        items = feedback_store.list_feedback(limit=limit, status=status_param)
+    except ValueError as val_err:
+        return jsonify({"status": "error", "message": str(val_err)}), 400
+    counts = feedback_store.count_feedback_by_status()
+    resp = jsonify({
+        "status": "ok",
+        "feedback": items,
+        "counts": counts,
+    })
+    resp.headers["Cache-Control"] = "no-store, private"
+    return resp
+
+
+@aerofuel_bp.route("/api/admin/feedback/<int:feedback_id>", methods=["PATCH"])
+def api_admin_update_feedback(feedback_id: int):
+    """Admin endpoint to update the triage status of a pilot feedback entry."""
+    auth_err = _require_strict_admin()
+    if auth_err is not None:
+        return auth_err
+    payload, body_err = _parse_json_dict_body()
+    if body_err is not None:
+        return body_err
+    new_status = payload.get("status")
+    try:
+        updated = feedback_store.update_feedback_status(feedback_id, str(new_status or ""))
+    except ValueError as val_err:
+        return jsonify({"status": "error", "message": str(val_err)}), 400
+    if not updated:
+        return jsonify({"status": "error", "message": f"Feedback #{feedback_id} not found"}), 404
+    actor = (_get_current_user() or {}).get("email") or "admin"
+    _audit_log(
+        "ADMIN",
+        f"ADMIN_FEEDBACK_UPDATE | ip={sanitize_audit_value(_get_client_ip(), 64)} "
+        f"| actor={sanitize_audit_value(actor)} | id={feedback_id} "
+        f"| status={sanitize_audit_value(updated['status'], 24)}",
+    )
+    resp = jsonify({
+        "status": "ok",
+        "feedback": updated,
+    })
+    resp.headers["Cache-Control"] = "no-store, private"
+    return resp
+
+
+@aerofuel_bp.route("/api/admin/feedback/<int:feedback_id>", methods=["DELETE"])
+def api_admin_delete_feedback(feedback_id: int):
+    """Admin endpoint to delete a pilot feedback submission."""
+    auth_err = _require_strict_admin()
+    if auth_err is not None:
+        return auth_err
+    deleted = feedback_store.delete_feedback(feedback_id)
+    if not deleted:
+        return jsonify({"status": "error", "message": f"Feedback #{feedback_id} not found"}), 404
+    actor = (_get_current_user() or {}).get("email") or "admin"
+    _audit_log(
+        "ADMIN",
+        f"ADMIN_FEEDBACK_DELETE | ip={sanitize_audit_value(_get_client_ip(), 64)} "
+        f"| actor={sanitize_audit_value(actor)} | id={feedback_id}",
+    )
+    resp = jsonify({
+        "status": "ok",
+        "deleted": True,
+    })
+    resp.headers["Cache-Control"] = "no-store, private"
+    return resp
 
 
 @aerofuel_bp.route("/admin/assets/admin_fbos.js", methods=["GET"])

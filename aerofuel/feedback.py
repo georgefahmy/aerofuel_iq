@@ -13,6 +13,7 @@ import os
 import queue
 import re
 import smtplib
+import sqlite3
 import threading
 import time
 from email.message import EmailMessage
@@ -44,6 +45,7 @@ except ImportError:
 _logger = logging.getLogger(__name__)
 
 VALID_FEEDBACK_CATEGORIES = ("bug", "feature", "data", "general")
+VALID_FEEDBACK_STATUSES = frozenset({"new", "reviewed", "resolved", "dismissed"})
 CATEGORY_LABELS = {
     "bug": "Bug Report",
     "feature": "Feature Idea",
@@ -253,7 +255,17 @@ class FeedbackStore:
             if global_dup_hourly_limit is None
             else max(1, int(global_dup_hourly_limit))
         )
+        self._init_db()
+
+    def _init_db(self) -> None:
         init_cache_tables(self.db_path)
+        with write_tx(self.db_path) as conn:
+            try:
+                conn.execute(
+                    "ALTER TABLE pilot_feedback ADD COLUMN status TEXT NOT NULL DEFAULT 'new'"
+                )
+            except sqlite3.OperationalError:
+                pass
 
     def submit_feedback(
         self,
@@ -353,6 +365,7 @@ class FeedbackStore:
             "created_at": now,
             "created_iso": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(now)),
             "emailed": False,
+            "status": "new",
         }
 
     def mark_emailed(self, feedback_id: int) -> None:
@@ -377,37 +390,59 @@ class FeedbackStore:
         _ensure_feedback_mail_worker()
         return True
 
-    def list_feedback(self, limit: int = 200) -> List[Dict[str, Any]]:
+    @staticmethod
+    def _row_to_dict(r: Tuple[Any, ...]) -> Dict[str, Any]:
+        ts = float(r[8] or 0.0)
+        raw_status = str(r[10] or "new").strip().lower() if len(r) > 10 else "new"
+        status_val = raw_status if raw_status in VALID_FEEDBACK_STATUSES else "new"
+        return {
+            "id": int(r[0]),
+            "category": r[1],
+            "category_label": CATEGORY_LABELS.get(r[1], r[1]),
+            "message": r[2],
+            "contact_email": r[3] or "",
+            "user_id": r[4],
+            "airport_icao": r[5] or "",
+            "page_context": r[6] or "",
+            "ip": r[7] or "",
+            "created_at": ts,
+            "created_iso": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(ts)) if ts > 0 else "-",
+            "emailed": bool(r[9]),
+            "status": status_val,
+        }
+
+    def list_feedback(self, limit: int = 200, status: Optional[str] = None) -> List[Dict[str, Any]]:
         safe_limit = max(1, min(500, int(limit or 200)))
+        norm_status = str(status or "").strip().lower()
+        filter_status: Optional[str] = None
+        if norm_status and norm_status != "all":
+            if norm_status not in VALID_FEEDBACK_STATUSES:
+                raise FeedbackValidationError(
+                    f"Invalid feedback status '{status}'. Expected one of: {', '.join(sorted(VALID_FEEDBACK_STATUSES))}."
+                )
+            filter_status = norm_status
+
         conn = connect_db(self.db_path)
         try:
-            rows = conn.execute(
-                "SELECT id, category, message, contact_email, user_id, airport_icao, "
-                "page_context, ip, created_at, emailed "
-                "FROM pilot_feedback ORDER BY created_at DESC LIMIT ?",
-                (safe_limit,),
-            ).fetchall()
+            if filter_status is not None:
+                rows = conn.execute(
+                    "SELECT id, category, message, contact_email, user_id, airport_icao, "
+                    "page_context, ip, created_at, emailed, status "
+                    "FROM pilot_feedback WHERE COALESCE(NULLIF(status, ''), 'new') = ? "
+                    "ORDER BY created_at DESC, id DESC LIMIT ?",
+                    (filter_status, safe_limit),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT id, category, message, contact_email, user_id, airport_icao, "
+                    "page_context, ip, created_at, emailed, status "
+                    "FROM pilot_feedback ORDER BY created_at DESC, id DESC LIMIT ?",
+                    (safe_limit,),
+                ).fetchall()
         finally:
             conn.close()
 
-        items: List[Dict[str, Any]] = []
-        for r in rows:
-            ts = float(r[8] or 0.0)
-            items.append({
-                "id": int(r[0]),
-                "category": r[1],
-                "category_label": CATEGORY_LABELS.get(r[1], r[1]),
-                "message": r[2],
-                "contact_email": r[3] or "",
-                "user_id": r[4],
-                "airport_icao": r[5] or "",
-                "page_context": r[6] or "",
-                "ip": r[7] or "",
-                "created_at": ts,
-                "created_iso": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(ts)) if ts > 0 else "-",
-                "emailed": bool(r[9]),
-            })
-        return items
+        return [self._row_to_dict(r) for r in rows]
 
     def count_feedback(self) -> int:
         conn = connect_db(self.db_path)
@@ -415,3 +450,70 @@ class FeedbackStore:
             return int(conn.execute("SELECT COUNT(*) FROM pilot_feedback").fetchone()[0])
         finally:
             conn.close()
+
+    def count_feedback_by_status(self) -> Dict[str, int]:
+        counts: Dict[str, int] = {
+            "total": 0,
+            "new": 0,
+            "reviewed": 0,
+            "resolved": 0,
+            "dismissed": 0,
+        }
+        conn = connect_db(self.db_path)
+        try:
+            rows = conn.execute(
+                "SELECT COALESCE(NULLIF(status, ''), 'new'), COUNT(*) "
+                "FROM pilot_feedback GROUP BY COALESCE(NULLIF(status, ''), 'new')"
+            ).fetchall()
+        finally:
+            conn.close()
+        total = 0
+        for st_val, cnt_val in rows:
+            c = int(cnt_val or 0)
+            total += c
+            key = str(st_val or "new").strip().lower()
+            if key in VALID_FEEDBACK_STATUSES:
+                counts[key] += c
+            else:
+                counts["new"] += c
+        counts["total"] = total
+        return counts
+
+    def update_feedback_status(self, feedback_id: int, status: str) -> Optional[Dict[str, Any]]:
+        norm_status = str(status or "").strip().lower()
+        if norm_status not in VALID_FEEDBACK_STATUSES:
+            raise FeedbackValidationError(
+                f"Invalid feedback status '{status}'. Expected one of: {', '.join(sorted(VALID_FEEDBACK_STATUSES))}."
+            )
+        try:
+            fid = int(feedback_id)
+        except (TypeError, ValueError):
+            raise FeedbackValidationError("Invalid feedback ID.")
+
+        with write_tx(self.db_path) as conn:
+            existing = conn.execute(
+                "SELECT id FROM pilot_feedback WHERE id = ?",
+                (fid,),
+            ).fetchone()
+            if not existing:
+                return None
+            conn.execute(
+                "UPDATE pilot_feedback SET status = ? WHERE id = ?",
+                (norm_status, fid),
+            )
+            row = conn.execute(
+                "SELECT id, category, message, contact_email, user_id, airport_icao, "
+                "page_context, ip, created_at, emailed, status "
+                "FROM pilot_feedback WHERE id = ?",
+                (fid,),
+            ).fetchone()
+        return self._row_to_dict(row) if row else None
+
+    def delete_feedback(self, feedback_id: int) -> bool:
+        try:
+            fid = int(feedback_id)
+        except (TypeError, ValueError):
+            return False
+        with write_tx(self.db_path) as conn:
+            cur = conn.execute("DELETE FROM pilot_feedback WHERE id = ?", (fid,))
+            return bool(cur.rowcount and cur.rowcount > 0)

@@ -44,7 +44,7 @@ class TestAeroFuelStandalone:
             data = json.loads(response.data.decode("utf-8"))
             assert data["status"] == "ok"
             assert data["service"] == "AvGas Map"
-            assert data["version"] == "4.12.1"
+            assert data["version"] == "4.13.0"
             assert data["total_airports"] > 4000
             assert data["cached_airports"] >= 3000
 
@@ -57,12 +57,12 @@ class TestAeroFuelStandalone:
             assert "AvGas Map" in html
             assert "viewport-fit=cover" in html
             assert 'rel="preload" href="/api/airports" as="fetch" crossorigin="anonymous"' in html
-            assert 'rel="manifest" href="/manifest.webmanifest?v=4.12.1"' in html
-            assert "/static/icons/apple-touch-icon.png?v=4.12.1" in html
-            assert "/static/css/style.css?v=4.12.1" in html
-            assert "/static/js/duo_init.js?v=4.12.1" in html
-            assert "/static/js/app.js?v=4.12.1" in html
-            assert "/static/js/duo_layout.js?v=4.12.1" in html
+            assert 'rel="manifest" href="/manifest.webmanifest?v=4.13.0"' in html
+            assert "/static/icons/apple-touch-icon.png?v=4.13.0" in html
+            assert "/static/css/style.css?v=4.13.0" in html
+            assert "/static/js/duo_init.js?v=4.13.0" in html
+            assert "/static/js/app.js?v=4.13.0" in html
+            assert "/static/js/duo_layout.js?v=4.13.0" in html
             assert 'id="whatif-banner"' in html
             assert 'id="btn-whatif-reset"' in html
             assert 'id="btn-whatif-exit"' in html

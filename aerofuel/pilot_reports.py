@@ -70,6 +70,10 @@ _BASE_REPORT_COLS = (
 _FULL_REPORT_COLS = (
     _BASE_REPORT_COLS + ", baseline_price, baseline_quote_date, quarantine_reason, corroboration_count"
 )
+_ADMIN_REPORT_COLS = (
+    _FULL_REPORT_COLS + ", reporter_user_id, reporter_email, promoted_at"
+)
+VALID_ADMIN_REPORT_STATUSES = frozenset({"active", "quarantined"})
 PILOT_REPORT_IP_HOURLY_LIMIT = int(os.environ.get("PILOT_REPORT_IP_HOURLY_LIMIT", "5"))
 PILOT_REPORT_IP_DAILY_LIMIT = int(os.environ.get("PILOT_REPORT_IP_DAILY_LIMIT", "25"))
 PILOT_REPORT_USER_HOURLY_LIMIT = int(os.environ.get("PILOT_REPORT_USER_HOURLY_LIMIT", "5"))
@@ -629,6 +633,14 @@ class PilotReportStore:
             d["needed_confirmations"] = PILOT_REPORT_QUARANTINE_MIN_CONFIRMATIONS
         return d
 
+    @staticmethod
+    def _admin_row_to_dict(row) -> Dict[str, Any]:
+        d = PilotReportStore._row_to_dict(row[:18])
+        d["reporter_user_id"] = int(row[18]) if len(row) > 18 and row[18] is not None else None
+        d["reporter_email"] = str(row[19] or "") if len(row) > 19 else ""
+        d["promoted_at"] = float(row[20]) if len(row) > 20 and row[20] is not None else None
+        return d
+
     def submit_report(
         self,
         icao: str,
@@ -1002,8 +1014,9 @@ class PilotReportStore:
         icao: str,
         viewer_user_id: Optional[int] = None,
         viewer_email: str = "",
+        include_reporter_email: bool = False,
     ) -> List[Dict[str, Any]]:
-        """Return sanitized pending quarantined reports for an airport (never exposing reporter PII)."""
+        """Return pending quarantined reports for an airport (never exposing reporter PII unless admin-requested)."""
         clean_icao = re.sub(r"[^A-Z0-9]", "", (icao or "").upper().strip())
         if not clean_icao:
             return []
@@ -1046,7 +1059,13 @@ class PilotReportStore:
             already_confirmed = rep["id"] in confirmed_ids
             rep["is_mine"] = is_mine
             rep["already_confirmed"] = already_confirmed
-            rep["can_confirm"] = bool(not is_mine and not is_same_sybil and not already_confirmed)
+            rep["can_confirm"] = (
+                True
+                if include_reporter_email
+                else bool(not is_mine and not is_same_sybil and not already_confirmed)
+            )
+            if include_reporter_email:
+                rep["reporter_email"] = rep_email
             out.append(rep)
         return out
 
@@ -1200,12 +1219,298 @@ class PilotReportStore:
                 grouped.setdefault(icao, []).append(rep)
         return grouped
 
-    def remove_report(self, report_id: int) -> Optional[str]:
+    def get_report_by_id(self, report_id: int) -> Optional[Dict[str, Any]]:
+        """Fetch a single pilot report by primary key (includes admin metadata)."""
+        try:
+            rid = int(report_id)
+        except (TypeError, ValueError):
+            return None
+        conn = self._connect()
+        try:
+            row = conn.execute(
+                f"SELECT {_ADMIN_REPORT_COLS} FROM pilot_reports WHERE id = ?",
+                (rid,),
+            ).fetchone()
+        finally:
+            conn.close()
+        if not row:
+            return None
+        return self._admin_row_to_dict(row)
+
+    def list_reports(
+        self,
+        status: str = "all",
+        icao: Optional[str] = None,
+        limit: int = 150,
+        q: Optional[str] = None,
+    ) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
+        """List recent non-expired active/quarantined pilot reports with status counts for admin triage."""
+        norm_status = str(status or "all").strip().lower()
+        if norm_status == "pending":
+            norm_status = "quarantined"
+        if norm_status not in ("all", "active", "quarantined"):
+            norm_status = "all"
+
+        clean_icao = re.sub(r"[^A-Z0-9]", "", str(icao or "").upper().strip()) if icao else ""
+        safe_limit = max(1, min(300, int(limit or 150)))
+        cutoff = time.time() - self.ttl_seconds
+
+        conn = self._connect()
+        try:
+            count_where = ["status IN ('active', 'quarantined')", "reported_at >= ?"]
+            count_params: List[Any] = [cutoff]
+            if clean_icao:
+                count_where.append("icao = ?")
+                count_params.append(clean_icao)
+            count_rows = conn.execute(
+                f"SELECT status, COUNT(*) FROM pilot_reports WHERE {' AND '.join(count_where)} GROUP BY status",
+                tuple(count_params),
+            ).fetchall()
+
+            active_cnt = 0
+            quarantined_cnt = 0
+            for st_val, cnt_val in count_rows:
+                if st_val == "active":
+                    active_cnt = int(cnt_val or 0)
+                elif st_val == "quarantined":
+                    quarantined_cnt = int(cnt_val or 0)
+            counts = {
+                "all": active_cnt + quarantined_cnt,
+                "active": active_cnt,
+                "quarantined": quarantined_cnt,
+            }
+
+            where = ["reported_at >= ?"]
+            params: List[Any] = [cutoff]
+            if norm_status == "all":
+                where.append("status IN ('active', 'quarantined')")
+            else:
+                where.append("status = ?")
+                params.append(norm_status)
+            if clean_icao:
+                where.append("icao = ?")
+                params.append(clean_icao)
+            clean_q = str(q or "").strip().lower()
+            if clean_q:
+                needle = f"%{clean_q}%"
+                where.append(
+                    "(LOWER(icao) LIKE ? OR LOWER(fbo_name) LIKE ? "
+                    "OR LOWER(reporter_email) LIKE ? OR LOWER(notes) LIKE ? OR LOWER(fuel_type) LIKE ?)"
+                )
+                params.extend([needle, needle, needle, needle, needle])
+            params.append(safe_limit)
+
+            rows = conn.execute(
+                f"SELECT {_ADMIN_REPORT_COLS} FROM pilot_reports "
+                f"WHERE {' AND '.join(where)} "
+                "ORDER BY reported_at DESC, id DESC LIMIT ?",
+                tuple(params),
+            ).fetchall()
+        finally:
+            conn.close()
+
+        return [self._admin_row_to_dict(r) for r in rows], counts
+
+    def update_report(
+        self,
+        report_id: int,
+        *,
+        fbo_name: Optional[str] = None,
+        fuel_type: Optional[str] = None,
+        service_type: Optional[str] = None,
+        price: Optional[float] = None,
+        currency: Optional[str] = None,
+        unit: Optional[str] = None,
+        notes: Optional[str] = None,
+        status: Optional[str] = None,
+        usd_cad: Optional[float] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Atomically edit fields and/or status on an existing pilot report."""
+        try:
+            rid = int(report_id)
+        except (TypeError, ValueError):
+            raise ValueError("Invalid report ID.")
+
         with self._write_tx() as conn:
-            row = conn.execute("SELECT icao FROM pilot_reports WHERE id = ? AND status = 'active'", (int(report_id),)).fetchone()
+            row = conn.execute(
+                f"SELECT {_ADMIN_REPORT_COLS} FROM pilot_reports WHERE id = ?",
+                (rid,),
+            ).fetchone()
             if not row:
                 return None
-            conn.execute("UPDATE pilot_reports SET status = 'removed' WHERE id = ?", (int(report_id),))
+
+            cur_icao = str(row[1])
+            new_fbo = str(row[2])
+            new_fuel = str(row[3])
+            new_service = str(row[4])
+            new_price = round(float(row[5]), 2)
+            new_notes = str(row[6] or "")
+            new_reported_at = float(row[7])
+            new_reported_iso = str(row[8])
+            cur_status = str(row[9])
+            new_status = cur_status
+            new_native_price = round(float(row[10]), 3) if row[10] is not None else new_price
+            new_native_currency = str(row[11] or "USD").strip().upper() or "USD"
+            new_native_unit = str(row[12] or "gal").strip() or "gal"
+            new_fx: Optional[float] = round(float(row[13]), 4) if row[13] is not None else None
+            new_q_reason = str(row[16] or "")
+            new_promoted_at: Optional[float] = float(row[20]) if row[20] is not None else None
+
+            if fbo_name is not None:
+                cleaned_fbo = _strip_html(str(fbo_name))[:80]
+                if not cleaned_fbo:
+                    raise ValueError("FBO / pump name cannot be empty.")
+                new_fbo = cleaned_fbo
+
+            if fuel_type is not None:
+                norm_fuel = _normalize_fuel_grade(str(fuel_type))
+                if not norm_fuel:
+                    raise ValueError(
+                        f"Unsupported fuel type. Choose one of: {', '.join(VALID_FUEL_TYPES)}."
+                    )
+                new_fuel = norm_fuel
+
+            if service_type is not None:
+                raw_svc = str(service_type).strip()
+                if not raw_svc:
+                    raise ValueError("Service type cannot be empty.")
+                new_service = _normalize_service(raw_svc)
+
+            if notes is not None:
+                new_notes = _strip_html(str(notes))[:160]
+
+            if price is not None:
+                if currency is None and unit is None:
+                    eff_cur, eff_unit = normalize_currency_and_unit(
+                        new_native_currency, new_native_unit
+                    )
+                else:
+                    eff_cur, eff_unit = normalize_currency_and_unit(currency, unit)
+
+                if isinstance(price, bool):
+                    raise ValueError("Price must be a valid dollar amount.")
+                try:
+                    price_f = float(price)
+                except (TypeError, ValueError):
+                    raise ValueError("Price must be a valid dollar amount.")
+                if not math.isfinite(price_f):
+                    raise ValueError("Price must be a valid dollar amount.")
+
+                if eff_cur == "CAD" and eff_unit == "L":
+                    nat_val = round(price_f, 3)
+                    if not (PILOT_REPORT_MIN_PRICE_CAD_L <= nat_val <= PILOT_REPORT_MAX_PRICE_CAD_L):
+                        raise ValueError(
+                            f"Price must be between CA${PILOT_REPORT_MIN_PRICE_CAD_L:.2f} "
+                            f"and CA${PILOT_REPORT_MAX_PRICE_CAD_L:.2f}/L."
+                        )
+                    if usd_cad is not None:
+                        if isinstance(usd_cad, bool):
+                            raise ValueError("Invalid FX exchange rate.")
+                        try:
+                            fx_rate_f = float(usd_cad)
+                        except (TypeError, ValueError):
+                            raise ValueError("Invalid FX exchange rate.")
+                        if not math.isfinite(fx_rate_f) or not (0.80 <= fx_rate_f <= 2.50):
+                            raise ValueError("FX exchange rate out of valid range.")
+                    elif new_fx is not None and 0.80 <= new_fx <= 2.50:
+                        fx_rate_f = float(new_fx)
+                    else:
+                        fx_rate_f = float(DEFAULT_USD_CAD_RATE)
+                    usd_val = round(float(cad_per_litre_to_usd_per_gal(nat_val, fx_rate_f)), 2)
+                    if not (PILOT_REPORT_MIN_PRICE <= usd_val <= PILOT_REPORT_MAX_PRICE):
+                        raise ValueError(
+                            f"Converted price (${usd_val:.2f}/gal) must be between "
+                            f"${PILOT_REPORT_MIN_PRICE:.2f} and ${PILOT_REPORT_MAX_PRICE:.2f}/gal."
+                        )
+                    new_price = usd_val
+                    new_native_price = nat_val
+                    new_native_currency = "CAD"
+                    new_native_unit = "L"
+                    new_fx = round(fx_rate_f, 4)
+                else:
+                    usd_val = round(price_f, 2)
+                    if not (PILOT_REPORT_MIN_PRICE <= usd_val <= PILOT_REPORT_MAX_PRICE):
+                        raise ValueError(
+                            f"Price must be between ${PILOT_REPORT_MIN_PRICE:.2f} "
+                            f"and ${PILOT_REPORT_MAX_PRICE:.2f}/gal."
+                        )
+                    new_price = usd_val
+                    new_native_price = usd_val
+                    new_native_currency = "USD"
+                    new_native_unit = "gal"
+                    new_fx = None
+            elif currency is not None or unit is not None:
+                normalize_currency_and_unit(currency, unit)
+
+            now = time.time()
+            if status is not None:
+                norm_st = str(status).strip().lower()
+                if norm_st not in VALID_ADMIN_REPORT_STATUSES:
+                    raise ValueError("Status must be 'active' or 'quarantined'.")
+                new_status = norm_st
+                if new_status == "active":
+                    new_q_reason = ""
+                    if cur_status != "active" or new_promoted_at is None:
+                        new_promoted_at = now
+                    if new_reported_at < now - self.ttl_seconds:
+                        new_reported_at = now
+                        new_reported_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+                else:
+                    new_promoted_at = None
+                    if not new_q_reason:
+                        new_q_reason = "Held for admin review."
+
+            conn.execute(
+                "UPDATE pilot_reports SET "
+                "fbo_name = ?, fuel_type = ?, service_type = ?, price = ?, notes = ?, "
+                "reported_at = ?, reported_iso = ?, status = ?, "
+                "native_price = ?, native_currency = ?, native_unit = ?, fx_usd_cad = ?, "
+                "quarantine_reason = ?, promoted_at = ? "
+                "WHERE id = ?",
+                (
+                    new_fbo,
+                    new_fuel,
+                    new_service,
+                    new_price,
+                    new_notes,
+                    new_reported_at,
+                    new_reported_iso,
+                    new_status,
+                    new_native_price,
+                    new_native_currency,
+                    new_native_unit,
+                    new_fx,
+                    new_q_reason,
+                    new_promoted_at,
+                    rid,
+                ),
+            )
+            if new_status == "active":
+                self._clear_no_fuel_flags_tx(conn, cur_icao)
+
+            updated_row = conn.execute(
+                f"SELECT {_ADMIN_REPORT_COLS} FROM pilot_reports WHERE id = ?",
+                (rid,),
+            ).fetchone()
+
+        return self._admin_row_to_dict(updated_row) if updated_row else None
+
+    def remove_report(self, report_id: int) -> Optional[str]:
+        with self._write_tx() as conn:
+            row = conn.execute(
+                "SELECT icao FROM pilot_reports WHERE id = ?",
+                (int(report_id),),
+            ).fetchone()
+            if not row:
+                return None
+            conn.execute(
+                "DELETE FROM pilot_report_corroborations WHERE report_id = ?",
+                (int(report_id),),
+            )
+            conn.execute(
+                "DELETE FROM pilot_reports WHERE id = ?",
+                (int(report_id),),
+            )
             return row[0]
 
     def get_stats(self) -> Dict[str, Any]:
@@ -1247,6 +1552,7 @@ def merge_pilot_reports_into_airport(
     apt: Dict[str, Any],
     reports: Optional[List[Dict[str, Any]]],
     personal_quarantined: Optional[List[Dict[str, Any]]] = None,
+    include_reporter_email: bool = False,
 ) -> Dict[str, Any]:
     """
     Idempotently merge active pilot reports onto an airport dict without mutating
@@ -1304,7 +1610,12 @@ def merge_pilot_reports_into_airport(
                     "pilot_reported": True,
                     "quarantined": is_q,
                     "reported_at": rep["reported_iso"],
+                    "notes": str(rep.get("notes") or ""),
                 }
+                if rep.get("id") is not None:
+                    fuel_entry["report_id"] = int(rep["id"])
+                if include_reporter_email and rep.get("reporter_email"):
+                    fuel_entry["reported_by_email"] = str(rep["reporter_email"])
                 if rep.get("native_price") is not None:
                     fuel_entry["native_price"] = round(float(rep["native_price"]), 3)
                 if rep.get("native_currency"):

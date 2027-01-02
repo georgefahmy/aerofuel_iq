@@ -3576,8 +3576,8 @@
     if (stateBordersLoaded || stateBordersLoading) return;
     stateBordersLoading = true;
     Promise.all([
-      fetch('/static/data/us-state-borders.json?v=4.12.1', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null),
-      fetch('/static/data/ca-province-borders.json?v=4.12.1', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null)
+      fetch('/static/data/us-state-borders.json?v=4.13.0', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null),
+      fetch('/static/data/ca-province-borders.json?v=4.13.0', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null)
     ])
       .then(([usGeo, caGeo]) => {
         stateBordersLoading = false;
@@ -5629,32 +5629,66 @@
     }
 
     // Pending / Quarantined Community Reports Banner (peer confirmation or personal notice)
+    const isAdminUser = Boolean(STATE.authUser?.is_admin);
+    const inspectorAdminReportsById = new Map();
     const pendingReports = Array.isArray(apt._pendingReports) ? apt._pendingReports : [];
     let pendingReportsHtml = '';
     if (pendingReports.length > 0) {
       const itemsHtml = pendingReports.map(rep => {
-        const ageTxt = formatRelativeTime(rep.reported_iso);
+        const repId = Number(rep.id || 0);
+        const ageTxt = formatRelativeTime(rep.reported_iso || rep.created_iso);
         const priceTxt = formatPumpPrice(Number(rep.price), { withUnit: true, fuelInfo: rep });
+        if (isAdminUser && repId > 0) {
+          inspectorAdminReportsById.set(repId, {
+            id: repId,
+            icao: rep.icao || apt.icao,
+            fbo_name: rep.fbo_name || '',
+            fuel_type: rep.fuel_type || '100LL',
+            service_type: rep.service_type || 'Self-Serve',
+            price: Number(rep.price),
+            native_price: rep.native_price,
+            native_currency: rep.native_currency,
+            native_unit: rep.native_unit,
+            notes: rep.notes || '',
+            status: rep.status || 'quarantined'
+          });
+        }
+        const adminBtnsHtml = (isAdminUser && repId > 0)
+          ? `<div class="admin-report-actions">
+              <button type="button" class="btn-hud btn-admin-mini" data-admin-edit-report="${repId}" title="Admin: Edit pilot report">✏️ Edit</button>
+              <button type="button" class="btn-hud btn-hud-danger btn-admin-mini" data-admin-del-report="${repId}" title="Admin: Delete pilot report">🗑️ Delete</button>
+            </div>`
+          : '';
+        const editSlotHtml = (isAdminUser && repId > 0)
+          ? `<div class="admin-report-edit-slot" data-admin-edit-slot="pending-${repId}"></div>`
+          : '';
         if (rep.is_mine) {
           return `
             <div class="pending-report-row is-mine">
-              <div class="pending-report-info">
-                <div class="pending-report-title">⏳ Your report: <strong>${escHtml(priceTxt)}</strong> (${escHtml(rep.fuel_type)} ${escHtml(rep.service_type)})</div>
-                <div class="pending-report-sub">Shown for you now • Quarantined for others until another pilot confirms or feed updates (${escHtml(ageTxt)})</div>
+              <div class="pending-report-row-top">
+                <div class="pending-report-info">
+                  <div class="pending-report-title">⏳ Your report: <strong>${escHtml(priceTxt)}</strong> (${escHtml(rep.fuel_type)} ${escHtml(rep.service_type)})</div>
+                  <div class="pending-report-sub">Shown for you now • Quarantined for others until another pilot confirms or feed updates (${escHtml(ageTxt)})</div>
+                </div>
+                ${adminBtnsHtml ? `<div class="pending-report-cta">${adminBtnsHtml}</div>` : ''}
               </div>
+              ${editSlotHtml}
             </div>
           `;
         }
         const btnHtml = rep.already_confirmed
           ? '<span class="pending-confirmed-tag">✓ You confirmed</span>'
-          : `<button type="button" class="btn-hud btn-hud-primary btn-confirm-quarantined" data-report-id="${Number(rep.id)}" data-report-price="${Number(rep.price).toFixed(2)}">✓ Confirm ${escHtml(priceTxt)}</button>`;
+          : `<button type="button" class="btn-hud btn-hud-primary btn-confirm-quarantined" data-report-id="${repId}" data-report-price="${Number(rep.price).toFixed(2)}">✓ Confirm ${escHtml(priceTxt)}</button>`;
         return `
           <div class="pending-report-row">
-            <div class="pending-report-info">
-              <div class="pending-report-title">⏳ Pending pilot report: <strong>${escHtml(priceTxt)}</strong> (${escHtml(rep.fuel_type)} ${escHtml(rep.service_type)})</div>
-              <div class="pending-report-sub">${escHtml(rep.fbo_name || 'Pump')} • Reported ${escHtml(ageTxt)}${rep.notes ? ' • ' + escHtml(rep.notes) : ''}</div>
+            <div class="pending-report-row-top">
+              <div class="pending-report-info">
+                <div class="pending-report-title">⏳ Pending pilot report: <strong>${escHtml(priceTxt)}</strong> (${escHtml(rep.fuel_type)} ${escHtml(rep.service_type)})</div>
+                <div class="pending-report-sub">${escHtml(rep.fbo_name || 'Pump')} • Reported ${escHtml(ageTxt)}${rep.notes ? ' • ' + escHtml(rep.notes) : ''}</div>
+              </div>
+              <div class="pending-report-cta">${btnHtml}${adminBtnsHtml}</div>
             </div>
-            <div class="pending-report-cta">${btnHtml}</div>
+            ${editSlotHtml}
           </div>
         `;
       }).join('');
@@ -5763,6 +5797,7 @@
     let fbosHtml = '';
     if (fbosWithFuels.length > 0) {
       fbosWithFuels.forEach((fbo, fboIdx) => {
+        let fboHasAdminEditableReport = false;
         const rows = Object.entries(fbo.fuels || {}).map(([k, f]) => {
           const rowPrimary = formatPumpPrice(Number(f.price), {
             withUnit: isCadLitreDisplay(),
@@ -5776,11 +5811,37 @@
           const rowTaxTagHtml = (apt.country === 'CA' && (f.tax_included || fbo.tax_included))
             ? `<span class="ca-tax-tag" title="Includes local taxes">incl. tax</span>`
             : '';
+          const fReportId = Number(f.report_id || 0);
+          let adminCellActionsHtml = '';
+          if (isAdminUser && f.pilot_reported && fReportId > 0) {
+            fboHasAdminEditableReport = true;
+            if (!inspectorAdminReportsById.has(fReportId)) {
+              inspectorAdminReportsById.set(fReportId, {
+                id: fReportId,
+                icao: apt.icao,
+                fbo_name: fbo.name || '',
+                fuel_type: f.type || k,
+                service_type: f.service || 'Self-Serve',
+                price: Number(f.price),
+                native_price: f.native_price,
+                native_currency: f.native_currency,
+                native_unit: f.native_unit,
+                notes: typeof f.notes === 'string' ? f.notes : '',
+                status: (f.quarantined || fbo.quarantined) ? 'quarantined' : 'active'
+              });
+            }
+            adminCellActionsHtml = `
+              <div class="admin-report-actions is-inline-table">
+                <button type="button" class="btn-hud btn-admin-mini" data-admin-edit-report="${fReportId}" title="Admin: Edit pilot report">✏️ Edit</button>
+                <button type="button" class="btn-hud btn-hud-danger btn-admin-mini" data-admin-del-report="${fReportId}" title="Admin: Delete pilot report">🗑️ Delete</button>
+              </div>
+            `;
+          }
           return `
           <tr>
             <td><strong>${escHtml(f.type || k)}</strong></td>
             <td class="service-cell">${escHtml(f.service || 'Self-Serve')}</td>
-            <td class="price-cell">${escHtml(rowPrimary)}${rowSecondaryHtml}${rowTaxTagHtml}</td>
+            <td class="price-cell"><div class="price-cell-main">${escHtml(rowPrimary)}${rowSecondaryHtml}${rowTaxTagHtml}</div>${adminCellActionsHtml}</td>
           </tr>
         `;
         }).join('');
@@ -5818,6 +5879,7 @@
               <thead><tr><th>Grade</th><th>Service</th><th>Price</th></tr></thead>
               <tbody>${rows}</tbody>
             </table>
+            ${fboHasAdminEditableReport ? `<div class="admin-report-edit-slot" data-admin-edit-slot="fbo-${fboIdx}"></div>` : ''}
             ${commentsBlockHtml}
           </div>
         `;
@@ -5992,10 +6054,14 @@
             </div>
           </div>
           <div id="pilot-report-fx-preview" class="pilot-report-fx-preview"></div>
-          <div class="pilot-report-actions">
-            <input type="text" id="pilot-report-notes" class="hud-number-input" maxlength="160" placeholder="Optional note (e.g. cash discount)" style="flex:1;" />
+          <div class="pilot-report-notes-row">
+            <input type="text" id="pilot-report-notes" class="hud-number-input" maxlength="160" placeholder="Optional note (e.g. cash discount)" />
             <input type="text" id="pilot-report-website" name="website" autocomplete="off" tabindex="-1" style="position:absolute;left:-9999px;width:1px;height:1px;" aria-hidden="true" />
-            <button type="submit" class="btn-hud btn-hud-primary" id="btn-submit-pilot-report" style="height:31px;font-size:0.72rem;">✅ Submit</button>
+          </div>
+          <div id="pilot-report-status" class="pilot-report-status" style="display: none;" role="status" aria-live="polite"></div>
+          <div class="pilot-report-actions">
+            <button type="button" id="btn-cancel-report-price" class="btn-hud btn-hud-subtle">Cancel</button>
+            <button type="submit" class="btn-hud btn-hud-primary" id="btn-submit-pilot-report">✅ Submit Price Report</button>
           </div>
         </form>
 
@@ -6218,7 +6284,40 @@
       planFuelRoute(0);
     });
 
-    // Pilot Report Toggle, Live Currency Preview & Submit
+    // Admin Inline Pilot Report Edit & Delete in Airport Inspector
+    if (isAdminUser) {
+      host.querySelectorAll('[data-admin-edit-report]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const repId = Number(btn.getAttribute('data-admin-edit-report') || 0);
+          const rep = inspectorAdminReportsById.get(repId);
+          if (!rep) return;
+          const container = btn.closest('.pending-report-row, .fbo-card');
+          const slot = container?.querySelector('.admin-report-edit-slot')
+            || host.querySelector(`[data-admin-edit-slot="pending-${repId}"]`);
+          if (!slot) return;
+          mountAdminReportEditForm(slot, rep, {
+            showIcaoHeader: false,
+            onSaved: async (updatedRep) => {
+              const targetIcao = (updatedRep && updatedRep.icao) || apt.icao;
+              await refreshAirportCatalogFromServer({ inspectIcao: targetIcao });
+            }
+          });
+        });
+      });
+
+      host.querySelectorAll('[data-admin-del-report]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const repId = Number(btn.getAttribute('data-admin-del-report') || 0);
+          if (!repId) return;
+          const rep = inspectorAdminReportsById.get(repId);
+          btn.disabled = true;
+          const deleted = await deleteAdminReport(repId, (rep && rep.icao) || apt.icao);
+          if (!deleted) btn.disabled = false;
+        });
+      });
+    }
+
+    // Pilot Report Toggle, Live Currency Preview, Cancel & Submit
     const btnReport = document.getElementById('btn-toggle-report-price');
     const btnReportHistorical = document.getElementById('btn-report-from-historical');
     const reportForm = document.getElementById('pilot-report-form');
@@ -6227,6 +6326,24 @@
       const reportUnitSelect = document.getElementById('pilot-report-unit');
       const reportPriceLabel = document.getElementById('pilot-report-price-label');
       const reportFxPreview = document.getElementById('pilot-report-fx-preview');
+      const reportStatusEl = document.getElementById('pilot-report-status');
+
+      const collapsePilotReportForm = () => {
+        if (reportStatusEl) {
+          reportStatusEl.textContent = '';
+          reportStatusEl.style.display = 'none';
+        }
+        reportForm.style.display = 'none';
+      };
+
+      document.getElementById('btn-cancel-report-price')?.addEventListener('click', collapsePilotReportForm);
+      reportForm.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Escape' && reportForm.style.display !== 'none') {
+          ev.preventDefault();
+          ev.stopPropagation();
+          collapsePilotReportForm();
+        }
+      });
 
       const syncPilotReportUnitUI = () => {
         const isCad = (reportUnitSelect?.value || 'USD_GAL') === 'CAD_L';
@@ -6399,7 +6516,7 @@
           showToast(`⚠️ Failed to submit report (${err.message})`);
         } finally {
           const b = document.getElementById('btn-submit-pilot-report');
-          if (b) { b.disabled = false; b.textContent = '✅ Submit'; }
+          if (b) { b.disabled = false; b.textContent = '✅ Submit Price Report'; }
         }
       });
     }
@@ -10699,6 +10816,11 @@
               label: `${r.fuel_type} (${r.service_type || 'Self-Serve'})`,
               pilot_reported: true,
               quarantined: true,
+              report_id: r.id,
+              notes: r.notes || '',
+              native_price: r.native_price,
+              native_currency: r.native_currency,
+              native_unit: r.native_unit,
               reported_at: r.reported_iso
             }
           }
@@ -10880,6 +11002,8 @@
       if (STATE.whatIfMode) {
         refreshAllViews();
         if (STATE.selectedAirport) renderInspector(STATE.selectedAirport, false);
+      } else if (STATE.selectedAirport && STATE.authUser?.is_admin) {
+        inspectAirport(STATE.selectedAirport, false);
       }
     } else {
       syncPriorityFuelFromAuthUser(false);
@@ -11330,11 +11454,388 @@
     if (addBtn) addBtn.disabled = STATE.airplanes.length >= MAX_AIRPLANES;
   }
 
+  // --- Phase H1: Admin Pilot Report Inline Edit/Delete & Admin Hub Helpers ---
+  const ADMIN_FUEL_GRADES = ['100LL', '94UL', '100UL', '100R', 'Mogas', 'Jet-A', 'SAF'];
+
+  function clearPersistedAirportEntry(icao) {
+    const clean = String(icao || '').toUpperCase().trim();
+    if (!clean) return;
+    try {
+      const raw = localStorage.getItem(PERSISTED_AIRPORTS_KEY);
+      if (!raw) return;
+      const store = JSON.parse(raw);
+      if (store && Object.prototype.hasOwnProperty.call(store, clean)) {
+        delete store[clean];
+        localStorage.setItem(PERSISTED_AIRPORTS_KEY, JSON.stringify(store));
+      }
+    } catch (_e) {}
+  }
+
+  async function refreshAirportCatalogFromServer({ inspectIcao = null } = {}) {
+    const cleanTarget = inspectIcao ? String(inspectIcao).toUpperCase().trim() : '';
+    if (cleanTarget) {
+      clearPersistedAirportEntry(cleanTarget);
+      invalidatePriceHistoryCache(cleanTarget);
+    }
+    try {
+      const res = await fetch(`/api/airports?_r=${Date.now()}`, {
+        credentials: 'omit',
+        cache: 'no-store'
+      });
+      if (res && res.ok) {
+        const data = await res.json();
+        const list = data.airports || (Array.isArray(data) ? data : []);
+        if (Array.isArray(list) && list.length > 0) {
+          STATE.airports = list;
+          STATE.airportsMap.clear();
+          for (let i = 0; i < STATE.airports.length; i++) {
+            const a = STATE.airports[i];
+            const cIcao = (a.icao || '').toUpperCase().trim();
+            const cFaa = (a.faa || '').toUpperCase().trim();
+            if (cIcao) STATE.airportsMap.set(cIcao, a);
+            if (cFaa && cFaa !== cIcao) STATE.airportsMap.set(cFaa, a);
+            if (cIcao.startsWith('K') && cIcao.length === 4 && !STATE.airportsMap.has(cIcao.slice(1))) {
+              STATE.airportsMap.set(cIcao.slice(1), a);
+            }
+            if ((a.fbos && a.fbos.length > 0) || a.best_price != null || a.fetched_at) {
+              if (cIcao) STATE.fetchedAirports.add(cIcao);
+              if (cFaa) STATE.fetchedAirports.add(cFaa);
+            }
+          }
+          if (data && data.fx) {
+            applyFxSnapshot(data.fx, { refreshIfChanged: false });
+          }
+          buildSpatialGridIndex();
+        }
+      }
+    } catch (_err) {}
+
+    applyPersistedLocalData();
+    applyPersonalQuarantinedOverlay();
+    refreshAllViews();
+
+    if (cleanTarget) {
+      const selectedCode = (STATE.selectedAirport?.icao || '').toUpperCase().trim();
+      const targetApt = lookupAirportByCode(cleanTarget) || (selectedCode === cleanTarget ? STATE.selectedAirport : null);
+      if (targetApt) {
+        delete targetApt._publicSnapshot;
+        targetApt._detailsLoaded = false;
+        if (selectedCode === cleanTarget) {
+          await inspectAirport(targetApt, false);
+        } else if (isPrivateAirport(targetApt)) {
+          await ensureAirportDetails(targetApt, { forceFresh: true });
+          refreshAllViews();
+        }
+      }
+    }
+  }
+
+  function buildAdminReportEditFormHtml(rep, { showIcaoHeader = false } = {}) {
+    const repId = Number(rep.id || 0);
+    const origFbo = String(rep.fbo_name || '').trim();
+    const curFuel = ADMIN_FUEL_GRADES.includes(rep.fuel_type) ? rep.fuel_type : '100LL';
+    const curSvc = String(rep.service_type || '').toLowerCase().includes('full') ? 'Full-Serve' : 'Self-Serve';
+    const isCadNative = String(rep.native_currency || '').toUpperCase() === 'CAD'
+      && String(rep.native_unit || '').toUpperCase() === 'L'
+      && Number.isFinite(Number(rep.native_price))
+      && Number(rep.native_price) > 0;
+    const defaultUnit = isCadNative ? 'CAD_L' : 'USD_GAL';
+    const defaultPrice = isCadNative
+      ? Number(rep.native_price).toFixed(2)
+      : (Number.isFinite(Number(rep.price)) ? Number(rep.price).toFixed(2) : '');
+    const curStatus = String(rep.status || 'active').toLowerCase() === 'quarantined' ? 'quarantined' : 'active';
+    const curNotes = String(rep.notes || '');
+    const headerTitle = showIcaoHeader && rep.icao
+      ? `✏️ Edit Report #${repId} · ${escHtml(rep.icao)}`
+      : `✏️ Edit Pilot Report #${repId}`;
+
+    return `
+      <form class="admin-report-edit-form" data-report-id="${repId}" data-orig-fbo="${escHtml(origFbo)}">
+        <div class="admin-report-edit-head">
+          <span class="admin-report-edit-title">${headerTitle}</span>
+        </div>
+        <div class="admin-report-edit-grid">
+          <div class="admin-edit-field admin-edit-field-wide">
+            <label class="pilot-report-label">FBO / Pump Name</label>
+            <input type="text" name="fbo_name" class="hud-number-input" maxlength="80" placeholder="e.g. Skyservice / Self-Serve Island" value="${escHtml(origFbo)}" />
+          </div>
+          <div class="admin-edit-field">
+            <label class="pilot-report-label">Fuel Grade</label>
+            <select name="fuel_type" class="hud-select compact-select">
+              ${ADMIN_FUEL_GRADES.map(g => `<option value="${g}"${curFuel === g ? ' selected' : ''}>${g}</option>`).join('')}
+            </select>
+          </div>
+          <div class="admin-edit-field">
+            <label class="pilot-report-label">Service</label>
+            <select name="service_type" class="hud-select compact-select">
+              <option value="Self-Serve"${curSvc === 'Self-Serve' ? ' selected' : ''}>Self-Serve</option>
+              <option value="Full-Serve"${curSvc === 'Full-Serve' ? ' selected' : ''}>Full-Serve</option>
+            </select>
+          </div>
+          <div class="admin-edit-field">
+            <label class="pilot-report-label admin-edit-price-label">${defaultUnit === 'CAD_L' ? 'Price (CA$/L)' : 'Price (US$/gal)'}</label>
+            <div class="price-unit-row">
+              <input type="number" name="price" class="hud-number-input" min="${defaultUnit === 'CAD_L' ? '0.50' : '2.00'}" max="${defaultUnit === 'CAD_L' ? '6.00' : '20.00'}" step="0.01" value="${escHtml(defaultPrice)}" required />
+              <select name="price_unit" class="hud-select compact-select" aria-label="Price currency and unit">
+                <option value="USD_GAL"${defaultUnit === 'USD_GAL' ? ' selected' : ''}>US$/gal</option>
+                <option value="CAD_L"${defaultUnit === 'CAD_L' ? ' selected' : ''}>CA$/L</option>
+              </select>
+            </div>
+          </div>
+          <div class="admin-edit-field">
+            <label class="pilot-report-label">Status</label>
+            <select name="status" class="hud-select compact-select">
+              <option value="active"${curStatus === 'active' ? ' selected' : ''}>✓ Active (Live)</option>
+              <option value="quarantined"${curStatus === 'quarantined' ? ' selected' : ''}>⏳ Quarantined (Pending)</option>
+            </select>
+          </div>
+          <div class="admin-edit-field admin-edit-field-wide">
+            <label class="pilot-report-label">Notes</label>
+            <input type="text" name="notes" class="hud-number-input" maxlength="160" placeholder="Optional note" value="${escHtml(curNotes)}" />
+          </div>
+        </div>
+        <div class="admin-edit-fx-hint"></div>
+        <label class="hud-check-label admin-save-fbo-check">
+          <input type="checkbox" name="save_fbo_to_directory" class="hud-checkbox" />
+          <span>Save FBO name to airport directory</span>
+        </label>
+        <div class="admin-report-edit-error" style="display: none;" role="alert"></div>
+        <div class="admin-report-edit-actions">
+          <button type="button" class="btn-hud btn-hud-subtle btn-admin-edit-cancel">Cancel</button>
+          <button type="submit" class="btn-hud btn-hud-primary btn-admin-edit-save">💾 Save Changes</button>
+        </div>
+      </form>
+    `;
+  }
+
+  function mountAdminReportEditForm(slotEl, rep, { onSaved = null, onCancel = null, showIcaoHeader = false } = {}) {
+    if (!slotEl || !rep || !rep.id) return;
+    const repId = Number(rep.id);
+    const existingForm = slotEl.querySelector('.admin-report-edit-form');
+    if (existingForm && Number(existingForm.getAttribute('data-report-id')) === repId) {
+      slotEl.innerHTML = '';
+      if (typeof onCancel === 'function') onCancel();
+      return;
+    }
+
+    slotEl.innerHTML = buildAdminReportEditFormHtml(rep, { showIcaoHeader });
+    const form = slotEl.querySelector('.admin-report-edit-form');
+    if (!form) return;
+
+    const origFbo = String(rep.fbo_name || '').trim();
+    const fboInput = form.querySelector('input[name="fbo_name"]');
+    const fuelSelect = form.querySelector('select[name="fuel_type"]');
+    const svcSelect = form.querySelector('select[name="service_type"]');
+    const priceInput = form.querySelector('input[name="price"]');
+    const unitSelect = form.querySelector('select[name="price_unit"]');
+    const statusSelect = form.querySelector('select[name="status"]');
+    const notesInput = form.querySelector('input[name="notes"]');
+    const saveFboChk = form.querySelector('input[name="save_fbo_to_directory"]');
+    const priceLabel = form.querySelector('.admin-edit-price-label');
+    const fxHint = form.querySelector('.admin-edit-fx-hint');
+    const errEl = form.querySelector('.admin-report-edit-error');
+    const cancelBtn = form.querySelector('.btn-admin-edit-cancel');
+    const saveBtn = form.querySelector('.btn-admin-edit-save');
+
+    let userToggledSaveFbo = false;
+    saveFboChk?.addEventListener('change', () => {
+      userToggledSaveFbo = true;
+    });
+    fboInput?.addEventListener('input', () => {
+      if (!userToggledSaveFbo && saveFboChk) {
+        const cur = fboInput.value.trim();
+        saveFboChk.checked = Boolean(cur && cur !== origFbo);
+      }
+    });
+
+    const syncUnitUI = () => {
+      const isCad = (unitSelect?.value || 'USD_GAL') === 'CAD_L';
+      if (priceLabel) priceLabel.textContent = isCad ? 'Price (CA$/L)' : 'Price (US$/gal)';
+      if (priceInput) {
+        priceInput.min = isCad ? '0.50' : '2.00';
+        priceInput.max = isCad ? '6.00' : '20.00';
+      }
+      if (fxHint) {
+        const v = parseFloat(priceInput?.value || '');
+        const rate = getUsdCadRate();
+        if (isCad && Number.isFinite(v) && v > 0) {
+          fxHint.textContent = `≈ US$${cadLitreToUsdGal(v).toFixed(2)}/gal @ ${rate.toFixed(2)} USD/CAD`;
+        } else {
+          fxHint.textContent = '';
+        }
+      }
+    };
+    unitSelect?.addEventListener('change', syncUnitUI);
+    priceInput?.addEventListener('input', syncUnitUI);
+    syncUnitUI();
+
+    const closeForm = () => {
+      slotEl.innerHTML = '';
+      if (typeof onCancel === 'function') onCancel();
+    };
+    cancelBtn?.addEventListener('click', closeForm);
+    form.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        closeForm();
+      }
+    });
+
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
+      const isCad = (unitSelect?.value || 'USD_GAL') === 'CAD_L';
+      const priceVal = parseFloat(priceInput?.value || '');
+      if (isCad) {
+        if (!Number.isFinite(priceVal) || priceVal < 0.50 || priceVal > 6.00) {
+          if (errEl) { errEl.textContent = 'Price must be between CA$0.50 and CA$6.00/L.'; errEl.style.display = 'block'; }
+          return;
+        }
+      } else if (!Number.isFinite(priceVal) || priceVal < 2.00 || priceVal > 20.00) {
+        if (errEl) { errEl.textContent = 'Price must be between $2.00 and $20.00/gal.'; errEl.style.display = 'block'; }
+        return;
+      }
+
+      if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = '⏳ Saving...'; }
+      try {
+        const payload = {
+          fbo_name: (fboInput?.value || '').trim(),
+          fuel_type: fuelSelect?.value || '100LL',
+          service_type: svcSelect?.value || 'Self-Serve',
+          price: priceVal,
+          currency: isCad ? 'CAD' : 'USD',
+          unit: isCad ? 'L' : 'gal',
+          notes: (notesInput?.value || '').trim(),
+          status: statusSelect?.value || 'active',
+          save_fbo_to_directory: Boolean(saveFboChk?.checked)
+        };
+        const res = await fetch(`/api/admin/reports/${repId}`, {
+          method: 'PATCH',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.status !== 'ok') {
+          const msg = data.message || `Failed to save report (HTTP ${res.status})`;
+          if (errEl) { errEl.textContent = msg; errEl.style.display = 'block'; }
+          showToast(`⚠️ ${msg}`);
+          return;
+        }
+        const updatedRep = data.report || rep;
+        if (updatedRep.status === 'active') {
+          STATE.myQuarantinedReports = (STATE.myQuarantinedReports || []).filter(r => Number(r.id) !== repId);
+        } else {
+          STATE.myQuarantinedReports = (STATE.myQuarantinedReports || []).map(r => (Number(r.id) === repId ? Object.assign({}, r, updatedRep) : r));
+        }
+        slotEl.innerHTML = '';
+        showToast(payload.save_fbo_to_directory && payload.fbo_name
+          ? `✅ Updated report #${repId} & saved FBO "${payload.fbo_name}"`
+          : `✅ Updated pilot report #${repId}`);
+        if (typeof onSaved === 'function') {
+          await onSaved(updatedRep);
+        }
+      } catch (err) {
+        const msg = `Network error while saving report (${err.message})`;
+        if (errEl) { errEl.textContent = msg; errEl.style.display = 'block'; }
+        showToast(`⚠️ ${msg}`);
+      } finally {
+        if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = '💾 Save Changes'; }
+      }
+    });
+
+    form.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    fboInput?.focus();
+  }
+
+  async function deleteAdminReport(reportId, icao = '', { onDeleted = null } = {}) {
+    const repId = Number(reportId || 0);
+    if (!repId) return false;
+    const label = icao ? `pilot report #${repId} (${String(icao).toUpperCase()})` : `pilot report #${repId}`;
+    if (!window.confirm(`Delete ${label}? This action cannot be undone.`)) return false;
+    try {
+      const res = await fetch(`/api/admin/reports/${repId}`, {
+        method: 'DELETE',
+        credentials: 'same-origin',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' }
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.status !== 'ok') {
+        showToast(`⚠️ ${data.message || 'Could not delete report'}`);
+        return false;
+      }
+      STATE.myQuarantinedReports = (STATE.myQuarantinedReports || []).filter(r => Number(r.id) !== repId);
+      const targetIcao = data.icao || icao || '';
+      showToast(`🗑️ Deleted ${label}`);
+      await refreshAirportCatalogFromServer({ inspectIcao: targetIcao });
+      if (typeof onDeleted === 'function') {
+        await onDeleted(data);
+      }
+      return true;
+    } catch (err) {
+      showToast(`⚠️ Delete failed (${err.message})`);
+      return false;
+    }
+  }
+
+  function extractCatalogAirportCodes(primaryIcao, text) {
+    const out = [];
+    const seen = new Set();
+    const pushCode = (raw) => {
+      const code = String(raw || '').toUpperCase().trim();
+      if (!code || code.length < 3 || code.length > 5) return;
+      const apt = lookupAirportByCode(code);
+      const key = apt ? String(apt.icao || code).toUpperCase() : code;
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push(key);
+    };
+    if (primaryIcao) pushCode(primaryIcao);
+    const body = String(text || '');
+    const re = /\b([A-Z0-9]{3,4})\b/g;
+    let m;
+    while ((m = re.exec(body)) !== null) {
+      const tok = m[1];
+      const isStandardIcao = tok.length === 4 && /^[KCP][A-Z0-9]{3}$/.test(tok);
+      const hasDigitAndLetter = /\d/.test(tok) && /[A-Z]/.test(tok);
+      if (!isStandardIcao && !hasDigitAndLetter) continue;
+      if (STATE.airportsMap.has(tok)) {
+        pushCode(tok);
+      }
+    }
+    return out;
+  }
+
+  async function jumpToAirportFromAdminHub(rawCode) {
+    const clean = String(rawCode || '').toUpperCase().trim();
+    if (!clean) return;
+    closeAuthModal();
+    let apt = lookupAirportByCode(clean) || resolveAirport(clean);
+    if (!apt) {
+      try {
+        const res = await fetch(`/api/airport/${encodeURIComponent(clean)}`, { credentials: 'same-origin' });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data && data.status === 'ok' && data.airport) {
+          apt = syncUpdatedAirportData(data.airport, data.airport);
+        }
+      } catch (_e) {}
+    }
+    if (apt && typeof apt.lat === 'number' && typeof apt.lon === 'number') {
+      if (map) {
+        map.flyTo([apt.lat, apt.lon], Math.max(map.getZoom(), 9.5), { duration: 0.7 });
+      }
+      inspectAirport(apt);
+    } else {
+      showToast(`⚠️ Airport ${clean} not found in catalog.`);
+    }
+  }
+
   function renderProfileModal(backdrop) {
     const user = STATE.authUser;
     const isAdmin = Boolean(user.is_admin);
     backdrop.innerHTML = `
-      <div class="modal-card auth-profile-card" role="dialog" aria-modal="true">
+      <div class="modal-card auth-profile-card${isAdmin ? ' is-admin-modal' : ''}" role="dialog" aria-modal="true">
         <div class="modal-header">
           <div class="modal-title-wrap">
             <div class="modal-title-row">
@@ -11347,16 +11848,23 @@
           <button type="button" class="modal-close-btn" id="auth-modal-close-x">&times;</button>
         </div>
         <div class="modal-body">
-          <div class="auth-tabs profile-tabs">
+          <div class="auth-tabs profile-tabs${isAdmin ? ' has-admin-tab' : ''}">
             <button type="button" class="auth-tab-btn active" data-profile-tab="activity">Activity</button>
             <button type="button" class="auth-tab-btn" data-profile-tab="preferences">Preferences</button>
             <button type="button" class="auth-tab-btn" data-profile-tab="password">Password</button>
             <button type="button" class="auth-tab-btn is-danger-tab" data-profile-tab="delete">Delete</button>
+            ${isAdmin ? '<button type="button" class="auth-tab-btn is-admin-tab" data-profile-tab="admin">🛡️ Admin</button>' : ''}
           </div>
           <div id="profile-status-banner" class="auth-status-banner" style="display:none;"></div>
 
           <div id="profile-pane-activity">
-            ${isAdmin ? '<div class="profile-admin-bar"><span class="profile-admin-label">Admin Tools</span><a href="/admin/fbos" class="btn-hud btn-hud-primary profile-admin-link">⛽ FBO Console</a></div>' : ''}
+            ${isAdmin ? `<div class="profile-admin-bar">
+              <span class="profile-admin-label">Admin Tools</span>
+              <div class="profile-admin-bar-actions">
+                <button type="button" class="btn-hud btn-hud-subtle profile-admin-hub-btn" id="btn-open-admin-hub">🛡️ Open Admin Hub</button>
+                <a href="/admin/fbos" class="btn-hud btn-hud-primary profile-admin-link">⛽ FBO Console</a>
+              </div>
+            </div>` : ''}
             <div class="profile-stats-grid">
               <div class="profile-stat-card"><div class="profile-stat-val" id="profile-stat-reports">${Number(user.report_count || 0)}</div><div class="profile-stat-lbl">Reports</div></div>
               <div class="profile-stat-card"><div class="profile-stat-val" id="profile-stat-confirms">—</div><div class="profile-stat-lbl">Confirms</div></div>
@@ -11476,6 +11984,64 @@
             <input type="text" id="profile-delete-confirm" class="auth-text-input" placeholder="Type DELETE to confirm" required />
             <button type="submit" class="btn-hud btn-hud-danger" style="width:100%;">🗑️ Delete Account</button>
           </form>
+
+          ${isAdmin ? `
+          <div id="profile-pane-admin" class="admin-hub-pane" style="display:none;">
+            <div class="admin-hub-toolbar">
+              <div class="admin-hub-toolbar-left">
+                <span class="admin-hub-title">🛡️ Admin Hub</span>
+                <span id="admin-hub-version-pill" class="admin-hub-version-pill" title="Live server version">v4.13.0</span>
+              </div>
+              <div class="admin-hub-toolbar-actions">
+                <button type="button" class="btn-hud btn-hud-subtle" id="btn-admin-sync-ca" title="Sync Canadian fuel prices from live feed">🔄 Sync CA Fuel</button>
+                <a href="/admin/fbos" class="btn-hud btn-hud-primary profile-admin-link">⛽ FBO Console</a>
+              </div>
+            </div>
+
+            <div class="admin-hub-subtabs" role="tablist">
+              <button type="button" class="admin-hub-subtab-btn active" data-admin-subtab="reports" role="tab" aria-selected="true">
+                <span>⛽ Pilot Reports</span>
+                <span id="admin-hub-reports-count" class="admin-hub-count-pill">0</span>
+              </button>
+              <button type="button" class="admin-hub-subtab-btn" data-admin-subtab="feedback" role="tab" aria-selected="false">
+                <span>💬 Pilot Feedback</span>
+                <span id="admin-hub-feedback-unread" class="admin-hub-count-pill is-unread is-zero">0</span>
+              </button>
+            </div>
+
+            <div id="admin-subpane-reports" class="admin-hub-subpane">
+              <div class="admin-hub-filters">
+                <div class="admin-hub-filter-chips">
+                  <button type="button" class="admin-filter-chip active" data-admin-report-filter="all">All</button>
+                  <button type="button" class="admin-filter-chip" data-admin-report-filter="quarantined">⏳ Pending</button>
+                  <button type="button" class="admin-filter-chip" data-admin-report-filter="active">✓ Active</button>
+                </div>
+                <div class="admin-hub-search-wrap">
+                  <input type="search" id="admin-reports-search" class="hud-text-input admin-hub-search-input" placeholder="Filter by ICAO, FBO, email..." autocomplete="off" spellcheck="false" aria-label="Filter pilot reports" />
+                  <button type="button" class="btn-hud btn-hud-subtle btn-admin-mini" id="btn-admin-refresh-reports" title="Reload pilot reports">↻</button>
+                </div>
+              </div>
+              <div id="admin-reports-list" class="admin-hub-list">
+                <div class="profile-empty-note">Loading pilot reports...</div>
+              </div>
+            </div>
+
+            <div id="admin-subpane-feedback" class="admin-hub-subpane" style="display:none;">
+              <div class="admin-hub-filters">
+                <div class="admin-hub-filter-chips">
+                  <button type="button" class="admin-filter-chip active" data-admin-feedback-filter="">All</button>
+                  <button type="button" class="admin-filter-chip" data-admin-feedback-filter="new">New</button>
+                  <button type="button" class="admin-filter-chip" data-admin-feedback-filter="reviewed">Reviewed</button>
+                  <button type="button" class="admin-filter-chip" data-admin-feedback-filter="resolved">Resolved</button>
+                </div>
+                <button type="button" class="btn-hud btn-hud-subtle btn-admin-mini" id="btn-admin-refresh-feedback" title="Reload feedback">↻</button>
+              </div>
+              <div id="admin-feedback-list" class="admin-hub-list">
+                <div class="profile-empty-note">Loading pilot feedback...</div>
+              </div>
+            </div>
+          </div>
+          ` : ''}
         </div>
         <div class="auth-legal-bar" aria-label="Legal documents">
           <button type="button" class="auth-link-btn" data-open-legal="privacy">Privacy Policy</button>
@@ -11588,18 +12154,417 @@
       }
     });
 
+    const profileCardEl = backdrop.querySelector('.auth-profile-card');
+    const profileTabKeys = isAdmin
+      ? ['activity', 'preferences', 'password', 'delete', 'admin']
+      : ['activity', 'preferences', 'password', 'delete'];
+
+    let adminHubBooted = false;
+    let adminReportFilter = 'all';
+    let adminReportQuery = '';
+    let adminFeedbackFilter = '';
+    let adminSearchDebounce = null;
+    const adminHubReportsById = new Map();
+
+    const loadAdminHealthVersion = () => {
+      fetch('/api/health', { credentials: 'same-origin' })
+        .then(r => r.json().catch(() => null))
+        .then(d => {
+          const pill = document.getElementById('admin-hub-version-pill');
+          const ver = d && (d.version || d.app_version);
+          if (pill && ver) {
+            const cleanVer = String(ver).trim();
+            pill.textContent = cleanVer.startsWith('v') ? cleanVer : `v${cleanVer}`;
+          }
+        })
+        .catch(() => {});
+    };
+
+    const loadAdminHubReports = async () => {
+      const listEl = document.getElementById('admin-reports-list');
+      if (!listEl) return;
+      listEl.innerHTML = '<div class="profile-empty-note">Loading pilot reports...</div>';
+      try {
+        const params = new URLSearchParams();
+        params.set('status', adminReportFilter || 'all');
+        params.set('limit', '150');
+        if (adminReportQuery.trim()) params.set('q', adminReportQuery.trim());
+        const res = await fetch(`/api/admin/reports?${params.toString()}`, { credentials: 'same-origin' });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.status !== 'ok') {
+          listEl.innerHTML = `<div class="profile-empty-note">${escHtml(data.message || 'Could not load pilot reports.')}</div>`;
+          return;
+        }
+        const reports = Array.isArray(data.reports) ? data.reports : [];
+        const counts = data.counts || {};
+        const countBadge = document.getElementById('admin-hub-reports-count');
+        if (countBadge) {
+          countBadge.textContent = String(counts.all ?? reports.length);
+        }
+        backdrop.querySelectorAll('[data-admin-report-filter]').forEach(chip => {
+          const f = chip.getAttribute('data-admin-report-filter');
+          if (f === 'all') chip.textContent = counts.all != null ? `All (${counts.all})` : 'All';
+          else if (f === 'quarantined') chip.textContent = counts.quarantined != null ? `⏳ Pending (${counts.quarantined})` : '⏳ Pending';
+          else if (f === 'active') chip.textContent = counts.active != null ? `✓ Active (${counts.active})` : '✓ Active';
+        });
+
+        adminHubReportsById.clear();
+        if (reports.length === 0) {
+          listEl.innerHTML = '<div class="profile-empty-note">No matching pilot reports found.</div>';
+          return;
+        }
+
+        listEl.innerHTML = reports.map(rep => {
+          const repId = Number(rep.id || 0);
+          const icao = String(rep.icao || '').toUpperCase().trim();
+          const st = String(rep.status || 'active').toLowerCase();
+          const isPending = st === 'quarantined';
+          const svcShort = String(rep.service_type || '').toLowerCase().includes('full') ? 'FS' : 'SS';
+          const isCadNative = String(rep.native_currency || '').toUpperCase() === 'CAD'
+            && String(rep.native_unit || '').toUpperCase() === 'L'
+            && Number.isFinite(Number(rep.native_price))
+            && Number(rep.native_price) > 0;
+          const priceHtml = isCadNative
+            ? `<strong>CA$${Number(rep.native_price).toFixed(2)}/L</strong> <span class="admin-hub-price-usd">(US$${Number(rep.price || 0).toFixed(2)}/gal)</span>`
+            : `<strong>$${Number(rep.price || 0).toFixed(2)}/gal</strong>`;
+          const reporterEmail = rep.reporter_email || rep.reported_by_email || rep.user_email || rep.email || '';
+          const relTime = formatRelativeTime(rep.reported_iso || rep.created_iso);
+          const notesTxt = String(rep.notes || '').trim();
+          adminHubReportsById.set(repId, rep);
+
+          return `
+            <div class="admin-hub-row${isPending ? ' is-pending' : ''}" data-admin-report-row="${repId}">
+              <div class="admin-hub-row-top">
+                <div class="admin-hub-row-left">
+                  <button type="button" class="admin-hub-icao-btn" data-admin-jump-icao="${escHtml(icao)}" title="Fly to ${escHtml(icao)} and open Inspector">${escHtml(icao)}</button>
+                  <span class="admin-hub-fbo">${escHtml(rep.fbo_name || 'Self-Serve Island')}</span>
+                  <span class="admin-hub-fuel-badge">${escHtml(rep.fuel_type || '100LL')} ${svcShort}</span>
+                </div>
+                <div class="admin-hub-row-right">
+                  <span class="admin-hub-price">${priceHtml}</span>
+                  <span class="admin-status-chip ${isPending ? 'is-pending' : 'is-live'}">${isPending ? '⏳ Pending' : '✓ Live'}</span>
+                </div>
+              </div>
+              <div class="admin-hub-row-meta">
+                <span>${reporterEmail ? `👤 ${escHtml(reporterEmail)}` : '👤 Pilot'}${relTime ? ` • ${escHtml(relTime)}` : ''}</span>
+              </div>
+              ${notesTxt ? `<div class="admin-hub-row-notes">📝 ${escHtml(notesTxt)}</div>` : ''}
+              <div class="admin-report-actions">
+                ${isPending ? `<button type="button" class="btn-hud btn-hud-primary btn-admin-mini" data-admin-approve-report="${repId}" title="Approve & publish report">✓ Approve</button>` : ''}
+                <button type="button" class="btn-hud btn-admin-mini" data-admin-hub-edit-report="${repId}" title="Edit pilot report">✏️ Edit</button>
+                <button type="button" class="btn-hud btn-hud-danger btn-admin-mini" data-admin-hub-del-report="${repId}" title="Delete pilot report">🗑️ Delete</button>
+              </div>
+              <div class="admin-report-edit-slot" data-admin-hub-edit-slot="${repId}"></div>
+            </div>
+          `;
+        }).join('');
+
+        listEl.querySelectorAll('[data-admin-jump-icao]').forEach(b => {
+          b.addEventListener('click', () => jumpToAirportFromAdminHub(b.getAttribute('data-admin-jump-icao')));
+        });
+
+        listEl.querySelectorAll('[data-admin-approve-report]').forEach(b => {
+          b.addEventListener('click', async () => {
+            const repId = Number(b.getAttribute('data-admin-approve-report') || 0);
+            const rep = adminHubReportsById.get(repId);
+            if (!repId) return;
+            b.disabled = true;
+            b.textContent = '⏳...';
+            try {
+              const res = await fetch(`/api/admin/reports/${repId}`, {
+                method: 'PATCH',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                body: JSON.stringify({ status: 'active' })
+              });
+              const d = await res.json().catch(() => ({}));
+              if (!res.ok || d.status !== 'ok') {
+                showToast(`⚠️ ${d.message || 'Could not approve report'}`);
+                b.disabled = false;
+                b.textContent = '✓ Approve';
+                return;
+              }
+              STATE.myQuarantinedReports = (STATE.myQuarantinedReports || []).filter(r => Number(r.id) !== repId);
+              showToast(`✓ Approved report #${repId}${rep?.icao ? ` (${rep.icao})` : ''}`);
+              await Promise.all([
+                loadAdminHubReports(),
+                refreshAirportCatalogFromServer({ inspectIcao: (d.report && d.report.icao) || rep?.icao || null })
+              ]);
+            } catch (err) {
+              showToast(`⚠️ Approve failed (${err.message})`);
+              b.disabled = false;
+              b.textContent = '✓ Approve';
+            }
+          });
+        });
+
+        listEl.querySelectorAll('[data-admin-hub-edit-report]').forEach(b => {
+          b.addEventListener('click', () => {
+            const repId = Number(b.getAttribute('data-admin-hub-edit-report') || 0);
+            const rep = adminHubReportsById.get(repId);
+            const slot = listEl.querySelector(`[data-admin-hub-edit-slot="${repId}"]`);
+            if (!rep || !slot) return;
+            mountAdminReportEditForm(slot, rep, {
+              showIcaoHeader: true,
+              onSaved: async (updatedRep) => {
+                await Promise.all([
+                  loadAdminHubReports(),
+                  refreshAirportCatalogFromServer({ inspectIcao: (updatedRep && updatedRep.icao) || rep.icao || null })
+                ]);
+              }
+            });
+          });
+        });
+
+        listEl.querySelectorAll('[data-admin-hub-del-report]').forEach(b => {
+          b.addEventListener('click', async () => {
+            const repId = Number(b.getAttribute('data-admin-hub-del-report') || 0);
+            const rep = adminHubReportsById.get(repId);
+            if (!repId) return;
+            b.disabled = true;
+            const deleted = await deleteAdminReport(repId, rep?.icao || '', {
+              onDeleted: async () => {
+                await loadAdminHubReports();
+              }
+            });
+            if (!deleted) b.disabled = false;
+          });
+        });
+      } catch (err) {
+        listEl.innerHTML = `<div class="profile-empty-note">Failed to load pilot reports (${escHtml(err.message)}).</div>`;
+      }
+    };
+
+    const loadAdminHubFeedback = async () => {
+      const listEl = document.getElementById('admin-feedback-list');
+      if (!listEl) return;
+      listEl.innerHTML = '<div class="profile-empty-note">Loading pilot feedback...</div>';
+      try {
+        const params = new URLSearchParams();
+        params.set('limit', '150');
+        if (adminFeedbackFilter) params.set('status', adminFeedbackFilter);
+        const res = await fetch(`/api/admin/feedback?${params.toString()}`, { credentials: 'same-origin' });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.status !== 'ok') {
+          listEl.innerHTML = `<div class="profile-empty-note">${escHtml(data.message || 'Could not load feedback.')}</div>`;
+          return;
+        }
+        const items = Array.isArray(data.feedback) ? data.feedback : [];
+        const counts = data.counts || {};
+        const unreadBadge = document.getElementById('admin-hub-feedback-unread');
+        if (unreadBadge) {
+          const newCnt = Number(counts.new ?? 0);
+          unreadBadge.textContent = String(newCnt);
+          unreadBadge.classList.toggle('is-zero', newCnt <= 0);
+        }
+        backdrop.querySelectorAll('[data-admin-feedback-filter]').forEach(chip => {
+          const f = chip.getAttribute('data-admin-feedback-filter');
+          if (!f) chip.textContent = counts.total != null ? `All (${counts.total})` : 'All';
+          else if (f === 'new') chip.textContent = counts.new != null ? `New (${counts.new})` : 'New';
+          else if (f === 'reviewed') chip.textContent = counts.reviewed != null ? `Reviewed (${counts.reviewed})` : 'Reviewed';
+          else if (f === 'resolved') chip.textContent = counts.resolved != null ? `Resolved (${counts.resolved})` : 'Resolved';
+        });
+
+        if (items.length === 0) {
+          listEl.innerHTML = '<div class="profile-empty-note">No feedback items match this filter.</div>';
+          return;
+        }
+
+        listEl.innerHTML = items.map(fb => {
+          const fbId = Number(fb.id || 0);
+          const catKey = String(fb.category || 'general').toLowerCase();
+          const catLabel = fb.category_label || fb.category || 'General';
+          const statusVal = String(fb.status || 'new').toLowerCase();
+          const relTime = formatRelativeTime(fb.created_iso);
+          const sender = fb.contact_email || 'Anonymous';
+          const codes = extractCatalogAirportCodes(fb.airport_icao, fb.message);
+          const airportBtnsHtml = codes.length > 0
+            ? `<div class="admin-feedback-airports">${codes.map(c =>
+                `<button type="button" class="admin-hub-icao-btn" data-admin-jump-icao="${escHtml(c)}" title="Fly to ${escHtml(c)} and open Inspector">✈️ ${escHtml(c)}</button>`
+              ).join('')}</div>`
+            : '';
+
+          return `
+            <div class="admin-feedback-card is-status-${escHtml(statusVal)}" data-admin-fb-card="${fbId}">
+              <div class="admin-feedback-head">
+                <div class="admin-feedback-head-left">
+                  <span class="admin-status-chip admin-fb-cat is-cat-${escHtml(catKey)}">${escHtml(catLabel)}</span>
+                  <span class="admin-feedback-time">${escHtml(relTime || fb.created_iso || '')}</span>
+                </div>
+                <div class="admin-feedback-head-right">
+                  <select class="hud-select compact-select admin-feedback-status-select" data-admin-fb-status="${fbId}" aria-label="Feedback status">
+                    ${[['new', 'New'], ['reviewed', 'Reviewed'], ['resolved', 'Resolved'], ['dismissed', 'Dismissed']].map(([v, l]) =>
+                      `<option value="${v}"${statusVal === v ? ' selected' : ''}>${l}</option>`
+                    ).join('')}
+                  </select>
+                  <button type="button" class="btn-hud btn-hud-danger btn-admin-mini" data-admin-fb-del="${fbId}" title="Delete feedback">🗑️ Delete</button>
+                </div>
+              </div>
+              <div class="admin-feedback-sender">👤 ${escHtml(sender)}${fb.page_context ? ` • <span class="admin-feedback-ctx">${escHtml(fb.page_context)}</span>` : ''}</div>
+              <div class="admin-feedback-msg">${escHtml(fb.message || '')}</div>
+              ${airportBtnsHtml}
+            </div>
+          `;
+        }).join('');
+
+        listEl.querySelectorAll('[data-admin-jump-icao]').forEach(b => {
+          b.addEventListener('click', () => jumpToAirportFromAdminHub(b.getAttribute('data-admin-jump-icao')));
+        });
+
+        listEl.querySelectorAll('[data-admin-fb-status]').forEach(sel => {
+          sel.addEventListener('change', async () => {
+            const fbId = Number(sel.getAttribute('data-admin-fb-status') || 0);
+            const nextStatus = sel.value;
+            if (!fbId) return;
+            sel.disabled = true;
+            try {
+              const res = await fetch(`/api/admin/feedback/${fbId}`, {
+                method: 'PATCH',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                body: JSON.stringify({ status: nextStatus })
+              });
+              const d = await res.json().catch(() => ({}));
+              if (!res.ok || d.status !== 'ok') {
+                showToast(`⚠️ ${d.message || 'Could not update feedback status'}`);
+                sel.disabled = false;
+                return;
+              }
+              showToast(`✓ Feedback #${fbId} marked ${nextStatus}`);
+              await loadAdminHubFeedback();
+            } catch (err) {
+              showToast(`⚠️ Update failed (${err.message})`);
+              sel.disabled = false;
+            }
+          });
+        });
+
+        listEl.querySelectorAll('[data-admin-fb-del]').forEach(b => {
+          b.addEventListener('click', async () => {
+            const fbId = Number(b.getAttribute('data-admin-fb-del') || 0);
+            if (!fbId) return;
+            if (!window.confirm(`Delete feedback #${fbId}? This cannot be undone.`)) return;
+            b.disabled = true;
+            try {
+              const res = await fetch(`/api/admin/feedback/${fbId}`, {
+                method: 'DELETE',
+                credentials: 'same-origin',
+                headers: { 'X-Requested-With': 'XMLHttpRequest' }
+              });
+              const d = await res.json().catch(() => ({}));
+              if (!res.ok || d.status !== 'ok') {
+                showToast(`⚠️ ${d.message || 'Could not delete feedback'}`);
+                b.disabled = false;
+                return;
+              }
+              showToast(`🗑️ Deleted feedback #${fbId}`);
+              await loadAdminHubFeedback();
+            } catch (err) {
+              showToast(`⚠️ Delete failed (${err.message})`);
+              b.disabled = false;
+            }
+          });
+        });
+      } catch (err) {
+        listEl.innerHTML = `<div class="profile-empty-note">Failed to load feedback (${escHtml(err.message)}).</div>`;
+      }
+    };
+
+    const activateProfileTab = (tabName) => {
+      setBanner('');
+      resetPasswordToggles(backdrop);
+      backdrop.querySelectorAll('[data-profile-tab]').forEach(b => {
+        b.classList.toggle('active', b.getAttribute('data-profile-tab') === tabName);
+      });
+      profileTabKeys.forEach(k => {
+        const p = document.getElementById(`profile-pane-${k}`);
+        if (p) p.style.display = k === tabName ? (k === 'activity' || k === 'admin' ? 'block' : 'flex') : 'none';
+      });
+      if (profileCardEl) {
+        profileCardEl.classList.toggle('is-admin-tab-active', tabName === 'admin');
+      }
+      if (isAdmin && tabName === 'admin' && !adminHubBooted) {
+        adminHubBooted = true;
+        loadAdminHealthVersion();
+        loadAdminHubReports();
+        loadAdminHubFeedback();
+      }
+    };
+
     backdrop.querySelectorAll('[data-profile-tab]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const t = btn.getAttribute('data-profile-tab');
-        setBanner('');
-        resetPasswordToggles(backdrop);
-        backdrop.querySelectorAll('[data-profile-tab]').forEach(b => b.classList.toggle('active', b === btn));
-        ['activity', 'preferences', 'password', 'delete'].forEach(k => {
-          const p = document.getElementById(`profile-pane-${k}`);
-          if (p) p.style.display = k === t ? (k === 'activity' ? 'block' : 'flex') : 'none';
+      btn.addEventListener('click', () => activateProfileTab(btn.getAttribute('data-profile-tab')));
+    });
+
+    if (isAdmin) {
+      document.getElementById('btn-open-admin-hub')?.addEventListener('click', () => activateProfileTab('admin'));
+
+      document.getElementById('btn-admin-sync-ca')?.addEventListener('click', async function () {
+        const btn = this;
+        btn.disabled = true;
+        btn.textContent = '⏳ Syncing...';
+        try {
+          const res = await fetch('/api/admin/canada-fuel/sync', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            body: '{}'
+          });
+          const d = await res.json().catch(() => ({}));
+          if (!res.ok || d.status !== 'ok') {
+            showToast(`⚠️ ${d.message || 'CA fuel sync failed'}`);
+          } else {
+            const count = d.airports_updated ?? d.updated_count ?? d.count;
+            showToast(d.message || (count != null ? `🍁 Synced Canadian fuel (${count} airports)` : '🍁 Canadian fuel sync complete'));
+            await refreshAirportCatalogFromServer();
+          }
+        } catch (err) {
+          showToast(`⚠️ CA fuel sync error (${err.message})`);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = '🔄 Sync CA Fuel';
+        }
+      });
+
+      backdrop.querySelectorAll('[data-admin-subtab]').forEach(subBtn => {
+        subBtn.addEventListener('click', () => {
+          const target = subBtn.getAttribute('data-admin-subtab');
+          backdrop.querySelectorAll('[data-admin-subtab]').forEach(b => {
+            const active = b === subBtn;
+            b.classList.toggle('active', active);
+            b.setAttribute('aria-selected', active ? 'true' : 'false');
+          });
+          const repPane = document.getElementById('admin-subpane-reports');
+          const fbPane = document.getElementById('admin-subpane-feedback');
+          if (repPane) repPane.style.display = target === 'reports' ? 'block' : 'none';
+          if (fbPane) fbPane.style.display = target === 'feedback' ? 'block' : 'none';
         });
       });
-    });
+
+      backdrop.querySelectorAll('[data-admin-report-filter]').forEach(chip => {
+        chip.addEventListener('click', () => {
+          adminReportFilter = chip.getAttribute('data-admin-report-filter') || 'all';
+          backdrop.querySelectorAll('[data-admin-report-filter]').forEach(c => c.classList.toggle('active', c === chip));
+          loadAdminHubReports();
+        });
+      });
+
+      const repSearchEl = document.getElementById('admin-reports-search');
+      repSearchEl?.addEventListener('input', () => {
+        adminReportQuery = repSearchEl.value || '';
+        if (adminSearchDebounce) clearTimeout(adminSearchDebounce);
+        adminSearchDebounce = setTimeout(() => loadAdminHubReports(), 240);
+      });
+      document.getElementById('btn-admin-refresh-reports')?.addEventListener('click', () => loadAdminHubReports());
+
+      backdrop.querySelectorAll('[data-admin-feedback-filter]').forEach(chip => {
+        chip.addEventListener('click', () => {
+          adminFeedbackFilter = chip.getAttribute('data-admin-feedback-filter') || '';
+          backdrop.querySelectorAll('[data-admin-feedback-filter]').forEach(c => c.classList.toggle('active', c === chip));
+          loadAdminHubFeedback();
+        });
+      });
+      document.getElementById('btn-admin-refresh-feedback')?.addEventListener('click', () => loadAdminHubFeedback());
+    }
 
     fetch('/api/account/profile', { credentials: 'same-origin' })
       .then(r => r.json().catch(() => ({})))
@@ -13582,6 +14547,28 @@
     }
   }
 
+  async function handleInitialAirportDeepLink() {
+    try {
+      const params = new URLSearchParams(window.location.search || '');
+      const raw = (params.get('airport') || '').trim().toUpperCase();
+      if (!raw || !/^[A-Z0-9]{3,5}$/.test(raw)) return;
+      let apt = lookupAirportByCode(raw) || resolveAirport(raw);
+      if (!apt) {
+        const res = await fetch(`/api/airport/${encodeURIComponent(raw)}`, { credentials: 'same-origin' });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data && data.status === 'ok' && data.airport) {
+          apt = syncUpdatedAirportData(data.airport, data.airport);
+        }
+      }
+      if (apt && typeof apt.lat === 'number' && typeof apt.lon === 'number') {
+        if (map) {
+          map.setView([apt.lat, apt.lon], Math.max(map.getZoom(), 9.5), { animate: false });
+        }
+        inspectAirport(apt);
+      }
+    } catch (_err) {}
+  }
+
   async function init() {
     registerServiceWorker();
     const catalogPromise = loadAirportCatalog();
@@ -13598,6 +14585,7 @@
     syncWhatIfBannerUI();
     updateMobileMenuUI();
     refreshAllViews();
+    handleInitialAirportDeepLink();
 
     window.AeroFuelApp = {
       inspectAirport,

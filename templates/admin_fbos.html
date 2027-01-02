@@ -34,7 +34,7 @@
       align-items: center;
       flex-wrap: wrap;
       gap: 12px;
-      margin-bottom: 18px;
+      margin-bottom: 14px;
       padding-bottom: 14px;
       border-bottom: 1px solid var(--border);
     }
@@ -54,6 +54,58 @@
       letter-spacing: 0.02em;
     }
     .sub { color: var(--dim); font-size: 0.85rem; margin-top: 4px; }
+    .header-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .radar-link { color: var(--cyan); font-size: 0.84rem; text-decoration: none; margin-left: 6px; font-weight: 600; }
+    .radar-link:hover { text-decoration: underline; }
+    .console-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
+    }
+    .console-tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 14px;
+      border-radius: 8px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--dim);
+      font-size: 0.86rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+    }
+    .console-tab:hover { border-color: var(--cyan); color: #fff; }
+    .console-tab.active {
+      background: rgba(56, 189, 248, 0.16);
+      border-color: rgba(56, 189, 248, 0.55);
+      color: #e0f2fe;
+    }
+    .tab-count {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 20px;
+      height: 18px;
+      padding: 0 6px;
+      border-radius: 999px;
+      font-size: 0.70rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      background: rgba(148, 163, 184, 0.18);
+      color: #cbd5e1;
+    }
+    .tab-count.alert {
+      background: rgba(245, 158, 11, 0.22);
+      color: #fde68a;
+      border: 1px solid rgba(251, 191, 36, 0.45);
+    }
+    .tab-count:empty { display: none; }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
     .stats-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
@@ -79,6 +131,24 @@
       padding: 12px;
       margin-bottom: 14px;
     }
+    .filter-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .filter-chip {
+      background: #0f172a;
+      border: 1px solid var(--border);
+      color: var(--dim);
+      border-radius: 999px;
+      padding: 5px 12px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .filter-chip:hover { border-color: var(--cyan); color: #fff; }
+    .filter-chip.active {
+      background: rgba(56, 189, 248, 0.18);
+      border-color: rgba(56, 189, 248, 0.55);
+      color: #7dd3fc;
+    }
+    .search-grow { min-width: 240px; flex: 1; }
     input, select, textarea {
       background: #0f172a;
       border: 1px solid var(--border);
@@ -102,6 +172,9 @@
     .btn-primary { background: #0284c7; border-color: #38bdf8; color: #fff; }
     .btn-green { background: rgba(16, 185, 129, 0.2); border-color: rgba(52, 211, 153, 0.5); color: #6ee7b7; }
     .btn-amber { background: rgba(245, 158, 11, 0.18); border-color: rgba(251, 191, 36, 0.45); color: #fde68a; }
+    .btn-rose { background: rgba(244, 63, 94, 0.16); border-color: rgba(251, 113, 133, 0.45); color: #fda4af; }
+    .btn-rose:hover { border-color: var(--rose); color: #fff; }
+    .table-scroll { width: 100%; overflow-x: auto; }
     table {
       width: 100%;
       border-collapse: collapse;
@@ -115,6 +188,20 @@
     th { background: rgba(15, 23, 42, 0.85); color: var(--dim); font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.04em; }
     tr:hover td { background: rgba(30, 41, 59, 0.45); }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .icao-link {
+      color: var(--cyan);
+      font-weight: 800;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .icao-link:hover { text-decoration: underline; color: #bae6fd; }
+    .dim-text { color: var(--dim); }
+    .empty-row { color: var(--dim); text-align: center; padding: 24px; }
+    .msg-cell { white-space: pre-wrap; word-break: break-word; max-width: 440px; line-height: 1.45; }
+    .notes-cell { max-width: 220px; word-break: break-word; color: #cbd5e1; font-size: 0.78rem; }
+    .sub-meta { font-size: 0.73rem; color: var(--dim); margin-top: 3px; }
     .pill {
       display: inline-block;
       padding: 2px 7px;
@@ -125,9 +212,11 @@
       color: #7dd3fc;
       border: 1px solid rgba(56, 189, 248, 0.3);
     }
-    .pill.direct { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; border-color: rgba(52, 211, 153, 0.4); }
+    .pill.direct, .pill.active { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; border-color: rgba(52, 211, 153, 0.4); }
+    .pill.pending { background: rgba(245, 158, 11, 0.18); color: #fde68a; border-color: rgba(251, 191, 36, 0.45); }
     .pill.optout { background: rgba(244, 63, 94, 0.18); color: #fda4af; border-color: rgba(244, 63, 94, 0.4); }
     .actions { display: flex; flex-wrap: wrap; gap: 5px; }
+    .fb-status-select { padding: 5px 8px; font-size: 0.78rem; min-width: 110px; }
     .banner {
       padding: 10px 12px;
       border-radius: 8px;
@@ -150,6 +239,16 @@
     .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
     .field label { font-size: 0.76rem; color: var(--dim); font-weight: 600; }
     .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.82rem;
+      margin: 6px 0 14px;
+      color: var(--text);
+      cursor: pointer;
+    }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
     pre.preview-box {
       white-space: pre-wrap; background: #0f172a; border: 1px solid var(--border);
       padding: 10px; border-radius: 8px; font-size: 0.78rem; color: #cbd5e1; max-height: 220px; overflow-y: auto;
@@ -165,61 +264,209 @@
           <span class="version-pill">v{{ config.APP_VERSION }}</span>
         </div>
         <div class="sub">
-          Manage FBO contacts, send fuel price inquiry emails, and apply direct fuel price updates.{% if admin_email %} • Signed in as <strong>{{ admin_email }}</strong>{% endif %}
+          Manage FBO contacts, pilot fuel price reports, and pilot feedback.{% if admin_email %} • Signed in as <strong>{{ admin_email }}</strong>{% endif %}
         </div>
       </div>
-      <div style="display:flex;gap:8px;align-items:center;">
-        <button id="btn-backfill">🔄 Backfill from Cache</button>
-        <button id="btn-add-fbo" class="btn-primary">+ Add FBO</button>
-        <a href="/" style="color:var(--cyan);font-size:0.84rem;text-decoration:none;margin-left:6px;">← Radar Map</a>
+      <div class="header-actions">
+        <button type="button" id="btn-backfill">🔄 Backfill from Cache</button>
+        <button type="button" id="btn-add-fbo" class="btn-primary">+ Add FBO</button>
+        <a href="/" class="radar-link">← Radar Map</a>
       </div>
     </header>
 
-    <div id="status-banner" class="banner"></div>
+    <nav class="console-tabs" role="tablist" aria-label="Admin Console Sections">
+      <button type="button" id="tab-btn-fbos" class="console-tab active" role="tab" aria-selected="true" aria-controls="panel-fbos" data-tab="fbos">
+        <span>⛽ FBO Directory</span>
+      </button>
+      <button type="button" id="tab-btn-reports" class="console-tab" role="tab" aria-selected="false" aria-controls="panel-reports" data-tab="reports">
+        <span>📝 Pilot Reports</span>
+        <span class="tab-count" id="tab-count-reports"></span>
+      </button>
+      <button type="button" id="tab-btn-feedback" class="console-tab" role="tab" aria-selected="false" aria-controls="panel-feedback" data-tab="feedback">
+        <span>💬 Pilot Feedback</span>
+        <span class="tab-count" id="tab-count-feedback"></span>
+      </button>
+    </nav>
 
-    <div class="stats-grid" id="stats-grid">
-      <div class="stat-card"><div class="stat-k">Total FBOs</div><div class="stat-v" id="st-total">{{ fbo_stats.total_fbos }}</div></div>
-      <div class="stat-card"><div class="stat-k">With Phone</div><div class="stat-v" id="st-phone">{{ fbo_stats.with_phone }}</div></div>
-      <div class="stat-card"><div class="stat-k">With Email</div><div class="stat-v" id="st-email">{{ fbo_stats.with_email }}</div></div>
-      <div class="stat-card"><div class="stat-k">Direct Updates</div><div class="stat-v" id="st-direct">{{ fbo_stats.direct_updated }}</div></div>
-      <div class="stat-card"><div class="stat-k">Outreach (30d)</div><div class="stat-v" id="st-outreach">{{ fbo_stats.outreach_30d }}</div></div>
-    </div>
+    <div id="status-banner" class="banner" role="status" aria-live="polite"></div>
 
-    <div class="toolbar">
-      <input type="text" id="filter-q" placeholder="Search ICAO, FBO name, email, phone..." style="min-width:250px;flex:1;" />
-      <select id="filter-email">
-        <option value="">All Email States</option>
-        <option value="true">Has Email</option>
-        <option value="false">Missing Email</option>
-      </select>
-      <select id="filter-stale">
-        <option value="">Any Price Age</option>
-        <option value="7">Stale (&gt;7 days)</option>
-        <option value="30">Outdated (&gt;30 days)</option>
-      </select>
-      <button id="btn-search" class="btn-primary">Filter</button>
-    </div>
+    <section id="panel-fbos" class="tab-panel active" role="tabpanel" aria-labelledby="tab-btn-fbos">
+      <div class="stats-grid" id="stats-grid">
+        <div class="stat-card"><div class="stat-k">Total FBOs</div><div class="stat-v" id="st-total">{{ fbo_stats.total_fbos }}</div></div>
+        <div class="stat-card"><div class="stat-k">With Phone</div><div class="stat-v" id="st-phone">{{ fbo_stats.with_phone }}</div></div>
+        <div class="stat-card"><div class="stat-k">With Email</div><div class="stat-v" id="st-email">{{ fbo_stats.with_email }}</div></div>
+        <div class="stat-card"><div class="stat-k">Direct Updates</div><div class="stat-v" id="st-direct">{{ fbo_stats.direct_updated }}</div></div>
+        <div class="stat-card"><div class="stat-k">Outreach (30d)</div><div class="stat-v" id="st-outreach">{{ fbo_stats.outreach_30d }}</div></div>
+      </div>
 
-    <table>
-      <thead>
-        <tr>
-          <th>Airport</th>
-          <th>FBO &amp; Brand</th>
-          <th>Contacts</th>
-          <th>Current Fuels</th>
-          <th>Updated / Source</th>
-          <th>Outreach</th>
-          <th>Actions</th>
-        </tr>
-      </thead>
-      <tbody id="fbo-tbody">
-        <tr><td colspan="7" style="color:var(--dim);text-align:center;padding:24px;">Loading FBO directory...</td></tr>
-      </tbody>
-    </table>
+      <div class="toolbar">
+        <input type="text" id="filter-q" class="search-grow" placeholder="Search ICAO, FBO name, email, phone..." />
+        <select id="filter-email">
+          <option value="">All Email States</option>
+          <option value="true">Has Email</option>
+          <option value="false">Missing Email</option>
+        </select>
+        <select id="filter-stale">
+          <option value="">Any Price Age</option>
+          <option value="7">Stale (&gt;7 days)</option>
+          <option value="30">Outdated (&gt;30 days)</option>
+        </select>
+        <button type="button" id="btn-search" class="btn-primary">Filter</button>
+      </div>
+
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Airport</th>
+              <th>FBO &amp; Brand</th>
+              <th>Contacts</th>
+              <th>Current Fuels</th>
+              <th>Updated / Source</th>
+              <th>Outreach</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="fbo-tbody">
+            <tr><td colspan="7" class="empty-row">Loading FBO directory...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="panel-reports" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-reports">
+      <div class="toolbar">
+        <div class="filter-chips" id="reports-status-filters">
+          <button type="button" class="filter-chip active" data-report-status="all">All <span id="rep-cnt-all"></span></button>
+          <button type="button" class="filter-chip" data-report-status="quarantined">Pending <span id="rep-cnt-quarantined"></span></button>
+          <button type="button" class="filter-chip" data-report-status="active">Active <span id="rep-cnt-active"></span></button>
+        </div>
+        <input type="text" id="reports-filter-q" class="search-grow" placeholder="Search ICAO, FBO/pump name, reporter email, notes..." />
+        <button type="button" id="btn-reports-search" class="btn-primary">Filter</button>
+      </div>
+
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Airport</th>
+              <th>FBO / Pump</th>
+              <th>Fuel / Service</th>
+              <th>Price</th>
+              <th>Notes</th>
+              <th>Reporter</th>
+              <th>Status</th>
+              <th>Timestamp</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="reports-tbody">
+            <tr><td colspan="9" class="empty-row">Select Pilot Reports to load submissions...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="panel-feedback" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-feedback">
+      <div class="toolbar">
+        <div class="filter-chips" id="feedback-status-filters">
+          <button type="button" class="filter-chip active" data-feedback-status="all">All <span id="fb-cnt-all"></span></button>
+          <button type="button" class="filter-chip" data-feedback-status="new">New <span id="fb-cnt-new"></span></button>
+          <button type="button" class="filter-chip" data-feedback-status="reviewed">Reviewed <span id="fb-cnt-reviewed"></span></button>
+          <button type="button" class="filter-chip" data-feedback-status="resolved">Resolved <span id="fb-cnt-resolved"></span></button>
+        </div>
+        <button type="button" id="btn-feedback-refresh" class="btn-primary">↻ Refresh</button>
+      </div>
+
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Category</th>
+              <th>Airport</th>
+              <th>Message</th>
+              <th>Sender</th>
+              <th>Timestamp</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="feedback-tbody">
+            <tr><td colspan="7" class="empty-row">Select Pilot Feedback to load submissions...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
   </div>
 
-  <div id="modal-bg" class="modal-bg">
+  <div id="modal-bg" class="modal-bg" role="dialog" aria-modal="true">
     <div class="modal" id="modal-body"></div>
+  </div>
+
+  <div id="edit-report-modal" class="modal-bg" role="dialog" aria-modal="true" aria-labelledby="edit-report-modal-title">
+    <div class="modal">
+      <h2 id="edit-report-modal-title">✏️ Edit Pilot Report</h2>
+      <form id="edit-report-form">
+        <input type="hidden" id="rep-edit-id" />
+        <div class="field">
+          <label for="rep-edit-fbo">FBO / Pump Name</label>
+          <input type="text" id="rep-edit-fbo" required maxlength="80" placeholder="e.g. Skyservice" />
+        </div>
+        <div class="row2">
+          <div class="field">
+            <label for="rep-edit-fuel">Fuel Grade</label>
+            <select id="rep-edit-fuel">
+              <option value="100LL">100LL</option>
+              <option value="94UL">94UL</option>
+              <option value="100UL">100UL</option>
+              <option value="100R">100R</option>
+              <option value="Mogas">Mogas</option>
+              <option value="Jet-A">Jet-A</option>
+              <option value="SAF">SAF</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="rep-edit-service">Service Type</label>
+            <select id="rep-edit-service">
+              <option value="Self-Serve">Self-Serve</option>
+              <option value="Full-Serve">Full-Serve</option>
+            </select>
+          </div>
+        </div>
+        <div class="row2">
+          <div class="field">
+            <label for="rep-edit-price">Price</label>
+            <input type="number" id="rep-edit-price" step="any" min="0.50" max="20.00" required />
+          </div>
+          <div class="field">
+            <label for="rep-edit-currency-unit">Currency / Unit</label>
+            <select id="rep-edit-currency-unit">
+              <option value="USD|gal">US$/gal</option>
+              <option value="CAD|L">CA$/L</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label for="rep-edit-status">Status</label>
+          <select id="rep-edit-status">
+            <option value="active">Active (Live)</option>
+            <option value="quarantined">Pending (Quarantined)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="rep-edit-notes">Notes (optional)</label>
+          <textarea id="rep-edit-notes" rows="2" maxlength="160" placeholder="Optional pump / service notes"></textarea>
+        </div>
+        <label class="checkbox-row">
+          <input type="checkbox" id="rep-edit-save-fbo" />
+          <span>Save FBO name to directory</span>
+        </label>
+        <div class="modal-actions">
+          <button type="button" id="btn-cancel-edit-report">Cancel</button>
+          <button type="submit" class="btn-primary">💾 Save Changes</button>
+        </div>
+      </form>
+    </div>
   </div>
 
   <script src="/admin/assets/admin_fbos.js?v={{ config.APP_VERSION }}"></script>

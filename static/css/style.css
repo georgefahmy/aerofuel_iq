@@ -2616,10 +2616,44 @@ html, body {
   height: 31px;
 }
 
+.pilot-report-notes-row {
+  margin-bottom: 7px;
+}
+
+.pilot-report-notes-row .hud-number-input {
+  width: 100%;
+}
+
+.pilot-report-status {
+  font-size: 0.72rem;
+  line-height: 1.35;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  margin-bottom: 7px;
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.36);
+}
+
 .pilot-report-actions {
   display: flex;
-  gap: 6px;
+  gap: 8px;
   align-items: center;
+  justify-content: flex-end;
+}
+
+.pilot-report-actions #btn-cancel-report-price {
+  height: 32px;
+  font-size: 0.74rem;
+  padding: 0 12px;
+  flex: 0 0 auto;
+}
+
+.pilot-report-actions #btn-submit-pilot-report {
+  height: 32px;
+  font-size: 0.74rem;
+  flex: 1 1 auto;
+  justify-content: center;
 }
 
 .pilot-reported-badge {
@@ -4321,13 +4355,21 @@ dialog.report-notice-dialog {
 
 .pending-report-row {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
   padding: 8px 10px;
   border-radius: var(--radius-md);
   background: rgba(245, 158, 11, 0.11);
   border: 1px solid rgba(251, 191, 36, 0.38);
+}
+
+.pending-report-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .pending-report-row.is-mine {
@@ -7670,4 +7712,708 @@ body.basemap-light .leaflet-tooltip.route-drag-tooltip {
   border-color: #f59e0b;
   color: #fffbeb;
   box-shadow: 0 6px 18px rgba(15, 23, 42, 0.36);
+}
+
+/* ==========================================================================
+   Phase H1 (v4.13.0): Admin Inline Report Editor, Admin Hub & Feedback Triage
+   ========================================================================== */
+
+.price-cell-main {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.admin-report-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.admin-report-actions.is-inline-table {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 4px;
+}
+
+.btn-admin-mini {
+  height: 24px !important;
+  min-height: 24px;
+  padding: 0 7px !important;
+  font-size: 0.67rem !important;
+  font-weight: 700;
+  gap: 3px;
+  line-height: 1;
+}
+
+.admin-report-edit-slot:empty {
+  display: none;
+}
+
+.admin-report-edit-form {
+  margin-top: 8px;
+  padding: 10px;
+  border-radius: var(--radius-md);
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  box-shadow: 0 8px 22px rgba(2, 6, 23, 0.42);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.admin-report-edit-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.admin-report-edit-title {
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: #fde68a;
+  letter-spacing: 0.01em;
+}
+
+.admin-report-edit-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.admin-edit-field {
+  min-width: 0;
+}
+
+.admin-edit-field-wide {
+  grid-column: 1 / -1;
+}
+
+.admin-report-edit-form .hud-number-input,
+.admin-report-edit-form .hud-select {
+  width: 100%;
+  height: 30px;
+  font-size: 0.74rem;
+  background: rgba(30, 41, 59, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.34);
+  border-radius: var(--radius-sm);
+  color: var(--text-main);
+}
+
+.admin-report-edit-form .hud-number-input {
+  padding: 4px 8px;
+}
+
+.admin-edit-fx-hint {
+  font-size: 0.68rem;
+  color: #7dd3fc;
+  font-family: var(--font-mono);
+}
+
+.admin-edit-fx-hint:empty {
+  display: none;
+}
+
+.admin-save-fbo-check {
+  font-size: 0.72rem;
+  color: #fde68a;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(251, 191, 36, 0.28);
+}
+
+.admin-report-edit-error {
+  font-size: 0.71rem;
+  color: #fecaca;
+  background: rgba(239, 68, 68, 0.16);
+  border: 1px solid rgba(248, 113, 113, 0.42);
+  border-radius: var(--radius-sm);
+  padding: 5px 8px;
+}
+
+.admin-report-edit-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+  margin-top: 2px;
+}
+
+.admin-report-edit-actions .btn-hud {
+  height: 30px;
+  font-size: 0.73rem;
+}
+
+/* Profile Modal Admin Tab & Expanded Admin Hub */
+.auth-profile-card.is-admin-tab-active {
+  max-width: 720px;
+}
+
+.auth-tabs.profile-tabs.has-admin-tab {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.auth-tab-btn.is-admin-tab {
+  color: #fcd34d;
+  border-color: rgba(251, 191, 36, 0.24);
+  background: rgba(245, 158, 11, 0.08);
+}
+
+.auth-tab-btn.is-admin-tab:hover {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(251, 191, 36, 0.48);
+}
+
+.auth-tab-btn.is-admin-tab.active {
+  color: #fef3c7;
+  background: rgba(245, 158, 11, 0.26);
+  border-color: rgba(251, 191, 36, 0.68);
+}
+
+.profile-admin-bar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.profile-admin-hub-btn {
+  height: 28px;
+  font-size: 0.72rem;
+  color: #fde68a;
+  border-color: rgba(251, 191, 36, 0.42);
+}
+
+.admin-hub-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.admin-hub-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: rgba(245, 158, 11, 0.10);
+  border: 1px solid rgba(251, 191, 36, 0.34);
+  margin-bottom: 10px;
+}
+
+.admin-hub-toolbar-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.admin-hub-title {
+  font-size: 0.79rem;
+  font-weight: 800;
+  color: #fde68a;
+}
+
+.admin-hub-version-pill {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: #7dd3fc;
+  background: rgba(14, 165, 233, 0.18);
+  border: 1px solid rgba(56, 189, 248, 0.42);
+}
+
+.admin-hub-toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.admin-hub-toolbar-actions .btn-hud {
+  height: 28px;
+  font-size: 0.72rem;
+}
+
+.admin-hub-subtabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.admin-hub-subtab-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 7px 10px;
+  border-radius: var(--radius-md);
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid var(--card-border);
+  color: var(--text-dim);
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.admin-hub-subtab-btn:hover {
+  color: #f8fafc;
+  border-color: rgba(148, 163, 184, 0.48);
+}
+
+.admin-hub-subtab-btn.active {
+  color: #e0f2fe;
+  background: rgba(14, 165, 233, 0.22);
+  border-color: rgba(56, 189, 248, 0.52);
+}
+
+.admin-hub-count-pill {
+  font-family: var(--font-mono);
+  font-size: 0.67rem;
+  font-weight: 800;
+  padding: 1px 7px;
+  border-radius: 999px;
+  color: #bae6fd;
+  background: rgba(15, 23, 42, 0.8);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+}
+
+.admin-hub-count-pill.is-unread {
+  color: #fef3c7;
+  background: rgba(245, 158, 11, 0.28);
+  border-color: rgba(251, 191, 36, 0.65);
+}
+
+.admin-hub-count-pill.is-unread.is-zero {
+  color: var(--text-dim);
+  background: rgba(15, 23, 42, 0.75);
+  border-color: rgba(148, 163, 184, 0.26);
+}
+
+.admin-hub-filters {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.admin-hub-filter-chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.admin-filter-chip {
+  appearance: none;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--card-border);
+  background: rgba(15, 23, 42, 0.72);
+  color: var(--text-dim);
+  font-size: 0.70rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.admin-filter-chip:hover {
+  color: #f8fafc;
+  border-color: rgba(148, 163, 184, 0.48);
+}
+
+.admin-filter-chip.active {
+  color: #e0f2fe;
+  background: rgba(14, 165, 233, 0.24);
+  border-color: rgba(56, 189, 248, 0.56);
+}
+
+.admin-hub-search-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1 1 180px;
+  max-width: 260px;
+}
+
+.admin-hub-search-input {
+  width: 100%;
+  height: 28px !important;
+  font-size: 0.73rem !important;
+  padding: 3px 9px !important;
+}
+
+.admin-hub-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 410px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.admin-hub-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 10px;
+  border-radius: var(--radius-md);
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid var(--card-border);
+}
+
+.admin-hub-row.is-pending {
+  background: rgba(245, 158, 11, 0.09);
+  border-color: rgba(251, 191, 36, 0.42);
+}
+
+.admin-hub-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.admin-hub-row-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.admin-hub-row-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.admin-hub-icao-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(14, 165, 233, 0.20);
+  border: 1px solid rgba(56, 189, 248, 0.52);
+  color: #7dd3fc;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.admin-hub-icao-btn:hover {
+  background: rgba(14, 165, 233, 0.36);
+  border-color: rgba(125, 211, 252, 0.85);
+  color: #ffffff;
+}
+
+.admin-hub-fbo {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.admin-hub-fuel-badge {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 999px;
+  color: #cbd5e1;
+  background: rgba(51, 65, 85, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+}
+
+.admin-hub-price {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: #6ee7b7;
+}
+
+.admin-hub-price-usd {
+  font-size: 0.68rem;
+  color: var(--text-dim);
+  font-weight: 600;
+}
+
+.admin-hub-row-meta {
+  font-size: 0.69rem;
+  color: var(--text-muted);
+}
+
+.admin-hub-row-notes {
+  font-size: 0.71rem;
+  color: #cbd5e1;
+  background: rgba(30, 41, 59, 0.65);
+  border-radius: var(--radius-sm);
+  padding: 4px 7px;
+  line-height: 1.35;
+}
+
+.admin-status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.admin-status-chip.is-live {
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(16, 185, 129, 0.42);
+}
+
+.admin-status-chip.is-pending {
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.20);
+  border: 1px solid rgba(251, 191, 36, 0.48);
+}
+
+.admin-status-chip.admin-fb-cat {
+  color: #bae6fd;
+  background: rgba(14, 165, 233, 0.18);
+  border: 1px solid rgba(56, 189, 248, 0.40);
+}
+
+.admin-status-chip.admin-fb-cat.is-cat-bug {
+  color: #fecaca;
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(248, 113, 113, 0.45);
+}
+
+.admin-status-chip.admin-fb-cat.is-cat-feature {
+  color: #ddd6fe;
+  background: rgba(139, 92, 246, 0.20);
+  border-color: rgba(167, 139, 250, 0.48);
+}
+
+.admin-status-chip.admin-fb-cat.is-cat-data {
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(251, 191, 36, 0.45);
+}
+
+/* Pilot Feedback Cards in Admin Hub */
+.admin-feedback-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border-radius: var(--radius-md);
+  background: rgba(15, 23, 42, 0.74);
+  border: 1px solid var(--card-border);
+}
+
+.admin-feedback-card.is-status-new {
+  border-color: rgba(251, 191, 36, 0.48);
+  background: rgba(245, 158, 11, 0.08);
+}
+
+.admin-feedback-card.is-status-resolved {
+  border-color: rgba(16, 185, 129, 0.34);
+}
+
+.admin-feedback-card.is-status-dismissed {
+  opacity: 0.75;
+}
+
+.admin-feedback-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.admin-feedback-head-left,
+.admin-feedback-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.admin-feedback-time {
+  font-size: 0.68rem;
+  color: var(--text-dim);
+}
+
+.admin-feedback-status-select {
+  height: 24px !important;
+  font-size: 0.68rem !important;
+  padding: 0 22px 0 7px !important;
+  min-width: 92px;
+}
+
+.admin-feedback-sender {
+  font-size: 0.71rem;
+  color: var(--text-muted);
+}
+
+.admin-feedback-ctx {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  color: var(--text-dim);
+}
+
+.admin-feedback-msg {
+  font-size: 0.76rem;
+  line-height: 1.45;
+  color: #f1f5f9;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: rgba(30, 41, 59, 0.62);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: var(--radius-sm);
+  padding: 7px 9px;
+}
+
+.admin-feedback-airports {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 560px) {
+  .auth-tabs.profile-tabs.has-admin-tab {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .admin-report-edit-grid {
+    grid-template-columns: 1fr;
+  }
+  .admin-hub-search-wrap {
+    max-width: none;
+  }
+}
+
+/* Light Basemap Theme Overrides (Phase H1) */
+body.basemap-light .pilot-report-actions #btn-cancel-report-price {
+  background: rgba(15, 23, 42, 0.72);
+  border-color: rgba(148, 163, 184, 0.42);
+  color: #f8fafc;
+}
+
+body.basemap-light .admin-report-edit-form {
+  background: rgba(15, 23, 42, 0.94);
+  border-color: rgba(245, 158, 11, 0.68);
+  color: #f8fafc;
+}
+
+body.basemap-light .admin-report-actions .btn-admin-mini {
+  background: rgba(15, 23, 42, 0.82);
+  border-color: rgba(148, 163, 184, 0.42);
+  color: #f8fafc;
+}
+
+body.basemap-light .admin-report-actions .btn-hud-danger.btn-admin-mini {
+  background: rgba(185, 28, 28, 0.28);
+  border-color: rgba(248, 113, 113, 0.62);
+  color: #fecaca;
+}
+
+body.basemap-light .auth-tab-btn.is-admin-tab {
+  color: #fde68a;
+  background: rgba(217, 119, 6, 0.22);
+  border-color: rgba(251, 191, 36, 0.45);
+}
+
+body.basemap-light .auth-tab-btn.is-admin-tab.active {
+  color: #ffffff;
+  background: rgba(217, 119, 6, 0.45);
+  border-color: #fbbf24;
+}
+
+body.basemap-light .admin-hub-toolbar {
+  background: rgba(15, 23, 42, 0.82);
+  border-color: rgba(251, 191, 36, 0.52);
+}
+
+body.basemap-light .admin-hub-subtabs .admin-hub-subtab-btn {
+  background: rgba(15, 23, 42, 0.82);
+  border-color: rgba(148, 163, 184, 0.36);
+}
+
+body.basemap-light .admin-hub-subtabs .admin-hub-subtab-btn.active {
+  background: rgba(2, 132, 199, 0.36);
+  border-color: rgba(56, 189, 248, 0.72);
+  color: #ffffff;
+}
+
+body.basemap-light .admin-hub-filters .admin-filter-chip {
+  background: rgba(15, 23, 42, 0.82);
+  border-color: rgba(148, 163, 184, 0.38);
+}
+
+body.basemap-light .admin-hub-filters .admin-filter-chip.active {
+  background: rgba(2, 132, 199, 0.38);
+  border-color: rgba(56, 189, 248, 0.75);
+  color: #ffffff;
+}
+
+body.basemap-light .admin-hub-row {
+  background: rgba(15, 23, 42, 0.84);
+  border-color: rgba(148, 163, 184, 0.34);
+}
+
+body.basemap-light .admin-hub-row.is-pending {
+  background: rgba(120, 53, 15, 0.34);
+  border-color: rgba(251, 191, 36, 0.58);
+}
+
+body.basemap-light .admin-hub-icao-btn {
+  background: rgba(2, 132, 199, 0.32);
+  border-color: rgba(56, 189, 248, 0.72);
+  color: #e0f2fe;
+}
+
+body.basemap-light .admin-hub-icao-btn:hover {
+  background: rgba(2, 132, 199, 0.52);
+  color: #ffffff;
+}
+
+body.basemap-light .admin-feedback-card {
+  background: rgba(15, 23, 42, 0.84);
+  border-color: rgba(148, 163, 184, 0.34);
+}
+
+body.basemap-light .admin-feedback-card.is-status-new {
+  background: rgba(120, 53, 15, 0.32);
+  border-color: rgba(251, 191, 36, 0.58);
+}
+
+body.basemap-light .admin-status-chip.is-live {
+  background: rgba(6, 95, 70, 0.45);
+  border-color: rgba(52, 211, 153, 0.65);
+  color: #a7f3d0;
+}
+
+body.basemap-light .admin-status-chip.is-pending {
+  background: rgba(146, 64, 14, 0.48);
+  border-color: rgba(251, 191, 36, 0.72);
+  color: #fef3c7;
 }

@@ -29,6 +29,15 @@
     return '';
   }
 
+  function formatTimestamp(isoOrTs) {
+    if (!isoOrTs) return '—';
+    const str = String(isoOrTs);
+    if (str.length >= 16 && str.includes('T')) {
+      return str.slice(0, 16).replace('T', ' ') + ' UTC';
+    }
+    return str;
+  }
+
   function setBanner(msg, ok = true) {
     const el = document.getElementById('status-banner');
     if (!el) return;
@@ -41,7 +50,55 @@
     if (bg) bg.classList.remove('open');
   }
 
+  function closeEditReportModal() {
+    const bg = document.getElementById('edit-report-modal');
+    if (bg) bg.classList.remove('open');
+  }
+
+  let activeTab = 'fbos';
   let currentFbos = [];
+  let currentReports = [];
+  let currentReportsStatus = 'all';
+  let currentFeedback = [];
+  let currentFeedbackStatus = 'all';
+  let editingReportOrigFbo = '';
+
+  function switchTab(tabName) {
+    const valid = ['fbos', 'reports', 'feedback'];
+    const target = valid.includes(tabName) ? tabName : 'fbos';
+    activeTab = target;
+
+    document.querySelectorAll('.console-tab[data-tab]').forEach((btn) => {
+      const isMatch = btn.getAttribute('data-tab') === target;
+      btn.classList.toggle('active', isMatch);
+      btn.setAttribute('aria-selected', isMatch ? 'true' : 'false');
+    });
+
+    valid.forEach((name) => {
+      const panel = document.getElementById('panel-' + name);
+      if (panel) panel.classList.toggle('active', name === target);
+    });
+
+    if (target === 'fbos') {
+      loadFbos();
+    } else if (target === 'reports') {
+      loadReports();
+    } else if (target === 'feedback') {
+      loadFeedback();
+    }
+  }
+
+  function updateTabBadge(elId, count, isAlert) {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    const n = Number(count || 0);
+    el.textContent = n > 0 ? String(n) : '';
+    el.classList.toggle('alert', Boolean(isAlert && n > 0));
+  }
+
+  /* ======================================================================
+   * 1. FBO Directory Tab
+   * ==================================================================== */
 
   async function loadFbos() {
     const q = (document.getElementById('filter-q')?.value || '').trim();
@@ -76,11 +133,11 @@
     const tb = document.getElementById('fbo-tbody');
     if (!tb) return;
     if (!currentFbos.length) {
-      tb.innerHTML = '<tr><td colspan="7" style="color:var(--dim);text-align:center;padding:24px;">No matching FBOs found.</td></tr>';
+      tb.innerHTML = '<tr><td colspan="7" class="empty-row">No matching FBOs found.</td></tr>';
       return;
     }
     tb.innerHTML = currentFbos.map(f => {
-      const fuels = Object.values(f.fuels || {}).map(x => `<span class="mono">${esc(x.type)} ${esc(x.service === 'Full-Serve' ? 'FS' : 'SS')} $${Number(x.price).toFixed(2)}</span>`).join('<br>') || '<span style="color:var(--dim);">None</span>';
+      const fuels = Object.values(f.fuels || {}).map(x => `<span class="mono">${esc(x.type)} ${esc(x.service === 'Full-Serve' ? 'FS' : 'SS')} $${Number(x.price).toFixed(2)}</span>`).join('<br>') || '<span class="dim-text">None</span>';
       const srcPill = `<span class="pill ${f.last_price_source && f.last_price_source.includes('direct') ? 'direct' : ''}">${esc(f.last_price_source || 'feed')}</span>`;
       const optPill = f.opt_out ? ' <span class="pill optout">OPT-OUT</span>' : '';
       const validWebsite = safeHttpUrl(f.website);
@@ -88,27 +145,28 @@
         ? `<div>🔗 <a href="${esc(validWebsite)}" target="_blank" rel="noopener noreferrer" style="color:var(--cyan);">Website</a></div>`
         : '';
       const safeId = Number(f.id);
+      const airportHref = `/?airport=${encodeURIComponent(String(f.icao || ''))}`;
       return `
         <tr>
-          <td class="mono" style="font-weight:800;color:var(--cyan);">${esc(f.icao)}</td>
+          <td class="mono"><a href="${esc(airportHref)}" class="icao-link">${esc(f.icao)}</a></td>
           <td>
             <div style="font-weight:700;color:#fff;">${esc(f.name)}${optPill}</div>
-            ${f.brand ? `<div style="font-size:0.74rem;color:var(--dim);">${esc(f.brand)}</div>` : ''}
+            ${f.brand ? `<div class="sub-meta">${esc(f.brand)}</div>` : ''}
           </td>
           <td style="font-size:0.78rem;">
             ${f.contact_name ? `<div>👤 ${esc(f.contact_name)}</div>` : ''}
-            ${f.email ? `<div>✉️ ${esc(f.email)}</div>` : '<div style="color:var(--dim);">No email</div>'}
+            ${f.email ? `<div>✉️ ${esc(f.email)}</div>` : '<div class="dim-text">No email</div>'}
             ${f.phone ? `<div>📞 ${esc(f.phone)}</div>` : ''}
             ${websiteHtml}
           </td>
           <td style="font-size:0.78rem;">${fuels}</td>
           <td style="font-size:0.76rem;">
             ${srcPill}
-            <div style="color:var(--dim);margin-top:4px;">${esc((f.last_price_updated_iso || '').slice(0, 10) || '—')}</div>
+            <div class="sub-meta">${esc((f.last_price_updated_iso || '').slice(0, 10) || '—')}</div>
           </td>
           <td style="font-size:0.76rem;">
             <div>Sent: <strong>${Number(f.contact_count || 0)}</strong></div>
-            <div style="color:var(--dim);">${esc((f.last_contacted_iso || '').slice(0, 10) || 'Never')}</div>
+            <div class="dim-text">${esc((f.last_contacted_iso || '').slice(0, 10) || 'Never')}</div>
           </td>
           <td>
             <div class="actions">
@@ -141,10 +199,10 @@
         </div>
         <div class="field"><label>Website</label><input id="ed-website" value="${esc(f.website)}" placeholder="https://..." /></div>
         <div class="field"><label>Notes</label><textarea id="ed-notes" rows="2">${esc(f.notes)}</textarea></div>
-        <label style="display:flex;align-items:center;gap:8px;font-size:0.82rem;margin-bottom:12px;">
+        <label class="checkbox-row">
           <input type="checkbox" id="ed-optout" ${f.opt_out ? 'checked' : ''} /> Opt out of outreach emails
         </label>
-        <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <div class="modal-actions">
           <button type="button" data-action="close-modal">Cancel</button>
           <button type="submit" class="btn-primary">Save</button>
         </div>
@@ -209,7 +267,7 @@
           <div class="field"><label>Jet-A Full-Serve ($/gal)</label><input id="pr-jeta-fs" type="number" step="0.01" min="2" max="20" value="${esc(findPrice('Jet-A', 'Full-Serve'))}" /></div>
         </div>
         <div class="field"><label>Notes (optional)</label><input id="pr-notes" value="${esc(f.notes)}" placeholder="Verified by phone / email" /></div>
-        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+        <div class="modal-actions">
           <button type="button" data-action="close-modal">Cancel</button>
           <button type="submit" class="btn-primary">Publish to Database &amp; Radar</button>
         </div>
@@ -258,17 +316,17 @@
     m.innerHTML = `
       <h2>Outreach Email — ${esc(f.name)} (${esc(f.icao)})</h2>
       <div class="field"><label>Custom Note (optional)</label><input id="out-note" placeholder="Hi! Confirming current 100LL pump pricing before the weekend..." /></div>
-      <label style="display:flex;align-items:center;gap:8px;font-size:0.82rem;margin-bottom:8px;">
+      <label class="checkbox-row" style="margin-bottom:6px;">
         <input type="checkbox" id="out-link" checked /> Include 7-day direct price update link
       </label>
-      <label style="display:flex;align-items:center;gap:8px;font-size:0.82rem;margin-bottom:10px;">
+      <label class="checkbox-row">
         <input type="checkbox" id="out-force" /> Override 14-day cooldown / opt-out
       </label>
       <div style="display:flex;gap:8px;margin-bottom:10px;">
         <button type="button" id="btn-preview-outreach">👁️ Refresh Preview</button>
       </div>
       <div id="outreach-preview-area"><pre class="preview-box">Loading preview...</pre></div>
-      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+      <div class="modal-actions">
         <button type="button" data-action="close-modal">Close</button>
         <button type="button" class="btn-primary" id="btn-send-outreach">✉️ Send Email Now</button>
       </div>
@@ -307,7 +365,308 @@
     runOutreach(false);
   }
 
+  /* ======================================================================
+   * 2. Pilot Reports Tab
+   * ==================================================================== */
+
+  function updateReportCountPills(counts) {
+    if (!counts) return;
+    const setCnt = (id, val) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = `(${Number(val || 0)})`;
+    };
+    setCnt('rep-cnt-all', counts.all);
+    setCnt('rep-cnt-quarantined', counts.quarantined);
+    setCnt('rep-cnt-active', counts.active);
+    const pending = Number(counts.quarantined || 0);
+    updateTabBadge('tab-count-reports', pending > 0 ? pending : Number(counts.all || 0), pending > 0);
+  }
+
+  async function loadReports(quiet = false) {
+    const q = (document.getElementById('reports-filter-q')?.value || '').trim();
+    const params = new URLSearchParams({ status: currentReportsStatus, limit: '150' });
+    if (q) params.set('q', q);
+
+    const res = await fetch('/api/admin/reports?' + params.toString(), {
+      credentials: 'same-origin',
+      headers: adminHeaders()
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.status !== 'ok') {
+      if (!quiet) setBanner(data.message || 'Failed to load pilot reports', false);
+      return;
+    }
+    currentReports = data.reports || [];
+    updateReportCountPills(data.counts);
+    renderReportsTable();
+  }
+
+  function renderReportsTable() {
+    const tb = document.getElementById('reports-tbody');
+    if (!tb) return;
+    if (!currentReports.length) {
+      tb.innerHTML = '<tr><td colspan="9" class="empty-row">No matching pilot fuel reports found.</td></tr>';
+      return;
+    }
+
+    tb.innerHTML = currentReports.map((r) => {
+      const safeId = Number(r.id);
+      const airportHref = `/?airport=${encodeURIComponent(String(r.icao || ''))}`;
+      const isPending = r.status === 'quarantined';
+      const statusBadge = isPending
+        ? '<span class="pill pending">⏳ Pending</span>'
+        : '<span class="pill active">✓ Active</span>';
+      const svcShort = r.service_type === 'Full-Serve' ? 'Full-Serve' : 'Self-Serve';
+      const priceUsd = `$${Number(r.price || 0).toFixed(2)}/gal`;
+      const isCad = String(r.native_currency || '').toUpperCase() === 'CAD' && String(r.native_unit || '') === 'L';
+      const priceSub = isCad && r.native_price != null
+        ? `<div class="sub-meta mono">CA$${Number(r.native_price).toFixed(2)}/L</div>`
+        : '';
+      const reporter = r.reporter_email || r.reported_by_email || '';
+      const reporterHtml = reporter ? esc(reporter) : '<span class="dim-text">Anonymous</span>';
+      const notesHtml = r.notes ? esc(r.notes) : '<span class="dim-text">—</span>';
+      const approveBtn = isPending
+        ? `<button type="button" class="btn-green" data-report-action="approve" data-id="${esc(safeId)}">✓ Approve</button>`
+        : '';
+
+      return `
+        <tr>
+          <td class="mono"><a href="${esc(airportHref)}" class="icao-link">${esc(r.icao)}</a></td>
+          <td><strong>${esc(r.fbo_name || 'Pilot Reported Pump')}</strong></td>
+          <td>
+            <div class="mono" style="font-weight:700;">${esc(r.fuel_type)}</div>
+            <div class="sub-meta">${esc(svcShort)}</div>
+          </td>
+          <td class="mono" style="font-weight:700;color:#fff;">
+            ${esc(priceUsd)}
+            ${priceSub}
+          </td>
+          <td class="notes-cell">${notesHtml}</td>
+          <td style="font-size:0.78rem;">${reporterHtml}</td>
+          <td>
+            ${statusBadge}
+            ${isPending && r.corroboration_count ? `<div class="sub-meta">${Number(r.corroboration_count)} confirm(s)</div>` : ''}
+          </td>
+          <td class="mono" style="font-size:0.75rem;color:var(--dim);">${esc(formatTimestamp(r.reported_iso))}</td>
+          <td>
+            <div class="actions">
+              ${approveBtn}
+              <button type="button" data-report-action="edit" data-id="${esc(safeId)}">✏️ Edit</button>
+              <button type="button" class="btn-rose" data-report-action="delete" data-id="${esc(safeId)}">🗑️ Delete</button>
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  function openEditReportModal(reportId) {
+    const r = currentReports.find((x) => Number(x.id) === Number(reportId));
+    if (!r) return;
+
+    const titleEl = document.getElementById('edit-report-modal-title');
+    if (titleEl) titleEl.textContent = `✏️ Edit Pilot Report — ${r.icao} (#${r.id})`;
+
+    editingReportOrigFbo = String(r.fbo_name || '').trim();
+    document.getElementById('rep-edit-id').value = String(r.id);
+    document.getElementById('rep-edit-fbo').value = editingReportOrigFbo;
+    document.getElementById('rep-edit-fuel').value = r.fuel_type || '100LL';
+    document.getElementById('rep-edit-service').value = r.service_type === 'Full-Serve' ? 'Full-Serve' : 'Self-Serve';
+
+    const isCad = String(r.native_currency || '').toUpperCase() === 'CAD' && String(r.native_unit || '') === 'L';
+    const cuSel = document.getElementById('rep-edit-currency-unit');
+    const priceInput = document.getElementById('rep-edit-price');
+    if (isCad) {
+      cuSel.value = 'CAD|L';
+      const natVal = r.native_price != null ? Number(r.native_price) : Number(r.price || 0);
+      priceInput.value = natVal.toFixed(2);
+    } else {
+      cuSel.value = 'USD|gal';
+      priceInput.value = Number(r.price || 0).toFixed(2);
+    }
+
+    document.getElementById('rep-edit-status').value = r.status === 'quarantined' ? 'quarantined' : 'active';
+    document.getElementById('rep-edit-notes').value = r.notes || '';
+    document.getElementById('rep-edit-save-fbo').checked = false;
+
+    document.getElementById('edit-report-modal').classList.add('open');
+  }
+
+  async function approveReport(reportId) {
+    const r = currentReports.find((x) => Number(x.id) === Number(reportId));
+    const res = await fetch(`/api/admin/reports/${encodeURIComponent(reportId)}`, {
+      method: 'PATCH',
+      credentials: 'same-origin',
+      headers: adminHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ status: 'active' })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.status !== 'ok') {
+      setBanner(data.message || 'Failed to approve report', false);
+      return;
+    }
+    setBanner(`Approved pilot report #${reportId}${r ? ` (${r.icao})` : ''} — now live on radar.`);
+    loadReports();
+  }
+
+  async function deleteReport(reportId) {
+    const r = currentReports.find((x) => Number(x.id) === Number(reportId));
+    const label = r ? `${r.icao} ${r.fuel_type} ($${Number(r.price || 0).toFixed(2)})` : `#${reportId}`;
+    if (!window.confirm(`Delete pilot report ${label}? This cannot be undone.`)) {
+      return;
+    }
+    const res = await fetch(`/api/admin/reports/${encodeURIComponent(reportId)}`, {
+      method: 'DELETE',
+      credentials: 'same-origin',
+      headers: adminHeaders()
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.status !== 'ok') {
+      setBanner(data.message || 'Failed to delete report', false);
+      return;
+    }
+    setBanner(`Deleted pilot report ${label}.`);
+    loadReports();
+  }
+
+  /* ======================================================================
+   * 3. Pilot Feedback Tab
+   * ==================================================================== */
+
+  function updateFeedbackCountPills(counts) {
+    if (!counts) return;
+    const setCnt = (id, val) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = `(${Number(val || 0)})`;
+    };
+    const total = counts.total != null ? counts.total : counts.all;
+    setCnt('fb-cnt-all', total);
+    setCnt('fb-cnt-new', counts.new);
+    setCnt('fb-cnt-reviewed', counts.reviewed);
+    setCnt('fb-cnt-resolved', counts.resolved);
+    const unread = Number(counts.new || 0);
+    updateTabBadge('tab-count-feedback', unread > 0 ? unread : Number(total || 0), unread > 0);
+  }
+
+  async function loadFeedback(quiet = false) {
+    const params = new URLSearchParams({ limit: '150' });
+    if (currentFeedbackStatus && currentFeedbackStatus !== 'all') {
+      params.set('status', currentFeedbackStatus);
+    }
+
+    const res = await fetch('/api/admin/feedback?' + params.toString(), {
+      credentials: 'same-origin',
+      headers: adminHeaders()
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.status !== 'ok') {
+      if (!quiet) setBanner(data.message || 'Failed to load pilot feedback', false);
+      return;
+    }
+    currentFeedback = data.feedback || [];
+    updateFeedbackCountPills(data.counts);
+    renderFeedbackTable();
+  }
+
+  function renderFeedbackTable() {
+    const tb = document.getElementById('feedback-tbody');
+    if (!tb) return;
+    if (!currentFeedback.length) {
+      tb.innerHTML = '<tr><td colspan="7" class="empty-row">No matching pilot feedback found.</td></tr>';
+      return;
+    }
+
+    const statuses = [
+      ['new', 'New'],
+      ['reviewed', 'Reviewed'],
+      ['resolved', 'Resolved'],
+      ['dismissed', 'Dismissed']
+    ];
+
+    tb.innerHTML = currentFeedback.map((item) => {
+      const safeId = Number(item.id);
+      const curStatus = String(item.status || 'new').toLowerCase();
+      const icao = String(item.airport_icao || '').trim();
+      const airportHtml = icao
+        ? `<a href="/?airport=${encodeURIComponent(icao)}" class="icao-link mono">${esc(icao)}</a>`
+        : '<span class="dim-text">—</span>';
+      const senderHtml = item.contact_email
+        ? esc(item.contact_email)
+        : '<span class="dim-text">Anonymous</span>';
+      const optionsHtml = statuses.map(([val, label]) => (
+        `<option value="${esc(val)}"${curStatus === val ? ' selected' : ''}>${esc(label)}</option>`
+      )).join('');
+
+      return `
+        <tr>
+          <td><span class="pill">${esc(item.category_label || item.category || 'General')}</span></td>
+          <td>${airportHtml}</td>
+          <td class="msg-cell">${esc(item.message || '')}</td>
+          <td style="font-size:0.78rem;">${senderHtml}</td>
+          <td class="mono" style="font-size:0.75rem;color:var(--dim);">${esc(item.created_iso || '—')}</td>
+          <td>
+            <select class="fb-status-select" data-feedback-id="${esc(safeId)}" aria-label="Feedback status">
+              ${optionsHtml}
+            </select>
+          </td>
+          <td>
+            <div class="actions">
+              <button type="button" class="btn-rose" data-feedback-action="delete" data-id="${esc(safeId)}">🗑️ Delete</button>
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  async function updateFeedbackStatus(feedbackId, newStatus) {
+    const res = await fetch(`/api/admin/feedback/${encodeURIComponent(feedbackId)}`, {
+      method: 'PATCH',
+      credentials: 'same-origin',
+      headers: adminHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ status: newStatus })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.status !== 'ok') {
+      setBanner(data.message || 'Failed to update feedback status', false);
+      loadFeedback(true);
+      return;
+    }
+    setBanner(`Updated feedback #${feedbackId} status to "${newStatus}".`);
+    loadFeedback();
+  }
+
+  async function deleteFeedback(feedbackId) {
+    if (!window.confirm(`Delete pilot feedback #${feedbackId}? This cannot be undone.`)) {
+      return;
+    }
+    const res = await fetch(`/api/admin/feedback/${encodeURIComponent(feedbackId)}`, {
+      method: 'DELETE',
+      credentials: 'same-origin',
+      headers: adminHeaders()
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.status !== 'ok') {
+      setBanner(data.message || 'Failed to delete feedback', false);
+      return;
+    }
+    setBanner(`Deleted pilot feedback #${feedbackId}.`);
+    loadFeedback();
+  }
+
+  /* ======================================================================
+   * 4. Initialization & Event Wiring (Strict CSP — Zero Inline Handlers)
+   * ==================================================================== */
+
   document.addEventListener('DOMContentLoaded', () => {
+    // Console top tab bar
+    document.querySelectorAll('.console-tab[data-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        switchTab(btn.getAttribute('data-tab'));
+      });
+    });
+
+    // FBO modal backdrop / close
     const modalBg = document.getElementById('modal-bg');
     if (modalBg) {
       modalBg.addEventListener('click', (e) => {
@@ -322,6 +681,78 @@
       });
     }
 
+    // Edit Pilot Report modal
+    const editRepModal = document.getElementById('edit-report-modal');
+    if (editRepModal) {
+      editRepModal.addEventListener('click', (e) => {
+        if (e.target && e.target.id === 'edit-report-modal') {
+          closeEditReportModal();
+        }
+      });
+    }
+    document.getElementById('btn-cancel-edit-report')?.addEventListener('click', closeEditReportModal);
+    document.getElementById('rep-edit-fbo')?.addEventListener('input', (e) => {
+      const nextVal = String(e.target.value || '').trim();
+      const chk = document.getElementById('rep-edit-save-fbo');
+      if (chk && nextVal && nextVal !== editingReportOrigFbo) {
+        chk.checked = true;
+      }
+    });
+    document.getElementById('edit-report-form')?.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const reportId = document.getElementById('rep-edit-id').value;
+      const fboName = document.getElementById('rep-edit-fbo').value.trim();
+      const fuelType = document.getElementById('rep-edit-fuel').value;
+      const serviceType = document.getElementById('rep-edit-service').value;
+      const priceVal = parseFloat(document.getElementById('rep-edit-price').value);
+      const cuRaw = document.getElementById('rep-edit-currency-unit').value || 'USD|gal';
+      const [currency, unit] = cuRaw.split('|');
+      const statusVal = document.getElementById('rep-edit-status').value;
+      const notesVal = document.getElementById('rep-edit-notes').value.trim();
+      const saveFbo = document.getElementById('rep-edit-save-fbo').checked;
+
+      if (!Number.isFinite(priceVal)) {
+        setBanner('Enter a valid numeric fuel price.', false);
+        return;
+      }
+
+      const res = await fetch(`/api/admin/reports/${encodeURIComponent(reportId)}`, {
+        method: 'PATCH',
+        credentials: 'same-origin',
+        headers: adminHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          fbo_name: fboName,
+          fuel_type: fuelType,
+          service_type: serviceType,
+          price: priceVal,
+          currency,
+          unit,
+          notes: notesVal,
+          status: statusVal,
+          save_fbo_to_directory: saveFbo
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.status !== 'ok') {
+        setBanner(data.message || 'Failed to save pilot report changes', false);
+        return;
+      }
+      closeEditReportModal();
+      const savedIcao = data.report?.icao || '';
+      setBanner(`Saved pilot report #${reportId}${savedIcao ? ` (${savedIcao})` : ''}${saveFbo ? ' and synced FBO to directory' : ''}.`);
+      loadReports();
+      if (saveFbo) loadFbos();
+    });
+
+    // Global Escape closes open modals
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeModal();
+        closeEditReportModal();
+      }
+    });
+
+    // FBO Directory table actions & toolbar
     const tbody = document.getElementById('fbo-tbody');
     if (tbody) {
       tbody.addEventListener('click', (e) => {
@@ -356,6 +787,70 @@
       }
     });
 
-    loadFbos();
+    // Pilot Reports filters & table actions
+    document.getElementById('reports-status-filters')?.addEventListener('click', (e) => {
+      const chip = e.target && e.target.closest ? e.target.closest('button[data-report-status]') : null;
+      if (!chip) return;
+      currentReportsStatus = chip.getAttribute('data-report-status') || 'all';
+      document.querySelectorAll('#reports-status-filters .filter-chip').forEach((c) => {
+        c.classList.toggle('active', c === chip);
+      });
+      loadReports();
+    });
+    document.getElementById('btn-reports-search')?.addEventListener('click', () => loadReports());
+    document.getElementById('reports-filter-q')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') loadReports();
+    });
+    document.getElementById('reports-tbody')?.addEventListener('click', (e) => {
+      const btn = e.target && e.target.closest ? e.target.closest('button[data-report-action]') : null;
+      if (!btn) return;
+      const action = btn.getAttribute('data-report-action');
+      const id = Number(btn.getAttribute('data-id'));
+      if (!Number.isFinite(id)) return;
+      if (action === 'approve') approveReport(id);
+      else if (action === 'edit') openEditReportModal(id);
+      else if (action === 'delete') deleteReport(id);
+    });
+
+    // Pilot Feedback filters & table actions
+    document.getElementById('feedback-status-filters')?.addEventListener('click', (e) => {
+      const chip = e.target && e.target.closest ? e.target.closest('button[data-feedback-status]') : null;
+      if (!chip) return;
+      currentFeedbackStatus = chip.getAttribute('data-feedback-status') || 'all';
+      document.querySelectorAll('#feedback-status-filters .filter-chip').forEach((c) => {
+        c.classList.toggle('active', c === chip);
+      });
+      loadFeedback();
+    });
+    document.getElementById('btn-feedback-refresh')?.addEventListener('click', () => loadFeedback());
+    document.getElementById('feedback-tbody')?.addEventListener('change', (e) => {
+      const sel = e.target && e.target.closest ? e.target.closest('select.fb-status-select[data-feedback-id]') : null;
+      if (!sel) return;
+      const id = Number(sel.getAttribute('data-feedback-id'));
+      if (!Number.isFinite(id)) return;
+      updateFeedbackStatus(id, sel.value);
+    });
+    document.getElementById('feedback-tbody')?.addEventListener('click', (e) => {
+      const btn = e.target && e.target.closest ? e.target.closest('button[data-feedback-action]') : null;
+      if (!btn) return;
+      const action = btn.getAttribute('data-feedback-action');
+      const id = Number(btn.getAttribute('data-id'));
+      if (!Number.isFinite(id)) return;
+      if (action === 'delete') deleteFeedback(id);
+    });
+
+    // Optional initial tab via ?tab=reports|feedback
+    const urlParams = new URLSearchParams(window.location.search);
+    const initialTab = urlParams.get('tab');
+    if (initialTab && ['fbos', 'reports', 'feedback'].includes(initialTab)) {
+      switchTab(initialTab);
+      if (initialTab !== 'fbos') loadFbos();
+      if (initialTab !== 'reports') loadReports(true);
+      if (initialTab !== 'feedback') loadFeedback(true);
+    } else {
+      loadFbos();
+      loadReports(true);
+      loadFeedback(true);
+    }
   });
 })();
