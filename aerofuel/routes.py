@@ -27,6 +27,7 @@ from flask import Blueprint, Response, current_app, jsonify, redirect, render_te
 from .core import (
     CACHE_DIR,
     DATA_DIR,
+    DB_PATH,
     airnav,
     apply_confirmation_fields_to_airport,
     apply_confirmations_to_catalog,
@@ -74,16 +75,43 @@ from .auth import (
     send_verification_email,
     validate_email_address,
 )
-from .db import rate_limit_ip_key
+from .db import get_default_db_path, rate_limit_ip_key
 from .fbo_comments import FBOCommentRateLimitError
 from .feedback import FeedbackRateLimitError, FeedbackValidationError
 from .fetch_fuel_data import ALLOWED_OURAIRPORTS_HOSTS
 from .local_router import compute_local_route
 from .pilot_reports import (
+    PILOT_REPORT_MAX_PRICE,
+    PILOT_REPORT_MAX_PRICE_CAD_L,
+    PILOT_REPORT_MIN_PRICE,
+    PILOT_REPORT_MIN_PRICE_CAD_L,
     PilotReportRateLimitError,
     evaluate_airnav_baseline,
     merge_pilot_reports_into_airport,
+    normalize_currency_and_unit,
 )
+try:
+    from .fx import (
+        DEFAULT_USD_CAD_RATE,
+        LITRES_PER_US_GAL,
+        cad_per_litre_to_usd_per_gal,
+        get_fx_snapshot,
+    )
+except ImportError:
+    LITRES_PER_US_GAL = 3.785411784
+    DEFAULT_USD_CAD_RATE = 1.38
+
+    def cad_per_litre_to_usd_per_gal(cad_per_litre: float, usd_cad: float = DEFAULT_USD_CAD_RATE) -> float:
+        rate = float(usd_cad) if usd_cad else DEFAULT_USD_CAD_RATE
+        return round((float(cad_per_litre) * LITRES_PER_US_GAL) / rate, 4)
+
+    def get_fx_snapshot(db_path=None, allow_network: bool = False):
+        return {
+            "usd_cad": DEFAULT_USD_CAD_RATE,
+            "as_of": None,
+            "source": "fallback",
+            "litres_per_us_gal": LITRES_PER_US_GAL,
+        }
 from .price_intelligence import PISTON_FUEL_GRADES, PriceConfirmationRateLimitError, _normalize_fuel_grade, _normalize_service
 from .turnstile import (
     get_turnstile_site_key,
@@ -92,6 +120,7 @@ from .turnstile import (
 )
 
 aerofuel_bp = Blueprint("aerofuel", __name__)
+_INITIAL_DATA_DIR = DATA_DIR
 _IDENT_RE = re.compile(r"^[A-Z0-9]{3,5}$")
 _DEFAULT_TRUSTED_PROXY_NETS = (
     ipaddress.ip_network("127.0.0.1/32"),
@@ -1037,7 +1066,7 @@ def api_account_preferences():
                 if not matched_home:
                     return jsonify({
                         "status": "error",
-                        "message": f"Home airport '{raw_home}' was not found in the US airport catalog.",
+                        "message": f"Home airport '{raw_home}' was not found in the airport catalog.",
                     }), 400
                 prefs_updates["home_airport"] = (matched_home.get("icao") or raw_home).upper()
             else:
@@ -1227,6 +1256,72 @@ def sitemap_xml():
     )
     resp = Response(body, mimetype="application/xml; charset=utf-8")
     resp.headers["Cache-Control"] = "public, max-age=86400"
+    return resp
+
+
+def _resolve_fx_db_path() -> str:
+    if DATA_DIR != _INITIAL_DATA_DIR:
+        return get_default_db_path(DATA_DIR)
+    return DB_PATH
+
+
+def _is_testing_env() -> bool:
+    if os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in sys.modules:
+        return True
+    try:
+        return bool(current_app.testing)
+    except RuntimeError:
+        return False
+
+
+def _convert_submitted_fuel_price(
+    raw_price,
+    raw_currency=None,
+    raw_unit=None,
+    *,
+    allow_network: bool = False,
+):
+    """Validate and convert an incoming fuel price (USD/gal or CAD/L) to canonical USD/gal."""
+    norm_currency, norm_unit = normalize_currency_and_unit(raw_currency, raw_unit)
+    if isinstance(raw_price, bool):
+        raise ValueError("Price must be a valid dollar amount.")
+    try:
+        num = float(raw_price)
+    except (TypeError, ValueError):
+        raise ValueError("Price must be a valid dollar amount.")
+    if not math.isfinite(num):
+        raise ValueError("Price must be a valid dollar amount.")
+
+    if norm_currency == "CAD" and norm_unit == "L":
+        native_price = round(num, 3)
+        if not (PILOT_REPORT_MIN_PRICE_CAD_L <= native_price <= PILOT_REPORT_MAX_PRICE_CAD_L):
+            raise ValueError(
+                f"Fuel price must be between CA${PILOT_REPORT_MIN_PRICE_CAD_L:.2f} and CA${PILOT_REPORT_MAX_PRICE_CAD_L:.2f}/L."
+            )
+        fx_snap = get_fx_snapshot(_resolve_fx_db_path(), allow_network=allow_network)
+        usd_cad = float(fx_snap.get("usd_cad") or DEFAULT_USD_CAD_RATE)
+        usd_gal = round(float(cad_per_litre_to_usd_per_gal(native_price, usd_cad)), 2)
+        if not (PILOT_REPORT_MIN_PRICE <= usd_gal <= PILOT_REPORT_MAX_PRICE):
+            raise ValueError(
+                f"Converted fuel price (${usd_gal:.2f}/gal) must be between ${PILOT_REPORT_MIN_PRICE:.2f} and ${PILOT_REPORT_MAX_PRICE:.2f}/gal."
+            )
+        return usd_gal, native_price, "CAD", "L", round(usd_cad, 4)
+
+    usd_gal = round(num, 2)
+    if not (PILOT_REPORT_MIN_PRICE <= usd_gal <= PILOT_REPORT_MAX_PRICE):
+        raise ValueError(
+            f"Fuel price must be between ${PILOT_REPORT_MIN_PRICE:.2f} and ${PILOT_REPORT_MAX_PRICE:.2f}/gal."
+        )
+    return usd_gal, usd_gal, "USD", "gal", None
+
+
+@aerofuel_bp.route("/api/fx", methods=["GET"])
+def api_fx():
+    """Return active USD/CAD exchange rate snapshot and conversion constants."""
+    allow_net = not _is_testing_env()
+    snap = get_fx_snapshot(_resolve_fx_db_path(), allow_network=allow_net)
+    resp = jsonify({"status": "ok", **snap})
+    resp.headers["Cache-Control"] = "public, max-age=3600"
     return resp
 
 
@@ -1460,6 +1555,10 @@ def api_search_airports():
         limit=limit,
         directory=DATA_DIR,
     )
+    results = [
+        {**r, "country": (r.get("country") or "US")} if isinstance(r, dict) else r
+        for r in results
+    ]
     resp = jsonify({
         "status": "ok",
         "query": q,
@@ -1508,8 +1607,10 @@ def api_single_airport(target_code):
 
     if matched:
         matched = dict(matched)
+        apt_country = (matched.get("country") or "US").strip().upper() or "US"
+        matched["country"] = apt_country
         cached_fuel = airnav.get_from_cache(matched["icao"], allow_expired=True)
-        if matched.get("is_private") and not cached_fuel and matched.get("best_price") is None:
+        if apt_country != "CA" and matched.get("is_private") and not cached_fuel and matched.get("best_price") is None:
             try:
                 cache_warmer.enqueue_demand(matched["icao"])
             except Exception:
@@ -1646,20 +1747,41 @@ def api_submit_pilot_report(target_code):
         bool(matched.get("no_fuel_reported")) or not bool(matched.get("faa_reports_fuel"))
     )
 
+    apt_country = (matched.get("country") or "US").strip().upper() or "US"
     submitted_fbo_name = str(payload.get("fbo_name") or "").strip()
     has_known_fbos = bool(
         (cached_feed and cached_feed.get("fbos"))
         or matched.get("fbos")
     )
-    if matched.get("is_private") and not submitted_fbo_name and not has_known_fbos:
-        submitted_fbo_name = "Airpark / Self-Serve"
+    if not submitted_fbo_name and not has_known_fbos:
+        if matched.get("is_private"):
+            submitted_fbo_name = "Airpark / Self-Serve"
+        elif apt_country == "CA":
+            submitted_fbo_name = "Local Fuel / Self-Serve"
+
+    raw_currency = payload.get("currency")
+    if raw_currency is None:
+        raw_currency = payload.get("native_currency")
+    raw_unit = payload.get("unit")
+    if raw_unit is None:
+        raw_unit = payload.get("native_unit")
+
+    try:
+        usd_price, native_price_val, norm_currency, norm_unit, fx_rate_val = _convert_submitted_fuel_price(
+            payload.get("price"),
+            raw_currency,
+            raw_unit,
+            allow_network=not _is_testing_env(),
+        )
+    except ValueError as val_err:
+        return jsonify({"status": "error", "message": str(val_err)}), 400
 
     try:
         report = pilot_reports.submit_report(
             icao=canon,
             fuel_type=payload.get("fuel_type", ""),
             service_type=payload.get("service_type", "Self-Serve"),
-            price=payload.get("price"),
+            price=usd_price,
             fbo_name=submitted_fbo_name,
             notes=payload.get("notes", ""),
             ip=ip,
@@ -1668,6 +1790,12 @@ def api_submit_pilot_report(target_code):
             reporter_email=actor_email,
             baseline=baseline,
             airport_no_fuel=airport_is_no_fuel,
+            native_price=native_price_val,
+            native_currency=norm_currency,
+            native_unit=norm_unit,
+            fx_usd_cad=fx_rate_val,
+            country=apt_country,
+            is_private=bool(matched.get("is_private")),
         )
     except PilotReportRateLimitError as rl_err:
         resp = jsonify({
@@ -1732,7 +1860,7 @@ def api_submit_pilot_report(target_code):
             apply_confirmation_fields_to_airport(updated_apt, conf_summary)
             if "fetched_at" in updated_apt:
                 updated_apt["fetched_at"] = coarsen_public_timestamp(updated_apt["fetched_at"])
-        if matched.get("no_fuel_reported") or not matched.get("faa_reports_fuel"):
+        if apt_country != "CA" and (matched.get("no_fuel_reported") or not matched.get("faa_reports_fuel")):
             try:
                 cache_warmer.enqueue_demand(canon)
             except Exception:
@@ -1800,6 +1928,7 @@ def api_confirm_quarantined_report(target_code, report_id):
         return jsonify({"status": "error", "message": "Invalid submission"}), 400
 
     canon = matched["icao"]
+    apt_country = (matched.get("country") or "US").strip().upper() or "US"
     actor_email = current_user["email"] if current_user else "admin"
     actor_user_id = current_user["id"] if current_user else None
 
@@ -1869,7 +1998,7 @@ def api_confirm_quarantined_report(target_code, report_id):
             apply_confirmation_fields_to_airport(updated_apt, conf_summary)
             if "fetched_at" in updated_apt:
                 updated_apt["fetched_at"] = coarsen_public_timestamp(updated_apt["fetched_at"])
-        if matched.get("no_fuel_reported") or not matched.get("faa_reports_fuel"):
+        if apt_country != "CA" and (matched.get("no_fuel_reported") or not matched.get("faa_reports_fuel")):
             try:
                 cache_warmer.enqueue_demand(canon)
             except Exception:
@@ -2476,11 +2605,34 @@ def api_admin_update_fbo_prices(fbo_id: int):
             "fuel_type": payload.get("fuel_type"),
             "service_type": payload.get("service_type", "Self-Serve"),
             "price": payload.get("price"),
+            "currency": payload.get("currency"),
+            "unit": payload.get("unit"),
         }]
+    top_currency = payload.get("currency")
+    top_unit = payload.get("unit")
+    normalized_entries = []
+    for item in (prices or []):
+        if not isinstance(item, dict):
+            return jsonify({"status": "error", "message": "Invalid fuel price entry."}), 400
+        item_cur = item.get("currency") if item.get("currency") is not None else top_currency
+        item_unit = item.get("unit") if item.get("unit") is not None else top_unit
+        if item_cur is not None or item_unit is not None:
+            try:
+                usd_price, _nat_p, _n_cur, _n_unit, _fx_r = _convert_submitted_fuel_price(
+                    item.get("price"),
+                    item_cur,
+                    item_unit,
+                    allow_network=not _is_testing_env(),
+                )
+            except ValueError as val_err:
+                return jsonify({"status": "error", "message": str(val_err)}), 400
+            normalized_entries.append({**item, "price": usd_price})
+        else:
+            normalized_entries.append(item)
     try:
         res = apply_direct_fbo_prices(
             fbo_id=fbo_id,
-            price_entries=prices or [],
+            price_entries=normalized_entries,
             notes=payload.get("notes", ""),
             source="admin_direct",
             directory=DATA_DIR,
@@ -2632,6 +2784,8 @@ def fbo_self_service_update(token: str):
         return jsonify({"status": "error", "message": "Too many fuel price entries (maximum 20)."}), 400
 
     # Pre-validate entries before atomically consuming the single-use token
+    top_currency = payload.get("currency")
+    top_unit = payload.get("unit")
     valid_entries = []
     for item in prices:
         if not isinstance(item, dict):
@@ -2639,12 +2793,17 @@ def fbo_self_service_update(token: str):
         grade = _normalize_fuel_grade(str(item.get("fuel_type") or ""))
         if not grade:
             return jsonify({"status": "error", "message": "Unsupported fuel grade in update payload."}), 400
+        item_cur = item.get("currency") if item.get("currency") is not None else top_currency
+        item_unit = item.get("unit") if item.get("unit") is not None else top_unit
         try:
-            pnum = round(float(item.get("price")), 2)
-        except (TypeError, ValueError):
-            return jsonify({"status": "error", "message": f"Invalid price value for {grade}."}), 400
-        if not (2.00 <= pnum <= 20.00):
-            return jsonify({"status": "error", "message": f"Fuel price for {grade} must be between $2.00 and $20.00/gal."}), 400
+            pnum, _nat_p, _n_cur, _n_unit, _fx_r = _convert_submitted_fuel_price(
+                item.get("price"),
+                item_cur,
+                item_unit,
+                allow_network=not _is_testing_env(),
+            )
+        except ValueError as val_err:
+            return jsonify({"status": "error", "message": f"{grade}: {val_err}"}), 400
         valid_entries.append({
             "fuel_type": grade,
             "service_type": str(item.get("service_type") or "Self-Serve"),
@@ -3025,7 +3184,7 @@ def api_route_plan():
         return jsonify({
             "status": "error",
             "success": False,
-            "message": f"Airport '{missing}' not found in US airport catalog",
+            "message": f"Airport '{missing}' not found in airport catalog",
         }), 404
 
     raw_range = _p("range", "range_nm", default=None)

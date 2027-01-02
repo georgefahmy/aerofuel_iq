@@ -293,8 +293,30 @@ class AirNavCacheWarmer:
             self._lazy_fbo_directory = FBODirectoryStore(client_db)
         return self._lazy_fbo_directory or core_fbo
 
+    @staticmethod
+    def _is_us_airport(apt: Optional[Dict[str, Any]]) -> bool:
+        """Return True only for US airports (defaults to US when country is omitted in mocks)."""
+        if not isinstance(apt, dict):
+            return True
+        country = (apt.get("country") or "US").strip().upper()
+        return country == "US"
+
+    def _is_us_icao(self, icao: str) -> bool:
+        """Return False if `icao` resolves in the catalog to a non-US airport (e.g. Canada)."""
+        clean = re.sub(r"[^A-Z0-9]", "", (icao or "").upper().strip())
+        if not clean:
+            return False
+        try:
+            core = self._get_catalog_helpers()
+            matched = self._find_catalog_airport_compat(core, clean, self.data_dir)
+            if isinstance(matched, dict):
+                return self._is_us_airport(matched)
+        except Exception:
+            pass
+        return True
+
     def _pick_next_fbo_backfill_target(self, flagged: set) -> Optional[str]:
-        """Return the next active-FBO airport needing single-airport contact backfill."""
+        """Return the next active-FBO US airport needing single-airport contact backfill."""
         fbo_dir = self._get_fbo_directory()
         if fbo_dir is None:
             return None
@@ -304,7 +326,7 @@ class AirNavCacheWarmer:
             return None
         for cand in candidates:
             clean = re.sub(r"[^A-Z0-9]", "", (cand or "").upper().strip())
-            if clean and clean not in flagged:
+            if clean and clean not in flagged and self._is_us_icao(clean):
                 return clean
         return None
 
@@ -321,6 +343,8 @@ class AirNavCacheWarmer:
 
         candidates = []
         for apt in airports or []:
+            if not self._is_us_airport(apt):
+                continue
             icao = (apt.get("icao") or "").upper().strip()
             lat, lon = apt.get("lat"), apt.get("lon")
             if not icao or lat is None or lon is None:
@@ -382,7 +406,7 @@ class AirNavCacheWarmer:
         prune_from_queue = []
         picked: Optional[str] = None
         for (q_icao,) in queued_rows:
-            if q_icao in flagged_set:
+            if q_icao in flagged_set or not self._is_us_icao(q_icao):
                 prune_from_queue.append(q_icao)
                 continue
             is_stale, _age = self._is_stale_or_missing(q_icao)
@@ -422,7 +446,9 @@ class AirNavCacheWarmer:
         cache_idx: Dict[str, Tuple[float, int]],
         flagged: set,
     ) -> bool:
-        """Return True if an FAA-fuel airport has never been verified and has no known fuel/no-fuel state."""
+        """Return True if a US FAA-fuel airport has never been verified and has no known fuel/no-fuel state."""
+        if not self._is_us_airport(apt):
+            return False
         icao = (apt.get("icao") or "").upper().strip()
         if not icao or apt.get("lat") is None or apt.get("lon") is None:
             return False
@@ -486,6 +512,8 @@ class AirNavCacheWarmer:
         unsearched: List[str] = []
         stale: List[Tuple[float, str]] = []
         for apt in private_airports:
+            if not self._is_us_airport(apt):
+                continue
             if not (apt.get("faa_reports_fuel") or apt.get("has_pilot_reports")):
                 continue
             icao = (apt.get("icao") or "").upper().strip()
@@ -546,10 +574,10 @@ class AirNavCacheWarmer:
         if q_icao:
             return q_icao, "demand_queue"
 
-        # Tier 2: Home-region priority airports (randomized across unflagged stale candidates)
+        # Tier 2: Home-region priority airports (randomized across unflagged stale US candidates)
         stale_homes = []
         for h_icao in self.home_airports:
-            if h_icao in flagged:
+            if h_icao in flagged or not self._is_us_icao(h_icao):
                 continue
             is_stale, _age = self._is_stale_or_missing(h_icao)
             if is_stale:
@@ -560,7 +588,7 @@ class AirNavCacheWarmer:
         # Load catalog + cache freshness once for interleaved tiers and nationwide spatial cells
         core = self._get_catalog_helpers()
         catalog = core.load_catalog(directory=self.data_dir, force_reload=False) or {}
-        airports = catalog.get("airports", [])
+        airports = [a for a in catalog.get("airports", []) if self._is_us_airport(a)]
         cache_idx = self._load_cache_freshness_index()
         runs_total = self._get_runs_total()
 
@@ -714,6 +742,14 @@ class AirNavCacheWarmer:
         core = self._get_catalog_helpers()
         try:
             matched_cat = self._find_catalog_airport_compat(core, target_icao, self.data_dir)
+            if isinstance(matched_cat, dict) and not self._is_us_airport(matched_cat):
+                self._remove_from_queue([target_icao])
+                return {
+                    "ran": False,
+                    "tier": tier,
+                    "target_icao": target_icao,
+                    "reason": "non_us_airport",
+                }
             has_pending_pilot_report = False
             has_active_pilot_report = False
             try:
@@ -1428,6 +1464,8 @@ class AirNavCacheWarmer:
             unsearched_faa_fuel = len(b_faa)
             unsearched_faa_no_fuel = len(b_civ) + len(b_mil)
             for apt in airports:
+                if not self._is_us_airport(apt):
+                    continue
                 if apt.get("faa_reports_fuel") or apt.get("fbos") or apt.get("best_price") is not None:
                     continue
                 icao_a = (apt.get("icao") or "").upper().strip()

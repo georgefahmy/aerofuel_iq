@@ -81,6 +81,7 @@ def _make_airport(
     facility_type: str = "public",
     age_days: int = 2,
     faa_reports_fuel: bool = True,
+    country: str = "US",
     extra_runways: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Build a synthetic airport dict matching the catalog schema."""
@@ -108,8 +109,8 @@ def _make_airport(
         "faa": icao[1:] if len(icao) == 4 and icao.startswith("K") else icao,
         "name": f"{icao} Regional Airport",
         "city": f"City {icao}",
-        "state": "CA",
-        "country": "US",
+        "state": "BC" if country == "CA" else "CA",
+        "country": country,
         "lat": lat,
         "lon": lon,
         "elevation_ft": 500,
@@ -1722,28 +1723,31 @@ class TestTerrainMountainRouting:
         clear_route_plan_cache()
 
     def test_walled_in_ridge_returns_terrain_impassable_without_crashing(self):
-        """With no pass below 6,000 ft at cruise_alt_ft=8000 and terrain_buffer_ft=2000, returns terrain_impassable=True and min_required_alt_ft >= 14000."""
+        """When max_allowed=6000 is below all passes: (1) routes through the lowest 6,500 ft pass with min_required_alt_ft=8500, and (2) with no pass at all returns terrain_impassable=True with min_required_alt_ft >= 14000."""
         from aerofuel.local_router import clear_route_plan_cache
         from aerofuel.terrain import route_leg_around_terrain_and_suas
 
         clear_route_plan_cache()
-        # Wall is 12,500 ft and southern pass is 6,500 ft -> both exceed max_allowed = 8000 - 2000 = 6000 ft
+        # Case 1: Wall is 12,500 ft and southern pass is 6,500 ft -> below max_allowed=6000, so
+        # router flags terrain_impassable=True AND reroutes through the 6,500 ft lowest pass (needs 8,500 ft)
         grid = _make_synthetic_mountain_grid()
         orig = _make_airport("KORG", lat=35.9, lon=-120.8, price=6.50)
         dest = _make_airport("KDST", lat=35.9, lon=-117.2, price=6.50)
 
-        leg_res = route_leg_around_terrain_and_suas(
+        leg_pass = route_leg_around_terrain_and_suas(
             orig["lat"], orig["lon"], dest["lat"], dest["lon"],
             terrain_grid=grid,
             max_allowed_terrain_ft=6000,
             suas=[],
             terrain_buffer_ft=2000,
         )
-        assert leg_res["terrain_impassable"] is True
-        assert leg_res["min_required_alt_ft"] is not None
-        assert leg_res["min_required_alt_ft"] >= 14000
+        assert leg_pass["terrain_impassable"] is True
+        assert leg_pass["terrain_rerouted"] is True
+        assert leg_pass["max_terrain_ft"] <= 7000
+        assert leg_pass["min_required_alt_ft"] == 8500
+        assert len(leg_pass["dogleg_waypoints"]) >= 1
 
-        res = compute_local_route(
+        res_pass = compute_local_route(
             orig, dest, [orig, dest],
             usable_gal=42.0, tas_kts=155.0, gph=9.0,
             dest_fuel_mode="min_reserve",
@@ -1753,13 +1757,44 @@ class TestTerrainMountainRouting:
             terrain_grid=grid,
             sua_airspaces=[],
         )
-        assert res["success"] is True
-        assert res["terrain_impassable"] is True
-        assert res["min_required_alt_ft"] is not None
-        assert res["min_required_alt_ft"] >= 14000
-        leg = res["routes"][0]["legs"][0]
-        assert leg["terrain_impassable"] is True
-        assert leg["min_required_alt_ft"] >= 14000
+        assert res_pass["success"] is True
+        assert res_pass["terrain_impassable"] is True
+        assert res_pass["terrain_rerouted"] is True
+        assert res_pass["min_required_alt_ft"] == 8500
+
+        # Case 2: Solid wall across full grid with NO pass -> terrain_impassable=True, min_required_alt_ft >= 14000
+        solid_grid = _make_synthetic_mountain_grid(
+            wall_lat_min=34.0,
+            wall_lat_max=38.0,
+            pass_lat_min=None,
+            pass_lat_max=None,
+        )
+        leg_solid = route_leg_around_terrain_and_suas(
+            orig["lat"], orig["lon"], dest["lat"], dest["lon"],
+            terrain_grid=solid_grid,
+            max_allowed_terrain_ft=6000,
+            suas=[],
+            terrain_buffer_ft=2000,
+        )
+        assert leg_solid["terrain_impassable"] is True
+        assert leg_solid["terrain_rerouted"] is False
+        assert leg_solid["min_required_alt_ft"] is not None
+        assert leg_solid["min_required_alt_ft"] >= 14000
+
+        clear_route_plan_cache()
+        res_solid = compute_local_route(
+            orig, dest, [orig, dest],
+            usable_gal=42.0, tas_kts=155.0, gph=9.0,
+            dest_fuel_mode="min_reserve",
+            cruise_alt_ft=8000,
+            avoid_terrain=True,
+            terrain_buffer_ft=2000,
+            terrain_grid=solid_grid,
+            sua_airspaces=[],
+        )
+        assert res_solid["success"] is True
+        assert res_solid["terrain_impassable"] is True
+        assert res_solid["min_required_alt_ft"] >= 14000
         clear_route_plan_cache()
 
     def test_combined_terrain_and_sua_threads_clean_corridor(self):
@@ -2295,3 +2330,68 @@ class TestWhatIfPriceOverrides:
         finally:
             routes._LOCAL_ROUTE_IP_BUCKETS.clear()
             clear_route_plan_cache()
+
+
+class TestCrossBorderCanadaRouting:
+    """Phase F1 (v4.9.0) tests for cross-border US <-> Canada route metadata, stops, and multi-stop corridor routing."""
+
+    def test_cross_border_flag_and_countries_us_to_ca_and_domestic(self):
+        """US -> CA sets cross_border=True and countries=['CA','US']; US -> US and CA -> CA set cross_border=False."""
+        from aerofuel.local_router import clear_route_plan_cache
+
+        clear_route_plan_cache()
+        ksql = _make_airport("KSQL", lat=37.5119, lon=-122.2495, price=7.40, country="US")
+        keug = _make_airport("KEUG", lat=44.1246, lon=-123.2120, price=5.40, country="US")
+        kpae = _make_airport("KPAE", lat=47.9063, lon=-122.2816, price=6.10, country="US")
+        cyyj = _make_airport("CYYJ", lat=48.6469, lon=-123.4258, price=6.72, country="CA", faa_reports_fuel=False)
+        cyvr = _make_airport("CYVR", lat=49.1939, lon=-123.1844, price=6.95, country="CA", faa_reports_fuel=False)
+        cylw = _make_airport("CYLW", lat=49.9561, lon=-119.3778, price=None, country="CA", faa_reports_fuel=False)
+        cyyc = _make_airport("CYYC", lat=51.1139, lon=-114.0203, price=6.60, country="CA", faa_reports_fuel=False)
+        catalog = [ksql, keug, kpae, cyyj, cyvr, cylw, cyyc]
+
+        # 1. Cross-border multi-stop US -> CA (KSQL -> CYYJ, ~675 NM, stops at cheap US corridor stop)
+        res_xb = compute_local_route(
+            ksql, cyyj, catalog,
+            usable_gal=42.0, reserve_min=45.0, tas_kts=155.0, gph=9.0,
+            dest_fuel_mode="top_off_at_dest",
+            avoid_terrain=False, sua_airspaces=[],
+        )
+        assert res_xb["success"] is True
+        assert res_xb["cross_border"] is True
+        assert res_xb["countries"] == ["CA", "US"]
+        assert res_xb["origin_country"] == "US"
+        assert res_xb["destination_country"] == "CA"
+        assert res_xb["stops"][0]["country"] == "US"
+        assert res_xb["stops"][-1]["country"] == "CA"
+        assert all(s.get("country") in ("US", "CA") for s in res_xb["stops"])
+        assert res_xb["routes"][0]["cross_border"] is True
+        assert res_xb["routes"][0]["countries"] == ["CA", "US"]
+
+        # 2. Domestic US -> US (KSQL -> KPAE)
+        res_us = compute_local_route(
+            ksql, kpae, catalog,
+            usable_gal=42.0, reserve_min=45.0, tas_kts=155.0, gph=9.0,
+            dest_fuel_mode="top_off_at_dest",
+            avoid_terrain=False, sua_airspaces=[],
+        )
+        assert res_us["success"] is True
+        assert res_us["cross_border"] is False
+        assert res_us["countries"] == ["US"]
+        assert res_us["origin_country"] == "US"
+        assert res_us["destination_country"] == "US"
+        assert all(s["country"] == "US" for s in res_us["stops"])
+
+        # 3. Domestic CA -> CA (CYVR -> CYYC with short range requiring unpriced Canadian bridge stop CYLW)
+        res_ca = compute_local_route(
+            cyvr, cyyc, catalog,
+            usable_gal=26.0, reserve_min=45.0, tas_kts=120.0, gph=8.5,
+            dest_fuel_mode="top_off_at_dest",
+            avoid_terrain=False, sua_airspaces=[],
+        )
+        assert res_ca["success"] is True
+        assert res_ca["cross_border"] is False
+        assert res_ca["countries"] == ["CA"]
+        assert res_ca["origin_country"] == "CA"
+        assert res_ca["destination_country"] == "CA"
+        assert any(s["airport_code"] == "CYLW" and s["country"] == "CA" for s in res_ca["stops"])
+        clear_route_plan_cache()

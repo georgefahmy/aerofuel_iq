@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import ipaddress
+import math
 import os
 import re
 import sqlite3
@@ -24,9 +25,51 @@ try:
 except ImportError:
     from db import connect_db, get_db_lock, hmac_ip_hash, rate_limit_ip_key
 
+try:
+    from .fx import (
+        DEFAULT_USD_CAD_RATE,
+        LITRES_PER_US_GAL,
+        cad_per_litre_to_usd_per_gal,
+    )
+except ImportError:
+    try:
+        from fx import (
+            DEFAULT_USD_CAD_RATE,
+            LITRES_PER_US_GAL,
+            cad_per_litre_to_usd_per_gal,
+        )
+    except ImportError:
+        LITRES_PER_US_GAL = 3.785411784
+        DEFAULT_USD_CAD_RATE = 1.38
+
+        def cad_per_litre_to_usd_per_gal(cad_per_litre: float, usd_cad: float = DEFAULT_USD_CAD_RATE) -> float:
+            rate = float(usd_cad) if usd_cad else DEFAULT_USD_CAD_RATE
+            return round((float(cad_per_litre) * LITRES_PER_US_GAL) / rate, 4)
+
 PILOT_REPORT_TTL_SECONDS = int(os.environ.get("PILOT_REPORT_TTL_SECONDS", str(14 * 86400)))
 PILOT_REPORT_MIN_PRICE = float(os.environ.get("PILOT_REPORT_MIN_PRICE", "2.0"))
 PILOT_REPORT_MAX_PRICE = float(os.environ.get("PILOT_REPORT_MAX_PRICE", "20.0"))
+PILOT_REPORT_MIN_PRICE_CAD_L = float(os.environ.get("PILOT_REPORT_MIN_PRICE_CAD_L", "0.50"))
+PILOT_REPORT_MAX_PRICE_CAD_L = float(os.environ.get("PILOT_REPORT_MAX_PRICE_CAD_L", "6.00"))
+VALID_REPORT_CURRENCIES = ("USD", "CAD")
+VALID_REPORT_UNITS = ("gal", "L")
+_UNIT_LOOKUP = {
+    "gal": "gal",
+    "gallon": "gal",
+    "gallons": "gal",
+    "l": "L",
+    "litre": "L",
+    "litres": "L",
+    "liter": "L",
+    "liters": "L",
+}
+_BASE_REPORT_COLS = (
+    "id, icao, fbo_name, fuel_type, service_type, price, notes, reported_at, reported_iso, status, "
+    "native_price, native_currency, native_unit, fx_usd_cad"
+)
+_FULL_REPORT_COLS = (
+    _BASE_REPORT_COLS + ", baseline_price, baseline_quote_date, quarantine_reason, corroboration_count"
+)
 PILOT_REPORT_IP_HOURLY_LIMIT = int(os.environ.get("PILOT_REPORT_IP_HOURLY_LIMIT", "5"))
 PILOT_REPORT_IP_DAILY_LIMIT = int(os.environ.get("PILOT_REPORT_IP_DAILY_LIMIT", "25"))
 PILOT_REPORT_USER_HOURLY_LIMIT = int(os.environ.get("PILOT_REPORT_USER_HOURLY_LIMIT", "5"))
@@ -96,6 +139,35 @@ def _normalize_service(raw: str) -> str:
     if any(tok in s for tok in ("full", "fs", "truck")):
         return "Full-Serve"
     return "Self-Serve"
+
+
+def normalize_currency_and_unit(
+    currency: Optional[str] = None,
+    unit: Optional[str] = None,
+) -> Tuple[str, str]:
+    """Validate and normalize optional fuel price currency ('USD'|'CAD') and unit ('gal'|'L')."""
+    raw_cur = str(currency or "").strip().upper()
+    raw_unit = str(unit or "").strip().lower()
+
+    if not raw_cur:
+        norm_unit = _UNIT_LOOKUP.get(raw_unit) if raw_unit else "gal"
+        if not norm_unit:
+            raise ValueError("Unsupported fuel unit. Choose 'gal' or 'L'.")
+        norm_cur = "CAD" if norm_unit == "L" else "USD"
+    else:
+        if raw_cur not in VALID_REPORT_CURRENCIES:
+            raise ValueError("Unsupported currency. Choose 'USD' or 'CAD'.")
+        norm_cur = raw_cur
+        if not raw_unit:
+            norm_unit = "L" if norm_cur == "CAD" else "gal"
+        else:
+            norm_unit = _UNIT_LOOKUP.get(raw_unit)
+            if not norm_unit:
+                raise ValueError("Unsupported fuel unit. Choose 'gal' or 'L'.")
+
+    if (norm_cur, norm_unit) not in (("USD", "gal"), ("CAD", "L")):
+        raise ValueError("Supported currency and unit pairs are USD/gal and CAD/L.")
+    return norm_cur, norm_unit
 
 
 def _canonical_fuel_key_and_label(fuel_type: str, service_type: str):
@@ -325,6 +397,14 @@ class PilotReportStore:
                     conn.execute("ALTER TABLE pilot_reports ADD COLUMN corroboration_count INTEGER NOT NULL DEFAULT 0")
                 if "promoted_at" not in cols:
                     conn.execute("ALTER TABLE pilot_reports ADD COLUMN promoted_at REAL")
+                if "native_price" not in cols:
+                    conn.execute("ALTER TABLE pilot_reports ADD COLUMN native_price REAL")
+                if "native_currency" not in cols:
+                    conn.execute("ALTER TABLE pilot_reports ADD COLUMN native_currency TEXT NOT NULL DEFAULT 'USD'")
+                if "native_unit" not in cols:
+                    conn.execute("ALTER TABLE pilot_reports ADD COLUMN native_unit TEXT NOT NULL DEFAULT 'gal'")
+                if "fx_usd_cad" not in cols:
+                    conn.execute("ALTER TABLE pilot_reports ADD COLUMN fx_usd_cad REAL")
 
                 conn.execute(
                     "CREATE TABLE IF NOT EXISTS pilot_report_corroborations ("
@@ -514,23 +594,38 @@ class PilotReportStore:
 
     @staticmethod
     def _row_to_dict(row) -> Dict[str, Any]:
+        price_val = round(float(row[5]), 2)
         d = {
             "id": int(row[0]),
             "icao": row[1],
             "fbo_name": row[2],
             "fuel_type": row[3],
             "service_type": row[4],
-            "price": round(float(row[5]), 2),
+            "price": price_val,
             "notes": row[6] or "",
             "reported_at": float(row[7]),
             "reported_iso": row[8],
             "status": row[9],
         }
-        if len(row) > 10:
-            d["baseline_price"] = round(float(row[10]), 2) if row[10] is not None else None
-            d["baseline_quote_date"] = row[11] or ""
-            d["quarantine_reason"] = row[12] or ""
-            d["corroboration_count"] = int(row[13] or 0)
+        if len(row) >= 14:
+            raw_nat_p = row[10]
+            nat_cur = str(row[11] or "USD").strip().upper() or "USD"
+            nat_unit = str(row[12] or "gal").strip() or "gal"
+            raw_fx = row[13]
+            d["native_price"] = round(float(raw_nat_p), 3) if raw_nat_p is not None else price_val
+            d["native_currency"] = nat_cur
+            d["native_unit"] = nat_unit
+            d["fx_usd_cad"] = round(float(raw_fx), 4) if raw_fx is not None else None
+        else:
+            d["native_price"] = price_val
+            d["native_currency"] = "USD"
+            d["native_unit"] = "gal"
+            d["fx_usd_cad"] = None
+        if len(row) >= 18:
+            d["baseline_price"] = round(float(row[14]), 2) if row[14] is not None else None
+            d["baseline_quote_date"] = row[15] or ""
+            d["quarantine_reason"] = row[16] or ""
+            d["corroboration_count"] = int(row[17] or 0)
             d["needed_confirmations"] = PILOT_REPORT_QUARANTINE_MIN_CONFIRMATIONS
         return d
 
@@ -548,6 +643,14 @@ class PilotReportStore:
         reporter_email: str = "",
         baseline: Optional[Dict[str, Any]] = None,
         airport_no_fuel: bool = False,
+        native_price: Any = None,
+        native_currency: Optional[str] = None,
+        native_unit: Optional[str] = None,
+        fx_usd_cad: Any = None,
+        currency: Optional[str] = None,
+        unit: Optional[str] = None,
+        country: Optional[str] = None,
+        is_private: bool = False,
     ) -> Dict[str, Any]:
         clean_icao = re.sub(r"[^A-Z0-9]", "", (icao or "").upper().strip())
         if not clean_icao:
@@ -558,18 +661,80 @@ class PilotReportStore:
             raise ValueError(f"Unsupported fuel type. Choose one of: {', '.join(VALID_FUEL_TYPES)}.")
 
         norm_service = _normalize_service(service_type)
+        eff_currency, eff_unit = normalize_currency_and_unit(
+            native_currency if native_currency is not None else currency,
+            native_unit if native_unit is not None else unit,
+        )
 
-        try:
-            price_val = round(float(price), 2)
-        except (TypeError, ValueError):
-            raise ValueError("Price must be a valid dollar amount.")
+        if eff_currency == "CAD" and eff_unit == "L":
+            raw_native = native_price if native_price is not None else price
+            if isinstance(raw_native, bool):
+                raise ValueError("Price must be a valid dollar amount.")
+            try:
+                nat_val_f = float(raw_native)
+            except (TypeError, ValueError):
+                raise ValueError("Price must be a valid dollar amount.")
+            if not math.isfinite(nat_val_f):
+                raise ValueError("Price must be a valid dollar amount.")
+            stored_native_price = round(nat_val_f, 3)
+            if not (PILOT_REPORT_MIN_PRICE_CAD_L <= stored_native_price <= PILOT_REPORT_MAX_PRICE_CAD_L):
+                raise ValueError(
+                    f"Price must be between CA${PILOT_REPORT_MIN_PRICE_CAD_L:.2f} and CA${PILOT_REPORT_MAX_PRICE_CAD_L:.2f}/L."
+                )
+            if fx_usd_cad is not None:
+                if isinstance(fx_usd_cad, bool):
+                    raise ValueError("Invalid FX exchange rate.")
+                try:
+                    fx_rate_f = float(fx_usd_cad)
+                except (TypeError, ValueError):
+                    raise ValueError("Invalid FX exchange rate.")
+                if not math.isfinite(fx_rate_f) or not (0.80 <= fx_rate_f <= 2.50):
+                    raise ValueError("FX exchange rate out of valid range.")
+            else:
+                fx_rate_f = float(DEFAULT_USD_CAD_RATE)
+            stored_fx_usd_cad: Optional[float] = round(fx_rate_f, 4)
+            price_val = round(float(cad_per_litre_to_usd_per_gal(stored_native_price, fx_rate_f)), 2)
+            if not (PILOT_REPORT_MIN_PRICE <= price_val <= PILOT_REPORT_MAX_PRICE):
+                raise ValueError(
+                    f"Converted price (${price_val:.2f}/gal) must be between ${PILOT_REPORT_MIN_PRICE:.2f} and ${PILOT_REPORT_MAX_PRICE:.2f}/gal."
+                )
+        else:
+            if isinstance(price, bool):
+                raise ValueError("Price must be a valid dollar amount.")
+            try:
+                price_f = float(price)
+            except (TypeError, ValueError):
+                raise ValueError("Price must be a valid dollar amount.")
+            if not math.isfinite(price_f):
+                raise ValueError("Price must be a valid dollar amount.")
+            price_val = round(price_f, 2)
+            if not (PILOT_REPORT_MIN_PRICE <= price_val <= PILOT_REPORT_MAX_PRICE):
+                raise ValueError(
+                    f"Price must be between ${PILOT_REPORT_MIN_PRICE:.2f} and ${PILOT_REPORT_MAX_PRICE:.2f}/gal."
+                )
+            if native_price is not None and not isinstance(native_price, bool):
+                try:
+                    np_f = float(native_price)
+                    stored_native_price = round(np_f, 3) if math.isfinite(np_f) else price_val
+                except (TypeError, ValueError):
+                    stored_native_price = price_val
+            else:
+                stored_native_price = price_val
+            if fx_usd_cad is not None and not isinstance(fx_usd_cad, bool):
+                try:
+                    fx_f = float(fx_usd_cad)
+                    stored_fx_usd_cad = round(fx_f, 4) if (math.isfinite(fx_f) and 0.80 <= fx_f <= 2.50) else None
+                except (TypeError, ValueError):
+                    stored_fx_usd_cad = None
+            else:
+                stored_fx_usd_cad = None
 
-        if not (PILOT_REPORT_MIN_PRICE <= price_val <= PILOT_REPORT_MAX_PRICE):
-            raise ValueError(
-                f"Price must be between ${PILOT_REPORT_MIN_PRICE:.2f} and ${PILOT_REPORT_MAX_PRICE:.2f}/gal."
-            )
-
-        clean_fbo = _strip_html(fbo_name)[:80] or "Pilot Reported Pump"
+        default_fbo = (
+            "Airpark / Self-Serve"
+            if is_private
+            else ("Local Fuel / Self-Serve" if str(country or "").strip().upper() == "CA" else "Pilot Reported Pump")
+        )
+        clean_fbo = _strip_html(fbo_name)[:80] or default_fbo
         clean_notes = _strip_html(notes)[:160]
         ip_hash = self._hash_ip(ip)
         now = time.time()
@@ -596,9 +761,7 @@ class PilotReportStore:
             # Check if a DIFFERENT pilot already has a matching quarantined report -> auto-corroborate & promote!
             cutoff = now - self.ttl_seconds
             q_matches = conn.execute(
-                "SELECT id, icao, fbo_name, fuel_type, service_type, price, notes, reported_at, reported_iso, "
-                "status, baseline_price, baseline_quote_date, quarantine_reason, corroboration_count, "
-                "reporter_user_id, reporter_email, reporter_ip_hash "
+                f"SELECT {_FULL_REPORT_COLS}, reporter_user_id, reporter_email, reporter_ip_hash "
                 "FROM pilot_reports "
                 "WHERE icao = ? AND fuel_type = ? AND service_type = ? AND status = 'quarantined' AND reported_at >= ? "
                 "ORDER BY reported_at DESC",
@@ -609,10 +772,10 @@ class PilotReportStore:
                 q_price = float(qrow[5])
                 if abs(q_price - price_val) > PILOT_REPORT_QUARANTINE_TOLERANCE:
                     continue
-                q_uid = qrow[14]
-                q_email = str(qrow[15] or "").strip().lower()
+                q_uid = qrow[18]
+                q_email = str(qrow[19] or "").strip().lower()
                 q_canon_email = _canonical_sybil_email(q_email)
-                q_ip = str(qrow[16] or "")
+                q_ip = str(qrow[20] or "")
                 same_person = (
                     (uid_int is not None and q_uid is not None and int(q_uid) == uid_int)
                     or bool(canon_reporter_email and q_canon_email and canon_reporter_email == q_canon_email)
@@ -642,7 +805,7 @@ class PilotReportStore:
                         "VALUES (?, ?, ?, ?, ?)",
                         (q_id, uid_int, clean_reporter_email, ip_hash, now),
                     )
-                    new_corrob = int(qrow[13] or 0) + 1
+                    new_corrob = int(qrow[17] or 0) + 1
                     promote = is_admin or new_corrob >= PILOT_REPORT_QUARANTINE_MIN_CONFIRMATIONS
                     new_status = "active" if promote else "quarantined"
                     conn.execute(
@@ -651,24 +814,12 @@ class PilotReportStore:
                     )
                     if promote:
                         self._clear_no_fuel_flags_tx(conn, clean_icao)
-                    return {
-                        "id": q_id,
-                        "icao": clean_icao,
-                        "fbo_name": qrow[2],
-                        "fuel_type": norm_fuel,
-                        "service_type": norm_service,
-                        "price": round(q_price, 2),
-                        "notes": qrow[6] or "",
-                        "reported_at": float(qrow[7]),
-                        "reported_iso": qrow[8],
-                        "status": new_status,
-                        "baseline_price": round(float(qrow[10]), 2) if qrow[10] is not None else None,
-                        "baseline_quote_date": qrow[11] or "",
-                        "quarantine_reason": "" if promote else (qrow[12] or ""),
-                        "corroboration_count": new_corrob,
-                        "needed_confirmations": PILOT_REPORT_QUARANTINE_MIN_CONFIRMATIONS,
-                        "promoted_by_consensus": promote,
-                    }
+                    promoted_dict = self._row_to_dict(qrow[:18])
+                    promoted_dict["status"] = new_status
+                    promoted_dict["quarantine_reason"] = "" if promote else (qrow[16] or "")
+                    promoted_dict["corroboration_count"] = new_corrob
+                    promoted_dict["promoted_by_consensus"] = promote
+                    return promoted_dict
 
             # Supersede any prior quarantined draft from this same user for the same (icao, fuel, service)
             if uid_int is not None:
@@ -682,8 +833,9 @@ class PilotReportStore:
             cur = conn.execute(
                 "INSERT INTO pilot_reports "
                 "(icao, fbo_name, fuel_type, service_type, price, notes, reporter_ip_hash, reporter_user_id, reporter_email, "
-                "reported_at, reported_iso, status, baseline_price, baseline_quote_date, quarantine_reason, corroboration_count, promoted_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)",
+                "reported_at, reported_iso, status, baseline_price, baseline_quote_date, quarantine_reason, corroboration_count, promoted_at, "
+                "native_price, native_currency, native_unit, fx_usd_cad) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)",
                 (
                     clean_icao,
                     clean_fbo,
@@ -701,6 +853,10 @@ class PilotReportStore:
                     base_qdate_val,
                     q_reason,
                     now if initial_status == "active" else None,
+                    stored_native_price,
+                    eff_currency,
+                    eff_unit,
+                    stored_fx_usd_cad,
                 ),
             )
             new_id = cur.lastrowid
@@ -714,6 +870,10 @@ class PilotReportStore:
             "fuel_type": norm_fuel,
             "service_type": norm_service,
             "price": price_val,
+            "native_price": stored_native_price,
+            "native_currency": eff_currency,
+            "native_unit": eff_unit,
+            "fx_usd_cad": stored_fx_usd_cad,
             "notes": clean_notes,
             "reported_at": now,
             "reported_iso": reported_iso,
@@ -769,9 +929,7 @@ class PilotReportStore:
 
         with self._write_tx() as conn:
             row = conn.execute(
-                "SELECT id, icao, fbo_name, fuel_type, service_type, price, notes, reported_at, reported_iso, "
-                "status, baseline_price, baseline_quote_date, quarantine_reason, corroboration_count, "
-                "reporter_user_id, reporter_email, reporter_ip_hash "
+                f"SELECT {_FULL_REPORT_COLS}, reporter_user_id, reporter_email, reporter_ip_hash "
                 "FROM pilot_reports WHERE id = ?",
                 (int(report_id),),
             ).fetchone()
@@ -788,10 +946,10 @@ class PilotReportStore:
                 raise ValueError("This pending report has expired.")
 
             if not is_admin:
-                rep_uid = row[14]
-                rep_email = str(row[15] or "").strip().lower()
+                rep_uid = row[18]
+                rep_email = str(row[19] or "").strip().lower()
                 rep_canon_email = _canonical_sybil_email(rep_email)
-                rep_ip = str(row[16] or "")
+                rep_ip = str(row[20] or "")
                 is_self = (
                     (uid_int is not None and rep_uid is not None and int(rep_uid) == uid_int)
                     or bool(canon_email and rep_canon_email and canon_email == rep_canon_email)
@@ -822,7 +980,7 @@ class PilotReportStore:
                 "VALUES (?, ?, ?, ?, ?)",
                 (int(report_id), uid_int, clean_email, ip_hash, now),
             )
-            new_count = int(row[13] or 0) + 1
+            new_count = int(row[17] or 0) + 1
             promoted = bool(is_admin or new_count >= PILOT_REPORT_QUARANTINE_MIN_CONFIRMATIONS)
             new_status = "active" if promoted else "quarantined"
             conn.execute(
@@ -832,7 +990,7 @@ class PilotReportStore:
             if promoted:
                 self._clear_no_fuel_flags_tx(conn, row[1])
 
-        rep_dict = self._row_to_dict(row[:14])
+        rep_dict = self._row_to_dict(row[:18])
         rep_dict["corroboration_count"] = new_count
         rep_dict["status"] = new_status
         if promoted:
@@ -857,9 +1015,7 @@ class PilotReportStore:
         conn = self._connect()
         try:
             rows = conn.execute(
-                "SELECT id, icao, fbo_name, fuel_type, service_type, price, notes, reported_at, reported_iso, "
-                "status, baseline_price, baseline_quote_date, quarantine_reason, corroboration_count, "
-                "reporter_user_id, reporter_email "
+                f"SELECT {_FULL_REPORT_COLS}, reporter_user_id, reporter_email "
                 "FROM pilot_reports WHERE icao = ? AND status = 'quarantined' AND reported_at >= ? "
                 "ORDER BY reported_at DESC, id DESC",
                 (clean_icao, cutoff),
@@ -878,9 +1034,9 @@ class PilotReportStore:
 
         out: List[Dict[str, Any]] = []
         for row in rows:
-            rep = self._row_to_dict(row[:14])
-            rep_uid = row[14]
-            rep_email = str(row[15] or "").strip().lower()
+            rep = self._row_to_dict(row[:18])
+            rep_uid = row[18]
+            rep_email = str(row[19] or "").strip().lower()
             rep_canon = _canonical_sybil_email(rep_email)
             is_mine = bool(
                 (v_uid is not None and rep_uid is not None and int(rep_uid) == v_uid)
@@ -908,8 +1064,7 @@ class PilotReportStore:
         try:
             if user_id is not None:
                 rows = conn.execute(
-                    "SELECT id, icao, fbo_name, fuel_type, service_type, price, notes, reported_at, reported_iso, "
-                    "status, baseline_price, baseline_quote_date, quarantine_reason, corroboration_count "
+                    f"SELECT {_FULL_REPORT_COLS} "
                     "FROM pilot_reports "
                     "WHERE (reporter_user_id = ? OR (reporter_email != '' AND reporter_email = ?)) "
                     "AND status = 'quarantined' AND reported_at >= ? "
@@ -918,8 +1073,7 @@ class PilotReportStore:
                 ).fetchall()
             else:
                 rows = conn.execute(
-                    "SELECT id, icao, fbo_name, fuel_type, service_type, price, notes, reported_at, reported_iso, "
-                    "status, baseline_price, baseline_quote_date, quarantine_reason, corroboration_count "
+                    f"SELECT {_FULL_REPORT_COLS} "
                     "FROM pilot_reports "
                     "WHERE reporter_email = ? AND status = 'quarantined' AND reported_at >= ? "
                     "ORDER BY reported_at DESC, id DESC",
@@ -1003,7 +1157,7 @@ class PilotReportStore:
         conn = self._connect()
         try:
             rows = conn.execute(
-                "SELECT id, icao, fbo_name, fuel_type, service_type, price, notes, reported_at, reported_iso, status "
+                f"SELECT {_BASE_REPORT_COLS} "
                 "FROM pilot_reports WHERE icao = ? AND status = 'active' AND reported_at >= ? "
                 "ORDER BY reported_at DESC, id DESC",
                 (clean_icao, cutoff),
@@ -1026,7 +1180,7 @@ class PilotReportStore:
         conn = self._connect()
         try:
             rows = conn.execute(
-                "SELECT id, icao, fbo_name, fuel_type, service_type, price, notes, reported_at, reported_iso, status "
+                f"SELECT {_BASE_REPORT_COLS} "
                 "FROM pilot_reports WHERE status = 'active' AND reported_at >= ? "
                 "ORDER BY reported_at DESC, id DESC",
                 (cutoff,),
@@ -1142,7 +1296,7 @@ def merge_pilot_reports_into_airport(
             extra_notes = []
             for rep in reps:
                 fkey, flabel = _canonical_fuel_key_and_label(rep["fuel_type"], rep["service_type"])
-                fuels_dict[fkey] = {
+                fuel_entry: Dict[str, Any] = {
                     "price": round(float(rep["price"]), 2),
                     "type": rep["fuel_type"],
                     "service": rep["service_type"],
@@ -1151,6 +1305,15 @@ def merge_pilot_reports_into_airport(
                     "quarantined": is_q,
                     "reported_at": rep["reported_iso"],
                 }
+                if rep.get("native_price") is not None:
+                    fuel_entry["native_price"] = round(float(rep["native_price"]), 3)
+                if rep.get("native_currency"):
+                    fuel_entry["native_currency"] = rep["native_currency"]
+                if rep.get("native_unit"):
+                    fuel_entry["native_unit"] = rep["native_unit"]
+                if rep.get("fx_usd_cad") is not None:
+                    fuel_entry["fx_usd_cad"] = round(float(rep["fx_usd_cad"]), 4)
+                fuels_dict[fkey] = fuel_entry
                 if rep["reported_iso"] > newest_iso:
                     newest_iso = rep["reported_iso"]
                 if rep.get("notes") and rep["notes"] not in extra_notes:

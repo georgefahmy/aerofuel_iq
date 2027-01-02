@@ -28,6 +28,7 @@ try:
     from .fbo_comments import FBOCommentStore
     from .fbo_directory import FBODirectoryStore, normalize_fbo_key
     from .feedback import FeedbackStore
+    from .fx import FXStore, get_fx_snapshot
     from .pilot_reports import PilotReportStore, merge_pilot_reports_into_airport
     from .price_intelligence import PriceIntelligenceStore, _normalize_fuel_grade, _normalize_service
 except ImportError:
@@ -39,6 +40,7 @@ except ImportError:
     from fbo_comments import FBOCommentStore
     from fbo_directory import FBODirectoryStore, normalize_fbo_key
     from feedback import FeedbackStore
+    from fx import FXStore, get_fx_snapshot
     from pilot_reports import PilotReportStore, merge_pilot_reports_into_airport
     from price_intelligence import PriceIntelligenceStore, _normalize_fuel_grade, _normalize_service
 
@@ -49,7 +51,7 @@ CACHE_DIR = os.path.join(DATA_DIR, ".airnav_cache")  # Legacy path kept for back
 DB_PATH = get_default_db_path(DATA_DIR)
 os.makedirs(DATA_DIR, exist_ok=True)
 
-CATALOG_SCHEMA_VERSION = "3.5.0"
+CATALOG_SCHEMA_VERSION = "3.6.1"
 
 # One-time automatic migration from legacy .airnav_cache/*.json / .pilot_reports.db / .airnav_guard.db
 try:
@@ -77,6 +79,7 @@ auth_store = AuthStore(DB_PATH)
 fbo_directory = FBODirectoryStore(DB_PATH)
 fbo_comments = FBOCommentStore(DB_PATH)
 feedback_store = FeedbackStore(DB_PATH)
+fx_store = FXStore(DB_PATH)
 if not os.environ.get("PYTEST_CURRENT_TEST") and fbo_directory.count_fbos() == 0:
     try:
         fbo_directory.backfill_from_airnav_cache()
@@ -165,8 +168,8 @@ def load_all_airnav_cache(cache_dir: Optional[str] = None) -> Dict[str, Any]:
 
 def _rebuild_ident_index(airports: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
     idx: Dict[str, Dict[str, Any]] = {}
-    for a in airports:
-        for field in ("icao", "faa", "iata"):
+    for field in ("icao", "faa", "iata"):
+        for a in airports:
             val = (a.get(field) or "").upper().strip()
             if val and val not in idx:
                 idx[val] = a
@@ -175,12 +178,14 @@ def _rebuild_ident_index(airports: List[Dict[str, Any]]) -> Dict[str, Dict[str, 
 
 def _rebuild_private_ident_index(airports: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
     idx: Dict[str, Dict[str, Any]] = {}
-    for a in airports:
-        for field in ("icao", "faa", "raw_ident"):
+    for field in ("icao", "faa", "raw_ident"):
+        for a in airports:
             val = (a.get(field) or "").upper().strip()
             if val and val not in idx:
                 idx[val] = a
     for a in airports:
+        if (a.get("country") or "US").upper().strip() != "US":
+            continue
         for field in ("icao", "faa", "raw_ident"):
             val = (a.get(field) or "").upper().strip()
             if not val:
@@ -459,7 +464,8 @@ def load_catalog(directory: str = DATA_DIR, force_reload: bool = False) -> Dict[
             if cur_apt.get("fetched_at"):
                 cur_apt["fetched_at"] = coarsen_public_timestamp(cur_apt["fetched_at"])
             if (
-                not cur_apt.get("fbos")
+                (cur_apt.get("country") or "US").upper() == "US"
+                and not cur_apt.get("fbos")
                 and cur_apt.get("best_price") is None
                 and not cur_apt.get("faa_reports_fuel")
                 and not cur_apt.get("has_pilot_reports")
@@ -507,9 +513,9 @@ def _db_matches_dir(store_obj: Any, directory: str) -> bool:
 
 def load_private_catalog(directory: str = DATA_DIR, force_reload: bool = False) -> Dict[str, Any]:
     """
-    Load or retrieve cached US operational private non-military fixed-wing airports
-    from FAA NASR 28-Day Subscription CSVs, merged with cached fuel, active pilot reports,
-    and confirmation summaries.
+    Load or retrieve cached US (FAA NASR) and Canadian (OurAirports) operational
+    private non-military fixed-wing airports, merged with runways, frequencies,
+    cached fuel, active pilot reports, and confirmation summaries.
     """
     global _private_catalog_cache, _private_catalog_dir, _private_ident_index
     if (
@@ -520,12 +526,91 @@ def load_private_catalog(directory: str = DATA_DIR, force_reload: bool = False) 
         return _private_catalog_cache
 
     airports_list: List[Dict[str, Any]] = []
+    seen_private_icaos = set()
     nasr_eff = "2026"
     try:
         try:
             from .faa_nasr import load_faa_nasr_overlay
         except ImportError:
             from faa_nasr import load_faa_nasr_overlay
+
+        cache_map = (
+            load_all_airnav_cache()
+            if _db_matches_dir(airnav, directory)
+            else load_all_airnav_cache(cache_dir=os.path.join(directory, ".airnav_cache"))
+        )
+        active_reports_map = (
+            pilot_reports.get_all_active_reports_by_icao()
+            if _db_matches_dir(pilot_reports, directory)
+            else {}
+        )
+        confirmations_map = (
+            price_intel.get_all_confirmation_summaries()
+            if _db_matches_dir(price_intel, directory)
+            else {}
+        )
+        public_contacts_map = (
+            fbo_directory.get_all_public_contacts_by_icao()
+            if _db_matches_dir(fbo_directory, directory)
+            else {}
+        )
+
+        def _attach_fuel_and_reports(apt: Dict[str, Any], icao: str, arpt_id: str) -> Dict[str, Any]:
+            is_us = (apt.get("country") or "US").upper().strip() == "US"
+            cached_fuel = (
+                cache_map.get(icao)
+                or (cache_map.get(arpt_id) if arpt_id else None)
+                or (cache_map.get(icao[1:]) if (is_us and icao.startswith("K")) else None)
+            )
+            if cached_fuel:
+                apt_contacts = (
+                    public_contacts_map.get(icao)
+                    or (public_contacts_map.get(arpt_id) if arpt_id else None)
+                    or (public_contacts_map.get(icao[1:]) if (is_us and icao.startswith("K")) else None)
+                    or {}
+                )
+                apt["fbos"] = merge_public_fbo_contacts(
+                    icao,
+                    cached_fuel.get("fbos", []),
+                    directory=directory,
+                    contacts_by_key=apt_contacts,
+                )
+                apt["best_price"] = compute_best_piston_price(
+                    apt["fbos"], cached_fuel.get("best_price")
+                )
+                apt["primary_fuel"] = cached_fuel.get("primary_fuel")
+                apt["fuels_available"] = cached_fuel.get("fuels_available", [])
+                apt["last_updated"] = cached_fuel.get("last_updated")
+                apt["fetched_at"] = coarsen_public_timestamp(cached_fuel.get("fetched_at"))
+                if "no_fuel_reported" in cached_fuel:
+                    apt["no_fuel_reported"] = bool(cached_fuel["no_fuel_reported"])
+                if cached_fuel.get("source"):
+                    apt["source"] = sanitize_public_source(cached_fuel.get("source"))
+
+            rep_list = active_reports_map.get(icao) or (
+                active_reports_map.get(arpt_id) if arpt_id else None
+            )
+            if rep_list:
+                apt = merge_pilot_reports_into_airport(apt, rep_list)
+            if apt.get("fetched_at"):
+                apt["fetched_at"] = coarsen_public_timestamp(apt["fetched_at"])
+
+            if (
+                (apt.get("country") or "US").upper() != "US"
+                or apt.get("has_pilot_reports")
+                or apt.get("fbos")
+                or apt.get("best_price") is not None
+                or apt.get("faa_reports_fuel")
+            ):
+                apt["no_fuel_reported"] = False
+            else:
+                apt["no_fuel_reported"] = True
+
+            conf_summary = confirmations_map.get(icao) or (
+                confirmations_map.get(arpt_id) if arpt_id else None
+            )
+            apply_confirmation_fields_to_airport(apt, conf_summary)
+            return apt
 
         overlay = load_faa_nasr_overlay(directory)
         if overlay and overlay.get("private_airports"):
@@ -534,30 +619,9 @@ def load_private_catalog(directory: str = DATA_DIR, force_reload: bool = False) 
             runways_by_ident = overlay.get("runways_by_ident") or {}
             freqs_by_ident = overlay.get("freqs_by_ident") or {}
 
-            cache_map = (
-                load_all_airnav_cache()
-                if _db_matches_dir(airnav, directory)
-                else load_all_airnav_cache(cache_dir=os.path.join(directory, ".airnav_cache"))
-            )
-            active_reports_map = (
-                pilot_reports.get_all_active_reports_by_icao()
-                if _db_matches_dir(pilot_reports, directory)
-                else {}
-            )
-            confirmations_map = (
-                price_intel.get_all_confirmation_summaries()
-                if _db_matches_dir(price_intel, directory)
-                else {}
-            )
-            public_contacts_map = (
-                fbo_directory.get_all_public_contacts_by_icao()
-                if _db_matches_dir(fbo_directory, directory)
-                else {}
-            )
-
             for prec in overlay.get("private_airports") or []:
                 icao = (prec.get("icao") or "").upper().strip()
-                if not icao:
+                if not icao or icao in seen_private_icaos:
                     continue
                 arpt_id = (prec.get("arpt_id") or icao).upper().strip()
                 site_no = (prec.get("site_no") or "").strip()
@@ -626,60 +690,112 @@ def load_private_catalog(directory: str = DATA_DIR, force_reload: bool = False) 
                     "fetched_at": None,
                     "source": f"FAA NASR 28-Day Subscription ({nasr_eff})",
                 }
-
-                cached_fuel = (
-                    cache_map.get(icao)
-                    or (cache_map.get(arpt_id) if arpt_id else None)
-                    or (cache_map.get(icao[1:]) if icao.startswith("K") else None)
-                )
-                if cached_fuel:
-                    apt_contacts = (
-                        public_contacts_map.get(icao)
-                        or (public_contacts_map.get(arpt_id) if arpt_id else None)
-                        or (public_contacts_map.get(icao[1:]) if icao.startswith("K") else None)
-                        or {}
-                    )
-                    apt["fbos"] = merge_public_fbo_contacts(
-                        icao,
-                        cached_fuel.get("fbos", []),
-                        directory=directory,
-                        contacts_by_key=apt_contacts,
-                    )
-                    apt["best_price"] = compute_best_piston_price(
-                        apt["fbos"], cached_fuel.get("best_price")
-                    )
-                    apt["primary_fuel"] = cached_fuel.get("primary_fuel")
-                    apt["fuels_available"] = cached_fuel.get("fuels_available", [])
-                    apt["last_updated"] = cached_fuel.get("last_updated")
-                    apt["fetched_at"] = coarsen_public_timestamp(cached_fuel.get("fetched_at"))
-                    if "no_fuel_reported" in cached_fuel:
-                        apt["no_fuel_reported"] = bool(cached_fuel["no_fuel_reported"])
-                    if cached_fuel.get("source"):
-                        apt["source"] = sanitize_public_source(cached_fuel.get("source"))
-
-                rep_list = active_reports_map.get(icao) or (
-                    active_reports_map.get(arpt_id) if arpt_id else None
-                )
-                if rep_list:
-                    apt = merge_pilot_reports_into_airport(apt, rep_list)
-                if apt.get("fetched_at"):
-                    apt["fetched_at"] = coarsen_public_timestamp(apt["fetched_at"])
-
-                if (
-                    apt.get("has_pilot_reports")
-                    or apt.get("fbos")
-                    or apt.get("best_price") is not None
-                    or apt.get("faa_reports_fuel")
-                ):
-                    apt["no_fuel_reported"] = False
-                else:
-                    apt["no_fuel_reported"] = True
-
-                conf_summary = confirmations_map.get(icao) or (
-                    confirmations_map.get(arpt_id) if arpt_id else None
-                )
-                apply_confirmation_fields_to_airport(apt, conf_summary)
+                apt = _attach_fuel_and_reports(apt, icao, arpt_id)
+                seen_private_icaos.add(icao)
                 airports_list.append(apt)
+
+        # Merge Canadian private fixed-wing airports from OurAirports CSVs
+        ca_csv_path = (
+            os.path.join(directory, "airports.csv")
+            if os.path.exists(os.path.join(directory, "airports.csv"))
+            else (None if directory != DATA_DIR else None)
+        )
+        if directory == DATA_DIR or ca_csv_path is not None:
+            try:
+                try:
+                    from .build_airport_database import load_frequencies, load_runways
+                    from .fetch_fuel_data import load_canadian_private_airports
+                except ImportError:
+                    from build_airport_database import load_frequencies, load_runways
+                    from fetch_fuel_data import load_canadian_private_airports
+
+                ca_priv_raw = load_canadian_private_airports(csv_path=ca_csv_path)
+                if ca_priv_raw:
+                    oa_rwys_ident, oa_rwys_ref = load_runways()
+                    oa_freqs_ident, oa_freqs_ref = load_frequencies()
+                    for prec in ca_priv_raw:
+                        icao = (prec.get("icao") or "").upper().strip()
+                        if not icao or icao in seen_private_icaos:
+                            continue
+                        faa_id = (prec.get("faa") or icao).upper().strip()
+                        raw_id = (prec.get("raw_ident") or icao).upper().strip()
+                        ref = (prec.get("airport_ref") or "").strip()
+
+                        rwys = list(
+                            (oa_rwys_ref.get(ref) if ref else None)
+                            or oa_rwys_ident.get(icao)
+                            or oa_rwys_ident.get(raw_id)
+                            or oa_rwys_ident.get(faa_id)
+                            or []
+                        )
+                        freq_list = list(
+                            (oa_freqs_ref.get(ref) if ref else None)
+                            or oa_freqs_ident.get(icao)
+                            or oa_freqs_ident.get(raw_id)
+                            or oa_freqs_ident.get(faa_id)
+                            or []
+                        )
+                        clean_freq_list = []
+                        ctaf_freq = None
+                        unicom_freq = None
+                        tower_freq = None
+                        for f_item in freq_list:
+                            ftype = (f_item.get("type") or "").upper()
+                            fmhz = f_item.get("frequency_mhz")
+                            if fmhz is None or not (108.0 <= float(fmhz) <= 137.0):
+                                continue
+                            clean_freq_list.append(f_item)
+                            fdesc_u = (f_item.get("description") or ftype).upper()
+                            if ("CTAF" in ftype or "CTAF" in fdesc_u) and ctaf_freq is None:
+                                ctaf_freq = fmhz
+                            elif ("UNIC" in ftype or "UNICOM" in fdesc_u) and unicom_freq is None:
+                                unicom_freq = fmhz
+                            elif (ftype in ("TWR", "TOWER") or "TOWER" in fdesc_u) and tower_freq is None:
+                                tower_freq = fmhz
+                        if ctaf_freq is None and unicom_freq is not None:
+                            ctaf_freq = unicom_freq
+                        elif unicom_freq is None and ctaf_freq is not None:
+                            unicom_freq = ctaf_freq
+
+                        apt = {
+                            "icao": icao,
+                            "faa": faa_id,
+                            "iata": prec.get("iata") or "",
+                            "raw_ident": raw_id,
+                            "name": prec.get("name") or f"{icao} Airport",
+                            "city": prec.get("city") or "",
+                            "state": prec.get("state") or "",
+                            "country": "CA",
+                            "lat": prec.get("lat"),
+                            "lon": prec.get("lon"),
+                            "elevation_ft": prec.get("elevation_ft"),
+                            "is_private": True,
+                            "facility_type": "private",
+                            "facility_use_code": "PR",
+                            "tower": bool(tower_freq is not None),
+                            "tower_freq": round(float(tower_freq), 3) if tower_freq is not None else None,
+                            "ctaf_freq": round(float(ctaf_freq), 3) if ctaf_freq is not None else None,
+                            "unicom_freq": round(float(unicom_freq), 3) if unicom_freq is not None else None,
+                            "frequencies": clean_freq_list,
+                            "runways": rwys,
+                            "faa_fuel_types": [],
+                            "faa_reports_fuel": False,
+                            "fbos": [],
+                            "best_price": None,
+                            "primary_fuel": None,
+                            "fuels_available": [],
+                            "has_pilot_reports": False,
+                            "pilot_report_count": 0,
+                            "no_fuel_reported": False,
+                            "last_updated": None,
+                            "fetched_at": None,
+                            "source": prec.get("source") or "OurAirports / NAV CANADA Directory",
+                        }
+                        apt = _attach_fuel_and_reports(apt, icao, faa_id)
+                        seen_private_icaos.add(icao)
+                        airports_list.append(apt)
+            except Exception as ca_priv_err:
+                print(f"Notice: Canadian private catalog merge skipped: {ca_priv_err}", file=sys.stderr)
     except Exception as e:
         print(f"Notice: Error building in-memory private catalog: {e}", file=sys.stderr)
         airports_list = []
@@ -717,6 +833,8 @@ def find_catalog_airport(
             matched = _catalog_ident_index.get(clean_code[1:])
         elif len(clean_code) == 3:
             matched = _catalog_ident_index.get("K" + clean_code)
+            if not matched and clean_code.isalpha():
+                matched = _catalog_ident_index.get("C" + clean_code)
 
     if not matched and include_private:
         priv_catalog = load_private_catalog(directory=directory, force_reload=False)
@@ -728,6 +846,8 @@ def find_catalog_airport(
                 matched = _private_ident_index.get(clean_code[1:])
             elif len(clean_code) == 3:
                 matched = _private_ident_index.get("K" + clean_code)
+                if not matched and clean_code.isalpha():
+                    matched = _private_ident_index.get("C" + clean_code)
 
     if matched:
         if matched.get("fbos"):
@@ -822,6 +942,7 @@ def search_airports(
             "name": apt.get("name") or "",
             "city": apt.get("city") or "",
             "state": apt.get("state") or "",
+            "country": apt.get("country") or "US",
             "lat": apt.get("lat"),
             "lon": apt.get("lon"),
             "is_private": is_priv,
@@ -839,9 +960,9 @@ def search_airports(
 
 def get_private_map_index(directory: str = DATA_DIR) -> List[List[Any]]:
     """
-    Return a compact array-of-arrays index of operational US private airports
+    Return a compact array-of-arrays index of operational US & Canadian private airports
     for fast purple-dot Canvas map rendering:
-      [icao, faa, name, city, state, lat, lon, best_price, longest_rwy_ft, paved]
+      [icao, faa, name, city, state, lat, lon, best_price, longest_rwy_ft, paved, country]
     """
     priv_cat = load_private_catalog(directory=directory, force_reload=False) or {}
     priv_airports = priv_cat.get("airports", [])
@@ -890,6 +1011,7 @@ def get_private_map_index(directory: str = DATA_DIR) -> List[List[Any]]:
             round(float(best_price), 2) if isinstance(best_price, (int, float)) else None,
             longest_rwy,
             1 if paved else 0,
+            apt.get("country") or "US",
         ])
     return rows
 
@@ -1055,6 +1177,10 @@ def _compact_summary_fbos(fbos: Any) -> List[Dict[str, Any]]:
                     co["pilot_reported"] = True
                 if fobj.get("reported_at"):
                     co["reported_at"] = fobj.get("reported_at")
+                for nk in ("native_price", "native_currency", "native_unit", "fx_usd_cad"):
+                    nv = fobj.get(nk)
+                    if nv is not None and nv != "":
+                        co[nk] = nv
                 cfuels[fuel_key] = co
             if cfuels:
                 cf["fuels"] = cfuels
@@ -1141,7 +1267,6 @@ def _build_and_persist_summary_bundle(
             "ground_desc",
             "clearance_desc",
             "weather_desc",
-            "country",
         )
         summary_airports = []
         for apt in airports:
@@ -1152,6 +1277,7 @@ def _build_and_persist_summary_bundle(
                 "name": apt.get("name"),
                 "city": apt.get("city"),
                 "state": apt.get("state"),
+                "country": apt.get("country") or "US",
                 "lat": apt.get("lat"),
                 "lon": apt.get("lon"),
                 "elevation_ft": apt.get("elevation_ft"),
@@ -1199,6 +1325,7 @@ def _build_and_persist_summary_bundle(
             "version": catalog.get("version", CATALOG_SCHEMA_VERSION),
             "last_synced": now_iso,
             "last_synced_human": now_human,
+            "fx": get_fx_snapshot(DB_PATH, allow_network=False),
             "total_airports": len(summary_airports),
             "airports": summary_airports,
         }
@@ -1536,60 +1663,99 @@ def get_public_ourairports_lookup(directory: str = DATA_DIR) -> Dict[str, Any]:
     if os.path.exists(csv_path):
         try:
             try:
-                from .fetch_fuel_data import classify_facility_type, is_private_facility
+                from .fetch_fuel_data import (
+                    CA_PROVINCES,
+                    classify_facility_type,
+                    is_private_canadian_facility,
+                    is_private_facility,
+                    map_canadian_identifiers,
+                )
             except ImportError:
-                from fetch_fuel_data import classify_facility_type, is_private_facility
+                from fetch_fuel_data import (
+                    CA_PROVINCES,
+                    classify_facility_type,
+                    is_private_canadian_facility,
+                    is_private_facility,
+                    map_canadian_identifiers,
+                )
 
             with open(csv_path, "r", encoding="utf-8") as f:
                 reader = csv.DictReader(f)
                 for r in reader:
-                    if r.get("iso_country") == "US" or (
-                        r.get("iso_region") or ""
-                    ).startswith("US-"):
-                        if r.get("type") in (
-                            "large_airport",
-                            "medium_airport",
-                            "small_airport",
-                            "seaplane_base",
-                        ):
-                            if not is_private_facility(r):
-                                ident = (r.get("ident") or "").upper().strip()
-                                icao = (r.get("icao_code") or "").upper().strip()
-                                local = (r.get("local_code") or "").upper().strip()
-                                iata = (r.get("iata_code") or "").upper().strip()
-                                gps = (r.get("gps_code") or "").upper().strip()
-                                elev_str = (r.get("elevation_ft") or "").strip()
-                                apt_name = r.get("name") or f"{ident} Airport"
-                                entry = {
-                                    "icao": icao or ident,
-                                    "faa": local
-                                    or (
-                                        ident[1:]
-                                        if ident.startswith("K")
-                                        and len(ident) == 4
-                                        and not ident[1:].isdigit()
-                                        else ident
-                                    ),
-                                    "iata": iata,
-                                    "name": apt_name,
-                                    "city": r.get("municipality") or "",
-                                    "state": (
-                                        r.get("iso_region", "").split("-")[-1]
-                                        if r.get("iso_region")
-                                        else ""
-                                    ),
-                                    "country": "US",
-                                    "lat": float(r.get("latitude_deg") or 0.0),
-                                    "lon": float(r.get("longitude_deg") or 0.0),
-                                    "elevation_ft": int(float(elev_str)) if elev_str else None,
-                                    "facility_type": classify_facility_type(apt_name, r.get("type", "")),
-                                    "ctaf_freq": None,
-                                    "unicom_freq": None,
-                                    "runways": [],
-                                }
-                                for k in (ident, icao, local, iata, gps):
-                                    if k and k not in lookup:
-                                        lookup[k] = entry
+                    iso_c = (r.get("iso_country") or "").upper().strip()
+                    iso_r = (r.get("iso_region") or "").upper().strip()
+                    if r.get("type") not in (
+                        "large_airport",
+                        "medium_airport",
+                        "small_airport",
+                        "seaplane_base",
+                    ):
+                        continue
+                    if iso_c == "US" or iso_r.startswith("US-"):
+                        if not is_private_facility(r):
+                            ident = (r.get("ident") or "").upper().strip()
+                            icao = (r.get("icao_code") or "").upper().strip()
+                            local = (r.get("local_code") or "").upper().strip()
+                            iata = (r.get("iata_code") or "").upper().strip()
+                            gps = (r.get("gps_code") or "").upper().strip()
+                            elev_str = (r.get("elevation_ft") or "").strip()
+                            apt_name = r.get("name") or f"{ident} Airport"
+                            entry = {
+                                "icao": icao or ident,
+                                "faa": local
+                                or (
+                                    ident[1:]
+                                    if ident.startswith("K")
+                                    and len(ident) == 4
+                                    and not ident[1:].isdigit()
+                                    else ident
+                                ),
+                                "iata": iata,
+                                "name": apt_name,
+                                "city": r.get("municipality") or "",
+                                "state": (
+                                    r.get("iso_region", "").split("-")[-1]
+                                    if r.get("iso_region")
+                                    else ""
+                                ),
+                                "country": "US",
+                                "lat": float(r.get("latitude_deg") or 0.0),
+                                "lon": float(r.get("longitude_deg") or 0.0),
+                                "elevation_ft": int(float(elev_str)) if elev_str else None,
+                                "facility_type": classify_facility_type(apt_name, r.get("type", "")),
+                                "ctaf_freq": None,
+                                "unicom_freq": None,
+                                "runways": [],
+                            }
+                            for k in (ident, icao, local, iata, gps):
+                                if k and k not in lookup:
+                                    lookup[k] = entry
+                    elif iso_c == "CA" or iso_r.startswith("CA-"):
+                        if not is_private_canadian_facility(r):
+                            ca_icao, ca_faa, ca_iata, ca_prov = map_canadian_identifiers(r)
+                            if not ca_icao or ca_prov not in CA_PROVINCES:
+                                continue
+                            elev_str = (r.get("elevation_ft") or "").strip()
+                            apt_name = r.get("name") or f"{ca_icao} Airport"
+                            entry = {
+                                "icao": ca_icao,
+                                "faa": ca_faa,
+                                "iata": ca_iata,
+                                "name": apt_name,
+                                "city": r.get("municipality") or "",
+                                "state": ca_prov,
+                                "country": "CA",
+                                "lat": float(r.get("latitude_deg") or 0.0),
+                                "lon": float(r.get("longitude_deg") or 0.0),
+                                "elevation_ft": int(float(elev_str)) if elev_str else None,
+                                "facility_type": classify_facility_type(apt_name, r.get("type", "")),
+                                "ctaf_freq": None,
+                                "unicom_freq": None,
+                                "runways": [],
+                            }
+                            for k in (ca_icao, ca_faa, ca_iata):
+                                if k and k not in lookup:
+                                    lookup[k] = entry
         except Exception:
             pass
 
@@ -1848,7 +2014,7 @@ def update_stored_fuel_data(
                     or scraped.get("name", f"{icao_code} Airport"),
                     "city": matched_meta.get("city") or scraped.get("city", ""),
                     "state": matched_meta.get("state") or scraped.get("state", ""),
-                    "country": "US",
+                    "country": matched_meta.get("country") or scraped.get("country") or "US",
                     "lat": matched_meta.get("lat") or scraped.get("lat", 0.0),
                     "lon": matched_meta.get("lon") or scraped.get("lon", 0.0),
                     "elevation_ft": matched_meta.get("elevation_ft", 0),

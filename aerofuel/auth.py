@@ -85,6 +85,7 @@ VALID_SERVICE_TYPES = ("any", "self", "full")
 VALID_MIN_RUNWAY_FILTERS = ("0", "paved", "2500", "3000", "4000", "5000")
 VALID_DISTANCE_UNITS = ("NM", "mi", "km")
 _DISTANCE_UNIT_LOOKUP = {"nm": "NM", "mi": "mi", "km": "km"}
+VALID_PRICE_DISPLAYS = ("usd_gal", "cad_l")
 VALID_NEARBY_SORTS = ("eff_price", "net_savings", "pump_price", "distance")
 _HOME_AIRPORT_RE = re.compile(r"^[A-Z0-9]{3,5}$")
 DEFAULT_AIRCRAFT_PREFS = {
@@ -146,6 +147,7 @@ def default_user_preferences(priority_fuel: str = DEFAULT_PRIORITY_FUEL) -> Dict
         "service_type": "any",
         "min_runway": "0",
         "distance_unit": "NM",
+        "price_display": "usd_gal",
         "default_radius": 50,
         "nearby_sort": "eff_price",
         "fresh_only": False,
@@ -155,6 +157,9 @@ def default_user_preferences(priority_fuel: str = DEFAULT_PRIORITY_FUEL) -> Dict
         "default_airplane_id": "",
         "active_airplane_id": "",
     }
+
+
+DEFAULT_USER_PREFERENCES = default_user_preferences()
 
 
 def parse_stored_preferences(raw_json: Any, priority_fuel: str = DEFAULT_PRIORITY_FUEL) -> Dict[str, Any]:
@@ -440,6 +445,7 @@ def validate_and_merge_preferences(
         "service_type",
         "min_runway",
         "distance_unit",
+        "price_display",
         "default_radius",
         "nearby_sort",
         "fresh_only",
@@ -507,6 +513,15 @@ def validate_and_merge_preferences(
                 return False, f"Invalid distance unit. Choose one of: {', '.join(VALID_DISTANCE_UNITS)}.", None
         else:
             merged["distance_unit"] = clean_unit
+
+    has_pd, raw_pd = _pick("price_display", "priceDisplay")
+    if has_pd:
+        clean_pd = str(raw_pd or "").strip().lower()
+        if clean_pd not in VALID_PRICE_DISPLAYS:
+            if not lenient:
+                return False, f"Invalid price display mode. Choose one of: {', '.join(VALID_PRICE_DISPLAYS)}.", None
+        else:
+            merged["price_display"] = clean_pd
 
     has_rad, raw_rad = _pick("default_radius", "defaultRadius")
     if has_rad:

@@ -47,7 +47,7 @@ class TestOpenGraphAndSitemap:
             assert '<link rel="canonical" href="https://avgas-map.com/">' in html
             assert 'property="og:title"' in html
             assert 'property="og:description"' in html
-            assert 'property="og:image" content="https://avgas-map.com/static/icons/og-card.png?v=4.8.2"' in html
+            assert 'property="og:image" content="https://avgas-map.com/static/icons/og-card.png?v=4.9.0"' in html
             assert "tanker" not in html.lower()
             assert 'property="og:url" content="https://avgas-map.com/"' in html
             assert 'property="og:type" content="website"' in html
@@ -80,7 +80,7 @@ class TestServiceWorkerAndLocateMe:
             assert r_sw.headers.get("Cache-Control") == "no-cache"
 
             sw_js = r_sw.get_data(as_text=True)
-            assert "4.8.2" in sw_js
+            assert "4.9.0" in sw_js
             assert "/api/airports" in sw_js
             for sensitive in ("/api/auth/", "/api/account", "/api/admin/", "/api/feedback"):
                 assert sensitive in sw_js
@@ -397,7 +397,36 @@ class TestExpandedAccountPreferences:
             assert prefs["nearby_sort"] == "net_savings"
             assert prefs["fresh_only"] is True
             assert prefs["show_eff_price_on_map"] is True
+            assert prefs["price_display"] == "usd_gal"
             assert prefs["aircraft"]["tas"] == 165
+
+            # 2. Switch price_display to cad_l -> persists across /api/auth/me; invalid value rejected (400)
+            r_cad = client.patch(
+                "/api/account/preferences",
+                json={"price_display": "cad_l"},
+                headers=headers,
+            )
+            assert r_cad.status_code == 200, r_cad.get_json()
+            assert r_cad.get_json()["user"]["preferences"]["price_display"] == "cad_l"
+
+            r_me = client.get("/api/auth/me", headers=headers)
+            assert r_me.status_code == 200
+            assert r_me.get_json()["user"]["preferences"]["price_display"] == "cad_l"
+
+            r_bad_pd = client.patch(
+                "/api/account/preferences",
+                json={"price_display": "eur_l"},
+                headers=headers,
+            )
+            assert r_bad_pd.status_code == 400
+
+            r_usd = client.patch(
+                "/api/account/preferences",
+                json={"price_display": "usd_gal"},
+                headers=headers,
+            )
+            assert r_usd.status_code == 200
+            assert r_usd.get_json()["user"]["preferences"]["price_display"] == "usd_gal"
             assert prefs["aircraft"]["gph"] == 8.5
             assert prefs["aircraft"]["buyGal"] == 28
             assert prefs["aircraft"]["opCostPerHr"] == 40

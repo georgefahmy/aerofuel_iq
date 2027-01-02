@@ -791,6 +791,7 @@ def route_leg_around_terrain_and_suas(
     buffer_nm: float = 2.0,
     endpoint_exempt_nm: float = 8.0,
     terrain_buffer_ft: int = 1000,
+    allow_lowest_pass_fallback: bool = True,
 ) -> Dict[str, Any]:
     """
     Route a single leg (lat1, lon1)->(lat2, lon2) around high terrain and/or FAA SUAs.
@@ -996,11 +997,11 @@ def route_leg_around_terrain_and_suas(
     span_lat = max(0.05, b_max_lat - b_min_lat)
     span_lon = max(0.05, b_max_lon - b_min_lon)
 
-    # Coarse ~4-arcmin (~4 NM) grid capped at 120x120 cells for guaranteed <25 ms runtime
+    # Coarse ~4-arcmin (~4 NM) grid capped at 160x180 cells so narrow valleys stay open on long legs
     target_dlat = 4.0 / 60.0
     target_dlon = target_dlat / cos_ref
-    n_rows = max(8, min(120, int(math.ceil(span_lat / target_dlat))))
-    n_cols = max(8, min(120, int(math.ceil(span_lon / target_dlon))))
+    n_rows = max(8, min(160, int(math.ceil(span_lat / target_dlat))))
+    n_cols = max(8, min(180, int(math.ceil(span_lon / target_dlon))))
     cell_dlat = span_lat / n_rows
     cell_dlon = span_lon / n_cols
     cell_y_nm = cell_dlat * 60.0
@@ -1048,67 +1049,52 @@ def route_leg_around_terrain_and_suas(
 
     s_cell = _ll_to_cell(lat1, lon1)
     e_cell = _ll_to_cell(lat2, lon2)
-    e_lat_c, e_lon_c = _cell_center_ll(e_cell[0], e_cell[1])
 
-    # Lazy per-cell evaluation: returns (blocked: bool, elev_ft: int)
-    cell_eval_cache: Dict[Tuple[int, int], Tuple[bool, int]] = {}
+    # Lazy reusable per-cell metadata cache: (elev_ft: int, sua_blocked: bool, endpoint_zone: int)
+    # endpoint_zone: 0 = enroute, 1 = start exempt radius, 2 = end exempt radius
+    cell_meta_cache: Dict[Tuple[int, int], Tuple[int, bool, int]] = {}
     eff_buf_nm = max(0.0, float(buffer_nm))
 
-    def _eval_cell(r: int, c: int) -> Tuple[bool, int]:
+    def _get_cell_meta(r: int, c: int) -> Tuple[int, bool, int]:
         key = (r, c)
-        cached = cell_eval_cache.get(key)
+        cached = cell_meta_cache.get(key)
         if cached is not None:
             return cached
 
-        lat_lo = b_min_lat + r * cell_dlat
-        lat_hi = lat_lo + cell_dlat
-        lon_lo = b_min_lon + c * cell_dlon
-        lon_hi = lon_lo + cell_dlon
-        la_c = 0.5 * (lat_lo + lat_hi)
-        lo_c = 0.5 * (lon_lo + lon_hi)
-
-        elev = terrain_grid.sample_rect_max_ft(lat_lo, lat_hi, lon_lo, lon_hi)
+        la_c = b_min_lat + (r + 0.5) * cell_dlat
+        lo_c = b_min_lon + (c + 0.5) * cell_dlon
+        # Each 2-arcmin DEM cell already stores max peak inside its 2 NM tile; sampling
+        # the center point keeps 2-4 NM mountain valleys open on long 500+ NM legs.
+        elev = terrain_grid.sample_point_ft(la_c, lo_c)
         elev_int = int(elev) if elev is not None else 0
 
         if key == s_cell or key == e_cell:
-            res = (False, elev_int)
-            cell_eval_cache[key] = res
-            return res
+            meta = (elev_int, False, 0)
+            cell_meta_cache[key] = meta
+            return meta
 
-        # Terrain block check (with endpoint climb/descent allowance)
         px, py = _to_xy(la_c, lo_c)
-        if elev is not None and elev_int > eff_max_terrain:
-            dx1 = px - start_xy[0]
-            dy1 = py - start_xy[1]
-            dx2 = px - end_xy[0]
-            dy2 = py - end_xy[1]
-            if dx1 * dx1 + dy1 * dy1 <= exempt_sq:
-                if elev_int > start_cap_ft:
-                    res = (True, elev_int)
-                    cell_eval_cache[key] = res
-                    return res
-            elif dx2 * dx2 + dy2 * dy2 <= exempt_sq:
-                if elev_int > end_cap_ft:
-                    res = (True, elev_int)
-                    cell_eval_cache[key] = res
-                    return res
-            else:
-                res = (True, elev_int)
-                cell_eval_cache[key] = res
-                return res
+        dx1 = px - start_xy[0]
+        dy1 = py - start_xy[1]
+        dx2 = px - end_xy[0]
+        dy2 = py - end_xy[1]
+        if dx1 * dx1 + dy1 * dy1 <= exempt_sq:
+            ep_zone = 1
+        elif dx2 * dx2 + dy2 * dy2 <= exempt_sq:
+            ep_zone = 2
+        else:
+            ep_zone = 0
 
-        # SUA block check (polygon + buffer_nm)
+        sua_blk = False
         for _s, ring_xy, bb_xy in corridor_sua_rings_xy:
             if _point_near_ring_xy(px, py, ring_xy, bb_xy, eff_buf_nm):
-                res = (True, elev_int)
-                cell_eval_cache[key] = res
-                return res
+                sua_blk = True
+                break
 
-        res = (False, elev_int)
-        cell_eval_cache[key] = res
-        return res
+        meta = (elev_int, sua_blk, ep_zone)
+        cell_meta_cache[key] = meta
+        return meta
 
-    # Run bounded 8-connected A* with gentle soft cost gradient favoring lower valleys/passes
     neighbors = (
         (1, 0, cell_y_nm),
         (-1, 0, cell_y_nm),
@@ -1120,58 +1106,99 @@ def route_leg_around_terrain_and_suas(
         (-1, -1, diag_nm),
     )
 
-    denom_elev = max(1000.0, float(eff_max_terrain))
-    g_score: Dict[Tuple[int, int], float] = {s_cell: 0.0}
-    came_from: Dict[Tuple[int, int], Tuple[int, int]] = {}
-    closed: Set[Tuple[int, int]] = set()
-    h0 = math.hypot((e_cell[1] - s_cell[1]) * cell_x_nm, (e_cell[0] - s_cell[0]) * cell_y_nm)
-    open_heap: List[Tuple[float, float, Tuple[int, int]]] = [(h0, 0.0, s_cell)]
+    def _run_astar_for_limit(limit_ft: int, max_exp: int = 24000) -> Optional[List[Tuple[int, int]]]:
+        s_cap = max(limit_ft, start_cap_ft)
+        e_cap = max(limit_ft, end_cap_ft)
 
-    max_expansions = 20000
-    expansions = 0
-    found = False
+        def _is_blocked(r: int, c: int) -> Tuple[bool, int]:
+            elev_int, sua_blk, ep_zone = _get_cell_meta(r, c)
+            if (r, c) == s_cell or (r, c) == e_cell:
+                return (False, elev_int)
+            if sua_blk:
+                return (True, elev_int)
+            if elev_int > limit_ft:
+                if ep_zone == 1:
+                    if elev_int > s_cap:
+                        return (True, elev_int)
+                elif ep_zone == 2:
+                    if elev_int > e_cap:
+                        return (True, elev_int)
+                else:
+                    return (True, elev_int)
+            return (False, elev_int)
 
-    while open_heap and expansions < max_expansions:
-        _f, g_cur, cur = heapq.heappop(open_heap)
-        if cur in closed:
-            continue
-        closed.add(cur)
-        expansions += 1
-        if cur == e_cell:
-            found = True
-            break
+        denom_elev = max(1000.0, float(limit_ft))
+        g_score: Dict[Tuple[int, int], float] = {s_cell: 0.0}
+        came_from: Dict[Tuple[int, int], Tuple[int, int]] = {}
+        closed: Set[Tuple[int, int]] = set()
+        h0 = math.hypot((e_cell[1] - s_cell[1]) * cell_x_nm, (e_cell[0] - s_cell[0]) * cell_y_nm)
+        open_heap: List[Tuple[float, float, Tuple[int, int]]] = [(h0, 0.0, s_cell)]
+        expansions = 0
 
-        cr, cc = cur
-        for dr, dc, step_nm in neighbors:
-            nr = cr + dr
-            nc = cc + dc
-            if not (0 <= nr < n_rows and 0 <= nc < n_cols):
+        while open_heap and expansions < max_exp:
+            _f, g_cur, cur = heapq.heappop(open_heap)
+            if cur in closed:
                 continue
-            nxt = (nr, nc)
-            if nxt in closed:
-                continue
-            blk, elev_ft = _eval_cell(nr, nc)
-            if blk:
-                continue
-            # Prevent diagonal corner-cutting between two blocked orthogonal cells
-            if dr != 0 and dc != 0:
-                if _eval_cell(cr + dr, cc)[0] and _eval_cell(cr, cc + dc)[0]:
+            closed.add(cur)
+            expansions += 1
+            if cur == e_cell:
+                raw_cells_out: List[Tuple[int, int]] = []
+                node = e_cell
+                while node != s_cell:
+                    raw_cells_out.append(node)
+                    node = came_from[node]
+                raw_cells_out.append(s_cell)
+                raw_cells_out.reverse()
+                return raw_cells_out
+
+            cr, cc = cur
+            c_lat, c_lon = _cell_center_ll(cr, cc)
+            for dr, dc, step_nm in neighbors:
+                nr = cr + dr
+                nc = cc + dc
+                if not (0 <= nr < n_rows and 0 <= nc < n_cols):
                     continue
-            ratio = elev_ft / denom_elev
-            if ratio < 0.0:
-                ratio = 0.0
-            elif ratio > 1.0:
-                ratio = 1.0
-            soft_mult = 1.0 + 0.12 * (ratio * ratio * ratio)
-            cand_g = g_cur + step_nm * soft_mult
-            if cand_g >= g_score.get(nxt, float("inf")):
-                continue
-            g_score[nxt] = cand_g
-            came_from[nxt] = cur
-            h_nxt = math.hypot((e_cell[1] - nc) * cell_x_nm, (e_cell[0] - nr) * cell_y_nm)
-            heapq.heappush(open_heap, (cand_g + h_nxt, cand_g, nxt))
+                nxt = (nr, nc)
+                if nxt in closed:
+                    continue
+                blk, elev_ft = _is_blocked(nr, nc)
+                if blk:
+                    continue
+                # Prevent stepping across a narrow ridge that lies between two cell centers
+                if step_nm > 3.2 and nxt != e_cell and cur != s_cell:
+                    n_lat, n_lon = _cell_center_ll(nr, nc)
+                    mid_elev = terrain_grid.sample_point_ft(0.5 * (c_lat + n_lat), 0.5 * (c_lon + n_lon))
+                    if mid_elev is not None and int(mid_elev) > limit_ft:
+                        # Respect endpoint climb/descent cap near start/end
+                        m_px, m_py = _to_xy(0.5 * (c_lat + n_lat), 0.5 * (c_lon + n_lon))
+                        if (m_px - start_xy[0]) ** 2 + (m_py - start_xy[1]) ** 2 <= exempt_sq:
+                            if int(mid_elev) > s_cap:
+                                continue
+                        elif (m_px - end_xy[0]) ** 2 + (m_py - end_xy[1]) ** 2 <= exempt_sq:
+                            if int(mid_elev) > e_cap:
+                                continue
+                        else:
+                            continue
+                # Prevent diagonal corner-cutting between two blocked orthogonal cells
+                if dr != 0 and dc != 0:
+                    if _is_blocked(cr + dr, cc)[0] and _is_blocked(cr, cc + dc)[0]:
+                        continue
+                ratio = elev_ft / denom_elev
+                if ratio < 0.0:
+                    ratio = 0.0
+                elif ratio > 1.0:
+                    ratio = 1.0
+                soft_mult = 1.0 + 0.12 * (ratio * ratio * ratio)
+                cand_g = g_cur + step_nm * soft_mult
+                if cand_g >= g_score.get(nxt, float("inf")):
+                    continue
+                g_score[nxt] = cand_g
+                came_from[nxt] = cur
+                h_nxt = math.hypot((e_cell[1] - nc) * cell_x_nm, (e_cell[0] - nr) * cell_y_nm)
+                heapq.heappush(open_heap, (cand_g + h_nxt, cand_g, nxt))
+        return None
 
-    # Helper for impassable fallback
+    # Helper for impassable fallback (direct line or SUA-only detour when no lower pass exists)
     def _impassable_fallback() -> Dict[str, Any]:
         if blocking_suas:
             sua_fb = route_leg_around_suas(lat1, lon1, lat2, lon2, active_suas, buffer_nm=buffer_nm)
@@ -1192,7 +1219,7 @@ def route_leg_around_terrain_and_suas(
         fb_terr = terrain_grid.sample_path_terrain(fb_path, step_nm=2.0)
         peak_ft = fb_terr["max_terrain_ft"] if fb_terr["max_terrain_ft"] is not None else direct_max_terrain_ft
         base_peak = direct_max_terrain_ft if direct_max_terrain_ft is not None else (peak_ft or 0)
-        min_req_alt = int(round((base_peak + eff_terrain_buf_ft) / 500.0) * 500)
+        min_req_alt = int(math.ceil((base_peak + eff_terrain_buf_ft) / 500.0) * 500)
         return {
             "rerouted": fb_sua_rr,
             "terrain_rerouted": False,
@@ -1210,24 +1237,86 @@ def route_leg_around_terrain_and_suas(
             "avoided_names": fb_names,
         }
 
-    if not found:
-        return _impassable_fallback()
+    # Try strict pass at requested eff_max_terrain first
+    raw_cells = _run_astar_for_limit(eff_max_terrain)
+    active_limit_ft = eff_max_terrain
+    used_lowest_pass_fallback = False
 
-    # Reconstruct raw A* lat/lon polyline
-    raw_cells: List[Tuple[int, int]] = []
-    cur = e_cell
-    while cur != s_cell:
-        raw_cells.append(cur)
-        cur = came_from[cur]
-    raw_cells.append(s_cell)
-    raw_cells.reverse()
+    # If impassable at requested altitude, binary-search for the lowest feasible mountain pass
+    # (only adopted if it meaningfully lowers peak terrain by >= 1,000 ft vs the direct line)
+    if (
+        allow_lowest_pass_fallback
+        and raw_cells is None
+        and direct_max_terrain_ft is not None
+        and direct_max_terrain_ft > eff_max_terrain + 1000
+    ):
+        lo_step = (eff_max_terrain // 500) + 1
+        hi_step = (direct_max_terrain_ft - 1000) // 500
+        best_cells: Optional[List[Tuple[int, int]]] = None
+        best_step_limit: Optional[int] = None
+        if lo_step <= hi_step:
+            # Quick check at upper bound first; skip binary search if even direct_max - 1000 is walled in
+            probe_hi = _run_astar_for_limit(hi_step * 500, max_exp=10000)
+            if probe_hi is not None:
+                best_cells = probe_hi
+                best_step_limit = hi_step * 500
+                hi_s = hi_step - 1
+                lo_s = lo_step
+                while lo_s <= hi_s:
+                    mid_s = (lo_s + hi_s) // 2
+                    cand_cells = _run_astar_for_limit(mid_s * 500, max_exp=10000)
+                    if cand_cells is not None:
+                        best_cells = cand_cells
+                        best_step_limit = mid_s * 500
+                        hi_s = mid_s - 1
+                    else:
+                        lo_s = mid_s + 1
+        if best_cells is not None and best_step_limit is not None:
+            raw_cells = best_cells
+            active_limit_ft = best_step_limit
+            used_lowest_pass_fallback = True
+
+    if raw_cells is None:
+        return _impassable_fallback()
 
     raw_ll: List[Tuple[float, float]] = [(lat1, lon1)]
     for rc in raw_cells[1:-1]:
         raw_ll.append(_cell_center_ll(rc[0], rc[1]))
     raw_ll.append((lat2, lon2))
 
-    # Combined segment clearance check (terrain AND SUA) for string-pull & simplification
+    # Combined segment clearance check (terrain at active_limit_ft AND SUA) for string-pull & simplification
+    def _segment_terrain_clear_limit(
+        a_lat: float, a_lon: float, b_lat: float, b_lon: float, step_nm: float = 1.5
+    ) -> bool:
+        if active_limit_ft == eff_max_terrain:
+            return _segment_terrain_clear(a_lat, a_lon, b_lat, b_lon, step_nm=step_nm)
+        seg_nm = _haversine_nm(a_lat, a_lon, b_lat, b_lon)
+        steps = max(2, int(math.ceil(seg_nm / max(0.5, step_nm))))
+        s_cap = max(active_limit_ft, start_cap_ft)
+        e_cap = max(active_limit_ft, end_cap_ft)
+        for i in range(steps + 1):
+            t = i / steps
+            la = a_lat + (b_lat - a_lat) * t
+            lo = a_lon + (b_lon - a_lon) * t
+            elev = terrain_grid.sample_point_ft(la, lo)
+            if elev is None or elev <= active_limit_ft:
+                continue
+            px, py = _to_xy(la, lo)
+            dx1 = px - start_xy[0]
+            dy1 = py - start_xy[1]
+            if dx1 * dx1 + dy1 * dy1 <= exempt_sq:
+                if elev <= s_cap:
+                    continue
+                return False
+            dx2 = px - end_xy[0]
+            dy2 = py - end_xy[1]
+            if dx2 * dx2 + dy2 * dy2 <= exempt_sq:
+                if elev <= e_cap:
+                    continue
+                return False
+            return False
+        return True
+
     def _segment_sua_clear(a_lat: float, a_lon: float, b_lat: float, b_lon: float) -> bool:
         if not corridor_eligible_suas:
             return True
@@ -1248,7 +1337,7 @@ def route_leg_around_terrain_and_suas(
     def _segment_clear_both(a_lat: float, a_lon: float, b_lat: float, b_lon: float) -> bool:
         if not _segment_sua_clear(a_lat, a_lon, b_lat, b_lon):
             return False
-        return _segment_terrain_clear(a_lat, a_lon, b_lat, b_lon, step_nm=1.5)
+        return _segment_terrain_clear_limit(a_lat, a_lon, b_lat, b_lon, step_nm=1.5)
 
     # 1. Greedy string-pulling on raw A* path
     def _string_pull_ll(pts: List[Tuple[float, float]]) -> List[Tuple[float, float]]:
@@ -1311,6 +1400,9 @@ def route_leg_around_terrain_and_suas(
 
     final_terr = terrain_grid.sample_path_terrain(path_coords, step_nm=2.0)
     final_max_ft = final_terr["max_terrain_ft"]
+    if used_lowest_pass_fallback and direct_max_terrain_ft is not None and final_max_ft is not None:
+        if final_max_ft >= direct_max_terrain_ft - 750:
+            return _impassable_fallback()
 
     # Determine avoided SUA names (direct blocking SUAs + any corridor SUA skirted by a turn)
     avoided_names: List[str] = []
@@ -1335,7 +1427,7 @@ def route_leg_around_terrain_and_suas(
 
     airspace_rerouted = bool(avoided_names)
     reason_str = _format_avoid_reason(
-        eff_max_terrain, avoided_names, terrain_avoided=True
+        active_limit_ft, avoided_names, terrain_avoided=True
     )
 
     dogleg_waypoints = [
@@ -1358,12 +1450,18 @@ def route_leg_around_terrain_and_suas(
         )
     detour_nm = max(0.0, total_dist_nm - direct_nm)
 
+    min_req_out = (
+        int(math.ceil(((final_max_ft or active_limit_ft) + eff_terrain_buf_ft) / 500.0) * 500)
+        if used_lowest_pass_fallback
+        else None
+    )
+
     return {
         "rerouted": True,
         "terrain_rerouted": True,
         "airspace_rerouted": airspace_rerouted,
-        "terrain_impassable": False,
-        "min_required_alt_ft": None,
+        "terrain_impassable": bool(used_lowest_pass_fallback),
+        "min_required_alt_ft": min_req_out,
         "max_terrain_ft": final_max_ft,
         "direct_max_terrain_ft": direct_max_terrain_ft,
         "path_coords": path_coords,

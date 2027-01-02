@@ -4,8 +4,10 @@ fetch_fuel_data.py
 Manages, fetches, builds, validates, and exports the comprehensive aviation
 fuel and public-use airport dataset for AvGas Map.
 Catalog ingests the authoritative OurAirports / FAA NASR dataset covering
-all US states and territories (airports, frequencies, and runways).
+all US states and territories plus Canada (airports, frequencies, and runways).
 """
+
+from __future__ import annotations
 
 import argparse
 import csv
@@ -216,6 +218,107 @@ def map_aviation_identifiers(row):
     return icao, faa, iata, state
 
 
+CA_PROVINCES = frozenset({
+    "AB", "BC", "MB", "NB", "NL", "NS", "NT", "NU", "ON", "PE", "QC", "SK", "YT"
+})
+
+_CA_PUBLIC_IDENT_RE = re.compile(r"^[A-Z0-9]{3,4}$")
+_CA_PRIVATE_IDENT_RE = re.compile(r"^[A-Z0-9]{3,5}$")
+
+
+def is_valid_ca_coord(lat, lon):
+    """Validates that coordinates are within authentic physical bounds for Canada."""
+    return (41.5 <= lat <= 84.0) and (-141.5 <= lon <= -52.0)
+
+
+def _extract_ca_province(row):
+    region = (row.get("iso_region") or "").strip().upper()
+    if region.startswith("CA-") and "-" in region:
+        prov = region.split("-", 1)[1].strip()
+        if prov in CA_PROVINCES:
+            return prov
+    return ""
+
+
+def _real_canadian_codes(row, allow_5_char=False):
+    pattern = _CA_PRIVATE_IDENT_RE if allow_5_char else _CA_PUBLIC_IDENT_RE
+    raw_ident = (row.get("ident") or "").strip().upper()
+    gps = (row.get("gps_code") or "").strip().upper()
+    local = (row.get("local_code") or "").strip().upper()
+    candidates = []
+    for code in (gps, raw_ident, local):
+        if not code or code.startswith("CA-"):
+            continue
+        if pattern.fullmatch(code) and code not in candidates:
+            candidates.append(code)
+    return candidates
+
+
+def map_canadian_identifiers(row):
+    """
+    Applies Canadian ICAO / Transport Canada LID standards to an OurAirports row:
+    - Extracts province from iso_region ('CA-BC' -> 'BC').
+    - Prefers authentic 4-char 'C*' code from gps_code / ident / local_code
+      (e.g. CYYJ, CYVR, CYTZ, CEF4, CNC3).
+    - Avoids synthetic 'CA-xxxx' as public identifiers.
+    Returns (icao, faa, iata, province).
+    """
+    prov = _extract_ca_province(row)
+    iata = (row.get("iata_code") or "").strip().upper()
+    local = (row.get("local_code") or "").strip().upper()
+    candidates = _real_canadian_codes(row, allow_5_char=True)
+
+    c4 = [c for c in candidates if len(c) == 4 and c.startswith("C")]
+    if c4:
+        icao = c4[0]
+    else:
+        non_c4 = [c for c in candidates if len(c) == 4]
+        if non_c4:
+            icao = non_c4[0]
+        elif candidates:
+            icao = candidates[0]
+        else:
+            icao = ""
+
+    if local and not local.startswith("CA-") and _CA_PRIVATE_IDENT_RE.fullmatch(local):
+        faa = local
+    else:
+        faa = icao
+
+    return icao, faa, iata, prov
+
+
+def is_private_canadian_facility(row):
+    """
+    Classifies Canadian OurAirports facilities as private when:
+    - Name or keywords match PRIVATE_KEYWORDS or contain the word 'private', OR
+    - Ident is a synthetic 'CA-xxxx' without an authentic 3-4 char alphanumeric gps_code/local_code.
+    """
+    raw_ident = (row.get("ident") or "").strip().upper()
+    name_lower = (row.get("name") or "").strip().lower()
+    keywords_lower = (row.get("keywords") or "").strip().lower()
+
+    for kw in PRIVATE_KEYWORDS:
+        if kw in name_lower or kw in keywords_lower:
+            return True
+    if re.search(r"\bprivate\b", name_lower) or re.search(
+        r"\bprivate\b", keywords_lower
+    ):
+        return True
+
+    if raw_ident.startswith("CA-"):
+        gps = (row.get("gps_code") or "").strip().upper()
+        local = (row.get("local_code") or "").strip().upper()
+        has_real_code = any(
+            code and not code.startswith("CA-") and _CA_PUBLIC_IDENT_RE.fullmatch(code)
+            for code in (gps, local)
+        )
+        if not has_real_code:
+            return True
+
+    return False
+
+
 def is_valid_us_coord(state, lat, lon):
     """Validates that coordinates are within authentic physical bounds for the specified US state/territory."""
     if state == "AK":
@@ -350,7 +453,7 @@ def is_private_facility(row):
 
 
 def load_authoritative_airports():
-    """Ingests all US public-use airports from OurAirports dataset with strict private filtering, type filtering and deduplication."""
+    """Ingests all US and Canadian public-use airports from OurAirports dataset with strict private filtering, type filtering and deduplication."""
     csv_path = find_ourairports_csv()
     if not csv_path or not os.path.exists(csv_path):
         raise FileNotFoundError(
@@ -372,6 +475,9 @@ def load_authoritative_airports():
             r = row.get("iso_region", "").strip()
             t = row.get("type", "").strip()
 
+            if t not in type_rank:
+                continue
+
             is_us = (
                 c == "US"
                 or r.startswith("US-")
@@ -381,7 +487,9 @@ def load_authoritative_airports():
                     for tc in ("PR", "VI", "GU", "AS", "MP", "UM")
                 )
             )
-            if is_us and t in type_rank and not is_private_facility(row):
+            is_ca = (not is_us) and (c == "CA" or r.startswith("CA-"))
+
+            if is_us and not is_private_facility(row):
                 icao, faa, iata, state = map_aviation_identifiers(row)
                 name = row.get("name", "").strip()
                 municipality = row.get("municipality", "").strip()
@@ -423,8 +531,64 @@ def load_authoritative_airports():
                 # Deterministic deduplication: prefer authentic FAA LID over synthetic 'US-xxxx' ident, then higher type rank
                 if icao in airports_by_icao:
                     existing = airports_by_icao[icao]
-                    existing_synthetic = existing["raw_ident"].startswith("US-")
+                    existing_synthetic = existing["raw_ident"].startswith(("US-", "CA-"))
                     new_synthetic = entry["raw_ident"].startswith("US-")
+                    if existing_synthetic and not new_synthetic:
+                        airports_by_icao[icao] = entry
+                    elif not existing_synthetic and new_synthetic:
+                        pass
+                    elif type_rank.get(t, 0) > type_rank.get(existing["type"], 0):
+                        airports_by_icao[icao] = entry
+                else:
+                    airports_by_icao[icao] = entry
+            elif is_ca and not is_private_canadian_facility(row):
+                icao, faa, iata, prov = map_canadian_identifiers(row)
+                if not icao or not _CA_PUBLIC_IDENT_RE.fullmatch(icao) or prov not in CA_PROVINCES:
+                    continue
+
+                name = row.get("name", "").strip()
+                municipality = row.get("municipality", "").strip()
+
+                lat_str = row.get("latitude_deg", "").strip()
+                lon_str = row.get("longitude_deg", "").strip()
+                if not lat_str or not lon_str:
+                    continue
+
+                try:
+                    lat = round(float(lat_str), 4)
+                    lon = round(float(lon_str), 4)
+                except ValueError:
+                    continue
+
+                if not is_valid_ca_coord(lat, lon):
+                    continue
+
+                elev_str = row.get("elevation_ft", "").strip()
+                elevation_ft = int(float(elev_str)) if elev_str else None
+
+                entry = {
+                    "icao": icao,
+                    "faa": faa,
+                    "iata": iata,
+                    "name": name,
+                    "city": municipality or name,
+                    "state": prov,
+                    "country": "CA",
+                    "lat": lat,
+                    "lon": lon,
+                    "elevation_ft": elevation_ft,
+                    "type": t,
+                    "facility_type": classify_facility_type(name, t),
+                    "raw_ident": row.get("ident", "").strip().upper(),
+                    "airport_ref": row.get("id", "").strip(),
+                }
+
+                if icao in airports_by_icao:
+                    existing = airports_by_icao[icao]
+                    if existing.get("country") == "US":
+                        continue
+                    existing_synthetic = existing["raw_ident"].startswith("CA-")
+                    new_synthetic = entry["raw_ident"].startswith("CA-")
                     if existing_synthetic and not new_synthetic:
                         airports_by_icao[icao] = entry
                     elif not existing_synthetic and new_synthetic:
@@ -435,6 +599,75 @@ def load_authoritative_airports():
                     airports_by_icao[icao] = entry
 
     return airports_by_icao
+
+
+def load_canadian_private_airports(csv_path=None):
+    """
+    Load normalized Canadian private fixed-wing airports from OurAirports airports.csv.
+    Includes only strips with an authentic 3-5 char alphanumeric gps_code/local_code/ident
+    (skipping anonymous synthetic 'CA-xxxx' entries with no real identifier).
+    """
+    resolved_csv = csv_path or find_ourairports_csv()
+    if not resolved_csv or not os.path.exists(resolved_csv):
+        return []
+
+    allowed_types = frozenset({"small_airport", "medium_airport", "large_airport"})
+    by_icao = {}
+
+    with open(resolved_csv, "r", encoding="utf-8", errors="ignore") as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            c = (row.get("iso_country") or "").strip().upper()
+            r = (row.get("iso_region") or "").strip().upper()
+            t = (row.get("type") or "").strip()
+            if not (c == "CA" or r.startswith("CA-")) or t not in allowed_types:
+                continue
+            if not is_private_canadian_facility(row):
+                continue
+
+            icao, faa, iata, prov = map_canadian_identifiers(row)
+            if not icao or not _CA_PRIVATE_IDENT_RE.fullmatch(icao) or prov not in CA_PROVINCES:
+                continue
+
+            lat_str = (row.get("latitude_deg") or "").strip()
+            lon_str = (row.get("longitude_deg") or "").strip()
+            if not lat_str or not lon_str:
+                continue
+            try:
+                lat = round(float(lat_str), 4)
+                lon = round(float(lon_str), 4)
+            except ValueError:
+                continue
+            if not is_valid_ca_coord(lat, lon):
+                continue
+
+            elev_str = (row.get("elevation_ft") or "").strip()
+            elevation_ft = int(float(elev_str)) if elev_str else None
+            name = (row.get("name") or "").strip() or f"{icao} Airport"
+            municipality = (row.get("municipality") or "").strip()
+
+            entry = {
+                "icao": icao,
+                "faa": faa or icao,
+                "iata": iata,
+                "raw_ident": (row.get("ident") or "").strip().upper() or icao,
+                "airport_ref": (row.get("id") or "").strip(),
+                "name": name,
+                "city": municipality or name,
+                "state": prov,
+                "country": "CA",
+                "lat": lat,
+                "lon": lon,
+                "elevation_ft": elevation_ft,
+                "is_private": True,
+                "facility_type": "private",
+                "facility_use_code": "PR",
+                "source": "OurAirports / NAV CANADA Directory",
+            }
+            if icao not in by_icao:
+                by_icao[icao] = entry
+
+    return [by_icao[k] for k in sorted(by_icao.keys())]
 
 
 def build_dataset():
@@ -455,8 +688,16 @@ def build_dataset():
         pruned_raw = {}
         existing_keys = set()
         for icao_k, raw_v in raw_airports.items():
+            raw_country = (raw_v.get("country") or "US").strip().upper()
             faa_k = raw_v.get("faa", "")
             raw_id = raw_v.get("raw_ident", "")
+            if raw_country == "CA":
+                # Never apply US FAA NASR closed/private pruning to Canadian airports
+                pruned_raw[icao_k] = raw_v
+                for k in (icao_k, faa_k, raw_id):
+                    if k:
+                        existing_keys.add(k)
+                continue
             keys = [k for k in (icao_k, faa_k, raw_id, icao_k[1:] if icao_k.startswith("K") else "") if k]
             # Keep if it matches an open FAA record, unless confirmed closed or non-military private
             matched_open = any(
@@ -515,15 +756,19 @@ def build_dataset():
         faa = raw["faa"]
         raw_ident = raw.get("raw_ident", "")
         ref = raw.get("airport_ref", "")
+        country_out = (raw.get("country") or "US").strip().upper()
+        is_ca = country_out == "CA"
 
-        nasr_apt = (
-            nasr_by_ident.get(icao)
-            or (nasr_by_ident.get(faa) if faa else None)
-            or (nasr_by_ident.get(raw_ident) if raw_ident else None)
-            or (nasr_by_ident.get(icao[1:]) if icao.startswith("K") else None)
-        )
+        nasr_apt = None
+        if not is_ca:
+            nasr_apt = (
+                nasr_by_ident.get(icao)
+                or (nasr_by_ident.get(faa) if faa else None)
+                or (nasr_by_ident.get(raw_ident) if raw_ident else None)
+                or (nasr_by_ident.get(icao[1:]) if icao.startswith("K") else None)
+            )
 
-        # Prefer FAA NASR runways when present, falling back to OurAirports runways.csv
+        # Prefer FAA NASR runways when present (US only), falling back to OurAirports runways.csv
         nasr_site_no = nasr_apt.get("site_no") if nasr_apt else None
         nasr_arpt_id = nasr_apt.get("arpt_id") if nasr_apt else None
         csv_runways = (
@@ -533,22 +778,22 @@ def build_dataset():
             or runways_by_ident.get(icao)
             or runways_by_ident.get(raw_ident)
             or runways_by_ident.get(faa)
-            or (runways_by_ident.get(icao[1:]) if icao.startswith("K") else None)
-            or (runways_by_ident.get("K" + faa) if len(faa) == 3 else None)
+            or (runways_by_ident.get(icao[1:]) if (not is_ca and icao.startswith("K")) else None)
+            or (runways_by_ident.get("K" + faa) if (not is_ca and len(faa) == 3) else None)
         )
 
-        # Prefer FAA NASR civil VHF frequencies when present, else OurAirports
+        # Prefer FAA NASR civil VHF frequencies when present (US only), else OurAirports
         freq_list = (
-            (nasr_freqs.get(icao) if nasr_freqs else None)
-            or (nasr_freqs.get(nasr_arpt_id) if nasr_arpt_id else None)
-            or (nasr_freqs.get(faa) if faa and nasr_freqs else None)
-            or (nasr_freqs.get(icao[1:]) if icao.startswith("K") and nasr_freqs else None)
+            (nasr_freqs.get(icao) if (not is_ca and nasr_freqs) else None)
+            or (nasr_freqs.get(nasr_arpt_id) if (not is_ca and nasr_arpt_id and nasr_freqs) else None)
+            or (nasr_freqs.get(faa) if (not is_ca and faa and nasr_freqs) else None)
+            or (nasr_freqs.get(icao[1:]) if (not is_ca and icao.startswith("K") and nasr_freqs) else None)
             or freqs_by_ref.get(ref)
             or freqs_by_ident.get(icao)
             or freqs_by_ident.get(raw_ident)
             or freqs_by_ident.get(faa)
-            or (freqs_by_ident.get(icao[1:]) if icao.startswith("K") else None)
-            or (freqs_by_ident.get("K" + faa) if len(faa) == 3 else None)
+            or (freqs_by_ident.get(icao[1:]) if (not is_ca and icao.startswith("K")) else None)
+            or (freqs_by_ident.get("K" + faa) if (not is_ca and len(faa) == 3) else None)
             or []
         )
 
@@ -642,11 +887,12 @@ def build_dataset():
             if (nasr_apt and nasr_apt.get("facility_type"))
             else raw.get("facility_type", "public")
         )
-        source_out = (
-            f"FAA NASR 28-Day Subscription ({nasr_eff})"
-            if nasr_apt
-            else "FAA National Airspace System Resource (NASR) / OurAirports"
-        )
+        if is_ca:
+            source_out = "OurAirports / NAV CANADA Directory"
+        elif nasr_apt:
+            source_out = f"FAA NASR 28-Day Subscription ({nasr_eff})"
+        else:
+            source_out = "FAA National Airspace System Resource (NASR) / OurAirports"
 
         entry = {
             "icao": icao,
@@ -655,13 +901,13 @@ def build_dataset():
             "name": raw["name"],
             "city": raw["city"],
             "state": raw["state"],
-            "country": "US",
+            "country": country_out,
             "lat": raw["lat"],
             "lon": raw["lon"],
             "elevation_ft": elev_out,
             "facility_type": fac_type_out,
-            "faa_reports_fuel": bool(nasr_apt.get("faa_reports_fuel", False)) if nasr_apt else False,
-            "faa_fuel_types": list(nasr_apt.get("faa_fuel_types", [])) if nasr_apt else [],
+            "faa_reports_fuel": bool(nasr_apt.get("faa_reports_fuel", False)) if (nasr_apt and not is_ca) else False,
+            "faa_fuel_types": list(nasr_apt.get("faa_fuel_types", [])) if (nasr_apt and not is_ca) else [],
             "tower": has_tower,
             "tower_freq": round(tower_freq, 3) if tower_freq else None,
             "ctaf_freq": round(ctaf_freq, 3) if ctaf_freq is not None else None,

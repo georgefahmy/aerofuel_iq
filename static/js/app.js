@@ -315,9 +315,11 @@
   const FAVORITES_STORAGE_KEY = 'AEROFUEL_FAVORITES_V1';
   const MAP_VIEW_STORAGE_KEY = 'AEROFUEL_MAP_VIEW_V1';
   const UNIT_STORAGE_KEY = 'AEROFUEL_UNIT_SYSTEM_V1';
+  const PRICE_DISPLAY_STORAGE_KEY = 'AEROFUEL_PRICE_DISPLAY_V1';
   const WHATIF_STORAGE_KEY = 'AEROFUEL_WHATIF_V1';
   const MAX_WHATIF_AIRPORTS = 15;
   const NM_TO_MI = 1.15078;
+  const LITRES_PER_US_GAL = 3.785411784;
   const STALE_QUOTE_DAYS = 30;
   const MAX_AIRPLANES = 15;
 
@@ -669,6 +671,20 @@
         return 'NM';
       }
     })(), // 'NM' (NM/kts) | 'mi' (mi/mph)
+    priceDisplay: (function () {
+      try {
+        const saved = localStorage.getItem(PRICE_DISPLAY_STORAGE_KEY);
+        return saved === 'cad_l' ? 'cad_l' : 'usd_gal';
+      } catch (_e) {
+        return 'usd_gal';
+      }
+    })(), // 'usd_gal' | 'cad_l'
+    fx: {
+      usd_cad: 1.38,
+      as_of: null,
+      source: 'fallback',
+      litres_per_us_gal: LITRES_PER_US_GAL
+    },
     selectedFuelType: VALID_AIRPLANE_FUEL_TYPES.has(_initialAirplanesState.aircraft?.fuelType)
       ? _initialAirplanesState.aircraft.fuelType
       : 'all',
@@ -895,13 +911,14 @@
         for (let i = 0; i < rows.length; i++) {
           const row = rows[i];
           if (!Array.isArray(row) || row.length < 7) continue;
-          const [icao, faa, name, city, state, lat, lon, bestPrice, longestRwy, pavedInt] = row;
+          const [icao, faa, name, city, state, lat, lon, bestPrice, longestRwy, pavedInt, country] = row;
           const stub = {
             icao,
             faa: faa || icao,
             name: name || icao,
             city: city || '',
             state: state || '',
+            country: country || 'US',
             lat: Number(lat),
             lon: Number(lon),
             is_private: true,
@@ -1581,6 +1598,14 @@
       }
     }
 
+    // 4b. Fuel price display currency/unit ('usd_gal' | 'cad_l')
+    if (prefs.price_display && ['usd_gal', 'cad_l'].includes(prefs.price_display)) {
+      if (STATE.priceDisplay !== prefs.price_display) {
+        setPriceDisplay(prefs.price_display, { persistRemote: false, skipRefresh: true });
+        needsRefresh = true;
+      }
+    }
+
     // 5. Default scan radius (respect per-browser saved map view on boot; always apply on explicit save)
     if (Number.isFinite(Number(prefs.default_radius))) {
       const rVal = Math.max(10, Math.min(500, Math.round(Number(prefs.default_radius))));
@@ -2068,8 +2093,13 @@
             fboName: fbo.name || 'Local FBO',
             phone: fbo.phone || '',
             quote_date: fbo.quote_date || null,
+            fbo,
             pilot_reported: Boolean(fbo.pilot_reported || fuelObj.pilot_reported),
-            reported_at: fuelObj.reported_at || null
+            reported_at: fuelObj.reported_at || null,
+            native_price: typeof fuelObj.native_price === 'number' ? fuelObj.native_price : null,
+            native_currency: fuelObj.native_currency || null,
+            native_unit: fuelObj.native_unit || null,
+            fx_usd_cad: typeof fuelObj.fx_usd_cad === 'number' ? fuelObj.fx_usd_cad : null
           });
         }
       }
@@ -2430,6 +2460,175 @@
     }
     if (opts.announce) {
       showToast(normalized === 'mi' ? '📏 Units switched to Statute (mi / mph)' : '📏 Units switched to Nautical (NM / kts)');
+    }
+  }
+
+  // --- FX & Dual-Currency Fuel Price Display Helpers (Phase F1 v4.9.0) ---
+  function isCadLitreDisplay() {
+    return STATE.priceDisplay === 'cad_l';
+  }
+
+  function getUsdCadRate() {
+    const r = Number(STATE.fx?.usd_cad);
+    return (Number.isFinite(r) && r >= 0.8 && r <= 2.5) ? r : 1.38;
+  }
+
+  function usdGalToCadLitre(usdGal) {
+    const val = Number(usdGal);
+    if (!Number.isFinite(val)) return NaN;
+    return (val * getUsdCadRate()) / LITRES_PER_US_GAL;
+  }
+
+  function cadLitreToUsdGal(cadL) {
+    const val = Number(cadL);
+    if (!Number.isFinite(val)) return NaN;
+    return (val * LITRES_PER_US_GAL) / getUsdCadRate();
+  }
+
+  function getNativeCadLitrePrice(fuelInfo) {
+    if (!fuelInfo || typeof fuelInfo !== 'object') return null;
+    if (
+      String(fuelInfo.native_currency || '').toUpperCase() === 'CAD' &&
+      String(fuelInfo.native_unit || '').toUpperCase() === 'L' &&
+      Number.isFinite(Number(fuelInfo.native_price)) &&
+      Number(fuelInfo.native_price) > 0
+    ) {
+      return Number(fuelInfo.native_price);
+    }
+    return null;
+  }
+
+  function formatPumpPrice(usdGal, opts = {}) {
+    const usdNum = Number(usdGal);
+    if (!Number.isFinite(usdNum)) return '--';
+    const withUnit = Boolean(opts.withUnit);
+    const compact = Boolean(opts.compact);
+    if (isCadLitreDisplay()) {
+      const nativeCad = getNativeCadLitrePrice(opts.fuelInfo || opts);
+      const cadVal = nativeCad !== null ? nativeCad : usdGalToCadLitre(usdNum);
+      if (!Number.isFinite(cadVal)) return '--';
+      if (withUnit) return `CA$${cadVal.toFixed(2)}/L`;
+      if (compact) return `C$${cadVal.toFixed(2)}`;
+      return `$${cadVal.toFixed(2)}/L`;
+    }
+    if (withUnit) return `$${usdNum.toFixed(2)}/gal`;
+    return `$${usdNum.toFixed(2)}`;
+  }
+
+  function formatSecondaryPriceHint(usdGal, apt, fuelInfo = null) {
+    const usdNum = Number(usdGal);
+    if (!Number.isFinite(usdNum) || usdNum <= 0) return '';
+    if (isCadLitreDisplay()) {
+      return `US$${usdNum.toFixed(2)}/gal`;
+    }
+    if (apt && apt.country === 'CA') {
+      const fi = fuelInfo || apt._render?.fuelInfo || null;
+      const nativeCad = getNativeCadLitrePrice(fi);
+      const cadVal = nativeCad !== null ? nativeCad : usdGalToCadLitre(usdNum);
+      if (Number.isFinite(cadVal) && cadVal > 0) {
+        return `CA$${cadVal.toFixed(2)}/L`;
+      }
+    }
+    return '';
+  }
+
+  function formatFxRateCaption() {
+    const rate = getUsdCadRate();
+    const asOf = STATE.fx?.as_of ? ` (${STATE.fx.as_of})` : '';
+    const srcRaw = String(STATE.fx?.source || '').toLowerCase();
+    const srcLabel = (srcRaw && srcRaw !== 'fallback')
+      ? `Bank of Canada${asOf}`
+      : `Bank of Canada${asOf}`;
+    return `${srcLabel}: 1 USD = ${rate.toFixed(2)} CAD · 1 US gal = 3.785 L`;
+  }
+
+  function applyFxSnapshot(fxObj, { refreshIfChanged = false } = {}) {
+    if (!fxObj || typeof fxObj !== 'object') return false;
+    const nextRate = Number(fxObj.usd_cad);
+    if (!Number.isFinite(nextRate) || nextRate < 0.8 || nextRate > 2.5) return false;
+    const prevRate = getUsdCadRate();
+    STATE.fx = {
+      usd_cad: nextRate,
+      as_of: fxObj.as_of || STATE.fx?.as_of || null,
+      source: fxObj.source || STATE.fx?.source || 'fallback',
+      litres_per_us_gal: Number(fxObj.litres_per_us_gal) || LITRES_PER_US_GAL
+    };
+    const captionEl = document.getElementById('ds-fx-caption');
+    if (captionEl) captionEl.textContent = formatFxRateCaption();
+    const changed = Math.abs(prevRate - nextRate) > 0.00005;
+    if (changed && refreshIfChanged && isCadLitreDisplay() && STATE.airports.length > 0) {
+      STATE.prevSidebarSignature = '';
+      refreshAllViews();
+      if (STATE.activeRoute) renderRouteItinerary(STATE.activeRoute);
+      if (STATE.selectedAirport) renderInspector(STATE.selectedAirport, false);
+    }
+    return changed;
+  }
+
+  function fetchLiveFxRate() {
+    fetch('/api/fx', { credentials: 'omit' })
+      .then((res) => (res && res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && typeof data.usd_cad === 'number') {
+          applyFxSnapshot(data, { refreshIfChanged: true });
+        }
+      })
+      .catch(() => {});
+  }
+
+  let _remotePriceDisplaySyncTimer = null;
+  function syncRemotePriceDisplayDebounced() {
+    if (!STATE.authUser) return;
+    if (_remotePriceDisplaySyncTimer) clearTimeout(_remotePriceDisplaySyncTimer);
+    _remotePriceDisplaySyncTimer = setTimeout(async () => {
+      _remotePriceDisplaySyncTimer = null;
+      if (!STATE.authUser) return;
+      try {
+        await fetch('/api/account/preferences', {
+          method: 'PATCH',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+          body: JSON.stringify({ price_display: STATE.priceDisplay })
+        });
+      } catch (_e) {}
+    }, 350);
+  }
+
+  function setPriceDisplay(mode, opts = {}) {
+    const normalized = mode === 'cad_l' ? 'cad_l' : 'usd_gal';
+    STATE.priceDisplay = normalized;
+    try { localStorage.setItem(PRICE_DISPLAY_STORAGE_KEY, normalized); } catch (_e) {}
+
+    const dsUsdBtn = document.getElementById('btn-ds-price-usd');
+    const dsCadBtn = document.getElementById('btn-ds-price-cad');
+    if (dsUsdBtn) dsUsdBtn.classList.toggle('btn-hud-primary', normalized === 'usd_gal');
+    if (dsCadBtn) dsCadBtn.classList.toggle('btn-hud-primary', normalized === 'cad_l');
+
+    updateMobileMenuUI();
+    updateOriginInputsUI();
+
+    if (!opts.skipRefresh) {
+      STATE.prevSidebarSignature = '';
+      if (STATE.airports.length > 0) {
+        refreshAllViews();
+      } else {
+        updateLegendUI(0, {});
+      }
+      if (STATE.activeRoute) {
+        renderRouteItinerary(STATE.activeRoute);
+      }
+      if (STATE.selectedAirport) {
+        renderInspector(STATE.selectedAirport, false);
+      }
+    }
+
+    if (opts.persistRemote !== false) {
+      syncRemotePriceDisplayDebounced();
+    }
+    if (opts.announce) {
+      showToast(normalized === 'cad_l'
+        ? '💵 Fuel prices switched to CA$ / L (Canadian Dollars per Litre)'
+        : '💵 Fuel prices switched to US$ / gal (US Dollars per Gallon)');
     }
   }
 
@@ -3365,13 +3564,19 @@
   function ensureStateBordersLoaded() {
     if (stateBordersLoaded || stateBordersLoading) return;
     stateBordersLoading = true;
-    fetch('/static/data/us-state-borders.json?v=4.1.2', { credentials: 'omit' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((geojson) => {
+    Promise.all([
+      fetch('/static/data/us-state-borders.json?v=4.9.0', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null),
+      fetch('/static/data/ca-province-borders.json?v=4.9.0', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null)
+    ])
+      .then(([usGeo, caGeo]) => {
         stateBordersLoading = false;
-        if (!geojson || !map) return;
+        const features = [];
+        if (usGeo) features.push(usGeo);
+        if (caGeo) features.push(caGeo);
+        if (features.length === 0 || !map) return;
+        const combined = { type: 'FeatureCollection', features };
         const cfg = getStateBordersConfig();
-        stateBordersLayer = L.geoJSON(geojson, {
+        stateBordersLayer = L.geoJSON(combined, {
           pane: 'stateBordersPane',
           renderer: stateBordersRenderer,
           interactive: false,
@@ -3544,22 +3749,27 @@
         ctx.lineWidth = explicitNoFuel ? 1.5 : 1.1;
         ctx.stroke();
       } else {
-        // Unknown fuel status airport: crisp when explicitly filtered, legible at mid/high zoom
+        // Unknown fuel status airport: clearly legible at all zoom levels (especially across Canada)
         const explicitUnpriced = STATE.selectedPriceTier === 'unpriced';
-        const dotR = explicitUnpriced ? Math.max(2.8, baseR + 0.2) : Math.max(1.6, baseR - 0.5);
-        if (explicitUnpriced) {
+        const isCanadaUnpriced = apt.country === 'CA';
+        const dotR = explicitUnpriced
+          ? Math.max(2.8, baseR + 0.2)
+          : (isCanadaUnpriced ? Math.max(2.1, baseR - 0.2) : Math.max(1.8, baseR - 0.4));
+        if (explicitUnpriced || (isCanadaUnpriced && zoom >= 4)) {
           ctx.beginPath();
-          ctx.arc(x, y, dotR + 1.4, 0, Math.PI * 2);
+          ctx.arc(x, y, dotR + (explicitUnpriced ? 1.4 : 1.0), 0, Math.PI * 2);
           ctx.fillStyle = haloStroke;
-          ctx.globalAlpha = 0.85;
+          ctx.globalAlpha = explicitUnpriced ? 0.85 : 0.72;
           ctx.fill();
         }
         ctx.beginPath();
         ctx.arc(x, y, dotR, 0, Math.PI * 2);
-        ctx.fillStyle = explicitUnpriced
+        ctx.fillStyle = (explicitUnpriced || isCanadaUnpriced)
           ? (STATE.basemapIsLight ? '#334155' : '#cbd5e1')
           : (STATE.basemapIsLight ? '#334155' : '#94a3b8');
-        ctx.globalAlpha = explicitUnpriced ? 0.94 : (zoom >= 10 ? 0.72 : 0.42);
+        ctx.globalAlpha = explicitUnpriced
+          ? 0.94
+          : (isCanadaUnpriced ? (zoom >= 8 ? 0.86 : 0.74) : (zoom >= 10 ? 0.72 : 0.48));
         ctx.fill();
       }
     }
@@ -3703,7 +3913,7 @@
     let pillSizeClass = mode === 'compact' ? 'pill-compact' : (mode === 'full' ? 'pill-full' : '');
 
     if (corridorAlt && !routeInfo) {
-      const pVal = typeof corridorAlt.price_num === 'number' ? `$${corridorAlt.price_num.toFixed(2)}` : '';
+      const pVal = typeof corridorAlt.price_num === 'number' ? formatPumpPrice(corridorAlt.price_num, { compact: true }) : '';
       const dCost = typeof corridorAlt.delta_cost_usd === 'number' ? corridorAlt.delta_cost_usd : null;
       const dStr = dCost !== null
         ? (dCost < -0.5 ? `-$${Math.abs(dCost).toFixed(0)}` : `+$${Math.abs(dCost).toFixed(0)}`)
@@ -3719,7 +3929,7 @@
     } else if (r.fuelInfo) {
       const useEff = Boolean(STATE.showEffPriceOnMap && STATE.originAirport && typeof r.effPrice === 'number');
       const displayPrice = useEff ? r.effPrice : r.price;
-      const priceText = `$${displayPrice.toFixed(2)}`;
+      const priceText = formatPumpPrice(displayPrice, { compact: true, fuelInfo: useEff ? null : r.fuelInfo });
       const staleIcon = r.isStale ? '<span class="badge-stale-icon" title="Quote >30 days old">🕒</span>' : '';
       const confTick = (!r.isStale && !isSimulated && r.isConfirmed) ? '<span class="badge-confirm-tick" title="Pilot confirmed">✓</span>' : '';
       const svcPip = isSimulated
@@ -3739,7 +3949,7 @@
         badgeInner = `${privTag}${whatIfIcon}<span class="badge-code">${escIdent}</span><span class="badge-price">${escHtml(priceText)}</span>${useEff ? '<span class="badge-eff-tag">eff</span>' : ''}${svcFull}${confTick}${staleIcon}`;
       }
     } else if (routeInfo && routeInfo.stop && typeof routeInfo.stop.price_num === 'number') {
-      badgeInner = `${privTag}${whatIfIcon}<span class="badge-code">${escIdent}</span><span class="badge-price">$${routeInfo.stop.price_num.toFixed(2)}</span>`;
+      badgeInner = `${privTag}${whatIfIcon}<span class="badge-code">${escIdent}</span><span class="badge-price">${escHtml(formatPumpPrice(routeInfo.stop.price_num, { compact: true }))}</span>`;
     } else if (r.isNoFuel) {
       badgeInner = `${privTag}<span class="badge-code">${escIdent}</span>`;
     } else {
@@ -3970,7 +4180,7 @@
         freshCands.push(apt);
       } else if (r.fuelInfo && r.isStale) {
         if (explicitStaleTier || zoom >= 7.5) staleCands.push(apt);
-      } else if (explicitUnfetchedTier || zoom >= 10.2) {
+      } else if (explicitUnfetchedTier || zoom >= 10.2 || (apt.country === 'CA' && !r.isNoFuel)) {
         unfetchedCands.push(apt);
       }
     }
@@ -4101,17 +4311,18 @@
       }, false);
     }
 
-    // Priority 3: Unknown / No-Fuel ident chips (at all zoom levels when explicitly filtered, or zoom >= 10.2 otherwise)
-    if (explicitUnfetchedTier && unfetchedCands.length > 0) {
+    // Priority 3: Unknown / No-Fuel ident chips (including Canadian airports at all zooms, spread evenly by runway length)
+    if (unfetchedCands.length > 0) {
       unfetchedCands.sort((a, b) => {
         const ra = Number(a._render?.maxRwyFt || 0);
         const rb = Number(b._render?.maxRwyFt || 0);
         if (rb !== ra) return rb - ra;
         return (a.icao || '').localeCompare(b.icao || '');
       });
+      const unfetchedBudget = explicitUnfetchedTier ? budget : (budget + 28);
       if (cellLat > 0 && cellLon > 0) {
         const uStage1 = pickBestPerGeoCell(unfetchedCands, cellLat, cellLon);
-        for (let i = 0; i < uStage1.champions.length && accepted.size < budget; i++) {
+        for (let i = 0; i < uStage1.champions.length && accepted.size < unfetchedBudget; i++) {
           tryPlace(uStage1.champions[i], {
             mode: 'compact',
             routeInfo: null,
@@ -4119,11 +4330,11 @@
             isOrigin: false,
             isLowest: false,
             isSelected: false,
-            zIndex: 450
+            zIndex: explicitUnfetchedTier ? 450 : 320
           }, false);
         }
-        if (accepted.size < budget && uStage1.leftovers.length > 0) {
-          for (let i = 0; i < uStage1.leftovers.length && accepted.size < budget; i++) {
+        if (accepted.size < unfetchedBudget && uStage1.leftovers.length > 0) {
+          for (let i = 0; i < uStage1.leftovers.length && accepted.size < unfetchedBudget; i++) {
             tryPlace(uStage1.leftovers[i], {
               mode: 'compact',
               routeInfo: null,
@@ -4131,12 +4342,12 @@
               isOrigin: false,
               isLowest: false,
               isSelected: false,
-              zIndex: 420
+              zIndex: explicitUnfetchedTier ? 420 : 280
             }, false);
           }
         }
       } else {
-        for (let i = 0; i < unfetchedCands.length && accepted.size < budget; i++) {
+        for (let i = 0; i < unfetchedCands.length && accepted.size < unfetchedBudget; i++) {
           tryPlace(unfetchedCands[i], {
             mode: 'compact',
             routeInfo: null,
@@ -4144,22 +4355,9 @@
             isOrigin: false,
             isLowest: false,
             isSelected: false,
-            zIndex: 450
+            zIndex: explicitUnfetchedTier ? 450 : 280
           }, false);
         }
-      }
-    } else {
-      for (let i = 0; i < unfetchedCands.length && accepted.size < budget; i++) {
-        const apt = unfetchedCands[i];
-        tryPlace(apt, {
-          mode: 'compact',
-          routeInfo: null,
-          corridorAlt: null,
-          isOrigin: false,
-          isLowest: false,
-          isSelected: false,
-          zIndex: 250
-        }, false);
       }
     }
 
@@ -4265,9 +4463,10 @@
     const pt = map.latLngToContainerPoint([apt.lat, apt.lon]);
 
     const ident = apt.faa || apt.icao;
+    const caFlag = apt.country === 'CA' ? '<span class="ca-country-badge" title="Canada">🇨🇦</span>' : '';
     const privChip = isPrivateAirport(apt) ? '<span class="search-private-badge">PRIVATE</span>' : '';
     const pricePart = r.fuelInfo
-      ? `<span class="tt-price">$${r.price.toFixed(2)} ${escHtml(r.fuelInfo.type)} ${r.isSelfServe ? 'SS' : 'FS'}</span>`
+      ? `<span class="tt-price">${escHtml(formatPumpPrice(r.price, { withUnit: isCadLitreDisplay(), compact: !isCadLitreDisplay(), fuelInfo: r.fuelInfo }))} ${escHtml(r.fuelInfo.type)} ${r.isSelfServe ? 'SS' : 'FS'}</span>`
       : (r.hasOtherFuelOnly
         ? `<span>${escHtml((r.otherFuelGrades || []).join('/') || 'Other Fuel')} only</span>`
         : (r.isNoFuel ? '<span>No Fuel</span>' : (isPrivateAirport(apt) ? '<span>PPR</span>' : '<span>Unknown</span>')));
@@ -4275,7 +4474,7 @@
     const ctlPart = r.isTowered ? 'TWR' : 'CTAF';
 
     tip.innerHTML = `
-      <span class="tt-code">${escHtml(ident)}</span>
+      <span class="tt-code">${escHtml(ident)}</span>${caFlag}
       ${privChip}
       <span class="tt-sep">•</span>
       <span>${escHtml(apt.name || apt.city || '')}</span>
@@ -4640,8 +4839,8 @@
       const prices = priced.map(i => i.r.price);
       const minP = Math.min(...prices);
       const avgP = prices.reduce((a, b) => a + b, 0) / prices.length;
-      if (minEl) minEl.textContent = `$${minP.toFixed(2)}`;
-      if (avgEl) avgEl.textContent = `$${avgP.toFixed(2)}`;
+      if (minEl) minEl.textContent = formatPumpPrice(minP, { compact: true });
+      if (avgEl) avgEl.textContent = formatPumpPrice(avgP, { compact: true });
     } else {
       if (minEl) minEl.textContent = '--';
       if (avgEl) avgEl.textContent = '--';
@@ -4652,7 +4851,7 @@
 
     const selIcao = STATE.selectedAirport ? STATE.selectedAirport.icao : '';
     const lowestIcao = STATE.lowestAirport ? STATE.lowestAirport.icao : '';
-    const sig = `${STATE.ringEnabled}:${STATE.nearbySort}:${STATE.radiusUnit}:${STATE.whatIfMode ? 1 : 0}:${selIcao}:${lowestIcao}:${STATE.originAirport?.icao || ''}:${STATE.aircraft.tas}:${STATE.aircraft.gph}:${STATE.aircraft.buyGal}:${STATE.aircraft.opCostPerHr}:` +
+    const sig = `${STATE.ringEnabled}:${STATE.nearbySort}:${STATE.radiusUnit}:${STATE.priceDisplay}:${getUsdCadRate().toFixed(4)}:${STATE.whatIfMode ? 1 : 0}:${selIcao}:${lowestIcao}:${STATE.originAirport?.icao || ''}:${STATE.aircraft.tas}:${STATE.aircraft.gph}:${STATE.aircraft.buyGal}:${STATE.aircraft.opCostPerHr}:` +
       priced.slice(0, 80).map(i => `${i.apt.icao}:${i.r.price.toFixed(2)}:${i.r.fuelInfo?.isSimulated ? 1 : 0}:${i.r.isConfirmed ? 1 : 0}:${isFavoriteAirport(i.apt.icao) ? 1 : 0}`).join('|') +
       `:u${unfetched.length}:n${noFuel.length}`;
     if (STATE.prevSidebarSignature === sig) return;
@@ -4715,7 +4914,7 @@
           }
           econHtml = `
             <div class="card-econ-row" title="True round-trip effective cost (${te.gallons} gal + ${te.rtBurnGal.toFixed(1)} gal RT burn)">
-              <span class="econ-eff-price">$${te.effPricePerGal.toFixed(2)}/gal eff</span>
+              <span class="econ-eff-price">${escHtml(formatPumpPrice(te.effPricePerGal, { withUnit: true }))} eff</span>
               ${netBadge}
               <span class="econ-rt-time">+${formatMinutesShort(te.rtMinutes)} RT</span>
             </div>
@@ -4729,6 +4928,8 @@
         isLowest ? 'is-lowest-card' : '',
         isSelected ? 'is-selected-card' : ''
       ].filter(Boolean).join(' ');
+      const caBadge = apt.country === 'CA' ? '<span class="ca-country-badge" title="Canada">🇨🇦</span>' : '';
+      const cardPriceText = formatPumpPrice(r.price, { compact: false, withUnit: false, fuelInfo: r.fuelInfo });
 
       html += `
         <div class="${cardClasses}" data-icao="${escIcao}">
@@ -4741,7 +4942,7 @@
                 <button type="button" class="card-fav-btn ${isFav ? 'is-fav' : ''}" data-fav-icao="${escIcao}" title="${isFav ? 'Remove from Watchlist' : 'Star Airport'}">${isFav ? '★' : '☆'}</button>
               </div>
               <div class="card-sub-row">
-                <span class="card-city">${escHtml(apt.city || '')}${apt.state ? ', ' + escHtml(apt.state) : ''}</span>
+                <span class="card-city">${escHtml(apt.city || '')}${apt.state ? ', ' + escHtml(apt.state) : ''}${caBadge}</span>
                 <span>•</span>
                 <span class="card-dist-val">${escHtml(formatDistance(distRefMi))}</span>
               </div>
@@ -4750,7 +4951,7 @@
               </div>
             </div>
             <div class="card-price-section">
-              <div class="card-price">${r.fuelInfo?.isSimulated ? '<span class="badge-whatif-icon" title="Simulated What-If price">🧪</span> ' : ''}$${r.price.toFixed(2)}</div>
+              <div class="card-price">${r.fuelInfo?.isSimulated ? '<span class="badge-whatif-icon" title="Simulated What-If price">🧪</span> ' : ''}${escHtml(cardPriceText)}</div>
               <div class="card-fuel-label">${escHtml(r.fuelInfo.type)}</div>
             </div>
           </div>
@@ -4763,6 +4964,7 @@
       html += `<div class="sidebar-section-divider">Unknown Fuel Status In Ring (${unfetched.length})</div>`;
       unfetched.slice(0, 25).forEach(({ apt, distRefMi }) => {
         const escIcao = escHtml(apt.icao);
+        const caBadge = apt.country === 'CA' ? '<span class="ca-country-badge" title="Canada">🇨🇦</span>' : '';
         html += `
           <div class="radar-airport-card" data-icao="${escIcao}">
             <div class="card-top-row">
@@ -4773,7 +4975,7 @@
                   <span class="card-name">${escHtml(apt.name)}</span>
                 </div>
                 <div class="card-sub-row">
-                  <span class="card-city">${escHtml(apt.city || '')}${apt.state ? ', ' + escHtml(apt.state) : ''}</span>
+                  <span class="card-city">${escHtml(apt.city || '')}${apt.state ? ', ' + escHtml(apt.state) : ''}${caBadge}</span>
                   <span>•</span>
                   <span class="card-dist-val">${escHtml(formatDistance(distRefMi))}</span>
                 </div>
@@ -4789,6 +4991,7 @@
       html += `<div class="sidebar-section-divider">No Retail Fuel Reported (${noFuel.length})</div>`;
       noFuel.slice(0, 15).forEach(({ apt, distRefMi }) => {
         const escIcao = escHtml(apt.icao);
+        const caBadge = apt.country === 'CA' ? '<span class="ca-country-badge" title="Canada">🇨🇦</span>' : '';
         html += `
           <div class="radar-airport-card" data-icao="${escIcao}" style="opacity:0.75;">
             <div class="card-top-row">
@@ -4799,7 +5002,7 @@
                   <span class="card-name">${escHtml(apt.name)}</span>
                 </div>
                 <div class="card-sub-row">
-                  <span class="card-city">${escHtml(apt.city || '')}${apt.state ? ', ' + escHtml(apt.state) : ''}</span>
+                  <span class="card-city">${escHtml(apt.city || '')}${apt.state ? ', ' + escHtml(apt.state) : ''}${caBadge}</span>
                   <span>•</span>
                   <span class="card-dist-val">${escHtml(formatDistance(distRefMi))}</span>
                 </div>
@@ -5050,8 +5253,8 @@
     return `
       <div class="inspector-econ-strip" title="True round-trip calculation from Home Base (${tripEcon.gallons} gal buy + ${tripEcon.rtBurnGal.toFixed(1)} gal RT burn)">
         <div class="econ-cell">
-          <div class="econ-cell-k">Effective $/gal</div>
-          <div class="econ-cell-v">$${tripEcon.effPricePerGal.toFixed(2)}</div>
+          <div class="econ-cell-k">Effective ${isCadLitreDisplay() ? 'CA$/L' : '$/gal'}</div>
+          <div class="econ-cell-v">${escHtml(formatPumpPrice(tripEcon.effPricePerGal, { compact: true }))}</div>
         </div>
         <div class="econ-cell">
           <div class="econ-cell-k">Net vs Home</div>
@@ -5088,13 +5291,18 @@
           <div class="breakeven-delta is-needed">Not viable at $${Math.round(homeBreakEven.opCostHr)}/hr operating cost</div>
         `;
       } else {
-        let deltaHtml = `<div class="breakeven-delta">Price below $${homeBreakEven.breakevenPrice.toFixed(2)}/gal beats ${escHtml(homeBreakEven.homeCode)} ($${homeBreakEven.homePrice.toFixed(2)}/gal · ${homeBreakEven.gallons}g)</div>`;
+        const beFormatted = formatPumpPrice(homeBreakEven.breakevenPrice, { withUnit: true });
+        const homeFormatted = formatPumpPrice(homeBreakEven.homePrice, { withUnit: true });
+        let deltaHtml = `<div class="breakeven-delta">Price below ${escHtml(beFormatted)} beats ${escHtml(homeBreakEven.homeCode)} (${escHtml(homeFormatted)} · ${homeBreakEven.gallons}g)</div>`;
         if (fuelInfo && typeof fuelInfo.price === 'number' && Number.isFinite(fuelInfo.price)) {
           const diff = fuelInfo.price - homeBreakEven.breakevenPrice;
+          const diffDisplay = isCadLitreDisplay()
+            ? `CA$${Math.abs(usdGalToCadLitre(diff)).toFixed(2)}/L`
+            : `$${Math.abs(diff).toFixed(2)}/gal`;
           if (diff > 0.005) {
-            deltaHtml = `<div class="breakeven-delta is-needed">needs -$${diff.toFixed(2)}/gal to beat ${escHtml(homeBreakEven.homeCode)}</div>`;
+            deltaHtml = `<div class="breakeven-delta is-needed">needs -${escHtml(diffDisplay)} to beat ${escHtml(homeBreakEven.homeCode)}</div>`;
           } else if (diff < -0.005) {
-            deltaHtml = `<div class="breakeven-delta is-beating">saves $${Math.abs(diff).toFixed(2)}/gal below break-even</div>`;
+            deltaHtml = `<div class="breakeven-delta is-beating">saves ${escHtml(diffDisplay)} below break-even</div>`;
           } else {
             deltaHtml = `<div class="breakeven-delta is-beating">at break-even vs ${escHtml(homeBreakEven.homeCode)}</div>`;
           }
@@ -5102,7 +5310,7 @@
         homeHtml = `
           <div class="breakeven-row">
             <span class="breakeven-label">🎯 Break-even vs ${escHtml(homeBreakEven.homeCode)}:</span>
-            <span class="breakeven-val">$${homeBreakEven.breakevenPrice.toFixed(2)}/gal</span>
+            <span class="breakeven-val">${escHtml(beFormatted)}</span>
           </div>
           ${deltaHtml}
         `;
@@ -5113,7 +5321,7 @@
       ? `
         <div class="breakeven-row${homeBreakEven ? ' breakeven-route-row' : ''}">
           <span class="breakeven-label">✈️ Route stop break-even:</span>
-          <span class="breakeven-val">≤ $${routeBreakEven.toFixed(2)}/gal</span>
+          <span class="breakeven-val">≤ ${escHtml(formatPumpPrice(routeBreakEven, { withUnit: true }))}</span>
         </div>
       `
       : '';
@@ -5201,7 +5409,19 @@
       heroValEl.style.fontSize = '';
       heroValEl.style.color = '';
       const simTag = fuelInfo.isSimulated ? '<span class="badge-whatif-icon" title="Simulated What-If price">🧪</span> ' : '';
-      heroValEl.innerHTML = `${simTag}$${fuelInfo.price.toFixed(2)}<span style="font-size:0.78rem;font-weight:700;color:var(--text-muted);">/gal</span>`;
+      const primaryHtml = isCadLitreDisplay()
+        ? (() => {
+            const nativeCad = getNativeCadLitrePrice(fuelInfo);
+            const cadVal = nativeCad !== null ? nativeCad : usdGalToCadLitre(fuelInfo.price);
+            return `CA$${cadVal.toFixed(2)}<span style="font-size:0.78rem;font-weight:700;color:var(--text-muted);">/L</span>`;
+          })()
+        : `$${fuelInfo.price.toFixed(2)}<span style="font-size:0.78rem;font-weight:700;color:var(--text-muted);">/gal</span>`;
+      heroValEl.innerHTML = `${simTag}${primaryHtml}`;
+    }
+    const heroDualEl = document.getElementById('inspector-hero-dual-hint');
+    if (heroDualEl && fuelInfo) {
+      const secHint = formatSecondaryPriceHint(fuelInfo.price, apt, fuelInfo);
+      heroDualEl.innerHTML = secHint ? `<span class="price-dual-hint">≈ ${escHtml(secHint)}</span>` : '';
     }
     const heroMetaEl = document.getElementById('inspector-hero-price-meta');
     if (heroMetaEl && fuelInfo && fuelInfo.isSimulated) {
@@ -5320,9 +5540,19 @@
             ? `${dateInfo.prefix}${dateInfo.dateStr}${dateInfo.isStale ? ' (Stale >30d)' : ''}`
             : 'Retail Fuel Quote'));
       const simHeroTag = isSimulatedHero ? '<span class="badge-whatif-icon" title="Simulated What-If price">🧪</span> ' : '';
+      const heroPrimaryVal = isCadLitreDisplay()
+        ? (() => {
+            const nativeCad = getNativeCadLitrePrice(fuelInfo);
+            const cadVal = nativeCad !== null ? nativeCad : usdGalToCadLitre(fuelInfo.price);
+            return `CA$${cadVal.toFixed(2)}<span style="font-size:0.78rem;font-weight:700;color:var(--text-muted);">/L</span>`;
+          })()
+        : `$${fuelInfo.price.toFixed(2)}<span style="font-size:0.78rem;font-weight:700;color:var(--text-muted);">/gal</span>`;
+      const heroSecondaryHint = formatSecondaryPriceHint(fuelInfo.price, apt, fuelInfo);
+      const heroSecondaryHtml = `<div id="inspector-hero-dual-hint">${heroSecondaryHint ? `<span class="price-dual-hint">≈ ${escHtml(heroSecondaryHint)}</span>` : ''}</div>`;
       heroPriceHtml = `
         <div>
-          <div class="hero-price-val" id="inspector-hero-price-val">${simHeroTag}$${fuelInfo.price.toFixed(2)}<span style="font-size:0.78rem;font-weight:700;color:var(--text-muted);">/gal</span></div>
+          <div class="hero-price-val" id="inspector-hero-price-val">${simHeroTag}${heroPrimaryVal}</div>
+          ${heroSecondaryHtml}
           <div class="hero-price-meta" id="inspector-hero-price-meta">${escHtml(fuelInfo.type)} • ${escHtml(fuelInfo.service)} ${confBadge}</div>
           <div class="hero-price-meta" id="inspector-hero-date-meta" style="color:var(--text-muted);">${escHtml(dateMeta)}</div>
         </div>
@@ -5366,7 +5596,7 @@
     if (pendingReports.length > 0) {
       const itemsHtml = pendingReports.map(rep => {
         const ageTxt = formatRelativeTime(rep.reported_iso);
-        const priceTxt = `$${Number(rep.price).toFixed(2)}/gal`;
+        const priceTxt = formatPumpPrice(Number(rep.price), { withUnit: true, fuelInfo: rep });
         if (rep.is_mine) {
           return `
             <div class="pending-report-row is-mine">
@@ -5437,13 +5667,24 @@
     let fbosHtml = '';
     if (fbosWithFuels.length > 0) {
       fbosWithFuels.forEach((fbo, fboIdx) => {
-        const rows = Object.entries(fbo.fuels || {}).map(([k, f]) => `
+        const rows = Object.entries(fbo.fuels || {}).map(([k, f]) => {
+          const rowPrimary = formatPumpPrice(Number(f.price), {
+            withUnit: isCadLitreDisplay(),
+            compact: !isCadLitreDisplay(),
+            fuelInfo: f
+          });
+          const rowSecondary = formatSecondaryPriceHint(Number(f.price), apt, f);
+          const rowSecondaryHtml = rowSecondary
+            ? `<span class="price-dual-hint">${escHtml(rowSecondary)}</span>`
+            : '';
+          return `
           <tr>
             <td><strong>${escHtml(f.type || k)}</strong></td>
             <td class="service-cell">${escHtml(f.service || 'Self-Serve')}</td>
-            <td class="price-cell">$${Number(f.price).toFixed(2)}</td>
+            <td class="price-cell">${escHtml(rowPrimary)}${rowSecondaryHtml}</td>
           </tr>
-        `).join('');
+        `;
+        }).join('');
         const notes = formatFboNotesForDisplay(fbo, dateInfo);
         const badgeHtml = fbo.quarantined
           ? '<span class="quarantine-badge">⏳ Pending (Your View)</span>'
@@ -5472,14 +5713,20 @@
         `;
       });
     } else if (!isLoading) {
-      fbosHtml = isPrivate
-        ? `<div class="fbo-unreported-notice">No fuel prices reported yet for this private airpark. Residents or pilots with PPR can crowdsource current fuel rates using <strong>Report Price</strong> above.</div>`
-        : `<div class="fbo-unreported-notice">No active commercial FBO fuel pricing reported for this airfield.</div>`;
+      fbosHtml = apt.country === 'CA'
+        ? `<div class="fbo-unreported-notice">No fuel prices reported yet for this Canadian airfield. Pilots can crowdsource local pump prices in <strong>CA$/L</strong> or <strong>US$/gal</strong> using <strong>Report Price</strong> above.</div>`
+        : (isPrivate
+          ? `<div class="fbo-unreported-notice">No fuel prices reported yet for this private airpark. Residents or pilots with PPR can crowdsource current fuel rates using <strong>Report Price</strong> above.</div>`
+          : `<div class="fbo-unreported-notice">No active commercial FBO fuel pricing reported for this airfield.</div>`);
     }
 
     const canConfirmPrice = Boolean(!isLoading && fuelInfo && !fuelInfo.isSimulated && !(fuelInfo.fbo?.quarantined || apt.has_personal_quarantined));
     const defaultReportFbo = ((apt.fbos || []).find(f => !f.pilot_reported && f.name) || {}).name || '';
-    const reportFboPlaceholder = isPrivate ? 'Airpark Co-Op / Self-Serve' : 'Self-Serve Island';
+    const reportFboPlaceholder = apt.country === 'CA'
+      ? 'Local Fuel / Self-Serve'
+      : (isPrivate ? 'Airpark Co-Op / Self-Serve' : 'Self-Serve Island');
+    const defaultReportUnit = (apt.country === 'CA' || isCadLitreDisplay()) ? 'CAD_L' : 'USD_GAL';
+    const caHeaderBadge = apt.country === 'CA' ? '<span class="ca-country-badge" title="Canada">🇨🇦</span>' : '';
     const encodedIcaoUrl = encodeURIComponent(apt.icao || '');
     const safeLat = Number(apt.lat);
     const safeLon = Number(apt.lon);
@@ -5494,7 +5741,7 @@
             <span class="ops-chip ${apt.tower ? 'is-twr' : ''}">${apt.tower ? '🗼 Towered' : '📻 Non-Towered'}</span>
           </div>
           <div class="inspector-name">${escHtml(apt.name || apt.icao)}</div>
-          <div class="inspector-sub">📍 ${escHtml(apt.city || '')}${apt.state ? ', ' + escHtml(apt.state) : ''} • ${escHtml(elevStr)}${originDist ? ` • 🛫 ${escHtml(originDist.distFormatted)} (${originDist.bearing}° ${escHtml(originDist.direction)})` : ''}</div>
+          <div class="inspector-sub">📍 ${escHtml(apt.city || '')}${apt.state ? ', ' + escHtml(apt.state) : ''}${caHeaderBadge} • ${escHtml(elevStr)}${originDist ? ` • 🛫 ${escHtml(originDist.distFormatted)} (${originDist.bearing}° ${escHtml(originDist.direction)})` : ''}</div>
         </div>
         <div class="inspector-header-actions">
           <button type="button" class="btn-fav-star ${isFav ? 'is-fav' : ''}" id="btn-inspector-fav" title="${isFav ? 'Remove from Watchlist' : 'Star to Watchlist'}">${isFav ? '★' : '☆'}</button>
@@ -5538,14 +5785,21 @@
               </select>
             </div>
             <div>
-              <label class="pilot-report-label" for="pilot-report-price">Price ($/gal)</label>
-              <input type="number" id="pilot-report-price" class="hud-number-input" min="2.00" max="20.00" step="0.01" placeholder="6.25" required />
+              <label class="pilot-report-label" id="pilot-report-price-label" for="pilot-report-price">${defaultReportUnit === 'CAD_L' ? 'Price (CA$/L)' : 'Price (US$/gal)'}</label>
+              <div class="price-unit-row">
+                <input type="number" id="pilot-report-price" class="hud-number-input" min="${defaultReportUnit === 'CAD_L' ? '0.50' : '2.00'}" max="${defaultReportUnit === 'CAD_L' ? '6.00' : '20.00'}" step="0.01" placeholder="${defaultReportUnit === 'CAD_L' ? '2.45' : '6.25'}" required />
+                <select id="pilot-report-unit" class="hud-select compact-select" aria-label="Fuel price currency and unit">
+                  <option value="USD_GAL"${defaultReportUnit === 'USD_GAL' ? ' selected' : ''}>USD/gal</option>
+                  <option value="CAD_L"${defaultReportUnit === 'CAD_L' ? ' selected' : ''}>CAD/L</option>
+                </select>
+              </div>
             </div>
             <div>
               <label class="pilot-report-label" for="pilot-report-fbo">FBO / Pump</label>
               <input type="text" id="pilot-report-fbo" class="hud-number-input" maxlength="80" placeholder="${escHtml(reportFboPlaceholder)}" value="${escHtml(defaultReportFbo)}" />
             </div>
           </div>
+          <div id="pilot-report-fx-preview" class="pilot-report-fx-preview"></div>
           <div class="pilot-report-actions">
             <input type="text" id="pilot-report-notes" class="hud-number-input" maxlength="160" placeholder="Optional note (e.g. cash discount)" style="flex:1;" />
             <input type="text" id="pilot-report-website" name="website" autocomplete="off" tabindex="-1" style="position:absolute;left:-9999px;width:1px;height:1px;" aria-hidden="true" />
@@ -5770,10 +6024,50 @@
       planFuelRoute(0);
     });
 
-    // Pilot Report Toggle & Submit
+    // Pilot Report Toggle, Live Currency Preview & Submit
     const btnReport = document.getElementById('btn-toggle-report-price');
     const reportForm = document.getElementById('pilot-report-form');
     if (btnReport && reportForm) {
+      const reportPriceInput = document.getElementById('pilot-report-price');
+      const reportUnitSelect = document.getElementById('pilot-report-unit');
+      const reportPriceLabel = document.getElementById('pilot-report-price-label');
+      const reportFxPreview = document.getElementById('pilot-report-fx-preview');
+
+      const syncPilotReportUnitUI = () => {
+        const isCad = (reportUnitSelect?.value || 'USD_GAL') === 'CAD_L';
+        if (reportPriceLabel) {
+          reportPriceLabel.textContent = isCad ? 'Price (CA$/L)' : 'Price (US$/gal)';
+        }
+        if (reportPriceInput) {
+          reportPriceInput.min = isCad ? '0.50' : '2.00';
+          reportPriceInput.max = isCad ? '6.00' : '20.00';
+          reportPriceInput.placeholder = isCad ? '2.45' : '6.25';
+        }
+        if (reportFxPreview) {
+          const val = parseFloat(reportPriceInput?.value || '');
+          const rate = getUsdCadRate();
+          if (Number.isFinite(val) && val > 0) {
+            if (isCad) {
+              const usdEq = cadLitreToUsdGal(val);
+              reportFxPreview.textContent = `≈ US$${usdEq.toFixed(2)}/gal @ ${rate.toFixed(2)} USD/CAD`;
+            } else if (apt.country === 'CA' || isCadLitreDisplay()) {
+              const cadEq = usdGalToCadLitre(val);
+              reportFxPreview.textContent = `≈ CA$${cadEq.toFixed(2)}/L @ ${rate.toFixed(2)} USD/CAD`;
+            } else {
+              reportFxPreview.textContent = '';
+            }
+          } else if (isCad) {
+            reportFxPreview.textContent = `Canadian pump rate (CA$/L) • 1 USD = ${rate.toFixed(2)} CAD`;
+          } else {
+            reportFxPreview.textContent = '';
+          }
+        }
+      };
+
+      reportUnitSelect?.addEventListener('change', syncPilotReportUnitUI);
+      reportPriceInput?.addEventListener('input', syncPilotReportUnitUI);
+      syncPilotReportUnitUI();
+
       btnReport.addEventListener('click', () => {
         if (!STATE.authUser) {
           openAuthModal({
@@ -5782,23 +6076,38 @@
               const f = document.getElementById('pilot-report-form');
               const h = document.getElementById('pilot-report-auth-hint');
               if (h && STATE.authUser) h.innerHTML = `🧑‍✈️ Submitting as <strong>${escHtml(STATE.authUser.email)}</strong>`;
-              if (f) { f.style.display = 'block'; document.getElementById('pilot-report-price')?.focus(); }
+              if (f) { f.style.display = 'block'; syncPilotReportUnitUI(); document.getElementById('pilot-report-price')?.focus(); }
             }
           });
           return;
         }
         const openNow = reportForm.style.display === 'none';
         reportForm.style.display = openNow ? 'block' : 'none';
-        if (openNow) document.getElementById('pilot-report-price')?.focus();
+        if (openNow) {
+          syncPilotReportUnitUI();
+          document.getElementById('pilot-report-price')?.focus();
+        }
       });
 
       reportForm.addEventListener('submit', async (ev) => {
         ev.preventDefault();
+        const unitMode = document.getElementById('pilot-report-unit')?.value || 'USD_GAL';
+        const isCad = unitMode === 'CAD_L';
         const priceVal = parseFloat(document.getElementById('pilot-report-price')?.value || '');
-        if (isNaN(priceVal) || priceVal < 2.0 || priceVal > 20.0) {
-          showToast('⚠️ Price must be between $2.00 and $20.00/gal.');
-          return;
+        if (isCad) {
+          if (isNaN(priceVal) || priceVal < 0.50 || priceVal > 6.00) {
+            showToast('⚠️ Price must be between CA$0.50 and CA$6.00/L.');
+            return;
+          }
+        } else {
+          if (isNaN(priceVal) || priceVal < 2.0 || priceVal > 20.0) {
+            showToast('⚠️ Price must be between $2.00 and $20.00/gal.');
+            return;
+          }
         }
+        const submittedCurrency = isCad ? 'CAD' : 'USD';
+        const submittedUnit = isCad ? 'L' : 'gal';
+        const submittedPriceDisplay = isCad ? `CA$${priceVal.toFixed(2)}/L` : `$${priceVal.toFixed(2)}/gal`;
         const submittedFuel = document.getElementById('pilot-report-fuel')?.value || '100LL';
         const submittedService = document.getElementById('pilot-report-service')?.value || 'Self-Serve';
         const wasNoFuel = Boolean(apt.no_fuel_reported || (apt._publicSnapshot && apt._publicSnapshot.no_fuel_reported));
@@ -5813,6 +6122,8 @@
               fuel_type: submittedFuel,
               service_type: submittedService,
               price: priceVal,
+              currency: submittedCurrency,
+              unit: submittedUnit,
               fbo_name: document.getElementById('pilot-report-fbo')?.value || '',
               notes: document.getElementById('pilot-report-notes')?.value || '',
               website: document.getElementById('pilot-report-website')?.value || ''
@@ -5859,12 +6170,14 @@
               fuelType: submittedFuel,
               serviceType: submittedService,
               price: priceVal,
+              currency: submittedCurrency,
+              unit: submittedUnit,
               isNoFuel: wasNoFuel
             });
           } else if (data.promoted_by_consensus) {
-            showToast(`🎉 Consensus reached! $${priceVal.toFixed(2)}/gal for ${apt.icao} is now live for everyone.`);
+            showToast(`🎉 Consensus reached! ${submittedPriceDisplay} for ${apt.icao} is now live for everyone.`);
           } else {
-            showToast(`🧑‍✈️ Reported $${priceVal.toFixed(2)}/gal for ${apt.icao}`);
+            showToast(`🧑‍✈️ Reported ${submittedPriceDisplay} for ${apt.icao}`);
           }
         } catch (err) {
           showToast(`⚠️ Failed to submit report (${err.message})`);
@@ -7165,7 +7478,12 @@
       const isFirst = idx === 0;
       const isLast = idx === stops.length - 1;
       const badge = isFirst ? '🛫' : (isLast ? '🛬' : String(idx));
-      const priceVal = typeof s.price_num === 'number' ? `$${s.price_num.toFixed(2)}` : (s.price || '--');
+      const stopApt = lookupAirportByCode(s.airport_code);
+      const isCaStop = (s.country || stopApt?.country) === 'CA';
+      const caStopBadge = isCaStop ? '<span class="ca-country-badge" title="Canada">🇨🇦</span>' : '';
+      const priceVal = typeof s.price_num === 'number'
+        ? formatPumpPrice(s.price_num, { compact: false, withUnit: false })
+        : (s.price || '--');
       const arrGal = Number(s.arrival_fuel_gal ?? 0);
       const buyGal = Number(s.buy_gal ?? 0);
       const depGal = Number(s.departure_fuel_gal ?? (arrGal + buyGal));
@@ -7203,7 +7521,12 @@
         if (legObj.terrain_impassable) {
           const peakTxt = Number(legObj.max_terrain_ft).toLocaleString();
           const reqTxt = Number(legObj.min_required_alt_ft).toLocaleString();
-          legTerrainBadgeHtml = `<div class="route-leg-terrain-badge is-warn">${escHtml(`⚠️ Peak ${peakTxt}' — needs ≥${reqTxt}'`)}</div>`;
+          if (legObj.terrain_rerouted) {
+            const detourTxt = formatNmDist(legObj.terrain_detour_nm || 0);
+            legTerrainBadgeHtml = `<div class="route-leg-terrain-badge is-warn">${escHtml(`⚠️ Lowest pass ${peakTxt}' (+${detourTxt}) — needs ≥${reqTxt}'`)}</div>`;
+          } else {
+            legTerrainBadgeHtml = `<div class="route-leg-terrain-badge is-warn">${escHtml(`⚠️ Peak ${peakTxt}' — needs ≥${reqTxt}'`)}</div>`;
+          }
         } else if (legObj.terrain_rerouted) {
           const peakTxt = Number(legObj.max_terrain_ft).toLocaleString();
           const detourTxt = formatNmDist(legObj.terrain_detour_nm || 0);
@@ -7231,7 +7554,7 @@
             <div class="route-stop-left">
               <span class="route-stop-idx">${escHtml(badge)}</span>
               <div style="min-width:0;">
-                <div class="route-stop-code">${escHtml(s.airport_code)}</div>
+                <div class="route-stop-code">${escHtml(s.airport_code)}${caStopBadge}</div>
                 <div class="route-stop-name">${escHtml(s.airport_name || s.location || '')}</div>
               </div>
             </div>
@@ -7274,7 +7597,12 @@
       `;
     }).join('');
 
+    const crossBorderBannerHtml = routeData.cross_border
+      ? `<div class="route-crossborder-banner" role="note">🛂 Cross-Border Flight (US ↔ Canada) — Verify Customs AOE, eAPIS / CANPASS &amp; current NOTAMs before flight.</div>`
+      : '';
+
     hud.innerHTML = `
+      ${crossBorderBannerHtml}
       ${bannerHtml}
       ${routePillsHtml}
       <div class="route-summary-stats">
@@ -7399,7 +7727,7 @@
     }
     STATE.originAirport = {
       icao: apt.icao, faa: apt.faa || apt.icao, name: apt.name,
-      city: apt.city, state: apt.state, lat: apt.lat, lon: apt.lon,
+      city: apt.city, state: apt.state, country: apt.country || 'US', lat: apt.lat, lon: apt.lon,
       is_private: Boolean(isPrivateAirport(apt)),
       facility_type: apt.facility_type || (isPrivateAirport(apt) ? 'private' : 'public')
     };
@@ -7458,7 +7786,7 @@
     if (homeTag) {
       const hp = getHomeBaseFuelPrice();
       if (has && hp !== null) {
-        homeTag.textContent = `Home: $${hp.toFixed(2)}`;
+        homeTag.textContent = `Home: ${formatPumpPrice(hp, { compact: true })}`;
         homeTag.style.display = 'inline-flex';
       } else {
         homeTag.style.display = 'none';
@@ -7479,7 +7807,7 @@
     }
     STATE.destinationAirport = {
       icao: apt.icao, faa: apt.faa || apt.icao, name: apt.name,
-      city: apt.city, state: apt.state, lat: apt.lat, lon: apt.lon,
+      city: apt.city, state: apt.state, country: apt.country || 'US', lat: apt.lat, lon: apt.lon,
       is_private: Boolean(isPrivateAirport(apt)),
       facility_type: apt.facility_type || (isPrivateAirport(apt) ? 'private' : 'public')
     };
@@ -8139,8 +8467,9 @@
         const fallbackBest = (!fi && typeof a.best_price === 'number' && a.best_price > 0) ? a.best_price : null;
         const priceNum = fi ? fi.price : fallbackBest;
         const privBadgeHtml = isPriv ? '<span class="search-private-badge">PRIVATE</span>' : '';
+        const caBadgeHtml = a.country === 'CA' ? '<span class="ca-country-badge" title="Canada">🇨🇦</span>' : '';
         const priceHtml = priceNum !== null
-          ? `<span class="search-item-price">$${Number(priceNum).toFixed(2)}</span>`
+          ? `<span class="search-item-price">${escHtml(formatPumpPrice(priceNum, { compact: true, fuelInfo: fi }))}</span>`
           : (isPriv
             ? '<span class="search-item-price search-item-ppr">PPR</span>'
             : '<span class="search-item-price search-item-unreported">--</span>');
@@ -8148,7 +8477,7 @@
         return `
           <div class="search-item${isPriv ? ' is-private-item' : ''}" data-ac-icao="${escHtml(a.icao)}">
             <span class="search-item-code">${escHtml(a.faa || a.icao)}</span>
-            <span class="search-item-info">${escHtml(a.name || a.icao)}${locStr ? ` (${escHtml(locStr)})` : ''}</span>
+            <span class="search-item-info">${escHtml(a.name || a.icao)}${locStr ? ` (${escHtml(locStr)})` : ''}${caBadgeHtml}</span>
             ${privBadgeHtml}
             ${priceHtml}
           </div>
@@ -8340,7 +8669,7 @@
     entries.sort((a, b) => (a.r.price ?? Infinity) - (b.r.price ?? Infinity));
     const cheapest = entries.find(e => e.r.fuelInfo);
     const cheapestHtml = cheapest
-      ? `<span class="fav-cheapest-pill">🏆 ${escHtml(cheapest.apt.faa || cheapest.apt.icao)} $${cheapest.r.price.toFixed(2)}</span>`
+      ? `<span class="fav-cheapest-pill">🏆 ${escHtml(cheapest.apt.faa || cheapest.apt.icao)} ${escHtml(formatPumpPrice(cheapest.r.price, { compact: true, fuelInfo: cheapest.r.fuelInfo }))}</span>`
       : '';
 
     panel.style.display = 'block';
@@ -8356,9 +8685,9 @@
         <div class="fav-rows">
           ${entries.map(({ apt, r }) => `
             <div class="fav-row" data-fav-row="${escHtml(apt.icao)}">
-              <span class="fav-row-code">${escHtml(apt.faa || apt.icao)}</span>
+              <span class="fav-row-code">${escHtml(apt.faa || apt.icao)}${apt.country === 'CA' ? '<span class="ca-country-badge" title="Canada">🇨🇦</span>' : ''}</span>
               <span class="fav-row-name">${escHtml(apt.city || apt.name || '')}</span>
-              <span class="fav-row-price">${r.fuelInfo ? `$${r.price.toFixed(2)}` : '--'}</span>
+              <span class="fav-row-price">${r.fuelInfo ? escHtml(formatPumpPrice(r.price, { compact: true, fuelInfo: r.fuelInfo })) : '--'}</span>
               <button type="button" class="fav-row-remove" data-fav-rm="${escHtml(apt.icao)}">&times;</button>
             </div>
           `).join('')}
@@ -8750,9 +9079,17 @@
     const elCheap = document.getElementById('legend-range-cheap');
     const elMid = document.getElementById('legend-range-mid');
     const elHigh = document.getElementById('legend-range-high');
-    if (elCheap) elCheap.textContent = `≤ $${p30.toFixed(2)}`;
-    if (elMid) elMid.textContent = `$${(p30 + 0.01).toFixed(2)}–$${p70.toFixed(2)}`;
-    if (elHigh) elHigh.textContent = `> $${p70.toFixed(2)}`;
+    if (isCadLitreDisplay()) {
+      const p30Cad = usdGalToCadLitre(p30);
+      const p70Cad = usdGalToCadLitre(p70);
+      if (elCheap) elCheap.textContent = `≤ C$${p30Cad.toFixed(2)}/L`;
+      if (elMid) elMid.textContent = `C$${(p30Cad + 0.01).toFixed(2)}–C$${p70Cad.toFixed(2)}/L`;
+      if (elHigh) elHigh.textContent = `> C$${p70Cad.toFixed(2)}/L`;
+    } else {
+      if (elCheap) elCheap.textContent = `≤ $${p30.toFixed(2)}`;
+      if (elMid) elMid.textContent = `$${(p30 + 0.01).toFixed(2)}–$${p70.toFixed(2)}`;
+      if (elHigh) elHigh.textContent = `> $${p70.toFixed(2)}`;
+    }
 
     const setCnt = (id, n) => {
       const el = document.getElementById(id);
@@ -9601,6 +9938,7 @@
               const curSvc = p.service_type || 'any';
               const curRwy = String(p.min_runway ?? '0');
               const curUnit = p.distance_unit || 'NM';
+              const curPriceDisp = p.price_display || STATE.priceDisplay || 'usd_gal';
               const curRad = Number(p.default_radius || 50);
               const curSort = p.nearby_sort || 'eff_price';
               const curFresh = Boolean(p.fresh_only);
@@ -9643,6 +9981,12 @@
                 <label class="pilot-report-label" for="profile-distance-unit">Units</label>
                 <select id="profile-distance-unit" class="hud-select auth-text-input">
                   ${[['NM', 'Nautical (NM / kts)'], ['mi', 'Statute (mi / mph)']].map(([v, l]) => `<option value="${v}"${curUnit === v ? ' selected' : ''}>${l}</option>`).join('')}
+                </select>
+              </div>
+              <div class="prefs-field">
+                <label class="pilot-report-label" for="profile-price-display">Price Currency</label>
+                <select id="profile-price-display" class="hud-select auth-text-input">
+                  ${[['usd_gal', 'US$ / gal'], ['cad_l', 'CA$ / L']].map(([v, l]) => `<option value="${v}"${curPriceDisp === v ? ' selected' : ''}>${l}</option>`).join('')}
                 </select>
               </div>
               <div class="prefs-field">
@@ -9842,6 +10186,7 @@
       setVal('profile-service-type', STATE.selectedService || 'any');
       setVal('profile-min-runway', STATE.minRunwayFilter || '0');
       setVal('profile-distance-unit', STATE.radiusUnit || 'NM');
+      setVal('profile-price-display', STATE.priceDisplay || 'usd_gal');
       setVal('profile-default-radius', STATE.radiusValue || 50);
       setVal('profile-nearby-sort', STATE.nearbySort || 'eff_price');
       setChk('profile-fresh-only', STATE.freshOnly);
@@ -9860,6 +10205,7 @@
         service_type: document.getElementById('profile-service-type')?.value || 'any',
         min_runway: document.getElementById('profile-min-runway')?.value || '0',
         distance_unit: document.getElementById('profile-distance-unit')?.value || 'NM',
+        price_display: document.getElementById('profile-price-display')?.value || STATE.priceDisplay || 'usd_gal',
         default_radius: Number(document.getElementById('profile-default-radius')?.value || 50),
         nearby_sort: document.getElementById('profile-nearby-sort')?.value || 'eff_price',
         fresh_only: Boolean(document.getElementById('profile-fresh-only')?.checked),
@@ -9995,6 +10341,20 @@
             </div>
           </div>
 
+          <div class="fbo-card" style="border-color:rgba(16,185,129,0.35);">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+              <div>
+                <strong>💵 Fuel Price Currency &amp; Units</strong>
+                <div style="font-size:0.73rem;color:var(--text-muted);">Display pump prices in US$/gal or Canadian CA$/L</div>
+              </div>
+              <div style="display:flex;gap:6px;">
+                <button type="button" class="btn-hud${!isCadLitreDisplay() ? ' btn-hud-primary' : ''}" id="btn-ds-price-usd">US$ / gal</button>
+                <button type="button" class="btn-hud${isCadLitreDisplay() ? ' btn-hud-primary' : ''}" id="btn-ds-price-cad">CA$ / L</button>
+              </div>
+            </div>
+            <div id="ds-fx-caption" class="ds-fx-caption">${escHtml(formatFxRateCaption())}</div>
+          </div>
+
           <div class="fbo-card" style="border-color:rgba(251,191,36,0.52);background:linear-gradient(135deg,rgba(46,26,78,0.45),rgba(30,20,52,0.55));">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
               <div>
@@ -10072,6 +10432,14 @@
     };
     dsUnitNm?.addEventListener('click', () => { setUnitSystem('NM', { announce: true }); refreshDsUnitBtns(); });
     dsUnitMi?.addEventListener('click', () => { setUnitSystem('mi', { announce: true }); refreshDsUnitBtns(); });
+    const dsPriceUsd = document.getElementById('btn-ds-price-usd');
+    const dsPriceCad = document.getElementById('btn-ds-price-cad');
+    const refreshDsPriceBtns = () => {
+      dsPriceUsd?.classList.toggle('btn-hud-primary', !isCadLitreDisplay());
+      dsPriceCad?.classList.toggle('btn-hud-primary', isCadLitreDisplay());
+    };
+    dsPriceUsd?.addEventListener('click', () => { setPriceDisplay('usd_gal', { announce: true }); refreshDsPriceBtns(); });
+    dsPriceCad?.addEventListener('click', () => { setPriceDisplay('cad_l', { announce: true }); refreshDsPriceBtns(); });
     document.getElementById('btn-ds-whatif-toggle')?.addEventListener('click', () => {
       if (!isAuthenticatedPilot()) {
         closeDs();
@@ -10130,13 +10498,15 @@
     }
   }
 
-  function openReportSubmittedModal({ icao, fuelType, serviceType, price, isNoFuel }) {
+  function openReportSubmittedModal({ icao, fuelType, serviceType, price, currency = 'USD', unit = 'gal', isNoFuel }) {
+    const isCad = String(currency || '').toUpperCase() === 'CAD' && String(unit || '').toUpperCase() === 'L';
+    const formattedPrice = isCad ? `CA$${Number(price).toFixed(2)}/L` : `$${Number(price).toFixed(2)}/gal`;
     const dlg = document.getElementById('report-submitted-dialog');
     if (!dlg) {
-      showToast(`⏳ Saved $${Number(price).toFixed(2)}/gal — awaiting another pilot's confirmation.`);
+      showToast(`⏳ Saved ${formattedPrice} — awaiting another pilot's confirmation.`);
       return;
     }
-    const summaryText = `${String(icao || '').toUpperCase()} • ${String(fuelType || '100LL')} (${String(serviceType || 'Self-Serve')}) — $${Number(price).toFixed(2)}/gal`;
+    const summaryText = `${String(icao || '').toUpperCase()} • ${String(fuelType || '100LL')} (${String(serviceType || 'Self-Serve')}) — ${formattedPrice}`;
     const noFuelNote = isNoFuel
       ? '<p class="report-notice-sub">Because this airport is currently listed as <strong>No Fuel</strong>, it will remain marked No Fuel publicly until confirmed.</p>'
       : '';
@@ -10695,6 +11065,17 @@
       unitsBadge.textContent = isStatuteUnits() ? 'mi / mph' : 'NM / kts';
     }
 
+    const currencySub = document.getElementById('mobile-menu-currency-sub');
+    const currencyBadge = document.getElementById('mobile-menu-currency-badge');
+    if (currencySub) {
+      currencySub.textContent = isCadLitreDisplay()
+        ? `Canadian (CA$ / L · 1 USD = ${getUsdCadRate().toFixed(2)} CAD)`
+        : 'US Dollars (US$ / gal)';
+    }
+    if (currencyBadge) {
+      currencyBadge.textContent = isCadLitreDisplay() ? 'CA$/L' : 'US$/gal';
+    }
+
     const whatIfSub = document.getElementById('mobile-menu-whatif-sub');
     const whatIfBadge = document.getElementById('mobile-menu-whatif-badge');
     const whatIfAuthed = isAuthenticatedPilot();
@@ -10832,6 +11213,10 @@
     });
     document.getElementById('mobile-menu-units')?.addEventListener('click', () => {
       setUnitSystem(isStatuteUnits() ? 'NM' : 'mi', { announce: true });
+      updateMobileMenuUI();
+    });
+    document.getElementById('mobile-menu-currency')?.addEventListener('click', () => {
+      setPriceDisplay(isCadLitreDisplay() ? 'usd_gal' : 'cad_l', { announce: true });
       updateMobileMenuUI();
     });
     document.getElementById('mobile-menu-whatif')?.addEventListener('click', () => {
@@ -11280,6 +11665,9 @@
       }
       STATE.lastUpdated = data.last_synced_human || data.updated_at || null;
       STATE.dataSource = data.source || STATE.dataSource;
+      if (data && data.fx) {
+        applyFxSnapshot(data.fx, { refreshIfChanged: false });
+      }
     } catch (err) {
       console.warn('Failed loading /api/airports:', err);
     }
@@ -11688,6 +12076,7 @@
   async function init() {
     registerServiceWorker();
     const catalogPromise = loadAirportCatalog();
+    fetchLiveFxRate();
     initMap();
     watchGeolocationPermission();
     setupControls();
@@ -11723,6 +12112,12 @@
       clearWhatIfAirportPrice,
       resetAllWhatIfPrices,
       setWhatIfMode,
+      setPriceDisplay,
+      isCadLitreDisplay,
+      usdGalToCadLitre,
+      cadLitreToUsdGal,
+      formatPumpPrice,
+      formatSecondaryPriceHint,
       getEffectiveFuelInfo,
       getAirportDateInfo,
       getAirportQuoteAgeDays,

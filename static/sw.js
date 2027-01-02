@@ -1,7 +1,7 @@
-/* AvGas Map Offline-Ready PWA Service Worker (v4.8.2) */
+/* AvGas Map Offline-Ready PWA Service Worker (v4.9.0) */
 'use strict';
 
-const CACHE_VERSION = '4.8.2';
+const CACHE_VERSION = '4.9.0';
 const SHELL_CACHE = `avgas-shell-v${CACHE_VERSION}`;
 const DATA_CACHE = `avgas-data-v${CACHE_VERSION}`;
 const EXPECTED_CACHES = [SHELL_CACHE, DATA_CACHE];
@@ -16,6 +16,7 @@ const PRECACHE_URLS = [
   `/static/js/app.js?v=${CACHE_VERSION}`,
   `/static/js/duo_layout.js?v=${CACHE_VERSION}`,
   '/static/data/us-state-borders.json',
+  '/static/data/ca-province-borders.json',
   `/static/icons/icon-192.png?v=${CACHE_VERSION}`,
   `/static/icons/icon-512.png?v=${CACHE_VERSION}`,
   `/static/icons/favicon-32.png?v=${CACHE_VERSION}`,

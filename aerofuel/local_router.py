@@ -146,6 +146,7 @@ def _airport_route_fingerprint(apt: Any) -> Tuple[Any, ...]:
     )
     return (
         (apt.get("icao") or "").upper().strip(),
+        (apt.get("country") or "US").upper().strip(),
         apt.get("lat"),
         apt.get("lon"),
         apt.get("best_price"),
@@ -362,6 +363,15 @@ def _normalize_terrain_buffer_ft(raw: Any) -> int:
     if not math.isfinite(val) or val <= 0.0:
         return 1000
     return int(round(max(500.0, min(val, 4000.0))))
+
+
+def _normalize_country(apt: Optional[Dict[str, Any]]) -> str:
+    """Normalize airport ISO country code (defaulting to 'US')."""
+    if isinstance(apt, dict):
+        raw = str(apt.get("country") or "").strip().upper()
+        if raw:
+            return raw
+    return "US"
 
 
 def _normalize_price_overrides(raw: Optional[Dict[str, Any]]) -> Dict[str, float]:
@@ -1952,7 +1962,14 @@ def _compute_local_route_uncached(
                     continue
             seen_icaos.add(icao)
             priced_candidates.append(rec)
-        elif apt.get("faa_reports_fuel") and not apt.get("no_fuel_reported") and abs_cross <= min(eff_corridor_nm, 45.0):
+        elif (
+            not apt.get("no_fuel_reported")
+            and abs_cross <= min(eff_corridor_nm, 45.0)
+            and (
+                apt.get("faa_reports_fuel")
+                or (_normalize_country(apt) == "CA" and max_any_ft >= 3000)
+            )
+        ):
             rec["price_estimated"] = True
             bridge_candidates.append(rec)
 
@@ -2184,11 +2201,18 @@ def _compute_local_route_uncached(
 
     leg_avoid_cache: Dict[Tuple[int, int], Dict[str, Any]] = {}
 
-    def _get_exact_leg_avoidance(u_id: int, v_id: int) -> Dict[str, Any]:
-        key = (u_id, v_id)
+    def _get_exact_leg_avoidance(
+        u_id: int, v_id: int, allow_lowest_pass: bool = True
+    ) -> Dict[str, Any]:
+        key = (u_id, v_id, allow_lowest_pass)
         cached = leg_avoid_cache.get(key)
         if cached is not None:
             return cached
+        # Reuse a full lowest-pass result if already computed
+        if not allow_lowest_pass:
+            full_cached = leg_avoid_cache.get((u_id, v_id, True))
+            if full_cached is not None:
+                return full_cached
         nu = nodes[u_id]
         nv = nodes[v_id]
         lat_u, lon_u = nu["lat"], nu["lon"]
@@ -2223,6 +2247,7 @@ def _compute_local_route_uncached(
                 buffer_nm=2.0,
                 endpoint_exempt_nm=8.0,
                 terrain_buffer_ft=eff_terrain_buffer_ft,
+                allow_lowest_pass_fallback=allow_lowest_pass,
             )
         leg_avoid_cache[key] = res
         return res
@@ -2285,7 +2310,7 @@ def _compute_local_route_uncached(
 
             if has_obstacle:
                 if i == 0 and j == dest_idx:
-                    exact_res = _get_exact_leg_avoidance(i, j)
+                    exact_res = _get_exact_leg_avoidance(i, j, allow_lowest_pass=False)
                     if exact_res["rerouted"]:
                         d_nm = float(exact_res["distance_nm"])
                 else:
@@ -2295,7 +2320,7 @@ def _compute_local_route_uncached(
                         (max_leg_nm_endurance is not None and d_est > max_leg_nm_endurance + 1e-6)
                         or b_est > safe_leg_fuel + 1e-5
                     ):
-                        exact_res = _get_exact_leg_avoidance(i, j)
+                        exact_res = _get_exact_leg_avoidance(i, j, allow_lowest_pass=False)
                         if exact_res["rerouted"]:
                             d_nm = float(exact_res["distance_nm"])
                     else:
@@ -2630,12 +2655,17 @@ def _compute_local_route_uncached(
             and (sol["stops_count"] > 0 or direct_nm > max_leg_nm_endurance)
         )
 
+        route_countries = sorted({_normalize_country(nodes[nid]["apt"]) for nid in sol["path"]})
+        route_cross_border = len(route_countries) > 1
+
         formatted_routes.append({
             "idx": idx,
             "tag": tag,
             "label": label,
             "url": None,
             "route": " ".join(codes),
+            "countries": route_countries,
+            "cross_border": route_cross_border,
             "stops_count": sol["stops_count"],
             "total_nm": int(round(sol["total_nm"])),
             "detour_nm": int(round(detour_nm)),
@@ -2804,6 +2834,7 @@ def _compute_local_route_uncached(
             "airport_code": icao,
             "airport_name": apt.get("name") or f"{icao} Airport",
             "location": location,
+            "country": _normalize_country(apt),
             "lat": nd["lat"],
             "lon": nd["lon"],
             "price": price_str,
@@ -2932,6 +2963,7 @@ def _compute_local_route_uncached(
         corridor_cands_out.append({
             "icao": nd["icao"],
             "name": nd["apt"].get("name") or f"{nd['icao']} Airport",
+            "country": _normalize_country(nd["apt"]),
             "lat": nd["lat"],
             "lon": nd["lon"],
             "price_num": cand_price_num,
@@ -3087,6 +3119,11 @@ def _compute_local_route_uncached(
         "eff_alt_cap_ft": eff_alt_cap_ft,
     }
 
+    origin_country = _normalize_country(origin_apt)
+    dest_country = _normalize_country(dest_apt)
+    chosen_countries = sorted({_normalize_country(nodes[nid]["apt"]) for nid in chosen_path})
+    cross_border = len(chosen_countries) > 1
+
     return {
         "status": "ok",
         "success": True,
@@ -3096,6 +3133,10 @@ def _compute_local_route_uncached(
         "price_overrides": dict(eff_overrides),
         "origin": origin_icao,
         "destination": dest_icao,
+        "origin_country": origin_country,
+        "destination_country": dest_country,
+        "countries": chosen_countries,
+        "cross_border": cross_border,
         "aircraft": aircraft_out,
         "mission": mission_out,
         "selected_route_idx": sel_idx,

@@ -44,7 +44,7 @@ class TestAeroFuelStandalone:
             data = json.loads(response.data.decode("utf-8"))
             assert data["status"] == "ok"
             assert data["service"] == "AvGas Map"
-            assert data["version"] == "4.8.2"
+            assert data["version"] == "4.9.0"
             assert data["total_airports"] > 4000
             assert data["cached_airports"] >= 3000
 
@@ -57,12 +57,12 @@ class TestAeroFuelStandalone:
             assert "AvGas Map" in html
             assert "viewport-fit=cover" in html
             assert 'rel="preload" href="/api/airports" as="fetch" crossorigin="anonymous"' in html
-            assert 'rel="manifest" href="/manifest.webmanifest?v=4.8.2"' in html
-            assert "/static/icons/apple-touch-icon.png?v=4.8.2" in html
-            assert "/static/css/style.css?v=4.8.2" in html
-            assert "/static/js/duo_init.js?v=4.8.2" in html
-            assert "/static/js/app.js?v=4.8.2" in html
-            assert "/static/js/duo_layout.js?v=4.8.2" in html
+            assert 'rel="manifest" href="/manifest.webmanifest?v=4.9.0"' in html
+            assert "/static/icons/apple-touch-icon.png?v=4.9.0" in html
+            assert "/static/css/style.css?v=4.9.0" in html
+            assert "/static/js/duo_init.js?v=4.9.0" in html
+            assert "/static/js/app.js?v=4.9.0" in html
+            assert "/static/js/duo_layout.js?v=4.9.0" in html
             assert 'id="whatif-banner"' in html
             assert 'id="btn-whatif-reset"' in html
             assert 'id="btn-whatif-exit"' in html
@@ -4608,7 +4608,7 @@ class TestHoverGuardAndAirportsOptimization:
             assert len(apt_sum.get("runways", [])) >= 1
             assert "frequencies" not in apt_sum
             assert "approach_desc" not in apt_sum
-            assert "country" not in apt_sum
+            assert apt_sum.get("country") == "US"
             assert "facility_type" not in apt_sum  # omitted default 'public'
             assert "phone" not in apt_sum["fbos"][0]  # omitted 'N/A'
             assert "label" not in apt_sum["fbos"][0]["fuels"]["100LL_SS"]
@@ -5564,6 +5564,298 @@ class TestPrivateAirportsAndAirparks:
             assert tier_fb == "private_fuel_audit"
         finally:
             restore()
+
+
+class TestCanadaExpansionPhaseF1:
+    """Phase F1 (v4.9.0) tests for FX engine, Canadian airports, CAD/L pilot reports, and FBO CAD/L updates."""
+
+    def test_fx_conversion_roundtrip_and_api_fx(self, app, client, tmp_path):
+        """Verify CAD/L <-> USD/gal conversion round-trip, FXStore SQLite persistence, and GET /api/fx."""
+        from aerofuel.fx import (
+            DEFAULT_USD_CAD_RATE,
+            FXStore,
+            LITRES_PER_US_GAL,
+            cad_per_litre_to_usd_per_gal,
+            usd_per_gal_to_cad_per_litre,
+        )
+
+        # Pure conversion round-trip
+        usd_gal = cad_per_litre_to_usd_per_gal(2.45, 1.38)
+        assert abs(usd_gal - round((2.45 * LITRES_PER_US_GAL) / 1.38, 4)) < 1e-6
+        back_cad_l = usd_per_gal_to_cad_per_litre(usd_gal, 1.38)
+        assert abs(back_cad_l - 2.45) <= 0.002
+
+        # FXStore persistence
+        fx_db = str(tmp_path / "fx_test.db")
+        store = FXStore(fx_db)
+        fallback_snap = store.get_snapshot(allow_network=False)
+        assert fallback_snap["usd_cad"] == DEFAULT_USD_CAD_RATE
+        assert fallback_snap["litres_per_us_gal"] == LITRES_PER_US_GAL
+
+        store.save_rate("FXUSDCAD", 1.4025, as_of="2026-12-30", source="bank_of_canada")
+        store.clear_memory_cache()
+        persisted_snap = store.get_snapshot(allow_network=False)
+        assert persisted_snap["usd_cad"] == 1.4025
+        assert persisted_snap["as_of"] == "2026-12-30"
+        assert persisted_snap["source"] == "bank_of_canada"
+
+        # GET /api/fx endpoint
+        with app.app_context():
+            resp = client.get("/api/fx")
+            assert resp.status_code == 200
+            assert "max-age=3600" in (resp.headers.get("Cache-Control") or "")
+            data = resp.get_json()
+            assert data["status"] == "ok"
+            assert 0.80 <= float(data["usd_cad"]) <= 2.50
+            assert abs(float(data["litres_per_us_gal"]) - LITRES_PER_US_GAL) < 1e-6
+
+    def test_canadian_public_airports_catalog_lookup_and_search(self, app, client, monkeypatch):
+        """Verify Canadian public airports (CYYJ, CYVR, CYTZ) exist in catalog, /api/airport/CYYJ skips AirNav demand warming, and /api/airports/search returns country='CA'."""
+        from aerofuel import core, routes
+
+        enqueued = []
+        monkeypatch.setattr(routes.cache_warmer, "enqueue_demand", lambda icao: enqueued.append(icao))
+
+        with app.app_context():
+            for code in ("CYYJ", "CYVR", "CYTZ"):
+                apt = core.find_catalog_airport(code, include_private=True)
+                assert apt is not None, f"Expected Canadian airport {code} in catalog"
+                assert apt.get("country") == "CA"
+
+            r_apt = client.get("/api/airport/CYYJ")
+            assert r_apt.status_code == 200, r_apt.get_json()
+            apt_data = r_apt.get_json()["airport"]
+            assert apt_data["icao"] == "CYYJ"
+            assert apt_data["country"] == "CA"
+            assert enqueued == []
+
+            r_search = client.get("/api/airports/search?q=CYYJ")
+            assert r_search.status_code == 200
+            results = r_search.get_json()["results"]
+            cyyj_res = next((r for r in results if r.get("icao") == "CYYJ"), None)
+            assert cyyj_res is not None
+            assert cyyj_res["country"] == "CA"
+
+    def test_canadian_cad_l_pilot_report_submission_promotion_and_validation(self, app, tmp_path, monkeypatch):
+        """Verify CAD/L pilot report on FBO-less Canadian airport converts to USD/gal, preserves native CAD/L fields, defaults FBO name, and rejects out-of-range CAD/L."""
+        from aerofuel import core, fetch_fuel_data, routes
+        from aerofuel.airnav_client import AirNavClient
+        from aerofuel.airnav_guard import AirNavGuard
+        from aerofuel.auth import AuthStore
+        from aerofuel.cache_warmer import AirNavCacheWarmer
+        from aerofuel.fbo_comments import FBOCommentStore
+        from aerofuel.fbo_directory import FBODirectoryStore
+        from aerofuel.fx import FXStore, cad_per_litre_to_usd_per_gal
+        from aerofuel.pilot_reports import PilotReportStore
+        from aerofuel.price_intelligence import PriceIntelligenceStore
+
+        data_dir = tmp_path / "ca_data"
+        data_dir.mkdir(parents=True, exist_ok=True)
+        db_path = str(data_dir / "aerofuel.db")
+
+        monkeypatch.setattr(
+            fetch_fuel_data,
+            "build_dataset",
+            lambda: [
+                {
+                    "icao": "CYYJ",
+                    "faa": "CYYJ",
+                    "name": "Victoria International Airport",
+                    "city": "Victoria",
+                    "state": "BC",
+                    "country": "CA",
+                    "lat": 48.6469,
+                    "lon": -123.4258,
+                    "facility_type": "public",
+                    "is_private": False,
+                    "faa_reports_fuel": False,
+                    "no_fuel_reported": False,
+                    "runway_length_ft": 6999,
+                    "runways": [{"id": "09/27", "length": 6999, "surface": "Asphalt", "lighted": True}],
+                    "fbos": [],
+                }
+            ],
+        )
+
+        guard = AirNavGuard(db_path=db_path, min_request_delay=0.0, jitter_max=0.0)
+        an = AirNavClient(db_path=db_path, request_delay=0.0, guard=guard)
+        auth = AuthStore(db_path)
+        pilots = PilotReportStore(db_path)
+        intel = PriceIntelligenceStore(db_path)
+        fbo_dir = FBODirectoryStore(db_path)
+        fbo_comm = FBOCommentStore(db_path)
+        warmer = AirNavCacheWarmer(airnav_client=an, data_dir=str(data_dir), enabled=True, home_airports=())
+        fx_store = FXStore(db_path)
+        fx_store.save_rate("FXUSDCAD", 1.38, as_of="2026-12-30", source="bank_of_canada")
+
+        orig_state = (
+            core._catalog_cache,
+            core._cached_directory,
+            core._catalog_ident_index,
+            core._private_catalog_cache,
+            core._private_catalog_dir,
+            core._private_ident_index,
+            core._summary_bytes_cache,
+            core._summary_gzip_cache,
+            core._summary_etag_cache,
+            core._summary_cached_dir,
+            core._summary_dirty,
+        )
+        try:
+            for mod in (core, routes):
+                if hasattr(mod, "DATA_DIR"):
+                    monkeypatch.setattr(mod, "DATA_DIR", str(data_dir))
+                if hasattr(mod, "DB_PATH"):
+                    monkeypatch.setattr(mod, "DB_PATH", db_path)
+                if hasattr(mod, "airnav"):
+                    monkeypatch.setattr(mod, "airnav", an)
+                if hasattr(mod, "auth_store"):
+                    monkeypatch.setattr(mod, "auth_store", auth)
+                if hasattr(mod, "pilot_reports"):
+                    monkeypatch.setattr(mod, "pilot_reports", pilots)
+                if hasattr(mod, "price_intel"):
+                    monkeypatch.setattr(mod, "price_intel", intel)
+                if hasattr(mod, "fbo_directory"):
+                    monkeypatch.setattr(mod, "fbo_directory", fbo_dir)
+                if hasattr(mod, "fbo_comments"):
+                    monkeypatch.setattr(mod, "fbo_comments", fbo_comm)
+                if hasattr(mod, "cache_warmer"):
+                    monkeypatch.setattr(mod, "cache_warmer", warmer)
+
+            core._catalog_cache = None
+            core._cached_directory = None
+            core._catalog_ident_index = {}
+            core._private_catalog_cache = None
+            core._private_catalog_dir = None
+            core._private_ident_index = {}
+            core._summary_bytes_cache = None
+            core._summary_gzip_cache = None
+            core._summary_etag_cache = None
+            core._summary_cached_dir = None
+            core._summary_dirty = True
+
+            with app.app_context():
+                hdr_a = {"CF-Connecting-IP": "198.51.100.81", "X-Requested-With": "XMLHttpRequest"}
+                hdr_b = {"CF-Connecting-IP": "198.51.100.82", "X-Requested-With": "XMLHttpRequest"}
+                c_a = app.test_client()
+                c_b = app.test_client()
+                c_anon = app.test_client()
+
+                for cli, email, hdr in (
+                    (c_a, "canuck.one@flybc.ca", hdr_a),
+                    (c_b, "canuck.two@flybc.ca", hdr_b),
+                ):
+                    cli.post("/api/auth/register", json={"email": email, "password": "StrongPassword123!"}, headers=hdr)
+                    vcode = auth.create_verification_code(email, ip=hdr["CF-Connecting-IP"], purpose="verify")["code"]
+                    assert cli.post("/api/auth/verify-code", json={"email": email, "code": vcode}, headers=hdr).status_code == 200
+
+                # Out-of-range CAD/L rejected with 400
+                r_low = c_a.post(
+                    "/api/airports/CYYJ/report-price",
+                    json={"fuel_type": "100LL", "service_type": "Self-Serve", "price": 0.10, "currency": "CAD", "unit": "L"},
+                    headers=hdr_a,
+                )
+                assert r_low.status_code == 400
+
+                r_high = c_a.post(
+                    "/api/airports/CYYJ/report-price",
+                    json={"fuel_type": "100LL", "service_type": "Self-Serve", "price": 9.99, "currency": "CAD", "unit": "L"},
+                    headers=hdr_a,
+                )
+                assert r_high.status_code == 400
+
+                # Valid CAD/L report (2.45 CAD/L -> ~6.72 USD/gal @ 1.38)
+                expected_usd = round(cad_per_litre_to_usd_per_gal(2.45, 1.38), 2)
+                r_ok = c_a.post(
+                    "/api/airports/CYYJ/report-price",
+                    json={
+                        "fuel_type": "100LL",
+                        "service_type": "Self-Serve",
+                        "price": 2.45,
+                        "currency": "CAD",
+                        "unit": "L",
+                        "fbo_name": "",
+                    },
+                    headers=hdr_a,
+                )
+                assert r_ok.status_code == 201, r_ok.get_json()
+                rep_json = r_ok.get_json()
+                rep = rep_json["report"]
+                assert rep["price"] == expected_usd
+                assert rep["native_price"] == 2.45
+                assert rep["native_currency"] == "CAD"
+                assert rep["native_unit"] == "L"
+                assert rep["fx_usd_cad"] == 1.38
+                assert rep["fbo_name"] == "Local Fuel / Self-Serve"
+
+                # Reporter's personalized airport view preserves native CAD/L on fuel dict
+                fuel_obj = rep_json["airport"]["fbos"][0]["fuels"]["100LL_SS"]
+                assert fuel_obj["price"] == expected_usd
+                assert fuel_obj["native_price"] == 2.45
+                assert fuel_obj["native_currency"] == "CAD"
+                assert fuel_obj["native_unit"] == "L"
+
+                # Second pilot confirms -> promoted live without enqueueing US AirNav demand warming
+                r_conf = c_b.post(
+                    f"/api/airports/CYYJ/quarantined-reports/{rep['id']}/confirm",
+                    json={},
+                    headers=hdr_b,
+                )
+                assert r_conf.status_code == 200, r_conf.get_json()
+                assert r_conf.get_json()["promoted"] is True
+                assert warmer._pick_next_demand_target() is None
+
+                # Public GET /api/airport/CYYJ returns canonical USD/gal + preserved native CAD/L metadata
+                r_pub = c_anon.get("/api/airport/CYYJ")
+                assert r_pub.status_code == 200
+                pub_apt = r_pub.get_json()["airport"]
+                assert pub_apt["country"] == "CA"
+                assert pub_apt["best_price"] == expected_usd
+                pub_fuel = pub_apt["fbos"][0]["fuels"]["100LL_SS"]
+                assert pub_fuel["native_price"] == 2.45
+                assert pub_fuel["native_currency"] == "CAD"
+                assert pub_fuel["native_unit"] == "L"
+                assert pub_fuel["fx_usd_cad"] == 1.38
+
+                # Tokenized FBO Direct Update Portal also accepts CAD/L seamlessly
+                fbo_rec = fbo_dir.upsert_fbo(icao="CYYJ", name="Victoria Flying Club", email="fuel@vfc.ca")
+                tok_info = fbo_dir.create_update_token(fbo_rec["id"])
+                tok = tok_info["token"]
+
+                # Out-of-range CAD/L rejected without consuming token
+                r_fbo_bad = c_anon.post(
+                    f"/fbo/update/{tok}",
+                    json={"prices": [{"fuel_type": "100LL", "service_type": "Self-Serve", "price": 9.99, "currency": "CAD", "unit": "L"}]},
+                    headers={"X-Requested-With": "XMLHttpRequest"},
+                )
+                assert r_fbo_bad.status_code == 400
+
+                r_fbo_ok = c_anon.post(
+                    f"/fbo/update/{tok}",
+                    json={
+                        "currency": "CAD",
+                        "unit": "L",
+                        "prices": [{"fuel_type": "100LL", "service_type": "Self-Serve", "price": 2.50}],
+                    },
+                    headers={"X-Requested-With": "XMLHttpRequest"},
+                )
+                assert r_fbo_ok.status_code == 200, r_fbo_ok.get_json()
+                expected_fbo_usd = round(cad_per_litre_to_usd_per_gal(2.50, 1.38), 2)
+                assert r_fbo_ok.get_json()["fbo"]["best_price"] == expected_fbo_usd
+        finally:
+            (
+                core._catalog_cache,
+                core._cached_directory,
+                core._catalog_ident_index,
+                core._private_catalog_cache,
+                core._private_catalog_dir,
+                core._private_ident_index,
+                core._summary_bytes_cache,
+                core._summary_gzip_cache,
+                core._summary_etag_cache,
+                core._summary_cached_dir,
+                core._summary_dirty,
+            ) = orig_state
 
 
 
