@@ -3568,8 +3568,8 @@
     if (stateBordersLoaded || stateBordersLoading) return;
     stateBordersLoading = true;
     Promise.all([
-      fetch('/static/data/us-state-borders.json?v=4.10.0', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null),
-      fetch('/static/data/ca-province-borders.json?v=4.10.0', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null)
+      fetch('/static/data/us-state-borders.json?v=4.10.1', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null),
+      fetch('/static/data/ca-province-borders.json?v=4.10.1', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null)
     ])
       .then(([usGeo, caGeo]) => {
         stateBordersLoading = false;
@@ -9256,15 +9256,48 @@
     });
   }
 
+  function syncPrivateAirportsToggleUI() {
+    const on = Boolean(STATE.showPrivateFueledOnMap);
+    const dsOn = document.getElementById('btn-ds-private-on');
+    const dsOff = document.getElementById('btn-ds-private-off');
+    if (dsOn) dsOn.classList.toggle('btn-hud-primary', on);
+    if (dsOff) dsOff.classList.toggle('btn-hud-primary', !on);
+    updateMobileMenuUI();
+  }
+
+  async function setPrivateAirportsOnMap(enabled, { announce = true } = {}) {
+    const next = Boolean(enabled);
+    STATE.showPrivateFueledOnMap = next;
+    syncPrivateAirportsToggleUI();
+    if (next) {
+      if (!STATE.privateIndexLoaded) {
+        await ensurePrivateIndexLoaded();
+      }
+      if (!STATE.privateFueledLoaded) {
+        ensurePrivateFueledAirportsLoaded().then(() => {
+          applyPersonalQuarantinedOverlay();
+          refreshAllViews();
+        });
+      }
+      refreshAllViews();
+      if (announce) {
+        const cnt = STATE.privateIndexAirports.length;
+        showToast(cnt > 0
+          ? `🟣 Showing ${cnt.toLocaleString()} private airports (purple dots, zoom ≥ 8)`
+          : '🟣 Private airports ON');
+      }
+    } else {
+      if (STATE.selectedPriceTier === 'private') STATE.selectedPriceTier = 'all';
+      refreshAllViews();
+      if (announce) showToast('🟣 Private airport dots hidden');
+    }
+  }
+
   function setPriceTierFilter(tier) {
     STATE.selectedPriceTier = (STATE.selectedPriceTier === tier) ? 'all' : (tier || 'all');
     if (STATE.selectedPriceTier === 'private') {
       STATE.showPrivateFueledOnMap = true;
-      const privBtn = document.getElementById('btn-private-fuel-toggle');
-      if (privBtn) {
-        privBtn.classList.add('active');
-        privBtn.setAttribute('aria-pressed', 'true');
-      }
+      syncPrivateAirportsToggleUI();
       if (!STATE.privateIndexLoaded) ensurePrivateIndexLoaded();
       if (!STATE.privateFueledLoaded) {
         ensurePrivateFueledAirportsLoaded().then(() => {
@@ -10491,6 +10524,19 @@
             <div id="ds-fx-caption" class="ds-fx-caption">${escHtml(formatFxRateCaption())}</div>
           </div>
 
+          <div class="fbo-card" style="border-color:rgba(168,85,247,0.42);">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+              <div>
+                <strong>🟣 Private Airports (PPR)</strong>
+                <div style="font-size:0.73rem;color:var(--text-muted);">Show private-use airparks on the map (purple dots at zoom ≥ 8; fueled airparks at all zooms)</div>
+              </div>
+              <div style="display:flex;gap:6px;">
+                <button type="button" class="btn-hud${STATE.showPrivateFueledOnMap ? ' btn-hud-primary' : ''}" id="btn-ds-private-on">Show</button>
+                <button type="button" class="btn-hud${!STATE.showPrivateFueledOnMap ? ' btn-hud-primary' : ''}" id="btn-ds-private-off">Hide</button>
+              </div>
+            </div>
+          </div>
+
           <div class="fbo-card" style="border-color:rgba(251,191,36,0.52);background:linear-gradient(135deg,rgba(46,26,78,0.45),rgba(30,20,52,0.55));">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
               <div>
@@ -10576,6 +10622,21 @@
     };
     dsPriceUsd?.addEventListener('click', () => { setPriceDisplay('usd_gal', { announce: true }); refreshDsPriceBtns(); });
     dsPriceCad?.addEventListener('click', () => { setPriceDisplay('cad_l', { announce: true }); refreshDsPriceBtns(); });
+    const dsPrivateOn = document.getElementById('btn-ds-private-on');
+    const dsPrivateOff = document.getElementById('btn-ds-private-off');
+    dsPrivateOn?.addEventListener('click', async () => {
+      if (STATE.showPrivateFueledOnMap) return;
+      dsPrivateOn.disabled = true;
+      try {
+        await setPrivateAirportsOnMap(true, { announce: true });
+      } finally {
+        dsPrivateOn.disabled = false;
+      }
+    });
+    dsPrivateOff?.addEventListener('click', () => {
+      if (!STATE.showPrivateFueledOnMap) return;
+      setPrivateAirportsOnMap(false, { announce: true });
+    });
     document.getElementById('btn-ds-whatif-toggle')?.addEventListener('click', () => {
       if (!isAuthenticatedPilot()) {
         closeDs();
@@ -11139,7 +11200,6 @@
     if (STATE.selectedService && STATE.selectedService !== 'any') activeCount += 1;
     if (STATE.minRunwayFilter && STATE.minRunwayFilter !== '0') activeCount += 1;
     if (STATE.freshOnly) activeCount += 1;
-    if (!STATE.showPrivateFueledOnMap) activeCount += 1;
     const badge = document.getElementById('mobile-filters-badge');
     if (badge) {
       badge.textContent = String(activeCount);
@@ -11210,6 +11270,19 @@
     }
     if (currencyBadge) {
       currencyBadge.textContent = isCadLitreDisplay() ? 'CA$/L' : 'US$/gal';
+    }
+
+    const privateSub = document.getElementById('mobile-menu-private-sub');
+    const privateBadge = document.getElementById('mobile-menu-private-badge');
+    if (privateSub) {
+      privateSub.textContent = STATE.showPrivateFueledOnMap
+        ? 'Showing purple dots on map (zoom ≥ 8)'
+        : 'Hidden from map';
+    }
+    if (privateBadge) {
+      privateBadge.textContent = STATE.showPrivateFueledOnMap ? 'ON' : 'OFF';
+      privateBadge.classList.toggle('is-on', STATE.showPrivateFueledOnMap);
+      privateBadge.classList.toggle('is-off', !STATE.showPrivateFueledOnMap);
     }
 
     const whatIfSub = document.getElementById('mobile-menu-whatif-sub');
@@ -11354,6 +11427,9 @@
     document.getElementById('mobile-menu-currency')?.addEventListener('click', () => {
       setPriceDisplay(isCadLitreDisplay() ? 'usd_gal' : 'cad_l', { announce: true });
       updateMobileMenuUI();
+    });
+    document.getElementById('mobile-menu-private')?.addEventListener('click', async () => {
+      await setPrivateAirportsOnMap(!STATE.showPrivateFueledOnMap, { announce: true });
     });
     document.getElementById('mobile-menu-whatif')?.addEventListener('click', () => {
       const enabling = !STATE.whatIfMode;
@@ -11514,58 +11590,21 @@
       updateMobileFilterBadge();
       refreshAllViews();
     });
-    document.getElementById('btn-private-fuel-toggle')?.addEventListener('click', async function () {
-      STATE.showPrivateFueledOnMap = !STATE.showPrivateFueledOnMap;
-      this.classList.toggle('active', STATE.showPrivateFueledOnMap);
-      this.setAttribute('aria-pressed', String(STATE.showPrivateFueledOnMap));
-      updateMobileFilterBadge();
-      if (STATE.showPrivateFueledOnMap) {
-        if (!STATE.privateIndexLoaded) {
-          this.disabled = true;
-          try {
-            await ensurePrivateIndexLoaded();
-          } finally {
-            this.disabled = false;
-          }
-        }
-        if (!STATE.privateFueledLoaded) {
-          ensurePrivateFueledAirportsLoaded().then(() => {
-            applyPersonalQuarantinedOverlay();
-            refreshAllViews();
-          });
-        }
-        refreshAllViews();
-        const cnt = STATE.privateIndexAirports.length;
-        showToast(cnt > 0
-          ? `🟣 Showing ${cnt.toLocaleString()} private airports (purple dots, zoom ≥ 8)`
-          : '🟣 Private airports ON');
-      } else {
-        if (STATE.selectedPriceTier === 'private') STATE.selectedPriceTier = 'all';
-        refreshAllViews();
-        showToast('🟣 Private airport dots hidden');
-      }
-    });
     document.getElementById('btn-reset-mobile-filters')?.addEventListener('click', () => {
       STATE.selectedFuelType = 'all';
       STATE.selectedService = 'any';
       STATE.minRunwayFilter = '0';
       STATE.freshOnly = false;
-      STATE.showPrivateFueledOnMap = true;
       const fuelSel = document.getElementById('fuel-type-select');
       const svcSel = document.getElementById('service-type-select');
       const rwySel = document.getElementById('min-runway-select');
       const freshBtn = document.getElementById('btn-fresh-toggle');
-      const privBtn = document.getElementById('btn-private-fuel-toggle');
       if (fuelSel) fuelSel.value = 'all';
       if (svcSel) svcSel.value = 'any';
       if (rwySel) rwySel.value = '0';
       if (freshBtn) {
         freshBtn.classList.remove('active');
         freshBtn.setAttribute('aria-pressed', 'false');
-      }
-      if (privBtn) {
-        privBtn.classList.add('active');
-        privBtn.setAttribute('aria-pressed', 'true');
       }
       updateMobileFilterBadge();
       refreshAllViews();
