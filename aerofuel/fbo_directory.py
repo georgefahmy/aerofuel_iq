@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import os
 import re
 import secrets
@@ -30,23 +31,37 @@ try:
     from .airnav_client import _get_ssl_context
     from .auth import is_smtp_configured, validate_email_address
     from .db import connect_db, get_db_lock
+    from .fx import (
+        DEFAULT_USD_CAD_RATE,
+        cad_per_litre_to_usd_per_gal,
+        get_usd_cad_rate,
+    )
     from .pilot_reports import (
         _canonical_fuel_key_and_label,
         _normalize_fuel_grade,
         _normalize_service,
+        normalize_currency_and_unit,
     )
 except ImportError:
     from airnav_client import _get_ssl_context
     from auth import is_smtp_configured, validate_email_address
     from db import connect_db, get_db_lock
+    from fx import (
+        DEFAULT_USD_CAD_RATE,
+        cad_per_litre_to_usd_per_gal,
+        get_usd_cad_rate,
+    )
     from pilot_reports import (
         _canonical_fuel_key_and_label,
         _normalize_fuel_grade,
         _normalize_service,
+        normalize_currency_and_unit,
     )
 
 MIN_FBO_PRICE = 2.00
 MAX_FBO_PRICE = 20.00
+MIN_FBO_PRICE_CAD_L = 0.50
+MAX_FBO_PRICE_CAD_L = 6.00
 MAX_PRICE_ENTRIES_PER_UPDATE = 20
 DEFAULT_OUTREACH_COOLDOWN_DAYS = 14
 DEFAULT_UPDATE_TOKEN_TTL_DAYS = 7
@@ -137,6 +152,108 @@ def _parse_iso_to_ts(iso_val: Any) -> Optional[float]:
         except Exception:
             continue
     return None
+
+
+def _parse_optional_bool(raw_val: Any) -> Optional[bool]:
+    if raw_val is None:
+        return None
+    if isinstance(raw_val, bool):
+        return raw_val
+    if isinstance(raw_val, (int, float)):
+        return bool(raw_val)
+    if isinstance(raw_val, str):
+        low = raw_val.strip().lower()
+        if low in ("1", "true", "yes", "on"):
+            return True
+        if low in ("0", "false", "no", "off"):
+            return False
+        return None
+    return bool(raw_val)
+
+
+def validate_price_submission(
+    item: Dict[str, Any],
+    *,
+    db_path: Optional[str] = None,
+    usd_cad_rate: Optional[float] = None,
+    default_currency: Optional[str] = None,
+    default_unit: Optional[str] = None,
+    default_tax_included: Optional[bool] = None,
+) -> Tuple[str, Dict[str, Any], str]:
+    """
+    Validate and normalize a single FBO fuel price entry.
+    Supports canonical USD/gal (2.00..20.00) and native CAD/L (0.50..6.00 -> converted to USD/gal
+    while preserving native_price, native_currency, native_unit, tax_included, and fx_usd_cad).
+    """
+    if not isinstance(item, dict):
+        raise ValueError("Invalid fuel price entry.")
+
+    grade = _normalize_fuel_grade(item.get("fuel_type", ""))
+    if not grade:
+        raise ValueError(f"Unsupported fuel grade: {item.get('fuel_type')!r}")
+    svc = _normalize_service(item.get("service_type", "Self-Serve"))
+
+    raw_cur = item.get("currency") if item.get("currency") is not None else default_currency
+    raw_unit = item.get("unit") if item.get("unit") is not None else default_unit
+    norm_cur, norm_unit = normalize_currency_and_unit(raw_cur, raw_unit)
+
+    raw_tax = item.get("tax_included") if "tax_included" in item and item.get("tax_included") is not None else default_tax_included
+    tax_included = _parse_optional_bool(raw_tax)
+
+    raw_price = item.get("price")
+    if isinstance(raw_price, bool):
+        raise ValueError(f"Invalid price value for {grade}: {raw_price!r}")
+    try:
+        num = float(raw_price)
+    except (TypeError, ValueError):
+        raise ValueError(f"Invalid price value for {grade}: {raw_price!r}")
+    if not math.isfinite(num):
+        raise ValueError(f"Invalid price value for {grade}: {raw_price!r}")
+
+    fkey, label = _canonical_fuel_key_and_label(grade, svc)
+
+    if norm_cur == "CAD" and norm_unit == "L":
+        native_price = round(num, 3)
+        if not (MIN_FBO_PRICE_CAD_L <= native_price <= MAX_FBO_PRICE_CAD_L):
+            raise ValueError(
+                f"Fuel price for {grade} must be between CA${MIN_FBO_PRICE_CAD_L:.2f} and CA${MAX_FBO_PRICE_CAD_L:.2f}/L."
+            )
+        fx_rate = (
+            float(usd_cad_rate)
+            if usd_cad_rate is not None
+            else float(get_usd_cad_rate(db_path=db_path, allow_network=False) or DEFAULT_USD_CAD_RATE)
+        )
+        usd_gal = round(float(cad_per_litre_to_usd_per_gal(native_price, fx_rate)), 2)
+        fuel_obj: Dict[str, Any] = {
+            "type": grade,
+            "service": svc,
+            "label": label,
+            "price": usd_gal,
+            "native_price": native_price,
+            "native_currency": "CAD",
+            "native_unit": "L",
+            "fx_usd_cad": round(fx_rate, 4),
+        }
+        if tax_included is not None:
+            fuel_obj["tax_included"] = tax_included
+        summary = f"{grade} {svc} CA${native_price:.3f}/L (${usd_gal:.2f}/gal)"
+        return fkey, fuel_obj, summary
+
+    pnum = round(num, 2)
+    if not (MIN_FBO_PRICE <= pnum <= MAX_FBO_PRICE):
+        raise ValueError(
+            f"Fuel price for {grade} must be between ${MIN_FBO_PRICE:.2f} and ${MAX_FBO_PRICE:.2f}/gal."
+        )
+    fuel_obj = {
+        "type": grade,
+        "service": svc,
+        "label": label,
+        "price": pnum,
+    }
+    if tax_included is not None:
+        fuel_obj["tax_included"] = tax_included
+    summary = f"{grade} {svc} ${pnum:.2f}"
+    return fkey, fuel_obj, summary
 
 
 def _hash_token(raw_token: str) -> str:
@@ -784,6 +901,9 @@ class FBODirectoryStore:
         price_entries: List[Dict[str, Any]],
         notes: str = "",
         source: str = "admin_direct",
+        currency: Optional[str] = None,
+        unit: Optional[str] = None,
+        tax_included: Optional[bool] = None,
     ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         """Validate & persist one or more direct fuel price updates on an FBO."""
         try:
@@ -803,26 +923,15 @@ class FBODirectoryStore:
         for item in price_entries:
             if not isinstance(item, dict):
                 continue
-            grade = _normalize_fuel_grade(item.get("fuel_type", ""))
-            if not grade:
-                raise ValueError(f"Unsupported fuel grade: {item.get('fuel_type')!r}")
-            svc = _normalize_service(item.get("service_type", "Self-Serve"))
-            try:
-                pnum = round(float(item.get("price")), 2)
-            except (TypeError, ValueError):
-                raise ValueError(f"Invalid price value for {grade}: {item.get('price')!r}")
-            if not (MIN_FBO_PRICE <= pnum <= MAX_FBO_PRICE):
-                raise ValueError(
-                    f"Fuel price for {grade} must be between ${MIN_FBO_PRICE:.2f} and ${MAX_FBO_PRICE:.2f}/gal."
-                )
-            fkey, label = _canonical_fuel_key_and_label(grade, svc)
-            parsed_updates[fkey] = {
-                "type": grade,
-                "service": svc,
-                "label": label,
-                "price": pnum,
-            }
-            summary_parts.append(f"{grade} {svc} ${pnum:.2f}")
+            fkey, fuel_obj, summary_part = validate_price_submission(
+                item,
+                db_path=self.db_path,
+                default_currency=currency,
+                default_unit=unit,
+                default_tax_included=tax_included,
+            )
+            parsed_updates[fkey] = fuel_obj
+            summary_parts.append(summary_part)
 
         if not parsed_updates:
             raise ValueError("At least one valid fuel price entry is required.")

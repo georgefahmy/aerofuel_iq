@@ -16,7 +16,7 @@
       padding: 24px 16px;
     }
     .card {
-      max-width: 540px;
+      max-width: 560px;
       margin: 24px auto;
       background: #111827;
       border: 1px solid rgba(148, 163, 184, 0.25);
@@ -26,10 +26,53 @@
     }
     h1 { margin: 0 0 6px; font-size: 1.25rem; color: #fff; }
     .sub { font-size: 0.85rem; color: #94a3b8; margin-bottom: 16px; }
+    .unit-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+      padding: 8px 10px;
+      background: #0f172a;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 10px;
+    }
+    .unit-bar-label {
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: #94a3b8;
+    }
+    .unit-toggle {
+      display: inline-flex;
+      gap: 4px;
+      background: #0b1120;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 8px;
+      padding: 2px;
+    }
+    .unit-btn {
+      width: auto;
+      padding: 5px 11px;
+      border-radius: 6px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: #94a3b8;
+      font-size: 0.78rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .unit-btn.active {
+      background: #0284c7;
+      border-color: #38bdf8;
+      color: #ffffff;
+    }
     .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    @media (max-width: 520px) {
+      .grid2 { grid-template-columns: 1fr; }
+    }
     .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
     label { font-size: 0.78rem; color: #cbd5e1; font-weight: 600; }
-    input {
+    input[type="number"], input[type="text"] {
       background: #0f172a;
       border: 1px solid rgba(148, 163, 184, 0.3);
       color: #fff;
@@ -37,8 +80,42 @@
       padding: 9px 11px;
       font-size: 0.92rem;
     }
-    input:focus { outline: none; border-color: #38bdf8; }
-    button {
+    input[type="number"]:focus, input[type="text"]:focus { outline: none; border-color: #38bdf8; }
+    .fx-preview {
+      min-height: 15px;
+      font-size: 0.74rem;
+      color: #38bdf8;
+      font-variant-numeric: tabular-nums;
+    }
+    .tax-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin: 4px 0 14px;
+    }
+    .checkbox-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.82rem;
+      color: #cbd5e1;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .checkbox-label input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      accent-color: #0284c7;
+      cursor: pointer;
+    }
+    .fx-rate-note {
+      font-size: 0.74rem;
+      color: #94a3b8;
+    }
+    .fx-rate-note.hidden { display: none; }
+    .submit-btn {
       width: 100%;
       padding: 11px 16px;
       border-radius: 8px;
@@ -49,6 +126,7 @@
       font-size: 0.94rem;
       cursor: pointer;
     }
+    .submit-btn:disabled { opacity: 0.65; cursor: not-allowed; }
     .msg { padding: 12px; border-radius: 8px; margin-bottom: 14px; font-size: 0.86rem; }
     .msg.ok { background: rgba(16, 185, 129, 0.16); border: 1px solid rgba(52, 211, 153, 0.45); color: #a7f3d0; }
     .msg.err { background: rgba(244, 63, 94, 0.16); border: 1px solid rgba(244, 63, 94, 0.45); color: #fecdd3; }
@@ -67,35 +145,104 @@
       <div class="msg ok">Published directly to live pilot search &amp; radar.</div>
       <a class="back" href="/">View on AvGas Map →</a>
     {% else %}
+      {% set is_ca = (airport_country == 'CA') %}
+      {% set fx_rate = (fx.usd_cad if fx and fx.usd_cad else 1.38) %}
       <h1>✈️ Update Fuel Prices — {{ fbo.icao }}</h1>
       <p class="sub">Direct FBO update for <strong>{{ fbo.name }}</strong> (link expires {{ expires_iso[:10] }}).</p>
-      <form id="fbo-token-form" data-icao="{{ fbo.icao if fbo else '' }}">
-        <div class="grid2">
-          <div class="field">
-            <label for="p-100ll-ss">100LL Self-Serve ($/gal)</label>
-            <input id="p-100ll-ss" type="number" step="0.01" min="2" max="20" value="{{ current_prices.get('100LL_SS', '') }}" placeholder="e.g. 6.25" />
-          </div>
-          <div class="field">
-            <label for="p-100ll-fs">100LL Full-Serve ($/gal)</label>
-            <input id="p-100ll-fs" type="number" step="0.01" min="2" max="20" value="{{ current_prices.get('100LL_FS', '') }}" placeholder="e.g. 7.15" />
+      <form id="fbo-token-form"
+            data-icao="{{ fbo.icao if fbo else '' }}"
+            data-country="{{ airport_country or 'US' }}"
+            data-usd-cad="{{ '%.4f'|format(fx_rate) }}">
+        <div class="unit-bar">
+          <span class="unit-bar-label">Currency &amp; Unit</span>
+          <div class="unit-toggle" role="group" aria-label="Currency and unit">
+            <button type="button"
+                    id="btn-unit-usd"
+                    class="unit-btn{% if not is_ca %} active{% endif %}"
+                    data-currency="USD"
+                    data-unit="gal"
+                    aria-pressed="{{ 'false' if is_ca else 'true' }}">US$/gal</button>
+            <button type="button"
+                    id="btn-unit-cad"
+                    class="unit-btn{% if is_ca %} active{% endif %}"
+                    data-currency="CAD"
+                    data-unit="L"
+                    aria-pressed="{{ 'true' if is_ca else 'false' }}">CA$/L</button>
           </div>
         </div>
         <div class="grid2">
           <div class="field">
-            <label for="p-94ul-ss">94UL Self-Serve ($/gal)</label>
-            <input id="p-94ul-ss" type="number" step="0.01" min="2" max="20" value="{{ current_prices.get('94UL_SS', '') }}" />
+            <label for="p-100ll-ss">100LL Self-Serve (<span class="unit-label">{{ 'CA$/L' if is_ca else 'US$/gal' }}</span>)</label>
+            <input id="p-100ll-ss"
+                   class="fuel-price-input"
+                   type="number"
+                   step="{{ '0.001' if is_ca else '0.01' }}"
+                   min="{{ '0.50' if is_ca else '2.00' }}"
+                   max="{{ '6.00' if is_ca else '20.00' }}"
+                   value="{{ current_prices.get('100LL_SS', '') }}"
+                   placeholder="{{ 'e.g. 2.45' if is_ca else 'e.g. 6.25' }}"
+                   data-placeholder-usd="e.g. 6.25"
+                   data-placeholder-cad="e.g. 2.45" />
+            <span class="fx-preview" id="preview-p-100ll-ss" aria-live="polite"></span>
           </div>
           <div class="field">
-            <label for="p-jeta-fs">Jet-A Full-Serve ($/gal)</label>
-            <input id="p-jeta-fs" type="number" step="0.01" min="2" max="20" value="{{ current_prices.get('JET_A', '') }}" />
+            <label for="p-100ll-fs">100LL Full-Serve (<span class="unit-label">{{ 'CA$/L' if is_ca else 'US$/gal' }}</span>)</label>
+            <input id="p-100ll-fs"
+                   class="fuel-price-input"
+                   type="number"
+                   step="{{ '0.001' if is_ca else '0.01' }}"
+                   min="{{ '0.50' if is_ca else '2.00' }}"
+                   max="{{ '6.00' if is_ca else '20.00' }}"
+                   value="{{ current_prices.get('100LL_FS', '') }}"
+                   placeholder="{{ 'e.g. 2.75' if is_ca else 'e.g. 7.15' }}"
+                   data-placeholder-usd="e.g. 7.15"
+                   data-placeholder-cad="e.g. 2.75" />
+            <span class="fx-preview" id="preview-p-100ll-fs" aria-live="polite"></span>
           </div>
+        </div>
+        <div class="grid2">
+          <div class="field">
+            <label for="p-94ul-ss">94UL Self-Serve (<span class="unit-label">{{ 'CA$/L' if is_ca else 'US$/gal' }}</span>)</label>
+            <input id="p-94ul-ss"
+                   class="fuel-price-input"
+                   type="number"
+                   step="{{ '0.001' if is_ca else '0.01' }}"
+                   min="{{ '0.50' if is_ca else '2.00' }}"
+                   max="{{ '6.00' if is_ca else '20.00' }}"
+                   value="{{ current_prices.get('94UL_SS', '') }}"
+                   placeholder="{{ 'e.g. 2.50' if is_ca else 'e.g. 6.50' }}"
+                   data-placeholder-usd="e.g. 6.50"
+                   data-placeholder-cad="e.g. 2.50" />
+            <span class="fx-preview" id="preview-p-94ul-ss" aria-live="polite"></span>
+          </div>
+          <div class="field">
+            <label for="p-jeta-fs">Jet-A Full-Serve (<span class="unit-label">{{ 'CA$/L' if is_ca else 'US$/gal' }}</span>)</label>
+            <input id="p-jeta-fs"
+                   class="fuel-price-input"
+                   type="number"
+                   step="{{ '0.001' if is_ca else '0.01' }}"
+                   min="{{ '0.50' if is_ca else '2.00' }}"
+                   max="{{ '6.00' if is_ca else '20.00' }}"
+                   value="{{ current_prices.get('JET_A', '') }}"
+                   placeholder="{{ 'e.g. 2.15' if is_ca else 'e.g. 5.85' }}"
+                   data-placeholder-usd="e.g. 5.85"
+                   data-placeholder-cad="e.g. 2.15" />
+            <span class="fx-preview" id="preview-p-jeta-fs" aria-live="polite"></span>
+          </div>
+        </div>
+        <div class="tax-row">
+          <label class="checkbox-label" for="p-tax-included">
+            <input id="p-tax-included" type="checkbox"{% if is_ca %} checked{% endif %} />
+            <span>Prices include local taxes</span>
+          </label>
+          <span class="fx-rate-note{% if not is_ca %} hidden{% endif %}" id="fx-rate-note">FX: 1 USD = {{ '%.4f'|format(fx_rate) }} CAD</span>
         </div>
         <div class="field">
           <label for="p-notes">Notes / Hours / Ramp Fee Info (optional)</label>
           <input id="p-notes" type="text" maxlength="200" value="{{ fbo.notes }}" placeholder="24/7 card reader open; fee waived with 10 gal" />
         </div>
         <div id="token-status"></div>
-        <button type="submit" id="btn-submit-prices">Publish Updated Fuel Prices</button>
+        <button type="submit" id="btn-submit-prices" class="submit-btn">Publish Updated Fuel Prices</button>
       </form>
       <script src="/static/js/fbo_update.js?v={{ config.APP_VERSION }}"></script>
     {% endif %}

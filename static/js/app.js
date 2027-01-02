@@ -2099,7 +2099,10 @@
             native_price: typeof fuelObj.native_price === 'number' ? fuelObj.native_price : null,
             native_currency: fuelObj.native_currency || null,
             native_unit: fuelObj.native_unit || null,
-            fx_usd_cad: typeof fuelObj.fx_usd_cad === 'number' ? fuelObj.fx_usd_cad : null
+            fx_usd_cad: typeof fuelObj.fx_usd_cad === 'number' ? fuelObj.fx_usd_cad : null,
+            tax_included: Boolean(fuelObj.tax_included || fbo.tax_included),
+            source: fuelObj.source || fbo.source || canonical.source || null,
+            source_url: fuelObj.source_url || fbo.source_url || canonical.source_url || null
           });
         }
       }
@@ -3565,8 +3568,8 @@
     if (stateBordersLoaded || stateBordersLoading) return;
     stateBordersLoading = true;
     Promise.all([
-      fetch('/static/data/us-state-borders.json?v=4.9.0', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null),
-      fetch('/static/data/ca-province-borders.json?v=4.9.0', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null)
+      fetch('/static/data/us-state-borders.json?v=4.10.0', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null),
+      fetch('/static/data/ca-province-borders.json?v=4.10.0', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null)
     ])
       .then(([usGeo, caGeo]) => {
         stateBordersLoading = false;
@@ -5513,6 +5516,26 @@
       ? '<span class="facility-badge is-military">🎖️ Military</span>'
       : (apt.facility_type === 'seaplane' ? '<span class="facility-badge is-seaplane">🌊 Seaplane</span>' : '');
 
+    // Known FBO fuel facilities (e.g. Canadian 100ll.ca airports with quarantined/unknown current pricing)
+    const knownFbos = (!isLoading && !r.fuelInfo && !fuelInfo && Array.isArray(apt.known_fbos))
+      ? apt.known_fbos.filter((kf) => kf && typeof kf === 'object' && (kf.name || (Array.isArray(kf.fuel_types) && kf.fuel_types.length > 0)))
+      : [];
+    const knownFuelGradesSummary = (() => {
+      if (knownFbos.length === 0) return '';
+      const seen = new Set();
+      const ordered = [];
+      knownFbos.forEach((kf) => {
+        (Array.isArray(kf.fuel_types) ? kf.fuel_types : []).forEach((ft) => {
+          const clean = String(ft || '').trim();
+          if (clean && !seen.has(clean)) {
+            seen.add(clean);
+            ordered.push(clean);
+          }
+        });
+      });
+      return ordered.join(', ');
+    })();
+
     // Price Hero
     let heroPriceHtml = '';
     if (isLoading) {
@@ -5549,11 +5572,15 @@
         : `$${fuelInfo.price.toFixed(2)}<span style="font-size:0.78rem;font-weight:700;color:var(--text-muted);">/gal</span>`;
       const heroSecondaryHint = formatSecondaryPriceHint(fuelInfo.price, apt, fuelInfo);
       const heroSecondaryHtml = `<div id="inspector-hero-dual-hint">${heroSecondaryHint ? `<span class="price-dual-hint">≈ ${escHtml(heroSecondaryHint)}</span>` : ''}</div>`;
+      const isCaTaxInclHero = Boolean(apt.country === 'CA' && !isSimulatedHero && fuelInfo.tax_included);
+      const heroTaxTagHtml = isCaTaxInclHero
+        ? ' <span class="ca-tax-tag" title="Quoted rate includes applicable Canadian local taxes">incl. tax</span>'
+        : '';
       heroPriceHtml = `
         <div>
           <div class="hero-price-val" id="inspector-hero-price-val">${simHeroTag}${heroPrimaryVal}</div>
           ${heroSecondaryHtml}
-          <div class="hero-price-meta" id="inspector-hero-price-meta">${escHtml(fuelInfo.type)} • ${escHtml(fuelInfo.service)} ${confBadge}</div>
+          <div class="hero-price-meta" id="inspector-hero-price-meta">${escHtml(fuelInfo.type)} • ${escHtml(fuelInfo.service)}${heroTaxTagHtml} ${confBadge}</div>
           <div class="hero-price-meta" id="inspector-hero-date-meta" style="color:var(--text-muted);">${escHtml(dateMeta)}</div>
         </div>
         <div class="hero-quick-btns">
@@ -5578,10 +5605,13 @@
         </div>
       `;
     } else {
+      const knownHeroMeta = knownFuelGradesSummary
+        ? `Available: ${escHtml(knownFuelGradesSummary)} • Price Unknown`
+        : '';
       heroPriceHtml = `
         <div>
           <div class="hero-price-val" id="inspector-hero-price-val" style="font-size:1.15rem;color:var(--text-muted);">${r.isNoFuel ? 'No Fuel Reported' : (isPrivate ? 'No Fuel Price Reported' : 'No Quote Yet')}</div>
-          <div class="hero-price-meta" id="inspector-hero-price-meta"></div>
+          <div class="hero-price-meta" id="inspector-hero-price-meta"${knownHeroMeta ? ' style="color:var(--accent-cyan);"' : ''}>${knownHeroMeta}</div>
           <div class="hero-price-meta" id="inspector-hero-date-meta" style="color:var(--text-muted);"></div>
         </div>
         <div class="hero-quick-btns">
@@ -5661,6 +5691,64 @@
       ? apt.runways.map(rw => `<strong>${escHtml(rw.id)}</strong> ${Number(rw.length || 0).toLocaleString()}' (${escHtml(rw.surface || 'Unknown')}${rw.lighted ? ', Lgt' : ''})`).join(' • ')
       : 'Not listed';
 
+    // Known FBO Fuel Facilities List (when current price is unknown / quarantined)
+    let knownFbosHtml = '';
+    if (knownFbos.length > 0) {
+      const knownCardsHtml = knownFbos.map((kf) => {
+        const fboName = cleanFboDisplayName(kf.name || 'Local Fuel');
+        const serviceTag = (typeof kf.service === 'string' && kf.service.trim())
+          ? `<span class="ops-chip">${escHtml(kf.service.trim())}</span>`
+          : '';
+        const fuelTypes = Array.isArray(kf.fuel_types)
+          ? kf.fuel_types.filter((ft) => typeof ft === 'string' && ft.trim())
+          : [];
+        const fuelRowsHtml = fuelTypes.length > 0
+          ? fuelTypes.map((ft) => `
+              <div class="ca-known-fuel-row">
+                <span class="ca-known-fuel-grade">${escHtml(ft.trim())}</span>
+                <span class="ca-known-fuel-unknown">Price Unknown</span>
+              </div>
+            `).join('')
+          : `
+              <div class="ca-known-fuel-row">
+                <span class="ca-known-fuel-grade">Retail Fuel</span>
+                <span class="ca-known-fuel-unknown">Price Unknown</span>
+              </div>
+            `;
+        const kfNotes = (typeof kf.notes === 'string' && kf.notes.trim())
+          ? cleanFboNotes(kf.notes)
+          : '';
+        return `
+          <div class="ca-known-fbo-card">
+            <div class="ca-known-fbo-head">
+              <span class="fbo-name">🏢 ${escHtml(fboName)}</span>
+              ${serviceTag}
+            </div>
+            ${kfNotes ? `<p class="fbo-notes-line">${escHtml(kfNotes)}</p>` : ''}
+            <div class="ca-known-fuel-rows">${fuelRowsHtml}</div>
+          </div>
+        `;
+      }).join('');
+      knownFbosHtml = `
+        <div class="ca-known-fbo-list" aria-label="Known FBO Fuel Facilities">
+          <div class="section-heading" style="margin-bottom:4px;">⛽ Known Fuel Facilities</div>
+          ${knownCardsHtml}
+        </div>
+      `;
+    }
+
+    // Quarantined Historical Reference (>365 days) for Canadian airports without active fuel pricing
+    const historicalNote = (typeof apt.historical_fuel_note === 'string') ? apt.historical_fuel_note.trim() : '';
+    let historicalRefHtml = '';
+    if (!isLoading && apt.country === 'CA' && !r.fuelInfo && !fuelInfo && historicalNote) {
+      historicalRefHtml = `
+        <div class="ca-historical-ref-card" role="note">
+          <div class="ca-historical-ref-text">📜 Historical reference (&gt;1 yr old): <strong>${escHtml(historicalNote)}</strong> — excluded from route pricing.</div>
+          <button type="button" class="btn-hud btn-hud-primary ca-historical-report-btn" id="btn-report-from-historical">⛽ Report Current Price (CA$/L)</button>
+        </div>
+      `;
+    }
+
     // FBO Table
     const fbosWithFuels = (apt.fbos || []).filter(f => f && f.fuels && Object.keys(f.fuels).length > 0);
     const fboCommentsMap = (apt._fboComments && typeof apt._fboComments === 'object') ? apt._fboComments : {};
@@ -5677,15 +5765,29 @@
           const rowSecondaryHtml = rowSecondary
             ? `<span class="price-dual-hint">${escHtml(rowSecondary)}</span>`
             : '';
+          const rowTaxTagHtml = (apt.country === 'CA' && (f.tax_included || fbo.tax_included))
+            ? `<span class="ca-tax-tag" title="Includes local taxes">incl. tax</span>`
+            : '';
           return `
           <tr>
             <td><strong>${escHtml(f.type || k)}</strong></td>
             <td class="service-cell">${escHtml(f.service || 'Self-Serve')}</td>
-            <td class="price-cell">${escHtml(rowPrimary)}${rowSecondaryHtml}</td>
+            <td class="price-cell">${escHtml(rowPrimary)}${rowSecondaryHtml}${rowTaxTagHtml}</td>
           </tr>
         `;
         }).join('');
-        const notes = formatFboNotesForDisplay(fbo, dateInfo);
+        const fboNoteParts = [];
+        const primaryNotes = formatFboNotesForDisplay(fbo, dateInfo);
+        if (primaryNotes) fboNoteParts.push(primaryNotes);
+        Object.values(fbo.fuels || {}).forEach((f) => {
+          if (f && typeof f.notes === 'string' && f.notes.trim()) {
+            const fn = cleanFboNotes(f.notes);
+            if (fn && !fboNoteParts.some((p) => p.toLowerCase().includes(fn.toLowerCase()))) {
+              fboNoteParts.push(fn);
+            }
+          }
+        });
+        const notes = fboNoteParts.join(' • ');
         const badgeHtml = fbo.quarantined
           ? '<span class="quarantine-badge">⏳ Pending (Your View)</span>'
           : (fbo.pilot_reported ? '<span class="pilot-reported-badge">Pilot Report</span>' : '');
@@ -5703,7 +5805,7 @@
               <span class="fbo-name">🏢 ${escHtml(displayFboName)}${badgeHtml}</span>
               ${fbo.phone ? `<span class="fbo-phone">📞 ${escHtml(fbo.phone)}</span>` : ''}
             </div>
-            ${notes ? `<p style="font-size:0.72rem;color:var(--text-muted);margin-bottom:5px;">${escHtml(notes)}</p>` : ''}
+            ${notes ? `<p class="fbo-notes-line">${escHtml(notes)}</p>` : ''}
             <table class="fuels-table">
               <thead><tr><th>Grade</th><th>Service</th><th>Price</th></tr></thead>
               <tbody>${rows}</tbody>
@@ -5714,14 +5816,24 @@
       });
     } else if (!isLoading) {
       fbosHtml = apt.country === 'CA'
-        ? `<div class="fbo-unreported-notice">No fuel prices reported yet for this Canadian airfield. Pilots can crowdsource local pump prices in <strong>CA$/L</strong> or <strong>US$/gal</strong> using <strong>Report Price</strong> above.</div>`
+        ? (knownFbos.length > 0
+          ? `<div class="fbo-unreported-notice">Fuel facilities listed above have no current (&lt;1 yr) pump price on file. Submit today's rate in <strong>CA$/L</strong> or <strong>US$/gal</strong> using <strong>Report Price</strong> above.</div>`
+          : (historicalNote
+            ? `<div class="fbo-unreported-notice">No current (&lt;1 yr) fuel prices reported for this Canadian airfield. Pilots can submit today's pump rate in <strong>CA$/L</strong> or <strong>US$/gal</strong> using <strong>Report Price</strong> above.</div>`
+            : `<div class="fbo-unreported-notice">No fuel prices reported yet for this Canadian airfield. Pilots can crowdsource local pump prices in <strong>CA$/L</strong> or <strong>US$/gal</strong> using <strong>Report Price</strong> above.</div>`))
         : (isPrivate
           ? `<div class="fbo-unreported-notice">No fuel prices reported yet for this private airpark. Residents or pilots with PPR can crowdsource current fuel rates using <strong>Report Price</strong> above.</div>`
           : `<div class="fbo-unreported-notice">No active commercial FBO fuel pricing reported for this airfield.</div>`);
     }
 
     const canConfirmPrice = Boolean(!isLoading && fuelInfo && !fuelInfo.isSimulated && !(fuelInfo.fbo?.quarantined || apt.has_personal_quarantined));
-    const defaultReportFbo = ((apt.fbos || []).find(f => !f.pilot_reported && f.name) || {}).name || '';
+    const firstKnownFboName = (Array.isArray(apt.known_fbos) && apt.known_fbos[0] && typeof apt.known_fbos[0].name === 'string')
+      ? apt.known_fbos[0].name.trim()
+      : '';
+    const preferredKnownFbo = (firstKnownFboName && firstKnownFboName.toLowerCase() !== 'local fuel')
+      ? firstKnownFboName
+      : '';
+    const defaultReportFbo = ((apt.fbos || []).find(f => !f.pilot_reported && f.name) || {}).name || preferredKnownFbo || '';
     const reportFboPlaceholder = apt.country === 'CA'
       ? 'Local Fuel / Self-Serve'
       : (isPrivate ? 'Airpark Co-Op / Self-Serve' : 'Self-Serve Island');
@@ -5761,6 +5873,8 @@
         ${whatIfPanelHtml}
         ${pendingReportsHtml}
         ${corridorCalloutHtml}
+        ${knownFbosHtml}
+        ${historicalRefHtml}
 
         <!-- Inline Pilot Report Form (hidden until toggled) -->
         <form id="pilot-report-form" class="pilot-report-panel" style="display: none;">
@@ -6026,8 +6140,9 @@
 
     // Pilot Report Toggle, Live Currency Preview & Submit
     const btnReport = document.getElementById('btn-toggle-report-price');
+    const btnReportHistorical = document.getElementById('btn-report-from-historical');
     const reportForm = document.getElementById('pilot-report-form');
-    if (btnReport && reportForm) {
+    if (reportForm) {
       const reportPriceInput = document.getElementById('pilot-report-price');
       const reportUnitSelect = document.getElementById('pilot-report-unit');
       const reportPriceLabel = document.getElementById('pilot-report-price-label');
@@ -6068,26 +6183,47 @@
       reportPriceInput?.addEventListener('input', syncPilotReportUnitUI);
       syncPilotReportUnitUI();
 
-      btnReport.addEventListener('click', () => {
+      const prefillKnownFboIfEmpty = () => {
+        const fboInput = document.getElementById('pilot-report-fbo');
+        if (fboInput && !fboInput.value.trim() && preferredKnownFbo) {
+          fboInput.value = preferredKnownFbo;
+        }
+      };
+
+      const openPilotReportForm = ({ forceCad = false, toggle = false } = {}) => {
         if (!STATE.authUser) {
           openAuthModal({
             reason: 'Sign in with a verified email to report or update fuel prices.',
             onSuccess: () => {
               const f = document.getElementById('pilot-report-form');
               const h = document.getElementById('pilot-report-auth-hint');
+              const u = document.getElementById('pilot-report-unit');
               if (h && STATE.authUser) h.innerHTML = `🧑‍✈️ Submitting as <strong>${escHtml(STATE.authUser.email)}</strong>`;
-              if (f) { f.style.display = 'block'; syncPilotReportUnitUI(); document.getElementById('pilot-report-price')?.focus(); }
+              if (forceCad && u) u.value = 'CAD_L';
+              prefillKnownFboIfEmpty();
+              if (f) {
+                f.style.display = 'block';
+                syncPilotReportUnitUI();
+                f.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                document.getElementById('pilot-report-price')?.focus();
+              }
             }
           });
           return;
         }
-        const openNow = reportForm.style.display === 'none';
+        const openNow = toggle ? (reportForm.style.display === 'none') : true;
+        if (forceCad && reportUnitSelect) reportUnitSelect.value = 'CAD_L';
+        if (openNow) prefillKnownFboIfEmpty();
         reportForm.style.display = openNow ? 'block' : 'none';
         if (openNow) {
           syncPilotReportUnitUI();
+          reportForm.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
           document.getElementById('pilot-report-price')?.focus();
         }
-      });
+      };
+
+      btnReport?.addEventListener('click', () => openPilotReportForm({ toggle: true }));
+      btnReportHistorical?.addEventListener('click', () => openPilotReportForm({ forceCad: true, toggle: false }));
 
       reportForm.addEventListener('submit', async (ev) => {
         ev.preventDefault();

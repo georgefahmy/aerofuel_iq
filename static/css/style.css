@@ -6832,3 +6832,174 @@ body.basemap-light .route-crossborder-banner {
   border-color: rgba(56, 189, 248, 0.62);
   color: #f0f9ff;
 }
+
+/* ========================================================================
+ * Phase F2 (v4.10.0): Canadian Fuel Attribution (100ll.ca), Quarantined
+ * Historical Quote Reference (>1 yr) & Tax-Included Tags
+ * ======================================================================== */
+
+.fbo-notes-line {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  margin: 0 0 6px;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.ca-historical-ref-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 11px;
+  border-radius: var(--radius-md);
+  background: rgba(30, 41, 59, 0.56);
+  border: 1px dashed rgba(148, 163, 184, 0.45);
+  color: var(--text-muted);
+}
+
+.ca-historical-ref-text {
+  font-size: 0.74rem;
+  line-height: 1.42;
+  color: #cbd5e1;
+}
+
+.ca-historical-ref-text strong {
+  color: #e2e8f0;
+  font-family: var(--font-mono);
+  font-weight: 700;
+}
+
+.ca-historical-report-btn {
+  align-self: flex-start;
+  height: 29px;
+  padding: 0 11px;
+  font-size: 0.72rem;
+}
+
+.ca-tax-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.14);
+  border: 1px solid rgba(148, 163, 184, 0.30);
+  color: #cbd5e1;
+  font-family: var(--font-sans);
+  font-size: 0.61rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.3;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.hero-price-meta .ca-tax-tag {
+  margin-left: 4px;
+}
+
+.fuels-table .price-cell .ca-tax-tag {
+  display: block;
+  width: fit-content;
+  margin-left: auto;
+  margin-top: 3px;
+}
+
+/* Light Basemap Theme Overrides (Phase F2) */
+body.basemap-light .ca-historical-ref-card {
+  background: rgba(15, 23, 42, 0.68);
+  border-color: rgba(148, 163, 184, 0.58);
+}
+
+body.basemap-light .ca-historical-ref-text {
+  color: #e2e8f0;
+}
+
+body.basemap-light .ca-historical-ref-text strong {
+  color: #f8fafc;
+}
+
+body.basemap-light .ca-tax-tag {
+  background: rgba(148, 163, 184, 0.22);
+  border-color: rgba(148, 163, 184, 0.42);
+  color: #e2e8f0;
+}
+
+/* Known FBO Facilities (Fuel Available, Current Price Unknown) */
+.ca-known-fbo-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.ca-known-fbo-card {
+  background: rgba(30, 41, 59, 0.48);
+  border: 1px solid rgba(56, 189, 248, 0.26);
+  border-radius: var(--radius-md);
+  padding: 9px 11px;
+}
+
+.ca-known-fbo-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.ca-known-fuel-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ca-known-fuel-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 7px;
+  border-radius: var(--radius-sm);
+  background: rgba(15, 23, 42, 0.52);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  font-size: 0.75rem;
+}
+
+.ca-known-fuel-grade {
+  font-weight: 700;
+  color: #e2e8f0;
+  letter-spacing: 0.01em;
+}
+
+.ca-known-fuel-unknown {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.16);
+  border: 1px dashed rgba(148, 163, 184, 0.42);
+  color: #cbd5e1;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+body.basemap-light .ca-known-fbo-card {
+  background: rgba(15, 23, 42, 0.64);
+  border-color: rgba(56, 189, 248, 0.36);
+}
+
+body.basemap-light .ca-known-fuel-row {
+  background: rgba(15, 23, 42, 0.74);
+  border-color: rgba(148, 163, 184, 0.24);
+}
+
+body.basemap-light .ca-known-fuel-grade {
+  color: #f8fafc;
+}
+
+body.basemap-light .ca-known-fuel-unknown {
+  background: rgba(148, 163, 184, 0.24);
+  border-color: rgba(148, 163, 184, 0.54);
+  color: #e2e8f0;
+}

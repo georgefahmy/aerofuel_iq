@@ -35,10 +35,26 @@ DEFAULT_CIRCUIT_ALERT_AFTER_SECONDS = int(os.environ.get("AIRNAV_CIRCUIT_ALERT_A
 DEFAULT_NASR_ALERT_FAILURE_THRESHOLD = int(os.environ.get("AIRNAV_NASR_ALERT_FAILURE_THRESHOLD", "3"))
 DEFAULT_HEALTH_ALERT_COOLDOWN_SECONDS = int(os.environ.get("AIRNAV_HEALTH_ALERT_COOLDOWN_SECONDS", "43200"))  # 12h
 DEFAULT_PII_PRUNE_INTERVAL_SECONDS = int(os.environ.get("AEROFUEL_PII_PRUNE_INTERVAL_SECONDS", "21600"))  # 6h
+CA_AIRNAV_HUB_STALE_SECONDS = 7 * 86400  # 7 days max selective AirNav refresh for allowlisted CA hubs
 try:
-    from .db import prune_expired_pii_and_tokens
+    from .db import get_default_db_path, prune_expired_pii_and_tokens
 except ImportError:
-    from db import prune_expired_pii_and_tokens
+    from db import get_default_db_path, prune_expired_pii_and_tokens
+try:
+    from .ca_fuel_feed import (
+        CA_AIRNAV_HUB_ALLOWLIST,
+        CA_FUEL_SYNC_INTERVAL_SECONDS,
+        CanadaFuelStore,
+        sync_canada_fuel_feed,
+    )
+except ImportError:
+    from ca_fuel_feed import (
+        CA_AIRNAV_HUB_ALLOWLIST,
+        CA_FUEL_SYNC_INTERVAL_SECONDS,
+        CanadaFuelStore,
+        sync_canada_fuel_feed,
+    )
+_DEFAULT_SYNC_CA_FUEL_FEED = sync_canada_fuel_feed
 try:
     from .faa_nasr import (
         DEFAULT_FAA_NASR_AUTO_SYNC,
@@ -103,6 +119,11 @@ class AirNavCacheWarmer:
         self.airnav = airnav_client
         self.guard = airnav_client.guard
         self.data_dir = data_dir
+        self.db_path = os.path.abspath(
+            getattr(airnav_client, "db_path", None)
+            or getattr(self.guard, "db_path", None)
+            or get_default_db_path(data_dir)
+        )
         self._fbo_directory = fbo_directory
         self._lazy_fbo_directory = None
         self.enabled = DEFAULT_WARMER_ENABLED if enabled is None else bool(enabled)
@@ -392,6 +413,57 @@ class AirNavCacheWarmer:
         age = float(entry["age_seconds"])
         return bool(entry.get("is_expired")) or (age >= self.stale_threshold_seconds), age
 
+    def _is_ca_hub_eligible_for_airnav(self, icao: str) -> bool:
+        """
+        Return True ONLY for allowlisted Canadian AirNav hubs (CYVR, CYYZ, CZBB)
+        when their AirNav cache entry is missing or older than 7 days AND they
+        lack a fresh (<= 90d) 100ll.ca or Direct FBO quote.
+        """
+        clean = re.sub(r"[^A-Z0-9]", "", (icao or "").upper().strip())
+        if clean not in CA_AIRNAV_HUB_ALLOWLIST:
+            return False
+
+        entry = self.airnav.get_cache_entry(clean)
+        if entry:
+            data = entry.get("data") or {}
+            if "direct fbo" in str(data.get("source") or "").lower():
+                return False
+            age = float(entry.get("age_seconds", float("inf")))
+            if age < CA_AIRNAV_HUB_STALE_SECONDS:
+                return False
+
+        try:
+            ca_store = CanadaFuelStore(self.db_path)
+            ca_rec = ca_store.get_record(clean)
+            if isinstance(ca_rec, dict) and ca_rec.get("fbos"):
+                freshness = str(ca_rec.get("freshness") or ca_rec.get("ca_freshness") or "").lower()
+                if freshness == "fresh":
+                    return False
+        except Exception:
+            pass
+
+        return True
+
+    def _pick_next_ca_hub_target(
+        self,
+        all_airports: List[Dict[str, Any]],
+        flagged: set,
+    ) -> Optional[str]:
+        """Pick an allowlisted CA hub present in the catalog that is eligible for selective AirNav refresh."""
+        catalog_ca_hubs = {
+            (a.get("icao") or "").upper().strip()
+            for a in (all_airports or [])
+            if isinstance(a, dict)
+            and (a.get("country") or "US").strip().upper() == "CA"
+            and (a.get("icao") or "").upper().strip() in CA_AIRNAV_HUB_ALLOWLIST
+        }
+        for hub in sorted(catalog_ca_hubs):
+            if hub in flagged:
+                continue
+            if self._is_ca_hub_eligible_for_airnav(hub):
+                return hub
+        return None
+
     def _pick_next_demand_target(self, flagged: Optional[set] = None) -> Optional[str]:
         """Pick oldest unflagged stale/missing item from warmer_queue and prune fresh/flagged entries."""
         flagged_set = flagged if flagged is not None else self.get_flagged_no_fuel_icaos()
@@ -406,7 +478,13 @@ class AirNavCacheWarmer:
         prune_from_queue = []
         picked: Optional[str] = None
         for (q_icao,) in queued_rows:
-            if q_icao in flagged_set or not self._is_us_icao(q_icao):
+            if q_icao in flagged_set:
+                prune_from_queue.append(q_icao)
+                continue
+            if not self._is_us_icao(q_icao):
+                if self._is_ca_hub_eligible_for_airnav(q_icao):
+                    picked = q_icao
+                    break
                 prune_from_queue.append(q_icao)
                 continue
             is_stale, _age = self._is_stale_or_missing(q_icao)
@@ -588,7 +666,8 @@ class AirNavCacheWarmer:
         # Load catalog + cache freshness once for interleaved tiers and nationwide spatial cells
         core = self._get_catalog_helpers()
         catalog = core.load_catalog(directory=self.data_dir, force_reload=False) or {}
-        airports = [a for a in catalog.get("airports", []) if self._is_us_airport(a)]
+        all_catalog_airports = catalog.get("airports", [])
+        airports = [a for a in all_catalog_airports if self._is_us_airport(a)]
         cache_idx = self._load_cache_freshness_index()
         runs_total = self._get_runs_total()
 
@@ -696,6 +775,11 @@ class AirNavCacheWarmer:
             if backfill_icao:
                 return backfill_icao, "fbo_contact_backfill"
 
+        # Selective Canadian AirNav hub fallback (strictly CYVR/CYYZ/CZBB, >7d stale, no fresh 100ll.ca/FBO)
+        ca_hub_icao = self._pick_next_ca_hub_target(all_catalog_airports, flagged)
+        if ca_hub_icao:
+            return ca_hub_icao, "ca_airnav_hub"
+
         return None, "all_fresh"
 
     def _compute_next_delay_seconds(self) -> float:
@@ -743,12 +827,39 @@ class AirNavCacheWarmer:
         try:
             matched_cat = self._find_catalog_airport_compat(core, target_icao, self.data_dir)
             if isinstance(matched_cat, dict) and not self._is_us_airport(matched_cat):
+                if target_icao not in CA_AIRNAV_HUB_ALLOWLIST or not self._is_ca_hub_eligible_for_airnav(target_icao):
+                    self._remove_from_queue([target_icao])
+                    return {
+                        "ran": False,
+                        "tier": tier,
+                        "target_icao": target_icao,
+                        "reason": "non_us_airport",
+                    }
+                parsed = self.airnav.get_airport_fuel(target_icao, force_refresh=True)
+                is_stale_fb = not isinstance(parsed, dict) or bool(
+                    parsed.get("_stale_fallback") or parsed.get("stale_fallback")
+                )
+                updated_icaos: List[str] = []
+                target_has_fuel = False
+                if not is_stale_fb and (parsed.get("fbos") or parsed.get("best_price") is not None):
+                    target_has_fuel = True
+                    updated_icaos = core.update_stored_fuel_data([parsed], directory=self.data_dir)
+                    self.clear_no_fuel_flag(target_icao)
                 self._remove_from_queue([target_icao])
+                status_msg = f"ok ({tier}: {len(updated_icaos)} updated)"
+                self._set_warmer_status(
+                    status_msg,
+                    target_icao=target_icao,
+                    refreshed_count=max(1, len(updated_icaos)),
+                    update_schedule=update_schedule,
+                )
                 return {
-                    "ran": False,
+                    "ran": not is_stale_fb,
                     "tier": tier,
                     "target_icao": target_icao,
-                    "reason": "non_us_airport",
+                    "target_has_fuel": target_has_fuel,
+                    "updated_count": len(updated_icaos),
+                    "updated_icaos": updated_icaos,
                 }
             has_pending_pilot_report = False
             has_active_pilot_report = False
@@ -1147,9 +1258,70 @@ class AirNavCacheWarmer:
         except Exception as exc:
             return {"ran": False, "reason": "error", "error": str(exc)}
 
+    def maybe_sync_canada_fuel_feed(self, force: bool = False) -> Dict[str, Any]:
+        """
+        Sync the polite daily Canadian 100ll.ca retail fuel feed (at most once per 24h)
+        and invalidate the catalog summary cache when updated. Skipped under pytest unless mocked.
+        """
+        in_pytest = bool(os.environ.get("PYTEST_CURRENT_TEST"))
+        if in_pytest and sync_canada_fuel_feed is _DEFAULT_SYNC_CA_FUEL_FEED:
+            return {"synced": False, "reason": "pytest_skipped"}
+
+        now = time.time()
+        if not force:
+            conn = self.guard._connect()
+            try:
+                last_check = float(self.guard._get_kv(conn, "ca_fuel_last_check_at", "0") or 0)
+            finally:
+                conn.close()
+            if last_check > 0 and (now - last_check) < CA_FUEL_SYNC_INTERVAL_SECONDS:
+                return {"synced": False, "reason": "interval_not_elapsed"}
+            try:
+                if not CanadaFuelStore(self.db_path).is_sync_due(now_ts=now):
+                    return {"synced": False, "reason": "not_due"}
+            except Exception:
+                pass
+
+        with self.guard.singleflight("ca_fuel:sync", ttl=120.0, wait_timeout=0.1) as (is_leader, _waited):
+            if not is_leader:
+                return {"synced": False, "reason": "lock_held"}
+            try:
+                res = sync_canada_fuel_feed(
+                    self.db_path,
+                    force=force,
+                    allow_network=True,
+                )
+                synced = bool((res or {}).get("synced"))
+                status_str = (
+                    f"synced ({res.get('active_airports', 0)} active / {res.get('total_airports', 0)} total)"
+                    if synced
+                    else f"skipped ({(res or {}).get('reason', 'not_due')})"
+                )
+                with self.guard._write_tx() as conn:
+                    self.guard._set_kv(conn, "ca_fuel_last_check_at", f"{time.time():.3f}")
+                    self.guard._set_kv(conn, "ca_fuel_last_status", status_str[:120])
+
+                if synced:
+                    core = self._get_catalog_helpers()
+                    if hasattr(core, "invalidate_summary_cache"):
+                        core.invalidate_summary_cache(directory=self.data_dir, force_catalog_reload=True)
+                    else:
+                        core.load_catalog(directory=self.data_dir, force_reload=True)
+                        core.get_summary_catalog_bytes(directory=self.data_dir, force_reload=True)
+                return res
+            except Exception as exc:
+                try:
+                    with self.guard._write_tx() as conn:
+                        self.guard._set_kv(conn, "ca_fuel_last_check_at", f"{time.time():.3f}")
+                        self.guard._set_kv(conn, "ca_fuel_last_status", f"error ({str(exc)[:80]})")
+                except Exception:
+                    pass
+                return {"synced": False, "reason": "error", "error": str(exc)}
+
     def run_once(self, force: bool = False) -> Dict[str, Any]:
         """Execute at most one regional AirNav cache warm if interval and budget allow."""
         self.maybe_prune_expired_pii(force=False)
+        self.maybe_sync_canada_fuel_feed(force=False)
         if not force and not self.enabled:
             return {"ran": False, "reason": "disabled"}
 
@@ -1371,6 +1543,10 @@ class AirNavCacheWarmer:
             except Exception:
                 pass
             try:
+                self.maybe_sync_canada_fuel_feed(force=False)
+            except Exception:
+                pass
+            try:
                 self.run_once(force=False)
             except Exception:
                 pass
@@ -1410,6 +1586,7 @@ class AirNavCacheWarmer:
             kv = dict(conn.execute("SELECT key, value FROM kv_state WHERE key LIKE 'warmer_%'").fetchall())
             nasr_kv = dict(conn.execute("SELECT key, value FROM kv_state WHERE key LIKE 'faa_nasr_%'").fetchall())
             sua_kv = dict(conn.execute("SELECT key, value FROM kv_state WHERE key LIKE 'faa_sua_%'").fetchall())
+            ca_fuel_kv = dict(conn.execute("SELECT key, value FROM kv_state WHERE key LIKE 'ca_fuel_%'").fetchall())
         finally:
             conn.close()
 
@@ -1447,6 +1624,13 @@ class AirNavCacheWarmer:
         sua_meta = get_local_sua_meta(self.data_dir)
         sua_check_ts = float(sua_kv.get("faa_sua_last_check_at", "0") or 0)
         sua_check_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(sua_check_ts)) if sua_check_ts > 0 else None
+        ca_sync_ts = 0.0
+        try:
+            ca_sync_ts = CanadaFuelStore(self.db_path).get_last_sync_ts()
+        except Exception:
+            ca_sync_ts = 0.0
+        ca_check_ts = float(ca_fuel_kv.get("ca_fuel_last_check_at", "0") or ca_sync_ts or 0)
+        ca_check_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ca_check_ts)) if ca_check_ts > 0 else None
 
         hubs_count = len(self._grid_cells) if self._grid_cells is not None else 0
         unsearched_faa_fuel = 0
@@ -1538,5 +1722,12 @@ class AirNavCacheWarmer:
                 "count": sua_meta.get("count", 0),
                 "last_check_at": sua_check_at,
                 "last_status": sua_kv.get("faa_sua_last_status") or ("current" if sua_meta.get("count") else "idle"),
+            },
+            "canada_fuel": {
+                "sync_interval_seconds": CA_FUEL_SYNC_INTERVAL_SECONDS,
+                "airnav_hub_allowlist": sorted(CA_AIRNAV_HUB_ALLOWLIST),
+                "last_sync_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ca_sync_ts)) if ca_sync_ts > 0 else None,
+                "last_check_at": ca_check_at,
+                "last_status": ca_fuel_kv.get("ca_fuel_last_status") or ("current" if ca_sync_ts > 0 else "idle"),
             },
         }

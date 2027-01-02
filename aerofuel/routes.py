@@ -42,12 +42,14 @@ from .core import (
     fbo_directory,
     feedback_store,
     find_catalog_airport,
+    get_airport_details,
     get_cached_nearby_airports,
     get_private_fueled_airports,
     get_private_map_index,
     get_public_ourairports_lookup,
     get_summary_catalog_bundle,
     get_summary_catalog_bytes,
+    invalidate_summary_cache,
     load_catalog,
     merge_public_fbo_contacts,
     pilot_reports,
@@ -77,6 +79,7 @@ from .auth import (
 )
 from .db import get_default_db_path, rate_limit_ip_key
 from .fbo_comments import FBOCommentRateLimitError
+from .fbo_directory import validate_price_submission
 from .feedback import FeedbackRateLimitError, FeedbackValidationError
 from .fetch_fuel_data import ALLOWED_OURAIRPORTS_HOSTS
 from .local_router import compute_local_route
@@ -96,6 +99,7 @@ try:
         LITRES_PER_US_GAL,
         cad_per_litre_to_usd_per_gal,
         get_fx_snapshot,
+        usd_per_gal_to_cad_per_litre,
     )
 except ImportError:
     LITRES_PER_US_GAL = 3.785411784
@@ -105,6 +109,10 @@ except ImportError:
         rate = float(usd_cad) if usd_cad else DEFAULT_USD_CAD_RATE
         return round((float(cad_per_litre) * LITRES_PER_US_GAL) / rate, 4)
 
+    def usd_per_gal_to_cad_per_litre(usd_per_gal: float, usd_cad: float = DEFAULT_USD_CAD_RATE) -> float:
+        rate = float(usd_cad) if usd_cad else DEFAULT_USD_CAD_RATE
+        return round((float(usd_per_gal) * rate) / LITRES_PER_US_GAL, 3)
+
     def get_fx_snapshot(db_path=None, allow_network: bool = False):
         return {
             "usd_cad": DEFAULT_USD_CAD_RATE,
@@ -112,6 +120,10 @@ except ImportError:
             "source": "fallback",
             "litres_per_us_gal": LITRES_PER_US_GAL,
         }
+try:
+    from .ca_fuel_feed import sync_canada_fuel_feed
+except ImportError:
+    sync_canada_fuel_feed = None  # type: ignore[assignment]
 from .price_intelligence import PISTON_FUEL_GRADES, PriceConfirmationRateLimitError, _normalize_fuel_grade, _normalize_service
 from .turnstile import (
     get_turnstile_site_key,
@@ -1609,30 +1621,6 @@ def api_single_airport(target_code):
         matched = dict(matched)
         apt_country = (matched.get("country") or "US").strip().upper() or "US"
         matched["country"] = apt_country
-        cached_fuel = airnav.get_from_cache(matched["icao"], allow_expired=True)
-        if apt_country != "CA" and matched.get("is_private") and not cached_fuel and matched.get("best_price") is None:
-            try:
-                cache_warmer.enqueue_demand(matched["icao"])
-            except Exception:
-                pass
-        if cached_fuel and cached_fuel.get("fbos"):
-            matched = {
-                **matched,
-                "fbos": cached_fuel["fbos"],
-                "best_price": cached_fuel.get("best_price", matched.get("best_price")),
-                "primary_fuel": cached_fuel.get("primary_fuel", matched.get("primary_fuel")),
-                "fuels_available": cached_fuel.get("fuels_available", matched.get("fuels_available")),
-                "fetched_at": cached_fuel.get("fetched_at", matched.get("fetched_at")),
-                "last_updated": cached_fuel.get("last_updated", matched.get("last_updated")),
-            }
-        if matched.get("fbos"):
-            matched = {
-                **matched,
-                "fbos": merge_public_fbo_contacts(matched["icao"], matched["fbos"], directory=DATA_DIR),
-            }
-        if matched.get("source"):
-            matched = {**matched, "source": sanitize_public_source(matched["source"])}
-        rep_list = pilot_reports.get_active_reports_for_icao(matched["icao"])
         current_user = _get_current_user()
         viewer_uid = current_user["id"] if current_user else None
         viewer_email = current_user["email"] if current_user else ""
@@ -1642,16 +1630,50 @@ def api_single_airport(target_code):
             viewer_email=viewer_email,
         )
         my_quarantined = [r for r in pending_reports if r.get("is_mine")] if current_user else []
-        if rep_list or my_quarantined:
-            matched = merge_pilot_reports_into_airport(
-                matched,
-                rep_list,
+        if apt_country == "CA":
+            ca_resolved = get_airport_details(
+                matched["icao"],
+                directory=DATA_DIR,
+                include_private=True,
                 personal_quarantined=my_quarantined,
             )
-        conf_summary = price_intel.get_confirmation_summary(matched["icao"])
-        apply_confirmation_fields_to_airport(matched, conf_summary)
-        if "fetched_at" in matched:
-            matched["fetched_at"] = coarsen_public_timestamp(matched["fetched_at"])
+            if ca_resolved:
+                matched = ca_resolved
+        else:
+            cached_fuel = airnav.get_from_cache(matched["icao"], allow_expired=True)
+            if matched.get("is_private") and not cached_fuel and matched.get("best_price") is None:
+                try:
+                    cache_warmer.enqueue_demand(matched["icao"])
+                except Exception:
+                    pass
+            if cached_fuel and cached_fuel.get("fbos"):
+                matched = {
+                    **matched,
+                    "fbos": cached_fuel["fbos"],
+                    "best_price": cached_fuel.get("best_price", matched.get("best_price")),
+                    "primary_fuel": cached_fuel.get("primary_fuel", matched.get("primary_fuel")),
+                    "fuels_available": cached_fuel.get("fuels_available", matched.get("fuels_available")),
+                    "fetched_at": cached_fuel.get("fetched_at", matched.get("fetched_at")),
+                    "last_updated": cached_fuel.get("last_updated", matched.get("last_updated")),
+                }
+            if matched.get("fbos"):
+                matched = {
+                    **matched,
+                    "fbos": merge_public_fbo_contacts(matched["icao"], matched["fbos"], directory=DATA_DIR),
+                }
+            if matched.get("source"):
+                matched = {**matched, "source": sanitize_public_source(matched["source"])}
+            rep_list = pilot_reports.get_active_reports_for_icao(matched["icao"])
+            if rep_list or my_quarantined:
+                matched = merge_pilot_reports_into_airport(
+                    matched,
+                    rep_list,
+                    personal_quarantined=my_quarantined,
+                )
+            conf_summary = price_intel.get_confirmation_summary(matched["icao"])
+            apply_confirmation_fields_to_airport(matched, conf_summary)
+            if "fetched_at" in matched:
+                matched["fetched_at"] = coarsen_public_timestamp(matched["fetched_at"])
         is_adm_viewer = _is_admin_request()
         comments_map = fbo_comments.get_comments_for_icao(
             matched["icao"],
@@ -2607,28 +2629,23 @@ def api_admin_update_fbo_prices(fbo_id: int):
             "price": payload.get("price"),
             "currency": payload.get("currency"),
             "unit": payload.get("unit"),
+            "tax_included": payload.get("tax_included"),
         }]
     top_currency = payload.get("currency")
     top_unit = payload.get("unit")
+    top_tax_included = payload.get("tax_included")
     normalized_entries = []
     for item in (prices or []):
         if not isinstance(item, dict):
             return jsonify({"status": "error", "message": "Invalid fuel price entry."}), 400
-        item_cur = item.get("currency") if item.get("currency") is not None else top_currency
-        item_unit = item.get("unit") if item.get("unit") is not None else top_unit
-        if item_cur is not None or item_unit is not None:
-            try:
-                usd_price, _nat_p, _n_cur, _n_unit, _fx_r = _convert_submitted_fuel_price(
-                    item.get("price"),
-                    item_cur,
-                    item_unit,
-                    allow_network=not _is_testing_env(),
-                )
-            except ValueError as val_err:
-                return jsonify({"status": "error", "message": str(val_err)}), 400
-            normalized_entries.append({**item, "price": usd_price})
-        else:
-            normalized_entries.append(item)
+        entry = dict(item)
+        if entry.get("currency") is None and top_currency is not None:
+            entry["currency"] = top_currency
+        if entry.get("unit") is None and top_unit is not None:
+            entry["unit"] = top_unit
+        if ("tax_included" not in entry or entry.get("tax_included") is None) and top_tax_included is not None:
+            entry["tax_included"] = top_tax_included
+        normalized_entries.append(entry)
     try:
         res = apply_direct_fbo_prices(
             fbo_id=fbo_id,
@@ -2726,6 +2743,41 @@ def api_admin_backfill_fbos():
     return jsonify({"status": "ok", **summary})
 
 
+@aerofuel_bp.route("/api/admin/canada-fuel/sync", methods=["POST"])
+def api_admin_canada_fuel_sync():
+    """Admin-only endpoint to trigger a Canadian 100ll.ca fuel feed sync and refresh summary cache."""
+    auth_err = _require_strict_admin()
+    if auth_err is not None:
+        return auth_err
+    try:
+        sync_fn = sync_canada_fuel_feed
+        if sync_fn is None:
+            from .ca_fuel_feed import sync_canada_fuel_feed as sync_fn
+        result = sync_fn(
+            _resolve_fx_db_path(),
+            force=True,
+            allow_network=not current_app.testing,
+        )
+        invalidate_summary_cache(directory=DATA_DIR, force_catalog_reload=True)
+        summary_dict = result if isinstance(result, dict) else {"result": result}
+        _audit_log(
+            "ADMIN",
+            f"CANADA_FUEL_SYNC | ip={sanitize_audit_value(_get_client_ip(), 64)} "
+            f"| synced={sanitize_audit_value(summary_dict.get('synced'), 16)} "
+            f"| active={sanitize_audit_value(summary_dict.get('active_airports', 0), 16)}",
+        )
+        resp = jsonify({"status": "ok", **summary_dict})
+        resp.headers["Cache-Control"] = "no-store, private"
+        return resp
+    except Exception as exc:
+        current_app.logger.exception("Canada fuel feed sync failed")
+        _audit_log(
+            "SYNC_ERROR",
+            f"CANADA_FUEL_SYNC_EXCEPTION | ip={sanitize_audit_value(_get_client_ip(), 64)} | err={sanitize_audit_value(exc)}",
+        )
+        return jsonify({"status": "error", "message": "Failed to sync Canadian fuel feed."}), 500
+
+
 @aerofuel_bp.route("/fbo/update/<token>", methods=["GET", "POST"])
 def fbo_self_service_update(token: str):
     """Tokenized direct fuel price update form for invited FBO contacts."""
@@ -2753,6 +2805,8 @@ def fbo_self_service_update(token: str):
                 error="This update link is invalid, expired, or has already been used.",
                 fbo=None,
                 current_prices={},
+                airport_country="US",
+                fx=None,
                 expires_iso="",
                 submitted=False,
             ),
@@ -2761,15 +2815,41 @@ def fbo_self_service_update(token: str):
 
     fbo = resolved["fbo"]
     if request.method == "GET":
+        fbo_icao = str(fbo.get("icao") or "").strip().upper()
+        matched_apt = find_catalog_airport(fbo_icao, directory=DATA_DIR, include_private=True) if fbo_icao else None
+        raw_country = (matched_apt.get("country") if isinstance(matched_apt, dict) else "") or ""
+        if not raw_country and len(fbo_icao) == 4 and fbo_icao.startswith("C"):
+            raw_country = "CA"
+        airport_country = "CA" if str(raw_country).strip().upper() == "CA" else "US"
+        fx = get_fx_snapshot(_resolve_fx_db_path(), allow_network=False)
+        usd_cad = float(fx.get("usd_cad") or DEFAULT_USD_CAD_RATE)
+
         cur_prices = {}
         for fkey, fobj in (fbo.get("fuels") or {}).items():
             if isinstance(fobj, dict) and fobj.get("price") is not None:
-                cur_prices[fkey] = f"{float(fobj['price']):.2f}"
+                if airport_country == "CA":
+                    if (
+                        fobj.get("native_currency") == "CAD"
+                        and fobj.get("native_unit") == "L"
+                        and fobj.get("native_price") is not None
+                    ):
+                        nat_val = float(fobj["native_price"])
+                    else:
+                        nat_val = float(usd_per_gal_to_cad_per_litre(float(fobj["price"]), usd_cad))
+                    cur_prices[fkey] = (
+                        f"{nat_val:.3f}".rstrip("0").rstrip(".")
+                        if round(nat_val, 3) != round(nat_val, 2)
+                        else f"{nat_val:.2f}"
+                    )
+                else:
+                    cur_prices[fkey] = f"{float(fobj['price']):.2f}"
         return render_template(
             "fbo_update.html",
             error=None,
             fbo=fbo,
             current_prices=cur_prices,
+            airport_country=airport_country,
+            fx=fx,
             expires_iso=resolved["expires_iso"],
             submitted=False,
         )
@@ -2786,6 +2866,8 @@ def fbo_self_service_update(token: str):
     # Pre-validate entries before atomically consuming the single-use token
     top_currency = payload.get("currency")
     top_unit = payload.get("unit")
+    top_tax_included = payload.get("tax_included")
+    fx_db_path = getattr(fbo_directory, "db_path", None) or _resolve_fx_db_path()
     valid_entries = []
     for item in prices:
         if not isinstance(item, dict):
@@ -2793,22 +2875,25 @@ def fbo_self_service_update(token: str):
         grade = _normalize_fuel_grade(str(item.get("fuel_type") or ""))
         if not grade:
             return jsonify({"status": "error", "message": "Unsupported fuel grade in update payload."}), 400
-        item_cur = item.get("currency") if item.get("currency") is not None else top_currency
-        item_unit = item.get("unit") if item.get("unit") is not None else top_unit
-        try:
-            pnum, _nat_p, _n_cur, _n_unit, _fx_r = _convert_submitted_fuel_price(
-                item.get("price"),
-                item_cur,
-                item_unit,
-                allow_network=not _is_testing_env(),
-            )
-        except ValueError as val_err:
-            return jsonify({"status": "error", "message": f"{grade}: {val_err}"}), 400
-        valid_entries.append({
+        entry = {
             "fuel_type": grade,
             "service_type": str(item.get("service_type") or "Self-Serve"),
-            "price": pnum,
-        })
+            "price": item.get("price"),
+        }
+        item_cur = item.get("currency") if item.get("currency") is not None else top_currency
+        item_unit = item.get("unit") if item.get("unit") is not None else top_unit
+        item_tax = item.get("tax_included") if "tax_included" in item and item.get("tax_included") is not None else top_tax_included
+        if item_cur is not None:
+            entry["currency"] = item_cur
+        if item_unit is not None:
+            entry["unit"] = item_unit
+        if item_tax is not None:
+            entry["tax_included"] = item_tax
+        try:
+            validate_price_submission(entry, db_path=fx_db_path)
+        except ValueError as val_err:
+            return jsonify({"status": "error", "message": f"{grade}: {val_err}"}), 400
+        valid_entries.append(entry)
 
     if not fbo_directory.consume_update_token(token):
         return jsonify({"status": "error", "message": "This update link is invalid, expired, or has already been used."}), 410

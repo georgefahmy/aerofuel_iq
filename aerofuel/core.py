@@ -17,12 +17,18 @@ import sys
 import tempfile
 import threading
 import time
+from datetime import datetime, timezone
 from typing import Dict, List, Optional, Any, Tuple
 
 try:
     from .airnav_client import AirNavClient
     from .airnav_guard import DEFAULT_CACHE_TTL, DEFAULT_MIN_REQUEST_DELAY
     from .auth import AuthStore
+    from .ca_fuel_feed import (
+        CA_100LL_SOURCE_DISPLAY,
+        CA_AIRNAV_HUB_ALLOWLIST,
+        CanadaFuelStore,
+    )
     from .cache_warmer import AirNavCacheWarmer
     from .db import get_default_db_path, migrate_legacy_files_to_db, sanitize_cached_fuel_data
     from .fbo_comments import FBOCommentStore
@@ -35,6 +41,11 @@ except ImportError:
     from airnav_client import AirNavClient
     from airnav_guard import DEFAULT_CACHE_TTL, DEFAULT_MIN_REQUEST_DELAY
     from auth import AuthStore
+    from ca_fuel_feed import (
+        CA_100LL_SOURCE_DISPLAY,
+        CA_AIRNAV_HUB_ALLOWLIST,
+        CanadaFuelStore,
+    )
     from cache_warmer import AirNavCacheWarmer
     from db import get_default_db_path, migrate_legacy_files_to_db, sanitize_cached_fuel_data
     from fbo_comments import FBOCommentStore
@@ -51,7 +62,7 @@ CACHE_DIR = os.path.join(DATA_DIR, ".airnav_cache")  # Legacy path kept for back
 DB_PATH = get_default_db_path(DATA_DIR)
 os.makedirs(DATA_DIR, exist_ok=True)
 
-CATALOG_SCHEMA_VERSION = "3.6.1"
+CATALOG_SCHEMA_VERSION = "3.7.0"
 
 # One-time automatic migration from legacy .airnav_cache/*.json / .pilot_reports.db / .airnav_guard.db
 try:
@@ -80,6 +91,8 @@ fbo_directory = FBODirectoryStore(DB_PATH)
 fbo_comments = FBOCommentStore(DB_PATH)
 feedback_store = FeedbackStore(DB_PATH)
 fx_store = FXStore(DB_PATH)
+ca_fuel_store = CanadaFuelStore(DB_PATH)
+_INITIAL_CA_FUEL_STORE = ca_fuel_store
 if not os.environ.get("PYTEST_CURRENT_TEST") and fbo_directory.count_fbos() == 0:
     try:
         fbo_directory.backfill_from_airnav_cache()
@@ -244,9 +257,256 @@ def sanitize_public_source(raw_source: Any) -> str:
     """Normalize public airport/fuel source labels so internal upstream names never leak."""
     if not raw_source or not isinstance(raw_source, str):
         return ""
-    if "airnav" in raw_source.lower():
+    stripped = raw_source.strip()
+    low = stripped.lower()
+    if "100ll.ca" in low or "airnav" in low:
         return "Live Fuel Feed"
-    return raw_source
+    return stripped
+
+
+def _resolve_ca_fuel_store(directory: str = DATA_DIR) -> Optional[CanadaFuelStore]:
+    """Resolve the active CanadaFuelStore matching DB_PATH/directory without cross-DB leaks in tests."""
+    cur_store = ca_fuel_store
+    if cur_store is None:
+        return None
+    if cur_store is not _INITIAL_CA_FUEL_STORE:
+        return cur_store
+    try:
+        store_db = os.path.abspath(cur_store.db_path)
+        target_db = os.path.abspath(DB_PATH)
+        if directory == DATA_DIR:
+            if store_db == target_db:
+                return cur_store
+            return CanadaFuelStore(target_db)
+        if _db_matches_dir(cur_store, directory):
+            return cur_store
+    except Exception:
+        return None
+    return None
+
+
+def _get_latest_fuel_cache_timestamp(directory: str = DATA_DIR) -> float:
+    """Return max last-update timestamp across airnav_cache and ca_fuel_cache."""
+    latest = 0.0
+    try:
+        latest = max(latest, float(airnav.get_latest_cache_timestamp() or 0.0))
+    except Exception:
+        pass
+    try:
+        ca_store = _resolve_ca_fuel_store(directory)
+        if ca_store is not None:
+            latest = max(latest, float(ca_store.get_last_sync_ts() or 0.0))
+    except Exception:
+        pass
+    return latest
+
+
+def _is_direct_fbo_cache_record(rec: Optional[Dict[str, Any]]) -> bool:
+    if not isinstance(rec, dict):
+        return False
+    if not (rec.get("fbos") or rec.get("best_price") is not None):
+        return False
+    return "direct fbo" in str(rec.get("source") or "").lower()
+
+
+def _is_recent_ca_airnav_hub_record(icao: str, rec: Optional[Dict[str, Any]]) -> bool:
+    """Return True if icao is an allowlisted CA hub with recent non-negative AirNav fuel data."""
+    if (icao or "").upper().strip() not in CA_AIRNAV_HUB_ALLOWLIST:
+        return False
+    if not isinstance(rec, dict) or rec.get("no_fuel_reported"):
+        return False
+    if not rec.get("fbos") or rec.get("best_price") is None:
+        return False
+    if _is_direct_fbo_cache_record(rec):
+        return False
+    raw_ts = rec.get("last_updated") or rec.get("fetched_at")
+    if isinstance(raw_ts, str) and len(raw_ts.strip()) >= 10:
+        m = _ISO_DATE_PREFIX_RE.match(raw_ts.strip())
+        if m:
+            try:
+                dt = datetime.strptime(m.group(1), "%Y-%m-%d").date()
+                if (datetime.now(timezone.utc).date() - dt).days > 365:
+                    return False
+            except ValueError:
+                pass
+    return True
+
+
+def _apply_airnav_cache_to_apt(
+    apt: Dict[str, Any],
+    cached_fuel: Dict[str, Any],
+    icao: str,
+    directory: str,
+    apt_contacts: Dict[str, Dict[str, str]],
+) -> None:
+    apt["fbos"] = merge_public_fbo_contacts(
+        icao,
+        cached_fuel.get("fbos", []),
+        directory=directory,
+        contacts_by_key=apt_contacts,
+    )
+    apt["best_price"] = compute_best_piston_price(apt["fbos"], cached_fuel.get("best_price"))
+    apt["primary_fuel"] = cached_fuel.get("primary_fuel")
+    apt["fuels_available"] = cached_fuel.get("fuels_available", [])
+    apt["last_updated"] = cached_fuel.get("last_updated")
+    apt["fetched_at"] = coarsen_public_timestamp(cached_fuel.get("fetched_at"))
+    if "no_fuel_reported" in cached_fuel:
+        apt["no_fuel_reported"] = bool(cached_fuel["no_fuel_reported"])
+    elif apt.get("fbos") or apt.get("best_price") is not None:
+        apt["no_fuel_reported"] = False
+    if cached_fuel.get("source"):
+        apt["source"] = sanitize_public_source(cached_fuel.get("source"))
+
+
+def _apply_ca_feed_record_to_apt(
+    apt: Dict[str, Any],
+    ca_rec: Dict[str, Any],
+    icao: str,
+    directory: str,
+    apt_contacts: Dict[str, Dict[str, str]],
+) -> None:
+    raw_fbos = []
+    for fbo in ca_rec.get("fbos") or []:
+        if not isinstance(fbo, dict):
+            continue
+        fcopy = dict(fbo)
+        if fcopy.get("source"):
+            fcopy["source"] = sanitize_public_source(fcopy.get("source"))
+        fcopy.pop("source_url", None)
+        if isinstance(fcopy.get("fuels"), dict):
+            sanitized_fuels = {}
+            for fk, fv in fcopy["fuels"].items():
+                if isinstance(fv, dict):
+                    fv_copy = dict(fv)
+                    if fv_copy.get("source"):
+                        fv_copy["source"] = sanitize_public_source(fv_copy.get("source"))
+                    fv_copy.pop("source_url", None)
+                    sanitized_fuels[fk] = fv_copy
+                else:
+                    sanitized_fuels[fk] = fv
+            fcopy["fuels"] = sanitized_fuels
+        raw_fbos.append(fcopy)
+    apt["fbos"] = merge_public_fbo_contacts(
+        icao,
+        raw_fbos,
+        directory=directory,
+        contacts_by_key=apt_contacts,
+    )
+    apt["best_price"] = compute_best_piston_price(apt["fbos"], ca_rec.get("best_price"))
+    apt["primary_fuel"] = ca_rec.get("primary_fuel")
+    apt["fuels_available"] = list(ca_rec.get("fuels_available") or [])
+    apt["last_updated"] = ca_rec.get("last_updated")
+    apt["fetched_at"] = coarsen_public_timestamp(ca_rec.get("fetched_at") or ca_rec.get("last_updated"))
+    apt["source"] = sanitize_public_source(CA_100LL_SOURCE_DISPLAY)
+    apt.pop("source_url", None)
+    apt["ca_freshness"] = ca_rec.get("freshness") or ca_rec.get("ca_freshness")
+    apt["no_fuel_reported"] = False
+
+
+def _apply_canadian_fuel_precedence(
+    apt: Dict[str, Any],
+    icao: str,
+    cached_fuel: Optional[Dict[str, Any]],
+    ca_rec: Optional[Dict[str, Any]],
+    active_reps: Optional[List[Dict[str, Any]]],
+    directory: str,
+    apt_contacts: Dict[str, Dict[str, str]],
+    personal_quarantined: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """
+    Apply Canadian fuel source precedence for country == 'CA' airports:
+      1. Direct FBO Update in airnav cache (highest)
+      2. Active corroborated pilot_reports (merged via merge_pilot_reports_into_airport)
+      3. Fresh 100ll.ca (freshness == 'fresh', <= 90d)
+      4. Selective AirNav Hub cache (icao in CA_AIRNAV_HUB_ALLOWLIST with recent fbos & best_price)
+      5. Aging 100ll.ca (freshness == 'aging', 91-365d)
+      6. Historical 100ll.ca (> 365d): NEVER sets fbos or best_price; attaches
+         historical_fuel_note and historical_updated only when no active fuel exists.
+    """
+    apt.pop("historical_fuel_note", None)
+    apt.pop("historical_updated", None)
+    apt.pop("known_fbos", None)
+    apt.pop("ca_freshness", None)
+
+    ca_freshness = (
+        str(ca_rec.get("freshness") or ca_rec.get("ca_freshness") or "").lower()
+        if isinstance(ca_rec, dict)
+        else ""
+    )
+    ca_has_active = bool(isinstance(ca_rec, dict) and ca_rec.get("fbos") and ca_freshness in ("fresh", "aging"))
+    has_direct_fbo = _is_direct_fbo_cache_record(cached_fuel)
+    has_active_reps = bool(active_reps) or bool(personal_quarantined)
+    has_fresh_100ll = bool(ca_has_active and ca_freshness == "fresh")
+    has_airnav_hub = _is_recent_ca_airnav_hub_record(icao, cached_fuel)
+    has_aging_100ll = bool(ca_has_active and ca_freshness == "aging")
+
+    if has_direct_fbo:
+        _apply_airnav_cache_to_apt(apt, cached_fuel, icao, directory, apt_contacts)
+        direct_best = apt.get("best_price")
+        direct_source = apt.get("source") or "Direct FBO Update"
+        if has_active_reps:
+            apt = merge_pilot_reports_into_airport(
+                apt,
+                active_reps or [],
+                personal_quarantined=personal_quarantined,
+            )
+            if direct_best is not None:
+                apt["best_price"] = direct_best
+            apt["source"] = direct_source
+    else:
+        if has_fresh_100ll:
+            _apply_ca_feed_record_to_apt(apt, ca_rec, icao, directory, apt_contacts)
+        elif has_airnav_hub:
+            _apply_airnav_cache_to_apt(apt, cached_fuel, icao, directory, apt_contacts)
+        elif has_aging_100ll:
+            _apply_ca_feed_record_to_apt(apt, ca_rec, icao, directory, apt_contacts)
+
+        if has_active_reps:
+            apt = merge_pilot_reports_into_airport(
+                apt,
+                active_reps or [],
+                personal_quarantined=personal_quarantined,
+            )
+            pilot_only_fbos = [
+                f for f in (apt.get("fbos") or [])
+                if isinstance(f, dict) and f.get("pilot_reported")
+            ]
+            pilot_best = compute_best_piston_price(pilot_only_fbos)
+            if pilot_best is not None:
+                apt["best_price"] = pilot_best
+            if active_reps:
+                apt["source"] = "Pilot Reported"
+
+    if (
+        not apt.get("fbos")
+        and apt.get("best_price") is None
+        and isinstance(ca_rec, dict)
+    ):
+        if ca_rec.get("historical_fuel_note"):
+            apt["historical_fuel_note"] = ca_rec["historical_fuel_note"]
+            if ca_rec.get("historical_updated"):
+                apt["historical_updated"] = ca_rec["historical_updated"]
+        raw_known = ca_rec.get("known_fbos")
+        if isinstance(raw_known, list) and raw_known:
+            clean_known: List[Dict[str, Any]] = []
+            for kf in raw_known:
+                if not isinstance(kf, dict):
+                    continue
+                kname = str(kf.get("name") or "").strip() or "Local Fuel"
+                ktypes = [str(ft).strip() for ft in (kf.get("fuel_types") or []) if str(ft).strip()]
+                if not ktypes:
+                    continue
+                clean_known.append({
+                    "name": kname,
+                    "service": str(kf.get("service") or "Self-Serve").strip() or "Self-Serve",
+                    "fuel_types": ktypes,
+                    "notes": str(kf.get("notes") or "").strip(),
+                })
+            if clean_known:
+                apt["known_fbos"] = clean_known
+                apt["no_fuel_reported"] = False
+
+    return apt
 
 
 def _sanitize_public_fbo_strings(item: Dict[str, Any]) -> None:
@@ -426,40 +686,46 @@ def load_catalog(directory: str = DATA_DIR, force_reload: bool = False) -> Dict[
         active_reports_map = pilot_reports.get_all_active_reports_by_icao() if directory == DATA_DIR else {}
         confirmations_map = price_intel.get_all_confirmation_summaries() if directory == DATA_DIR else {}
         public_contacts_map = fbo_directory.get_all_public_contacts_by_icao() if directory == DATA_DIR else {}
+        ca_store = _resolve_ca_fuel_store(directory)
+        ca_fuel_map = ca_store.get_all_records() if ca_store is not None else {}
         for idx_apt, apt in enumerate(airports_list):
             icao = (apt.get("icao") or "").upper().strip()
             faa = (apt.get("faa") or "").upper().strip()
             raw_ident = (apt.get("raw_ident") or "").upper().strip()
+            apt_country = (apt.get("country") or "US").upper().strip()
             cached_fuel = (
                 cache_map.get(icao)
                 or (cache_map.get(faa) if faa else None)
                 or (cache_map.get(raw_ident) if raw_ident else None)
-                or (cache_map.get(icao[1:]) if icao.startswith("K") else None)
+                or (cache_map.get(icao[1:]) if (apt_country == "US" and icao.startswith("K")) else None)
             )
-            if cached_fuel:
-                apt_contacts = (
-                    public_contacts_map.get(icao)
-                    or (public_contacts_map.get(faa) if faa else None)
-                    or (public_contacts_map.get(icao[1:]) if icao.startswith("K") else None)
-                    or {}
+            apt_contacts = (
+                public_contacts_map.get(icao)
+                or (public_contacts_map.get(faa) if faa else None)
+                or (public_contacts_map.get(icao[1:]) if (apt_country == "US" and icao.startswith("K")) else None)
+                or {}
+            )
+            if apt_country == "CA":
+                ca_rec = (
+                    ca_fuel_map.get(icao)
+                    or (ca_fuel_map.get(faa) if faa else None)
+                    or (ca_fuel_map.get(raw_ident) if raw_ident else None)
                 )
-                apt["fbos"] = merge_public_fbo_contacts(
-                    icao,
-                    cached_fuel.get("fbos", []),
+                rep_list = active_reports_map.get(icao) or (active_reports_map.get(faa) if faa else None)
+                airports_list[idx_apt] = _apply_canadian_fuel_precedence(
+                    apt=apt,
+                    icao=icao,
+                    cached_fuel=cached_fuel,
+                    ca_rec=ca_rec,
+                    active_reps=rep_list,
                     directory=directory,
-                    contacts_by_key=apt_contacts,
+                    apt_contacts=apt_contacts,
                 )
-                apt["best_price"] = compute_best_piston_price(apt["fbos"], cached_fuel.get("best_price"))
-                apt["primary_fuel"] = cached_fuel.get("primary_fuel")
-                apt["fuels_available"] = cached_fuel.get("fuels_available", [])
-                apt["last_updated"] = cached_fuel.get("last_updated")
-                apt["fetched_at"] = coarsen_public_timestamp(cached_fuel.get("fetched_at"))
-                if "no_fuel_reported" in cached_fuel:
-                    apt["no_fuel_reported"] = bool(cached_fuel["no_fuel_reported"])
-                if cached_fuel.get("source"):
-                    apt["source"] = sanitize_public_source(cached_fuel.get("source"))
-            if icao in active_reports_map:
-                airports_list[idx_apt] = merge_pilot_reports_into_airport(apt, active_reports_map[icao])
+            else:
+                if cached_fuel:
+                    _apply_airnav_cache_to_apt(apt, cached_fuel, icao, directory, apt_contacts)
+                if icao in active_reports_map:
+                    airports_list[idx_apt] = merge_pilot_reports_into_airport(apt, active_reports_map[icao])
             cur_apt = airports_list[idx_apt]
             if cur_apt.get("fetched_at"):
                 cur_apt["fetched_at"] = coarsen_public_timestamp(cur_apt["fetched_at"])
@@ -554,44 +820,42 @@ def load_private_catalog(directory: str = DATA_DIR, force_reload: bool = False) 
             if _db_matches_dir(fbo_directory, directory)
             else {}
         )
+        ca_store = _resolve_ca_fuel_store(directory)
+        ca_fuel_map = ca_store.get_all_records() if ca_store is not None else {}
 
         def _attach_fuel_and_reports(apt: Dict[str, Any], icao: str, arpt_id: str) -> Dict[str, Any]:
-            is_us = (apt.get("country") or "US").upper().strip() == "US"
+            apt_country = (apt.get("country") or "US").upper().strip()
+            is_us = apt_country == "US"
             cached_fuel = (
                 cache_map.get(icao)
                 or (cache_map.get(arpt_id) if arpt_id else None)
                 or (cache_map.get(icao[1:]) if (is_us and icao.startswith("K")) else None)
             )
-            if cached_fuel:
-                apt_contacts = (
-                    public_contacts_map.get(icao)
-                    or (public_contacts_map.get(arpt_id) if arpt_id else None)
-                    or (public_contacts_map.get(icao[1:]) if (is_us and icao.startswith("K")) else None)
-                    or {}
-                )
-                apt["fbos"] = merge_public_fbo_contacts(
-                    icao,
-                    cached_fuel.get("fbos", []),
-                    directory=directory,
-                    contacts_by_key=apt_contacts,
-                )
-                apt["best_price"] = compute_best_piston_price(
-                    apt["fbos"], cached_fuel.get("best_price")
-                )
-                apt["primary_fuel"] = cached_fuel.get("primary_fuel")
-                apt["fuels_available"] = cached_fuel.get("fuels_available", [])
-                apt["last_updated"] = cached_fuel.get("last_updated")
-                apt["fetched_at"] = coarsen_public_timestamp(cached_fuel.get("fetched_at"))
-                if "no_fuel_reported" in cached_fuel:
-                    apt["no_fuel_reported"] = bool(cached_fuel["no_fuel_reported"])
-                if cached_fuel.get("source"):
-                    apt["source"] = sanitize_public_source(cached_fuel.get("source"))
-
+            apt_contacts = (
+                public_contacts_map.get(icao)
+                or (public_contacts_map.get(arpt_id) if arpt_id else None)
+                or (public_contacts_map.get(icao[1:]) if (is_us and icao.startswith("K")) else None)
+                or {}
+            )
             rep_list = active_reports_map.get(icao) or (
                 active_reports_map.get(arpt_id) if arpt_id else None
             )
-            if rep_list:
-                apt = merge_pilot_reports_into_airport(apt, rep_list)
+            if apt_country == "CA":
+                ca_rec = ca_fuel_map.get(icao) or (ca_fuel_map.get(arpt_id) if arpt_id else None)
+                apt = _apply_canadian_fuel_precedence(
+                    apt=apt,
+                    icao=icao,
+                    cached_fuel=cached_fuel,
+                    ca_rec=ca_rec,
+                    active_reps=rep_list,
+                    directory=directory,
+                    apt_contacts=apt_contacts,
+                )
+            else:
+                if cached_fuel:
+                    _apply_airnav_cache_to_apt(apt, cached_fuel, icao, directory, apt_contacts)
+                if rep_list:
+                    apt = merge_pilot_reports_into_airport(apt, rep_list)
             if apt.get("fetched_at"):
                 apt["fetched_at"] = coarsen_public_timestamp(apt["fetched_at"])
 
@@ -863,6 +1127,76 @@ def find_catalog_airport(
     return matched
 
 
+def get_airport_details(
+    code: str,
+    directory: str = DATA_DIR,
+    include_private: bool = True,
+    personal_quarantined: Optional[List[Dict[str, Any]]] = None,
+) -> Optional[Dict[str, Any]]:
+    """
+    Resolve a single airport (public or private) with fresh SQLite cache overlay,
+    Canadian fuel source precedence (Direct FBO > Pilot Reports > Fresh 100ll.ca
+    > Selective AirNav Hub > Aging 100ll.ca > Historical reference), public FBO
+    contacts, pilot confirmations, and public metadata sanitization.
+    """
+    matched = find_catalog_airport(code, directory=directory, include_private=include_private)
+    if not matched:
+        return None
+
+    apt = dict(matched)
+    canon_icao = (apt.get("icao") or code or "").upper().strip()
+    apt_country = (apt.get("country") or "US").upper().strip() or "US"
+    apt["country"] = apt_country
+
+    cached_fuel = airnav.get_from_cache(canon_icao, allow_expired=True)
+    rep_list = pilot_reports.get_active_reports_for_icao(canon_icao)
+    apt_contacts: Dict[str, Dict[str, str]] = {}
+    if directory == DATA_DIR and canon_icao:
+        try:
+            apt_contacts = fbo_directory.get_public_contacts_for_icao(canon_icao) or {}
+        except Exception:
+            apt_contacts = {}
+
+    if apt_country == "CA":
+        ca_store = _resolve_ca_fuel_store(directory)
+        ca_rec = ca_store.get_record(canon_icao) if ca_store is not None else None
+        apt["fbos"] = []
+        apt["best_price"] = None
+        apt["primary_fuel"] = None
+        apt["fuels_available"] = []
+        apt = _apply_canadian_fuel_precedence(
+            apt=apt,
+            icao=canon_icao,
+            cached_fuel=cached_fuel,
+            ca_rec=ca_rec,
+            active_reps=rep_list,
+            directory=directory,
+            apt_contacts=apt_contacts,
+            personal_quarantined=personal_quarantined,
+        )
+    else:
+        if cached_fuel and cached_fuel.get("fbos"):
+            _apply_airnav_cache_to_apt(apt, cached_fuel, canon_icao, directory, apt_contacts)
+        if rep_list or personal_quarantined:
+            apt = merge_pilot_reports_into_airport(
+                apt,
+                rep_list,
+                personal_quarantined=personal_quarantined,
+            )
+
+    apt = sanitize_public_airport_dict(
+        apt,
+        icao=canon_icao,
+        directory=directory,
+        contacts_by_key=apt_contacts,
+    )
+    conf_summary = price_intel.get_confirmation_summary(canon_icao)
+    apply_confirmation_fields_to_airport(apt, conf_summary)
+    if apt.get("fetched_at"):
+        apt["fetched_at"] = coarsen_public_timestamp(apt["fetched_at"])
+    return apt
+
+
 def search_airports(
     query: str,
     include_private: bool = True,
@@ -1121,16 +1455,32 @@ def get_cached_nearby_airports(
 
         cached_fresh = airnav.get_from_cache(icao, allow_expired=True)
         merged = dict(apt)
-        if cached_fresh:
-            for k in ("fbos", "best_price", "primary_fuel", "fuels_available", "last_updated", "fetched_at", "source", "no_fuel_reported"):
-                if k in cached_fresh and cached_fresh[k] is not None:
-                    merged[k] = cached_fresh[k]
-        merged = sanitize_public_airport_dict(merged, icao=icao, directory=directory)
         rep_list = pilot_reports.get_active_reports_for_icao(icao)
-        if rep_list:
-            merged = merge_pilot_reports_into_airport(merged, rep_list)
-            if merged.get("fetched_at"):
-                merged["fetched_at"] = coarsen_public_timestamp(merged["fetched_at"])
+        if (merged.get("country") or "US").upper().strip() == "CA":
+            ca_store = _resolve_ca_fuel_store(directory)
+            ca_rec = ca_store.get_record(icao) if ca_store is not None else None
+            merged["fbos"] = []
+            merged["best_price"] = None
+            merged = _apply_canadian_fuel_precedence(
+                apt=merged,
+                icao=icao,
+                cached_fuel=cached_fresh,
+                ca_rec=ca_rec,
+                active_reps=rep_list,
+                directory=directory,
+                apt_contacts={},
+            )
+            merged = sanitize_public_airport_dict(merged, icao=icao, directory=directory)
+        else:
+            if cached_fresh:
+                for k in ("fbos", "best_price", "primary_fuel", "fuels_available", "last_updated", "fetched_at", "source", "no_fuel_reported"):
+                    if k in cached_fresh and cached_fresh[k] is not None:
+                        merged[k] = cached_fresh[k]
+            merged = sanitize_public_airport_dict(merged, icao=icao, directory=directory)
+            if rep_list:
+                merged = merge_pilot_reports_into_airport(merged, rep_list)
+                if merged.get("fetched_at"):
+                    merged["fetched_at"] = coarsen_public_timestamp(merged["fetched_at"])
 
         if merged.get("fbos") or merged.get("best_price") is not None:
             merged["distance_nm"] = round(dist_mi * 0.868976, 1)
@@ -1158,7 +1508,7 @@ def _compact_summary_fbos(fbos: Any) -> List[Dict[str, Any]]:
         if not isinstance(fbo, dict):
             continue
         cf: Dict[str, Any] = {}
-        for fk in ("name", "phone", "quote_date", "notes", "pilot_reported"):
+        for fk in ("name", "phone", "quote_date", "notes", "pilot_reported", "tax_included"):
             fv = fbo.get(fk)
             if fv is not None and fv != "" and fv is not False and not (fk == "phone" and fv == "N/A"):
                 cf[fk] = fv
@@ -1177,6 +1527,8 @@ def _compact_summary_fbos(fbos: Any) -> List[Dict[str, Any]]:
                     co["pilot_reported"] = True
                 if fobj.get("reported_at"):
                     co["reported_at"] = fobj.get("reported_at")
+                if fobj.get("tax_included"):
+                    co["tax_included"] = True
                 for nk in ("native_price", "native_currency", "native_unit", "fx_usd_cad"):
                     nv = fobj.get(nk)
                     if nv is not None and nv != "":
@@ -1207,7 +1559,7 @@ def _store_summary_bundle(
         _summary_built_at_cache_ts = float(cache_ts)
     elif directory == DATA_DIR:
         try:
-            _summary_built_at_cache_ts = float(airnav.get_latest_cache_timestamp() or 0.0)
+            _summary_built_at_cache_ts = _get_latest_fuel_cache_timestamp(directory)
         except Exception:
             _summary_built_at_cache_ts = 0.0
     _summary_freshness_checked_at = time.monotonic()
@@ -1305,6 +1657,10 @@ def _build_and_persist_summary_bundle(
                 "last_confirmed_at": apt.get("last_confirmed_at"),
                 "last_updated": apt.get("last_updated"),
                 "fetched_at": coarsen_public_timestamp(apt.get("fetched_at")),
+                "ca_freshness": apt.get("ca_freshness"),
+                "known_fbos": apt.get("known_fbos") if (not apt.get("fbos") and apt.get("known_fbos")) else None,
+                "historical_fuel_note": apt.get("historical_fuel_note"),
+                "historical_updated": apt.get("historical_updated"),
             }
             summary_obj: Dict[str, Any] = {}
             for k, v in raw_summary.items():
@@ -1532,6 +1888,30 @@ def schedule_summary_rebuild(
     return scheduled_new
 
 
+def invalidate_summary_cache(
+    directory: str = DATA_DIR,
+    force_catalog_reload: bool = True,
+) -> None:
+    """Invalidate in-memory summary/catalog caches so subsequent reads pick up fresh fuel data."""
+    global _catalog_cache, _cached_directory, _catalog_ident_index, _catalog_generation
+    global _private_catalog_cache, _private_catalog_dir, _private_ident_index
+    global _summary_bytes_cache, _summary_gzip_cache, _summary_etag_cache, _summary_dirty
+    if force_catalog_reload:
+        _catalog_cache = None
+        _cached_directory = None
+        _catalog_ident_index = {}
+        _private_catalog_cache = None
+        _private_catalog_dir = None
+        _private_ident_index = {}
+    _summary_dirty = True
+    _summary_bytes_cache = None
+    _summary_gzip_cache = None
+    _summary_etag_cache = None
+    _catalog_generation += 1
+    if not os.environ.get("PYTEST_CURRENT_TEST"):
+        schedule_summary_rebuild(directory=directory, force_catalog_reload=force_catalog_reload)
+
+
 def prewarm_summary_catalog_async(directory: str = DATA_DIR) -> None:
     """Pre-load the summary JSON + gzip bundle into worker RAM on startup."""
     def _warm():
@@ -1569,7 +1949,7 @@ def get_summary_catalog_bundle(
             if (now_mono - _summary_freshness_checked_at) >= _SUMMARY_CROSS_PROCESS_POLL_SECONDS:
                 _summary_freshness_checked_at = now_mono
                 try:
-                    latest_db_ts = float(airnav.get_latest_cache_timestamp() or 0.0)
+                    latest_db_ts = _get_latest_fuel_cache_timestamp(directory)
                     if latest_db_ts > _summary_built_at_cache_ts:
                         if allow_stale:
                             schedule_summary_rebuild(directory=directory, force_catalog_reload=True)
@@ -1603,7 +1983,7 @@ def get_summary_catalog_bundle(
             else:
                 summary_mtime = os.path.getmtime(summary_file)
                 if directory == DATA_DIR:
-                    cache_newer_than_summary = airnav.get_latest_cache_timestamp() > summary_mtime
+                    cache_newer_than_summary = _get_latest_fuel_cache_timestamp(directory) > summary_mtime
                 else:
                     legacy_dir = os.path.join(directory, ".airnav_cache")
                     if os.path.isdir(legacy_dir):
@@ -2119,14 +2499,38 @@ def apply_pilot_reports_to_catalog(icao: str, directory: str = DATA_DIR) -> Opti
     canon_icao = (target_list[matched_idx].get("icao") or clean_icao).upper()
     base_apt = dict(target_list[matched_idx])
     cached_airnav = airnav.get_from_cache(canon_icao, allow_expired=True)
-    if cached_airnav:
-        for k in ("fbos", "best_price", "primary_fuel", "fuels_available", "last_updated", "fetched_at", "source", "no_fuel_reported"):
-            if k in cached_airnav and cached_airnav[k] is not None:
-                base_apt[k] = cached_airnav[k]
-    base_apt = sanitize_public_airport_dict(base_apt, icao=canon_icao, directory=directory)
-
     reports = pilot_reports.get_active_reports_for_icao(canon_icao)
-    updated_apt = merge_pilot_reports_into_airport(base_apt, reports)
+    apt_country = (base_apt.get("country") or "US").upper().strip()
+    if apt_country == "CA":
+        ca_store = _resolve_ca_fuel_store(directory)
+        ca_rec = ca_store.get_record(canon_icao) if ca_store is not None else None
+        apt_contacts = {}
+        if directory == DATA_DIR:
+            try:
+                apt_contacts = fbo_directory.get_public_contacts_for_icao(canon_icao) or {}
+            except Exception:
+                apt_contacts = {}
+        base_apt["fbos"] = []
+        base_apt["best_price"] = None
+        base_apt["primary_fuel"] = None
+        base_apt["fuels_available"] = []
+        updated_apt = _apply_canadian_fuel_precedence(
+            apt=base_apt,
+            icao=canon_icao,
+            cached_fuel=cached_airnav,
+            ca_rec=ca_rec,
+            active_reps=reports,
+            directory=directory,
+            apt_contacts=apt_contacts,
+        )
+        updated_apt = sanitize_public_airport_dict(updated_apt, icao=canon_icao, directory=directory, contacts_by_key=apt_contacts)
+    else:
+        if cached_airnav:
+            for k in ("fbos", "best_price", "primary_fuel", "fuels_available", "last_updated", "fetched_at", "source", "no_fuel_reported"):
+                if k in cached_airnav and cached_airnav[k] is not None:
+                    base_apt[k] = cached_airnav[k]
+        base_apt = sanitize_public_airport_dict(base_apt, icao=canon_icao, directory=directory)
+        updated_apt = merge_pilot_reports_into_airport(base_apt, reports)
     if is_private_match:
         updated_apt["is_private"] = True
         updated_apt["facility_type"] = "private"
@@ -2376,14 +2780,38 @@ def apply_confirmations_to_catalog(icao: str, directory: str = DATA_DIR) -> Opti
     canon_icao = (target_list[matched_idx].get("icao") or clean_icao).upper()
     target_apt = dict(target_list[matched_idx])
     cached_airnav = airnav.get_from_cache(canon_icao, allow_expired=True)
-    if cached_airnav and cached_airnav.get("fbos"):
-        for k in ("fbos", "best_price", "primary_fuel", "fuels_available", "last_updated", "fetched_at", "source", "no_fuel_reported"):
-            if k in cached_airnav and cached_airnav[k] is not None:
-                target_apt[k] = cached_airnav[k]
-    target_apt = sanitize_public_airport_dict(target_apt, icao=canon_icao, directory=directory)
     reports = pilot_reports.get_active_reports_for_icao(canon_icao)
-    if reports:
-        target_apt = merge_pilot_reports_into_airport(target_apt, reports)
+    if (target_apt.get("country") or "US").upper().strip() == "CA":
+        ca_store = _resolve_ca_fuel_store(directory)
+        ca_rec = ca_store.get_record(canon_icao) if ca_store is not None else None
+        apt_contacts = {}
+        if directory == DATA_DIR:
+            try:
+                apt_contacts = fbo_directory.get_public_contacts_for_icao(canon_icao) or {}
+            except Exception:
+                apt_contacts = {}
+        target_apt["fbos"] = []
+        target_apt["best_price"] = None
+        target_apt["primary_fuel"] = None
+        target_apt["fuels_available"] = []
+        target_apt = _apply_canadian_fuel_precedence(
+            apt=target_apt,
+            icao=canon_icao,
+            cached_fuel=cached_airnav,
+            ca_rec=ca_rec,
+            active_reps=reports,
+            directory=directory,
+            apt_contacts=apt_contacts,
+        )
+        target_apt = sanitize_public_airport_dict(target_apt, icao=canon_icao, directory=directory, contacts_by_key=apt_contacts)
+    else:
+        if cached_airnav and cached_airnav.get("fbos"):
+            for k in ("fbos", "best_price", "primary_fuel", "fuels_available", "last_updated", "fetched_at", "source", "no_fuel_reported"):
+                if k in cached_airnav and cached_airnav[k] is not None:
+                    target_apt[k] = cached_airnav[k]
+        target_apt = sanitize_public_airport_dict(target_apt, icao=canon_icao, directory=directory)
+        if reports:
+            target_apt = merge_pilot_reports_into_airport(target_apt, reports)
     if is_private_match:
         target_apt["is_private"] = True
         target_apt["facility_type"] = "private"
