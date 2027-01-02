@@ -6987,3 +6987,310 @@ body.basemap-light .ca-known-fuel-unknown {
   border-color: rgba(148, 163, 184, 0.54);
   color: #e2e8f0;
 }
+
+/* ========================================================================
+ * Phase F3 (v4.11.0): Cross-Border Customs AOE Badges, Inspector Card,
+ * Route Planner Cross-Border Controls & Smart Customs Verification Banner
+ * ======================================================================== */
+
+.customs-aoe-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  color: #6ee7b7;
+  font-size: 0.67rem;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.customs-aoe-badge.is-canpass {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(251, 191, 36, 0.52);
+  color: #fde68a;
+}
+
+.customs-aoe-badge.is-user-fee {
+  background: rgba(139, 92, 246, 0.18);
+  border-color: rgba(167, 139, 250, 0.50);
+  color: #ddd6fe;
+}
+
+.customs-aoe-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 11px;
+  border-radius: var(--radius-md);
+  background: rgba(15, 23, 42, 0.62);
+  border: 1px solid rgba(52, 211, 153, 0.36);
+  color: #e2e8f0;
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.customs-aoe-card.is-canpass {
+  border-color: rgba(251, 191, 36, 0.45);
+}
+
+.customs-aoe-card.is-user-fee {
+  border-color: rgba(167, 139, 250, 0.45);
+}
+
+.customs-aoe-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.customs-aoe-agency {
+  font-weight: 700;
+  color: #f8fafc;
+  font-size: 0.76rem;
+}
+
+.customs-aoe-type {
+  font-family: var(--font-mono);
+  font-size: 0.69rem;
+  font-weight: 700;
+  color: #6ee7b7;
+}
+
+.customs-aoe-card.is-canpass .customs-aoe-type {
+  color: #fde68a;
+}
+
+.customs-aoe-card.is-user-fee .customs-aoe-type {
+  color: #ddd6fe;
+}
+
+.customs-aoe-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.customs-aoe-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  color: #bae6fd;
+  font-size: 0.66rem;
+  font-weight: 700;
+}
+
+.customs-aoe-pill.is-canpass {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(251, 191, 36, 0.48);
+  color: #fde68a;
+}
+
+.customs-aoe-pill.is-user-fee {
+  background: rgba(139, 92, 246, 0.18);
+  border-color: rgba(167, 139, 250, 0.48);
+  color: #ddd6fe;
+}
+
+.customs-aoe-pill.is-usda {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(52, 211, 153, 0.42);
+  color: #6ee7b7;
+}
+
+.customs-aoe-row {
+  font-size: 0.73rem;
+  color: #cbd5e1;
+}
+
+.customs-aoe-k {
+  color: var(--text-muted);
+  font-weight: 600;
+  margin-right: 4px;
+}
+
+.customs-aoe-link {
+  color: #7dd3fc;
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.customs-aoe-link:hover {
+  color: #bae6fd;
+  text-decoration: underline;
+}
+
+.customs-aoe-note {
+  margin-top: 2px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.route-crossborder-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: 6px;
+  column-gap: 12px;
+  margin-top: 7px;
+  padding: 6px 9px;
+  border-radius: var(--radius-sm);
+  background: rgba(14, 116, 144, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.34);
+}
+
+.route-customs-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 10px;
+  margin-bottom: 8px;
+  border-radius: var(--radius-sm);
+  font-size: 0.73rem;
+  font-weight: 600;
+  line-height: 1.4;
+  box-shadow: 0 2px 10px rgba(2, 6, 23, 0.28);
+}
+
+.route-customs-banner.is-ok {
+  background: linear-gradient(135deg, rgba(6, 95, 70, 0.34), rgba(15, 118, 110, 0.28));
+  border: 1px solid rgba(52, 211, 153, 0.56);
+  color: #d1fae5;
+}
+
+.route-customs-banner.is-ok strong {
+  color: #6ee7b7;
+}
+
+.route-customs-banner.is-warn {
+  background: linear-gradient(135deg, rgba(146, 64, 14, 0.34), rgba(120, 53, 15, 0.30));
+  border: 1px solid rgba(251, 191, 36, 0.58);
+  color: #fef3c7;
+}
+
+.route-customs-banner.is-warn strong {
+  color: #fde68a;
+}
+
+.route-customs-banner-text {
+  line-height: 1.42;
+}
+
+.route-aoe-suggest-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.route-aoe-suggest-chip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.64);
+  border: 1px solid rgba(251, 191, 36, 0.54);
+  color: #fef3c7;
+  font-family: var(--font-sans);
+  font-size: 0.69rem;
+  font-weight: 700;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+
+.route-aoe-suggest-chip:hover {
+  background: rgba(245, 158, 11, 0.28);
+  border-color: rgba(253, 224, 71, 0.82);
+  color: #ffffff;
+}
+
+.route-aoe-suggest-chip:active {
+  transform: translateY(1px);
+}
+
+.route-aoe-suggest-chip.is-auto {
+  background: rgba(16, 185, 129, 0.24);
+  border-color: rgba(52, 211, 153, 0.66);
+  color: #ecfdf5;
+}
+
+.route-aoe-suggest-chip.is-auto:hover {
+  background: rgba(16, 185, 129, 0.38);
+  border-color: rgba(110, 231, 183, 0.90);
+}
+
+/* Light Basemap Theme Overrides (Phase F3) */
+body.basemap-light .customs-aoe-badge {
+  background: rgba(16, 185, 129, 0.24);
+  border-color: rgba(52, 211, 153, 0.58);
+  color: #a7f3d0;
+}
+
+body.basemap-light .customs-aoe-badge.is-canpass {
+  background: rgba(245, 158, 11, 0.26);
+  border-color: rgba(251, 191, 36, 0.64);
+  color: #fef08a;
+}
+
+body.basemap-light .customs-aoe-badge.is-user-fee {
+  background: rgba(139, 92, 246, 0.26);
+  border-color: rgba(167, 139, 250, 0.62);
+  color: #ede9fe;
+}
+
+body.basemap-light .customs-aoe-card {
+  background: rgba(15, 23, 42, 0.72);
+  border-color: rgba(52, 211, 153, 0.48);
+  color: #f1f5f9;
+}
+
+body.basemap-light .customs-aoe-card.is-canpass {
+  border-color: rgba(251, 191, 36, 0.58);
+}
+
+body.basemap-light .customs-aoe-card.is-user-fee {
+  border-color: rgba(167, 139, 250, 0.58);
+}
+
+body.basemap-light .route-crossborder-options {
+  background: rgba(14, 116, 144, 0.24);
+  border-color: rgba(56, 189, 248, 0.48);
+}
+
+body.basemap-light .route-customs-banner.is-ok {
+  background: linear-gradient(135deg, rgba(6, 95, 70, 0.46), rgba(15, 118, 110, 0.42));
+  border-color: rgba(52, 211, 153, 0.72);
+  color: #ecfdf5;
+}
+
+body.basemap-light .route-customs-banner.is-warn {
+  background: linear-gradient(135deg, rgba(146, 64, 14, 0.48), rgba(120, 53, 15, 0.44));
+  border-color: rgba(251, 191, 36, 0.74);
+  color: #fffbeb;
+}
+
+body.basemap-light .route-aoe-suggest-chip {
+  background: rgba(15, 23, 42, 0.78);
+  border-color: rgba(251, 191, 36, 0.68);
+  color: #fffbeb;
+}
+
+body.basemap-light .route-aoe-suggest-chip.is-auto {
+  background: rgba(16, 185, 129, 0.34);
+  border-color: rgba(52, 211, 153, 0.78);
+  color: #ecfdf5;
+}

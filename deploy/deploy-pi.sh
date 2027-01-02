@@ -115,6 +115,21 @@ if [ -f "${PROJECT_DIR}/data/us_terrain_grid.bin.gz" ]; then
   rsync -avz "${PROJECT_DIR}/data/us_terrain_grid.bin.gz" "${HOST}:${REMOTE_DIR}/data/us_terrain_grid.bin.gz"
 fi
 
+if [ -f "${PROJECT_DIR}/data/na_terrain_grid.bin.gz" ]; then
+  echo "🏔️  Syncing offline North America + Alaska terrain DEM grid..."
+  rsync -avz "${PROJECT_DIR}/data/na_terrain_grid.bin.gz" "${HOST}:${REMOTE_DIR}/data/na_terrain_grid.bin.gz"
+fi
+
+if [ -f "${PROJECT_DIR}/data/ca_sua.json" ]; then
+  echo "🍁 Syncing Canadian Class F airspace (CYR/CYA/CYD) polygons..."
+  rsync -avz "${PROJECT_DIR}/data/ca_sua.json" "${HOST}:${REMOTE_DIR}/data/ca_sua.json"
+fi
+
+if [ -f "${PROJECT_DIR}/data/customs_aoe.json" ]; then
+  echo "🛂 Syncing CBSA & US CBP Customs AOE directory..."
+  rsync -avz "${PROJECT_DIR}/data/customs_aoe.json" "${HOST}:${REMOTE_DIR}/data/customs_aoe.json"
+fi
+
 if [ -d "${PROJECT_DIR}/data" ]; then
   echo "🗂️  Seeding missing airport reference CSVs (preserving existing Pi database)..."
   rsync -avz --ignore-existing \

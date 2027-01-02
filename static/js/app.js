@@ -3568,8 +3568,8 @@
     if (stateBordersLoaded || stateBordersLoading) return;
     stateBordersLoading = true;
     Promise.all([
-      fetch('/static/data/us-state-borders.json?v=4.10.1', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null),
-      fetch('/static/data/ca-province-borders.json?v=4.10.1', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null)
+      fetch('/static/data/us-state-borders.json?v=4.11.0', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null),
+      fetch('/static/data/ca-province-borders.json?v=4.11.0', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null)
     ])
       .then(([usGeo, caGeo]) => {
         stateBordersLoading = false;
@@ -5839,6 +5839,75 @@
       : (isPrivate ? 'Airpark Co-Op / Self-Serve' : 'Self-Serve Island');
     const defaultReportUnit = (apt.country === 'CA' || isCadLitreDisplay()) ? 'CAD_L' : 'USD_GAL';
     const caHeaderBadge = apt.country === 'CA' ? '<span class="ca-country-badge" title="Canada">🇨🇦</span>' : '';
+    const aoe = (apt && apt.customs_aoe && typeof apt.customs_aoe === 'object') ? apt.customs_aoe : null;
+    const aoeLabel = aoe ? String(aoe.label || aoe.aoe_label || 'Customs AOE').trim() : '';
+    const customsAoeBadgeHtml = (() => {
+      if (!aoe || !aoeLabel) return '';
+      const mods = [];
+      if (aoe.canpass_only) mods.push('is-canpass');
+      if (aoe.user_fee) mods.push('is-user-fee');
+      const tip = aoe.canpass_only
+        ? 'CANPASS Air membership required for customs clearance'
+        : (aoe.user_fee
+          ? 'US CBP User Fee Airport of Entry — processing fees may apply'
+          : (String(aoe.agency || '').toUpperCase() === 'CBSA'
+            ? 'CBSA Designated Airport of Entry'
+            : 'Designated Customs Airport of Entry'));
+      return `<span class="customs-aoe-badge${mods.length ? ' ' + mods.join(' ') : ''}" title="${escHtml(tip)}">🛂 ${escHtml(aoeLabel)}</span>`;
+    })();
+    const customsAoeCardHtml = (() => {
+      if (!aoe || !aoeLabel) return '';
+      const agencyCode = String(aoe.agency || '').toUpperCase().trim();
+      const agencyName = agencyCode === 'CBSA' ? 'CBSA (Canada)' : (agencyCode === 'CBP' ? 'US CBP' : (agencyCode || 'Customs'));
+      const cardMods = [];
+      if (aoe.canpass_only) cardMods.push('is-canpass');
+      if (aoe.user_fee) cardMods.push('is-user-fee');
+      const tagChips = [];
+      if (aoe.canpass_only) tagChips.push('<span class="customs-aoe-pill is-canpass">🪪 CANPASS Air Only</span>');
+      if (aoe.user_fee) tagChips.push('<span class="customs-aoe-pill is-user-fee">💵 User Fee AOE</span>');
+      if (aoe.seaplane_only) tagChips.push('<span class="customs-aoe-pill">🌊 Seaplane Only</span>');
+      if (aoe.usda_preclear_eligible) tagChips.push('<span class="customs-aoe-pill is-usda">🌱 USDA Pre-Clear Eligible</span>');
+      const rawPhone = typeof aoe.phone === 'string' ? aoe.phone.trim() : '';
+      const cleanTel = rawPhone.replace(/[^+\d]/g, '');
+      const phoneHtml = rawPhone
+        ? `<div class="customs-aoe-row"><span class="customs-aoe-k">${agencyCode === 'CBSA' ? 'CBSA TRC' : 'Phone'}:</span> ${cleanTel.length >= 7 ? `<a href="tel:${escHtml(cleanTel)}" class="customs-aoe-link">${escHtml(rawPhone)}</a>` : `<span>${escHtml(rawPhone)}</span>`}</div>`
+        : '';
+      const hoursSummary = typeof aoe.hours_summary === 'string' ? aoe.hours_summary.trim() : '';
+      const hoursHtml = hoursSummary
+        ? `<div class="customs-aoe-row"><span class="customs-aoe-k">Hours:</span> <span>${escHtml(hoursSummary)}</span></div>`
+        : '';
+      let safeFactSheetUrl = '';
+      if (typeof aoe.fact_sheet_url === 'string') {
+        const candidateUrl = aoe.fact_sheet_url.trim();
+        if (candidateUrl.startsWith('https://www.cbp.gov/')) {
+          try {
+            const parsedUrl = new URL(candidateUrl);
+            if (parsedUrl.protocol === 'https:' && parsedUrl.hostname === 'www.cbp.gov') {
+              safeFactSheetUrl = parsedUrl.href;
+            }
+          } catch (_e) {}
+        }
+      }
+      const factSheetHtml = safeFactSheetUrl
+        ? `<div class="customs-aoe-row"><a href="${escHtml(safeFactSheetUrl)}" target="_blank" rel="noopener noreferrer" class="customs-aoe-link">📄 US CBP GA Airport Fact Sheet ↗</a></div>`
+        : '';
+      return `
+        <div>
+          <div class="section-heading">🛂 Customs &amp; Border Clearance</div>
+          <div class="customs-aoe-card${cardMods.length ? ' ' + cardMods.join(' ') : ''}">
+            <div class="customs-aoe-card-head">
+              <span class="customs-aoe-agency">${escHtml(agencyName)}</span>
+              <span class="customs-aoe-type">${escHtml(aoeLabel)}</span>
+            </div>
+            ${tagChips.length ? `<div class="customs-aoe-pills">${tagChips.join('')}</div>` : ''}
+            ${hoursHtml}
+            ${phoneHtml}
+            ${factSheetHtml}
+            <div class="customs-aoe-note">Verify customs hours &amp; permission-to-land (eAPIS / CBSA TRC) before flight.</div>
+          </div>
+        </div>
+      `;
+    })();
     const encodedIcaoUrl = encodeURIComponent(apt.icao || '');
     const safeLat = Number(apt.lat);
     const safeLon = Number(apt.lon);
@@ -5850,6 +5919,7 @@
             <span class="inspector-ident">${escHtml(identHeader)}</span>
             ${privateBadgeHtml}
             ${facilityBadge}
+            ${customsAoeBadgeHtml}
             <span class="ops-chip ${apt.tower ? 'is-twr' : ''}">${apt.tower ? '🗼 Towered' : '📻 Non-Towered'}</span>
           </div>
           <div class="inspector-name">${escHtml(apt.name || apt.icao)}</div>
@@ -5928,6 +5998,8 @@
         </div>
 
         ${buildCompactFrequenciesHtml(apt)}
+
+        ${customsAoeCardHtml}
 
         <!-- FBO Directory & Rates -->
         <div>
@@ -6558,6 +6630,18 @@
     });
   }
 
+  function updateRouteCrossBorderControlsVisibility() {
+    const box = document.getElementById('route-crossborder-options');
+    if (!box) return;
+    const origCountry = String(STATE.originAirport?.country || '').toUpperCase().trim();
+    const destCountry = String(STATE.destinationAirport?.country || '').toUpperCase().trim();
+    const endpointsCrossBorder = Boolean(
+      STATE.originAirport && STATE.destinationAirport && origCountry && destCountry && origCountry !== destCountry
+    );
+    const show = endpointsCrossBorder || Boolean(STATE.activeRoute?.cross_border);
+    box.style.display = show ? 'flex' : 'none';
+  }
+
   // --- Interactive Optimal Fuel Route Planner (POST /api/route/plan) ---
   function syncTypedRouteEndpoints() {
     const routeOriginEl = document.getElementById('route-origin-input');
@@ -6582,6 +6666,7 @@
         }
       }
     }
+    updateRouteCrossBorderControlsVisibility();
   }
 
   function setMobileRouteInputsCollapsed(collapsed) {
@@ -6657,6 +6742,8 @@
     const avoidTerrainEl = document.getElementById('route-avoid-terrain');
     const avoidTerrain = avoidTerrainEl ? Boolean(avoidTerrainEl.checked) : true;
     const terrainBufferFt = document.getElementById('route-terrain-mtn')?.checked ? 2000 : 1000;
+    const requireCustomsAoe = Boolean(document.getElementById('route-require-aoe')?.checked);
+    const hasCanpass = Boolean(document.getElementById('route-has-canpass')?.checked);
     const rawCruiseAlt = (document.getElementById('route-cruise-alt')?.value ?? '').trim();
     const parsedCruiseAlt = rawCruiseAlt !== '' ? Number(rawCruiseAlt) : NaN;
     const cruiseAltFt = (Number.isFinite(parsedCruiseAlt) && parsedCruiseAlt >= 1000 && parsedCruiseAlt <= 45000)
@@ -6726,6 +6813,8 @@
       avoid_moa: avoidMoa,
       avoid_terrain: avoidTerrain,
       terrain_buffer_ft: terrainBufferFt,
+      require_customs_aoe: requireCustomsAoe,
+      has_canpass: hasCanpass,
       exclude_military_seaplane: true,
       max_price_age_days: routeFresh ? 30 : null,
       selected: selectedIdx,
@@ -6786,6 +6875,7 @@
 
       STATE.activeRoute = data;
       STATE.routeSelectedIdx = Number(data.selected_route_idx || selectedIdx || 0);
+      updateRouteCrossBorderControlsVisibility();
       STATE.corridorCandidateMap.clear();
       if (Array.isArray(data.corridor_candidates)) {
         data.corridor_candidates.forEach(c => {
@@ -7309,6 +7399,7 @@
     const btnCopy = document.getElementById('btn-copy-route');
     if (btnClear) btnClear.style.display = 'none';
     if (btnCopy) btnCopy.style.display = 'none';
+    updateRouteCrossBorderControlsVisibility();
     updateVisiblePillMarkers();
   }
 
@@ -7386,12 +7477,13 @@
       }
     }
 
-    // 2b. Special Use Airspace (SUA) Corridor Polygons (visible only while route is active)
+    // 2b. Special Use Airspace (SUA) & Canadian Class F Corridor Polygons (visible only while route is active)
     const corridorSuas = Array.isArray(routeData.corridor_suas) ? routeData.corridor_suas : [];
     if (suaLayerGroup && corridorSuas.length > 0) {
       corridorSuas.forEach((s) => {
         if (!s) return;
         const typeCode = String(s.type_code || '').toUpperCase().trim();
+        const isCaAirspace = String(s.country || '').toUpperCase() === 'CA' || typeCode === 'CYR' || typeCode === 'CYD' || typeCode === 'CYA';
         const avoided = Boolean(s.avoided_by_route);
         let style;
         if (typeCode === 'P') {
@@ -7402,7 +7494,7 @@
             fillColor: '#ef4444',
             fillOpacity: avoided ? 0.28 : 0.14
           };
-        } else if (typeCode === 'R') {
+        } else if (typeCode === 'R' || typeCode === 'CYR') {
           style = {
             color: '#f43f5e',
             weight: avoided ? 2.0 : 1.2,
@@ -7411,7 +7503,16 @@
             fillColor: '#f43f5e',
             fillOpacity: avoided ? 0.24 : 0.10
           };
-        } else if (typeCode === 'MOA') {
+        } else if (typeCode === 'CYD') {
+          style = {
+            color: '#f97316',
+            weight: avoided ? 2.0 : 1.2,
+            opacity: avoided ? 0.9 : 0.55,
+            dashArray: avoided ? null : '5, 5',
+            fillColor: '#f97316',
+            fillOpacity: avoided ? 0.24 : 0.10
+          };
+        } else if (typeCode === 'MOA' || typeCode === 'M' || typeCode === 'CYA') {
           style = {
             color: '#a855f7',
             weight: avoided ? 1.8 : 1.2,
@@ -7432,10 +7533,14 @@
         }
         const typeLabel = typeCode === 'P' ? 'Prohibited'
           : (typeCode === 'R' ? 'Restricted'
-          : (typeCode === 'MOA' ? 'MOA'
-          : (typeCode === 'W' ? 'Warning' : (typeCode || 'SUA'))));
+          : (typeCode === 'CYR' ? 'Class F Restricted (CYR)'
+          : (typeCode === 'CYD' ? 'Class F Danger (CYD)'
+          : (typeCode === 'CYA' ? 'Class F Advisory (CYA)'
+          : ((typeCode === 'MOA' || typeCode === 'M') ? 'MOA'
+          : (typeCode === 'W' ? 'Warning' : (typeCode || 'SUA')))))));
+        const typePrefix = isCaAirspace ? '🇨🇦 ' : '';
         const altLabel = s.altitude_label ? String(s.altitude_label) : '';
-        const tipHtml = `<strong>${escHtml(s.name || 'SUA')}</strong><br>${escHtml(typeLabel)}${altLabel ? ` • ${escHtml(altLabel)}` : ''}`;
+        const tipHtml = `<strong>${escHtml(s.name || 'SUA')}</strong><br>${typePrefix}${escHtml(typeLabel)}${altLabel ? ` • ${escHtml(altLabel)}` : ''}`;
         const rings = Array.isArray(s.rings) ? s.rings : (Array.isArray(s.ring) ? [s.ring] : []);
         rings.forEach((ring) => {
           if (!Array.isArray(ring) || ring.length < 3) return;
@@ -7733,9 +7838,41 @@
       `;
     }).join('');
 
-    const crossBorderBannerHtml = routeData.cross_border
-      ? `<div class="route-crossborder-banner" role="note">🛂 Cross-Border Flight (US ↔ Canada) — Verify Customs AOE, eAPIS / CANPASS &amp; current NOTAMs before flight.</div>`
-      : '';
+    const customsStatus = activeSummary?.customs_status || routeData.customs_status || null;
+    const crossBorderBannerHtml = (() => {
+      if (customsStatus && customsStatus.border_crossed !== false) {
+        const entryCountryCode = String(customsStatus.entry_country || '').toUpperCase().trim();
+        const entryCountryName = entryCountryCode === 'CA' ? 'Canada' : (entryCountryCode === 'US' ? 'the US' : (entryCountryCode || 'destination country'));
+        const entryIcao = String(customsStatus.entry_icao || '').toUpperCase().trim() || '--';
+        const entryAoeLabel = String(customsStatus.entry_aoe_label || 'Customs AOE').trim();
+        if (customsStatus.compliant) {
+          return `<div class="route-customs-banner is-ok" role="note"><div class="route-customs-banner-text">🛂 <strong>Border Crossing Verified:</strong> First landing in ${escHtml(entryCountryName)} is <strong>${escHtml(entryIcao)}</strong> (${escHtml(entryAoeLabel)}). Remember eAPIS &amp; customs notice.</div></div>`;
+        }
+        const reasonHtml = customsStatus.entry_canpass_only
+          ? `⚠️ <strong>Customs Notice:</strong> First landing in ${escHtml(entryCountryName)} (<strong>${escHtml(entryIcao)}</strong>) is <strong>CANPASS-only</strong>. Enable <em>Have CANPASS</em> if eligible, or clear customs at a full AOE.`
+          : `⚠️ <strong>Customs Notice:</strong> First landing in ${escHtml(entryCountryName)} (<strong>${escHtml(entryIcao)}</strong>) is <strong>not a designated Customs AOE</strong>.`;
+        const suggestions = Array.isArray(customsStatus.suggested_aoe_stops)
+          ? customsStatus.suggested_aoe_stops.filter(s => s && s.icao).slice(0, 3)
+          : [];
+        const suggestChipsHtml = suggestions.map((s) => {
+          const code = String(s.icao || '').toUpperCase().trim();
+          const aoeLbl = String(s.aoe_label || s.label || '').trim();
+          const chipText = aoeLbl ? `Route via ${code} (${aoeLbl})` : `Route via ${code}`;
+          return `<button type="button" class="route-aoe-suggest-chip" data-aoe-pin="${escHtml(code)}" title="Pin ${escHtml(code)} as a customs entry stop and replan">${escHtml(chipText)}</button>`;
+        }).join('');
+        const autoRouteBtnHtml = !customsStatus.require_customs_aoe
+          ? `<button type="button" class="route-aoe-suggest-chip is-auto" data-aoe-auto-route="1" title="Enable Require Customs AOE and automatically replan via a compliant border airport">🛂 Auto-Route via Customs AOE</button>`
+          : '';
+        const chipsWrapHtml = (suggestChipsHtml || autoRouteBtnHtml)
+          ? `<div class="route-aoe-suggest-row">${autoRouteBtnHtml}${suggestChipsHtml}</div>`
+          : '';
+        return `<div class="route-customs-banner is-warn" role="note"><div class="route-customs-banner-text">${reasonHtml}</div>${chipsWrapHtml}</div>`;
+      }
+      if (routeData.cross_border) {
+        return `<div class="route-crossborder-banner" role="note">🛂 Cross-Border Flight (US ↔ Canada) — Verify Customs AOE, eAPIS / CANPASS &amp; current NOTAMs before flight.</div>`;
+      }
+      return '';
+    })();
 
     hud.innerHTML = `
       ${crossBorderBannerHtml}
@@ -7758,9 +7895,31 @@
       ${altTabsHtml}
       <div class="route-stops-list">${stopsHtml}</div>
       <div class="price-disclaimer-note route-airspace-disclaimer">
-        ⚠️ Planning use only — static FAA SUA boundaries &amp; ~2 NM terrain grid. Verify live TFRs, Sectionals, MEAs/OROCAs &amp; EFB Hazard Advisor before flight.
+        ⚠️ Planning use only — static FAA SUA / Canadian Class F boundaries &amp; ~2 NM North America &amp; Alaska terrain grid. Verify live TFRs, NOTAMs, Sectionals/VNCs, MEAs/OROCAs &amp; EFB Hazard Advisor before flight.
       </div>
     `;
+
+    hud.querySelectorAll('[data-aoe-pin]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const code = (btn.getAttribute('data-aoe-pin') || '').toUpperCase().trim();
+        if (!code) return;
+        if (!STATE.routePinStops.includes(code)) {
+          STATE.routePinStops.push(code);
+        }
+        STATE.routeAvoidStops = STATE.routeAvoidStops.filter(c => c !== code);
+        renderRouteConstraintsBar();
+        planFuelRoute(0);
+      });
+    });
+
+    hud.querySelectorAll('[data-aoe-auto-route]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const reqChk = document.getElementById('route-require-aoe');
+        if (reqChk) reqChk.checked = true;
+        updateRouteCrossBorderControlsVisibility();
+        planFuelRoute(0);
+      });
+    });
 
     hud.querySelectorAll('.route-alt-chip').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -7873,6 +8032,7 @@
     }
     STATE.prevSidebarSignature = '';
     updateOriginInputsUI();
+    updateRouteCrossBorderControlsVisibility();
     rebuildRenderCache();
     updateRingVisuals();
     updateNearbyScopeAndList();
@@ -7895,6 +8055,7 @@
     STATE.prevSidebarSignature = '';
     try { localStorage.removeItem(ORIGIN_STORAGE_KEY); } catch (_e) {}
     updateOriginInputsUI();
+    updateRouteCrossBorderControlsVisibility();
     rebuildRenderCache();
     updateRingVisuals();
     updateNearbyScopeAndList();
@@ -7951,6 +8112,7 @@
     const dClr = document.getElementById('btn-clear-destination');
     if (dIn) dIn.value = `${apt.faa || apt.icao} - ${apt.name}`;
     if (dClr) dClr.style.display = 'inline-block';
+    updateRouteCrossBorderControlsVisibility();
     updateVisiblePillMarkers();
   }
 
@@ -7960,6 +8122,7 @@
     const dClr = document.getElementById('btn-clear-destination');
     if (dIn) dIn.value = '';
     if (dClr) dClr.style.display = 'none';
+    updateRouteCrossBorderControlsVisibility();
     clearFuelRoute();
   }
 
@@ -11707,6 +11870,18 @@
     document.getElementById('route-cruise-alt')?.addEventListener('change', () => { STATE.routeCruiseAltCustom = true; syncAircraftUI(); });
     document.getElementById('route-max-ceiling')?.addEventListener('input', () => { STATE.routeMaxCeilingCustom = true; syncAircraftUI(); });
     document.getElementById('route-max-ceiling')?.addEventListener('change', () => { STATE.routeMaxCeilingCustom = true; syncAircraftUI(); });
+
+    document.getElementById('route-require-aoe')?.addEventListener('change', () => {
+      if (STATE.originAirport && STATE.destinationAirport) {
+        planFuelRoute(0);
+      }
+    });
+    document.getElementById('route-has-canpass')?.addEventListener('change', () => {
+      if (STATE.originAirport && STATE.destinationAirport) {
+        planFuelRoute(0);
+      }
+    });
+    updateRouteCrossBorderControlsVisibility();
 
     document.getElementById('btn-plan-route')?.addEventListener('click', () => planFuelRoute(0));
     document.getElementById('btn-clear-route')?.addEventListener('click', clearFuelRoute);

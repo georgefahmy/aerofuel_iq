@@ -3383,6 +3383,8 @@ def api_route_plan():
     avoid_terrain = _parse_bool_param(_p("avoid_terrain", default=True), default=True)
     max_ceiling_ft = _parse_opt_int_param(_p("max_ceiling_ft", "max_ceiling", default=None), 2000, 45000, default=None)
     terrain_buffer_ft = _parse_opt_int_param(_p("terrain_buffer_ft", "terrain_buffer", default=1000), 500, 4000, default=1000)
+    require_customs_aoe = _parse_bool_param(_p("require_customs_aoe", default=False), default=False)
+    has_canpass = _parse_bool_param(_p("has_canpass", default=False), default=False)
     max_price_age_days = _parse_opt_int_param(_p("max_price_age_days", default=None), 1, 365, default=None)
     corridor_nm = _parse_opt_float_param(_p("corridor_nm", default=None), 15.0, 250.0, default=None)
     fuel_type = str(_p("fuel_type", default="all") or "all").strip()
@@ -3448,6 +3450,8 @@ def api_route_plan():
         max_ceiling_ft=max_ceiling_ft,
         terrain_buffer_ft=terrain_buffer_ft,
         price_overrides=parsed_overrides or None,
+        require_customs_aoe=require_customs_aoe,
+        has_canpass=has_canpass,
     )
     if route_res.get("success"):
         resp = jsonify({"status": "ok", **route_res})

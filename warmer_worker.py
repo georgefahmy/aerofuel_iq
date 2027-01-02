@@ -4,7 +4,8 @@ warmer_worker.py
 Dedicated, portless background worker process for AvGas Map.
 Runs the gentle AirNav cache warmer, daily Canadian 100ll.ca retail fuel sync,
 selective Canadian AirNav hub fallback (CYVR/CYYZ/CZBB), FBO contact backfill,
-and 28-day FAA NASR sync loop in its own isolated container writing strictly to
+28-day FAA NASR/SUA sync, 56-day Canadian Class F airspace sync, and 30-day
+CBSA/CBP Customs AOE sync in its own isolated container writing strictly to
 the shared SSD SQLite database (aerofuel.db), while the public web container
 serves purely from local SQLite with AIRNAV_WARMER_ENABLED=0.
 """
@@ -20,6 +21,8 @@ _ALLOWED_WARMER_ENV_PREFIXES = (
     "AIRNAV_",
     "FAA_NASR_",
     "CA_FUEL_",
+    "CA_AIRSPACE_",
+    "CUSTOMS_AOE_",
     "AEROFUEL_DATA_DIR",
     "AEROFUEL_DB_PATH",
     "AEROFUEL_LOG_FILE",
@@ -69,7 +72,8 @@ def main() -> int:
 
     print(
         f"[avgas-warmer] Starting dedicated background worker "
-        f"(db={DB_PATH}, data_dir={DATA_DIR}, interval={cache_warmer.interval_seconds}s, ca_fuel_sync=24h)",
+        f"(db={DB_PATH}, data_dir={DATA_DIR}, interval={cache_warmer.interval_seconds}s, "
+        f"ca_fuel_sync=24h, ca_airspace_sync=56d, customs_aoe_sync=30d)",
         flush=True,
     )
     cache_warmer.run_forever(skip_initial_delay=False)

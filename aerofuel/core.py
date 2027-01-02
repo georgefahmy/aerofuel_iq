@@ -30,6 +30,7 @@ try:
         CanadaFuelStore,
     )
     from .cache_warmer import AirNavCacheWarmer
+    from .customs_aoe import compact_customs_badge, get_customs_aoe, load_customs_aoe_map
     from .db import get_default_db_path, migrate_legacy_files_to_db, sanitize_cached_fuel_data
     from .fbo_comments import FBOCommentStore
     from .fbo_directory import FBODirectoryStore, normalize_fbo_key
@@ -47,6 +48,7 @@ except ImportError:
         CanadaFuelStore,
     )
     from cache_warmer import AirNavCacheWarmer
+    from customs_aoe import compact_customs_badge, get_customs_aoe, load_customs_aoe_map
     from db import get_default_db_path, migrate_legacy_files_to_db, sanitize_cached_fuel_data
     from fbo_comments import FBOCommentStore
     from fbo_directory import FBODirectoryStore, normalize_fbo_key
@@ -62,7 +64,7 @@ CACHE_DIR = os.path.join(DATA_DIR, ".airnav_cache")  # Legacy path kept for back
 DB_PATH = get_default_db_path(DATA_DIR)
 os.makedirs(DATA_DIR, exist_ok=True)
 
-CATALOG_SCHEMA_VERSION = "3.7.0"
+CATALOG_SCHEMA_VERSION = "3.8.0"
 
 # One-time automatic migration from legacy .airnav_cache/*.json / .pilot_reports.db / .airnav_guard.db
 try:
@@ -640,6 +642,36 @@ def compute_best_piston_price(fbos: Any, fallback: Optional[float] = None) -> Op
     return fallback
 
 
+def _attach_customs_aoe_to_apt(
+    apt: Dict[str, Any],
+    directory: str = DATA_DIR,
+    aoe_map: Optional[Dict[str, Dict[str, Any]]] = None,
+) -> None:
+    """Attach full `customs_aoe` dict to `apt` when matched in `customs_aoe.json` (zero bloat otherwise)."""
+    if not isinstance(apt, dict):
+        return
+    mapping = aoe_map if aoe_map is not None else load_customs_aoe_map(directory=directory)
+    if not mapping:
+        return
+    apt_country = (apt.get("country") or "US").upper().strip() or "US"
+    rec = None
+    for fk in ("icao", "faa", "raw_ident"):
+        code = (apt.get(fk) or "").upper().strip()
+        if not code:
+            continue
+        cand = get_customs_aoe(code, directory=directory, aoe_map=mapping)
+        if cand is not None:
+            rec_country = (
+                cand.get("country")
+                or ("CA" if (cand.get("agency") or "").upper() == "CBSA" else "US")
+            ).upper().strip()
+            if rec_country == apt_country:
+                rec = cand
+                break
+    if rec is not None:
+        apt["customs_aoe"] = dict(rec)
+
+
 def load_catalog(directory: str = DATA_DIR, force_reload: bool = False) -> Dict[str, Any]:
     """
     Load or retrieve cached master public airport catalog directly from OurAirports CSVs in-memory.
@@ -664,9 +696,13 @@ def load_catalog(directory: str = DATA_DIR, force_reload: bool = False) -> Dict[
         try:
             with open(fuel_file, "r", encoding="utf-8") as f:
                 _catalog_cache = json.load(f)
+                aoe_map = load_customs_aoe_map(directory=directory)
                 for apt_item in _catalog_cache.get("airports", []) if isinstance(_catalog_cache, dict) else []:
-                    if isinstance(apt_item, dict) and apt_item.get("fetched_at"):
-                        apt_item["fetched_at"] = coarsen_public_timestamp(apt_item["fetched_at"])
+                    if isinstance(apt_item, dict):
+                        if apt_item.get("fetched_at"):
+                            apt_item["fetched_at"] = coarsen_public_timestamp(apt_item["fetched_at"])
+                        if aoe_map:
+                            _attach_customs_aoe_to_apt(apt_item, directory=directory, aoe_map=aoe_map)
                 _cached_directory = directory
                 _catalog_ident_index = _rebuild_ident_index(_catalog_cache.get("airports", []))
                 _catalog_generation += 1
@@ -688,6 +724,7 @@ def load_catalog(directory: str = DATA_DIR, force_reload: bool = False) -> Dict[
         public_contacts_map = fbo_directory.get_all_public_contacts_by_icao() if directory == DATA_DIR else {}
         ca_store = _resolve_ca_fuel_store(directory)
         ca_fuel_map = ca_store.get_all_records() if ca_store is not None else {}
+        customs_aoe_map = load_customs_aoe_map(directory=directory)
         for idx_apt, apt in enumerate(airports_list):
             icao = (apt.get("icao") or "").upper().strip()
             faa = (apt.get("faa") or "").upper().strip()
@@ -739,6 +776,8 @@ def load_catalog(directory: str = DATA_DIR, force_reload: bool = False) -> Dict[
                 cur_apt["no_fuel_reported"] = True
             conf_summary = confirmations_map.get(icao) or (confirmations_map.get(faa) if faa else None)
             apply_confirmation_fields_to_airport(cur_apt, conf_summary)
+            if customs_aoe_map:
+                _attach_customs_aoe_to_apt(cur_apt, directory=directory, aoe_map=customs_aoe_map)
     except Exception as e:
         print(
             f"Notice: Error building in-memory catalog from CSV: {e}", file=sys.stderr
@@ -1192,6 +1231,7 @@ def get_airport_details(
     )
     conf_summary = price_intel.get_confirmation_summary(canon_icao)
     apply_confirmation_fields_to_airport(apt, conf_summary)
+    _attach_customs_aoe_to_apt(apt, directory=directory)
     if apt.get("fetched_at"):
         apt["fetched_at"] = coarsen_public_timestamp(apt["fetched_at"])
     return apt
@@ -1661,6 +1701,7 @@ def _build_and_persist_summary_bundle(
                 "known_fbos": apt.get("known_fbos") if (not apt.get("fbos") and apt.get("known_fbos")) else None,
                 "historical_fuel_note": apt.get("historical_fuel_note"),
                 "historical_updated": apt.get("historical_updated"),
+                "customs_aoe": compact_customs_badge(apt.get("customs_aoe")),
             }
             summary_obj: Dict[str, Any] = {}
             for k, v in raw_summary.items():

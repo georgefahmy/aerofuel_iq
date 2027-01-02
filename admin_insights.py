@@ -1194,15 +1194,18 @@ def _build_status_report() -> dict:
         else "Closed"
     )
 
+    app_version = str(current_app.config.get("APP_VERSION", "unknown"))
+
     return {
         "type": "report",
         "title": "AvGas Map — Dataset & Cache",
+        "app_version": app_version,
         "sections": [
             {
                 "title": "Dataset & Cache Summary",
                 "type": "kv",
                 "items": [
-                    {"label": "App Version", "value": str(current_app.config.get("APP_VERSION", "2.9.0"))},
+                    {"label": "App Version", "value": f"v{app_version}"},
                     {"label": "Public Airports", "value": f"{len(airports):,}"},
                     {"label": "Priced Airports", "value": f"{priced_count:,}"},
                     {"label": "Cached Airports (SQLite)", "value": f"{cached_count:,}"},

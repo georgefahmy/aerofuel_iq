@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import array
+from concurrent.futures import ThreadPoolExecutor
 import gzip
 import heapq
 import logging
@@ -65,6 +66,7 @@ except ImportError:
     )
 
 TERRAIN_FILENAME = "us_terrain_grid.bin.gz"
+NA_TERRAIN_GRID_FILE = "na_terrain_grid.bin.gz"
 TERRAIN_MAGIC = b"AFDEM001"
 TERRAIN_HEADER_STRUCT = struct.Struct("<8sHHHHffff")  # 32 bytes
 GRID_ROWS = 780
@@ -74,13 +76,24 @@ GRID_MAX_LAT = 50.0
 GRID_MIN_LON = -125.0
 GRID_MAX_LON = -66.0
 
+# North America + Alaska 2-arcmin grid (30 cells/deg): 1,440 x 3,600 uint16 = 10.37 MB RAM
+NA_CELLS_PER_DEG = 30
+NA_GRID_MIN_LAT = 24.0
+NA_GRID_MAX_LAT = 72.0
+NA_GRID_MIN_LON = -172.0
+NA_GRID_MAX_LON = -52.0
+NA_GRID_ROWS = int(round((NA_GRID_MAX_LAT - NA_GRID_MIN_LAT) * NA_CELLS_PER_DEG))  # 1440
+NA_GRID_COLS = int(round((NA_GRID_MAX_LON - NA_GRID_MIN_LON) * NA_CELLS_PER_DEG))  # 3600
+
 TERRARIUM_ZOOM = 6
 TERRARIUM_URL_TEMPLATE = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/6/{x}/{y}.png"
 ALLOWED_TERRAIN_HOSTS = frozenset({"s3.amazonaws.com"})
 CONUS_Z6_X_RANGE = range(9, 21)   # x = 9..20 (12 tiles)
 CONUS_Z6_Y_RANGE = range(21, 28)  # y = 21..27 (7 tiles) -> 84 tiles total
+NA_Z6_X_RANGE = range(1, 23)      # x = 1..22 (22 tiles)
+NA_Z6_Y_RANGE = range(13, 28)     # y = 13..27 (15 tiles) -> 330 tiles total
 MAX_TILE_BYTES = 4 * 1024 * 1024  # 4 MB cap per PNG tile
-TERRAIN_USER_AGENT = "AvGas-Map/4.7"
+TERRAIN_USER_AGENT = "AvGas-Map/4.11"
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _METERS_TO_FEET = 3.28084
 
@@ -90,9 +103,23 @@ _TERRAIN_CACHE_KEY: Optional[Tuple[str, int, int]] = None
 _TERRAIN_CACHE_GRID: Optional["TerrainGrid"] = None
 
 
-def get_terrain_grid_path(data_dir: Optional[str] = None) -> str:
-    """Return path to <data_dir>/us_terrain_grid.bin.gz."""
+def get_na_terrain_grid_path(data_dir: Optional[str] = None) -> str:
+    """Return path to <data_dir>/na_terrain_grid.bin.gz."""
     resolved = data_dir or DATA_DIR
+    return os.path.join(resolved, NA_TERRAIN_GRID_FILE)
+
+
+def get_terrain_grid_path(data_dir: Optional[str] = None, *, prefer_na: bool = False) -> str:
+    """
+    Return terrain DEM grid path inside `data_dir`.
+    When `prefer_na=True`, returns <data_dir>/na_terrain_grid.bin.gz if present,
+    falling back to <data_dir>/us_terrain_grid.bin.gz.
+    """
+    resolved = data_dir or DATA_DIR
+    if prefer_na:
+        na_path = os.path.join(resolved, NA_TERRAIN_GRID_FILE)
+        if os.path.isfile(na_path):
+            return na_path
     return os.path.join(resolved, TERRAIN_FILENAME)
 
 
@@ -517,45 +544,61 @@ class TerrainGrid:
 
 
 def load_terrain_grid(
-    data_dir: str = DATA_DIR,
+    data_dir: Optional[str] = None,
     force_reload: bool = False,
+    *,
+    directory: Optional[str] = None,
+    path: Optional[str] = None,
 ) -> Optional[TerrainGrid]:
     """
-    Load the offline CONUS max-elevation terrain grid from <data_dir>/us_terrain_grid.bin.gz
+    Load the offline North America + Alaska (or CONUS fallback) max-elevation terrain grid
     using a thread-safe (abs_path, mtime_ns, size) cache.
+
+    Resolution order when given a directory:
+      1. <dir>/na_terrain_grid.bin.gz (North America + Alaska, 24..72N, -172..-52E)
+      2. <dir>/us_terrain_grid.bin.gz (CONUS fallback, 24..50N, -125..-66E)
+    If `path` is supplied or `data_dir`/`directory` points directly to a file, loads that file directly.
     Returns None gracefully when the file is absent or unreadable.
     """
     global _TERRAIN_CACHE_KEY, _TERRAIN_CACHE_GRID
-    path = os.path.abspath(get_terrain_grid_path(data_dir))
+    if path:
+        resolved_path = os.path.abspath(path)
+    else:
+        base = directory if directory is not None else (data_dir if data_dir is not None else DATA_DIR)
+        if os.path.isfile(base):
+            resolved_path = os.path.abspath(base)
+        else:
+            resolved_path = os.path.abspath(get_terrain_grid_path(base, prefer_na=True))
+
     try:
-        st = os.stat(path)
+        st = os.stat(resolved_path)
     except OSError:
         return None
 
-    cache_key = (path, int(st.st_mtime_ns), int(st.st_size))
+    cache_key = (resolved_path, int(st.st_mtime_ns), int(st.st_size))
     if not force_reload:
         with _TERRAIN_CACHE_LOCK:
             if _TERRAIN_CACHE_KEY == cache_key and _TERRAIN_CACHE_GRID is not None:
                 return _TERRAIN_CACHE_GRID
 
     try:
-        with gzip.open(path, "rb") as fh:
+        with gzip.open(resolved_path, "rb") as fh:
             raw = fh.read()
         if len(raw) < TERRAIN_HEADER_STRUCT.size:
-            logger.warning("Terrain grid file %s is truncated (header).", path)
+            logger.warning("Terrain grid file %s is truncated (header).", resolved_path)
             return None
         magic, rows, cols, _r1, _r2, min_lat, max_lat, min_lon, max_lon = (
             TERRAIN_HEADER_STRUCT.unpack_from(raw, 0)
         )
         if magic != TERRAIN_MAGIC:
-            logger.warning("Terrain grid file %s has invalid magic %r.", path, magic)
+            logger.warning("Terrain grid file %s has invalid magic %r.", resolved_path, magic)
             return None
         expected_body_bytes = int(rows) * int(cols) * 2
         body = raw[TERRAIN_HEADER_STRUCT.size :]
         if len(body) != expected_body_bytes:
             logger.warning(
                 "Terrain grid file %s body length mismatch: got %d, expected %d.",
-                path,
+                resolved_path,
                 len(body),
                 expected_body_bytes,
             )
@@ -572,18 +615,41 @@ def load_terrain_grid(
             min_lon=min_lon,
             max_lon=max_lon,
             data=data,
-            source_path=path,
+            source_path=resolved_path,
             mtime_ns=int(st.st_mtime_ns),
             size_bytes=int(st.st_size),
         )
     except Exception as exc:
-        logger.warning("Failed to load terrain grid from %s: %s", path, exc)
+        logger.warning("Failed to load terrain grid from %s: %s", resolved_path, exc)
         return None
 
     with _TERRAIN_CACHE_LOCK:
         _TERRAIN_CACHE_KEY = cache_key
         _TERRAIN_CACHE_GRID = grid
         return _TERRAIN_CACHE_GRID
+
+
+def save_terrain_grid(grid: TerrainGrid, dest_path: str) -> int:
+    """Serialize a TerrainGrid into gzipped AFDEM001 binary format atomically; returns gz byte size."""
+    header = TERRAIN_HEADER_STRUCT.pack(
+        TERRAIN_MAGIC,
+        grid.rows,
+        grid.cols,
+        0,
+        0,
+        grid.min_lat,
+        grid.max_lat,
+        grid.min_lon,
+        grid.max_lon,
+    )
+    out_arr = grid.data
+    if sys.byteorder != "little":
+        out_arr = array.array("H", grid.data)
+        out_arr.byteswap()
+    gz_bytes = gzip.compress(header + out_arr.tobytes(), compresslevel=9)
+    _atomic_write_bytes(dest_path, gz_bytes)
+    clear_terrain_cache()
+    return len(gz_bytes)
 
 
 def _atomic_write_bytes(dest_path: str, payload: bytes) -> None:
@@ -602,20 +668,26 @@ def _atomic_write_bytes(dest_path: str, payload: bytes) -> None:
         raise
 
 
-def build_us_terrain_grid(
-    data_dir: str = DATA_DIR,
-    force: bool = False,
+def _build_terrain_grid(
+    dest_path: str,
     *,
+    rows: int,
+    cols: int,
+    min_lat: float,
+    max_lat: float,
+    min_lon: float,
+    max_lon: float,
+    x_range: Sequence[int],
+    y_range: Sequence[int],
+    force: bool = False,
     timeout: int = 20,
+    max_workers: int = 8,
 ) -> Dict[str, Any]:
     """
-    Fetch the 84 CONUS Zoom-6 AWS Open Data Terrarium PNG tiles (x=9..20, y=21..27),
-    decode them in pure Python stdlib, compute the max-elevation 2-arcminute (780 x 1770)
-    uint16 feet-MSL grid, and write atomically to <data_dir>/us_terrain_grid.bin.gz.
+    Shared Zoom-6 AWS Open Data Terrarium PNG tile fetcher & 2-arcmin AFDEM001 grid builder.
     """
-    dest_path = get_terrain_grid_path(data_dir)
     if not force and os.path.isfile(dest_path):
-        existing = load_terrain_grid(data_dir=data_dir, force_reload=False)
+        existing = load_terrain_grid(path=dest_path, force_reload=False)
         if existing is not None:
             return {
                 "updated": False,
@@ -626,86 +698,98 @@ def build_us_terrain_grid(
                 "size_bytes": os.path.getsize(dest_path),
             }
 
-    grid_data = array.array("H", [0]) * (GRID_ROWS * GRID_COLS)
-    inv_lat_step = GRID_ROWS / (GRID_MAX_LAT - GRID_MIN_LAT)
-    inv_lon_step = GRID_COLS / (GRID_MAX_LON - GRID_MIN_LON)
+    grid_data = array.array("H", [0]) * (rows * cols)
+    inv_lat_step = rows / (max_lat - min_lat)
+    inv_lon_step = cols / (max_lon - min_lon)
     n_tiles_z = float(1 << TERRARIUM_ZOOM)
-
     headers = {"User-Agent": TERRAIN_USER_AGENT}
+
+    tile_coords = [(tx, ty) for tx in x_range for ty in y_range]
+
+    def _fetch_and_decode(coord: Tuple[int, int]) -> Tuple[int, int, int, int, bytes]:
+        tx, ty = coord
+        url = TERRARIUM_URL_TEMPLATE.format(x=tx, y=ty)
+        validated_url = validate_allowed_https_url(url, ALLOWED_TERRAIN_HOSTS)
+        req = urllib.request.Request(validated_url, headers=headers)
+        with _urlopen_with_ssl_fallback(
+            req, timeout=timeout, allowed_hosts=ALLOWED_TERRAIN_HOSTS
+        ) as resp:
+            raw_png = _read_response_bounded(resp, MAX_TILE_BYTES)
+        width, height, rgb = _decode_png_rgb(raw_png)
+        return (tx, ty, width, height, rgb)
+
     tiles_fetched = 0
+    workers = max(1, min(int(max_workers), len(tile_coords))) if tile_coords else 1
 
-    for tx in CONUS_Z6_X_RANGE:
-        for ty in CONUS_Z6_Y_RANGE:
-            url = TERRARIUM_URL_TEMPLATE.format(x=tx, y=ty)
-            validated_url = validate_allowed_https_url(url, ALLOWED_TERRAIN_HOSTS)
-            req = urllib.request.Request(validated_url, headers=headers)
-            with _urlopen_with_ssl_fallback(
-                req, timeout=timeout, allowed_hosts=ALLOWED_TERRAIN_HOSTS
-            ) as resp:
-                raw_png = _read_response_bounded(resp, MAX_TILE_BYTES)
+    def _accumulate_tile(tx: int, ty: int, width: int, height: int, rgb: bytes) -> None:
+        total_px_x = n_tiles_z * width
+        total_px_y = n_tiles_z * height
 
-            width, height, rgb = _decode_png_rgb(raw_png)
-            tiles_fetched += 1
+        col_map: List[int] = []
+        for px in range(width):
+            lon = ((tx * width + px + 0.5) / total_px_x) * 360.0 - 180.0
+            if min_lon <= lon <= max_lon:
+                c = int((lon - min_lon) * inv_lon_step)
+                if c >= cols:
+                    c = cols - 1
+                col_map.append(c)
+            else:
+                col_map.append(-1)
 
-            total_px_x = n_tiles_z * width
-            total_px_y = n_tiles_z * height
+        row_map: List[int] = []
+        for py in range(height):
+            y_norm = (ty * height + py + 0.5) / total_px_y
+            lat = math.degrees(math.atan(math.sinh(math.pi * (1.0 - 2.0 * y_norm))))
+            if min_lat <= lat <= max_lat:
+                r = int((lat - min_lat) * inv_lat_step)
+                if r >= rows:
+                    r = rows - 1
+                row_map.append(r)
+            else:
+                row_map.append(-1)
 
-            # Precompute col index per pixel x and row index per pixel y
-            col_map: List[int] = []
+        for py in range(height):
+            r_idx = row_map[py]
+            if r_idx < 0:
+                continue
+            row_grid_base = r_idx * cols
+            rgb_row_base = py * width * 3
             for px in range(width):
-                lon = ((tx * width + px + 0.5) / total_px_x) * 360.0 - 180.0
-                if GRID_MIN_LON <= lon <= GRID_MAX_LON:
-                    c = int((lon - GRID_MIN_LON) * inv_lon_step)
-                    if c >= GRID_COLS:
-                        c = GRID_COLS - 1
-                    col_map.append(c)
-                else:
-                    col_map.append(-1)
-
-            row_map: List[int] = []
-            for py in range(height):
-                y_norm = (ty * height + py + 0.5) / total_px_y
-                lat = math.degrees(math.atan(math.sinh(math.pi * (1.0 - 2.0 * y_norm))))
-                if GRID_MIN_LAT <= lat <= GRID_MAX_LAT:
-                    r = int((lat - GRID_MIN_LAT) * inv_lat_step)
-                    if r >= GRID_ROWS:
-                        r = GRID_ROWS - 1
-                    row_map.append(r)
-                else:
-                    row_map.append(-1)
-
-            # Populate max elevation per 2-arcmin cell
-            for py in range(height):
-                r_idx = row_map[py]
-                if r_idx < 0:
+                c_idx = col_map[px]
+                if c_idx < 0:
                     continue
-                row_grid_base = r_idx * GRID_COLS
-                rgb_row_base = py * width * 3
-                for px in range(width):
-                    c_idx = col_map[px]
-                    if c_idx < 0:
-                        continue
-                    off = rgb_row_base + px * 3
-                    meters = (rgb[off] * 256.0 + rgb[off + 1] + rgb[off + 2] / 256.0) - 32768.0
-                    if meters <= 0.0:
-                        continue
-                    ft = int(round(meters * _METERS_TO_FEET))
-                    if ft > 30000:
-                        ft = 30000
-                    g_idx = row_grid_base + c_idx
-                    if ft > grid_data[g_idx]:
-                        grid_data[g_idx] = ft
+                off = rgb_row_base + px * 3
+                meters = (rgb[off] * 256.0 + rgb[off + 1] + rgb[off + 2] / 256.0) - 32768.0
+                if meters <= 0.0:
+                    continue
+                ft = int(round(meters * _METERS_TO_FEET))
+                if ft > 30000:
+                    ft = 30000
+                g_idx = row_grid_base + c_idx
+                if ft > grid_data[g_idx]:
+                    grid_data[g_idx] = ft
+
+    if workers > 1:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for tx, ty, width, height, rgb in pool.map(_fetch_and_decode, tile_coords):
+                _accumulate_tile(tx, ty, width, height, rgb)
+                tiles_fetched += 1
+    else:
+        for coord in tile_coords:
+            tx, ty, width, height, rgb = _fetch_and_decode(coord)
+            _accumulate_tile(tx, ty, width, height, rgb)
+            tiles_fetched += 1
 
     header = TERRAIN_HEADER_STRUCT.pack(
         TERRAIN_MAGIC,
-        GRID_ROWS,
-        GRID_COLS,
+        rows,
+        cols,
         0,
         0,
-        GRID_MIN_LAT,
-        GRID_MAX_LAT,
-        GRID_MIN_LON,
-        GRID_MAX_LON,
+        min_lat,
+        max_lat,
+        min_lon,
+        max_lon,
     )
     out_arr = grid_data
     if sys.byteorder != "little":
@@ -719,12 +803,69 @@ def build_us_terrain_grid(
     return {
         "updated": True,
         "path": dest_path,
-        "rows": GRID_ROWS,
-        "cols": GRID_COLS,
+        "rows": rows,
+        "cols": cols,
         "tiles_fetched": tiles_fetched,
         "max_elevation_ft": int(max(grid_data)) if grid_data else 0,
         "size_bytes": len(gz_bytes),
     }
+
+
+def build_us_terrain_grid(
+    data_dir: str = DATA_DIR,
+    force: bool = False,
+    *,
+    output_path: Optional[str] = None,
+    timeout: int = 20,
+) -> Dict[str, Any]:
+    """
+    Fetch the 84 CONUS Zoom-6 AWS Open Data Terrarium PNG tiles (x=9..20, y=21..27),
+    decode them in pure Python stdlib, compute the max-elevation 2-arcminute (780 x 1770)
+    uint16 feet-MSL grid, and write atomically to <data_dir>/us_terrain_grid.bin.gz.
+    """
+    dest_path = output_path or get_terrain_grid_path(data_dir, prefer_na=False)
+    return _build_terrain_grid(
+        dest_path,
+        rows=GRID_ROWS,
+        cols=GRID_COLS,
+        min_lat=GRID_MIN_LAT,
+        max_lat=GRID_MAX_LAT,
+        min_lon=GRID_MIN_LON,
+        max_lon=GRID_MAX_LON,
+        x_range=CONUS_Z6_X_RANGE,
+        y_range=CONUS_Z6_Y_RANGE,
+        force=force,
+        timeout=timeout,
+    )
+
+
+def build_na_terrain_grid(
+    output_path: Optional[str] = None,
+    *,
+    data_dir: str = DATA_DIR,
+    force: bool = False,
+    timeout: int = 20,
+) -> Dict[str, Any]:
+    """
+    Fetch the 330 North America + Alaska Zoom-6 AWS Open Data Terrarium PNG tiles
+    (x=1..22, y=13..27), decode them in pure Python stdlib, compute the max-elevation
+    2-arcminute (1440 x 3600) uint16 feet-MSL grid covering 24..72N, -172..-52E,
+    and write atomically to <data_dir>/na_terrain_grid.bin.gz (or `output_path`).
+    """
+    dest_path = output_path or get_na_terrain_grid_path(data_dir)
+    return _build_terrain_grid(
+        dest_path,
+        rows=NA_GRID_ROWS,
+        cols=NA_GRID_COLS,
+        min_lat=NA_GRID_MIN_LAT,
+        max_lat=NA_GRID_MAX_LAT,
+        min_lon=NA_GRID_MIN_LON,
+        max_lon=NA_GRID_MAX_LON,
+        x_range=NA_Z6_X_RANGE,
+        y_range=NA_Z6_Y_RANGE,
+        force=force,
+        timeout=timeout,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -923,6 +1064,7 @@ def route_leg_around_terrain_and_suas(
             "terrain_detour_nm": 0.0,
             "airspace_detour_nm": 0.0,
             "avoided_names": [],
+            "avoided_airspaces": [],
         }
 
     # Case 2: Only SUA blocks (direct leg terrain clear) -> try crisp SUA dogleg first
@@ -960,6 +1102,7 @@ def route_leg_around_terrain_and_suas(
                 "terrain_detour_nm": 0.0,
                 "airspace_detour_nm": round(det, 2),
                 "avoided_names": list(sua_res["avoided_names"]),
+                "avoided_airspaces": list(sua_res.get("avoided_airspaces") or ()),
             }
 
     # Case 3: Terrain blocks (alone or together with SUA) -> bounded corridor A* pathfinder
@@ -1179,9 +1322,9 @@ def route_leg_around_terrain_and_suas(
                                 continue
                         else:
                             continue
-                # Prevent diagonal corner-cutting between two blocked orthogonal cells
+                # Prevent diagonal corner-cutting past any blocked orthogonal cell
                 if dr != 0 and dc != 0:
-                    if _is_blocked(cr + dr, cc)[0] and _is_blocked(cr, cc + dc)[0]:
+                    if _is_blocked(cr + dr, cc)[0] or _is_blocked(cr, cc + dc)[0]:
                         continue
                 ratio = elev_ft / denom_elev
                 if ratio < 0.0:
@@ -1208,6 +1351,7 @@ def route_leg_around_terrain_and_suas(
             fb_detour = float(sua_fb["detour_nm"]) if sua_fb["rerouted"] else 0.0
             fb_sua_rr = bool(sua_fb["rerouted"])
             fb_names = list(sua_fb["avoided_names"])
+            fb_airspaces = list(sua_fb.get("avoided_airspaces") or ())
         else:
             fb_path = direct_path
             fb_wps = []
@@ -1215,6 +1359,7 @@ def route_leg_around_terrain_and_suas(
             fb_detour = 0.0
             fb_sua_rr = False
             fb_names = []
+            fb_airspaces = []
 
         fb_terr = terrain_grid.sample_path_terrain(fb_path, step_nm=2.0)
         peak_ft = fb_terr["max_terrain_ft"] if fb_terr["max_terrain_ft"] is not None else direct_max_terrain_ft
@@ -1235,6 +1380,7 @@ def route_leg_around_terrain_and_suas(
             "terrain_detour_nm": 0.0,
             "airspace_detour_nm": round(fb_detour, 2) if fb_sua_rr else 0.0,
             "avoided_names": fb_names,
+            "avoided_airspaces": fb_airspaces,
         }
 
     # Try strict pass at requested eff_max_terrain first
@@ -1404,14 +1550,21 @@ def route_leg_around_terrain_and_suas(
         if final_max_ft >= direct_max_terrain_ft - 750:
             return _impassable_fallback()
 
-    # Determine avoided SUA names (direct blocking SUAs + any corridor SUA skirted by a turn)
+    # Determine avoided SUA names & metadata (direct blocking SUAs + any corridor SUA skirted by a turn)
     avoided_names: List[str] = []
+    avoided_airspaces: List[Dict[str, Any]] = []
     seen_names: Set[str] = set()
     for s in blocking_suas:
         nm = str(s.get("name") or "").strip()
         if nm and nm not in seen_names:
             seen_names.add(nm)
             avoided_names.append(nm)
+            avoided_airspaces.append({
+                "name": nm,
+                "type_code": str(s.get("type_code") or "").strip().upper(),
+                "country": str(s.get("country") or "US").strip().upper(),
+                "altitude_label": str(s.get("altitude_label") or "").strip(),
+            })
 
     if corridor_sua_rings_xy:
         skirt_nm = eff_buf_nm + 6.0
@@ -1424,6 +1577,12 @@ def route_leg_around_terrain_and_suas(
                 if _point_near_ring_xy(wx, wy, ring_xy, bb_xy, skirt_nm):
                     seen_names.add(nm)
                     avoided_names.append(nm)
+                    avoided_airspaces.append({
+                        "name": nm,
+                        "type_code": str(s.get("type_code") or "").strip().upper(),
+                        "country": str(s.get("country") or "US").strip().upper(),
+                        "altitude_label": str(s.get("altitude_label") or "").strip(),
+                    })
 
     airspace_rerouted = bool(avoided_names)
     reason_str = _format_avoid_reason(
@@ -1471,22 +1630,34 @@ def route_leg_around_terrain_and_suas(
         "terrain_detour_nm": round(detour_nm, 2),
         "airspace_detour_nm": round(detour_nm, 2) if airspace_rerouted else 0.0,
         "avoided_names": avoided_names,
+        "avoided_airspaces": avoided_airspaces,
     }
 
 
 def _main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Build or inspect the offline CONUS max-elevation terrain DEM grid."
+        description="Build or inspect the offline North America + Alaska / CONUS max-elevation terrain DEM grid."
     )
     parser.add_argument(
         "--build",
         action="store_true",
-        help="Fetch CONUS Zoom-6 Terrarium tiles and write data/us_terrain_grid.bin.gz.",
+        help="Fetch Zoom-6 Terrarium tiles and write the terrain grid.",
+    )
+    parser.add_argument(
+        "--region",
+        choices=("na", "us"),
+        default="na",
+        help="Region to build: 'na' (North America + Alaska, default) or 'us' (CONUS).",
+    )
+    parser.add_argument(
+        "--output",
+        default=None,
+        help="Optional explicit output path for the built .bin.gz terrain grid.",
     )
     parser.add_argument(
         "--force",
         action="store_true",
-        help="Rebuild even if data/us_terrain_grid.bin.gz already exists.",
+        help="Rebuild even if the target terrain grid already exists.",
     )
     parser.add_argument(
         "--data-dir",
@@ -1496,20 +1667,31 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(argv)
 
     if args.build:
-        meta = build_us_terrain_grid(data_dir=args.data_dir, force=args.force)
+        if args.region == "us":
+            meta = build_us_terrain_grid(
+                data_dir=args.data_dir, force=args.force, output_path=args.output
+            )
+        else:
+            meta = build_na_terrain_grid(
+                output_path=args.output, data_dir=args.data_dir, force=args.force
+            )
         print(
-            f"Terrain grid {'built' if meta.get('updated') else 'up-to-date'}: "
+            f"Terrain grid ({args.region.upper()}) {'built' if meta.get('updated') else 'up-to-date'}: "
             f"{meta.get('path')} ({meta.get('rows')}x{meta.get('cols')}, "
+            f"max={meta.get('max_elevation_ft', 0):,}' MSL, "
             f"{meta.get('size_bytes', 0):,} bytes)"
         )
         return 0
 
     grid = load_terrain_grid(data_dir=args.data_dir)
     if grid is None:
-        print(f"No terrain grid found at {get_terrain_grid_path(args.data_dir)}. Run with --build.")
+        print(
+            f"No terrain grid found in {args.data_dir} "
+            f"(checked {NA_TERRAIN_GRID_FILE} and {TERRAIN_FILENAME}). Run with --build."
+        )
         return 1
     print(
-        f"Loaded terrain grid: {grid.rows}x{grid.cols} "
+        f"Loaded terrain grid ({grid._source_path}): {grid.rows}x{grid.cols} "
         f"[{grid.min_lat}..{grid.max_lat}N, {grid.min_lon}..{grid.max_lon}E]"
     )
     return 0

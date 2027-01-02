@@ -38,7 +38,21 @@
       padding-bottom: 14px;
       border-bottom: 1px solid var(--border);
     }
+    .title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
     h1 { margin: 0; font-size: 1.35rem; color: #fff; }
+    .version-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 700;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      background: rgba(56, 189, 248, 0.14);
+      color: #7dd3fc;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      letter-spacing: 0.02em;
+    }
     .sub { color: var(--dim); font-size: 0.85rem; margin-top: 4px; }
     .stats-grid {
       display: grid;
@@ -146,7 +160,10 @@
   <div class="wrap">
     <header>
       <div>
-        <h1>⛽ FBO Directory &amp; Outreach Console</h1>
+        <div class="title-row">
+          <h1>⛽ FBO Directory &amp; Outreach Console</h1>
+          <span class="version-pill">v{{ config.APP_VERSION }}</span>
+        </div>
         <div class="sub">
           Manage FBO contacts, send fuel price inquiry emails, and apply direct fuel price updates.{% if admin_email %} • Signed in as <strong>{{ admin_email }}</strong>{% endif %}
         </div>

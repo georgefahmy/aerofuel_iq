@@ -51,18 +51,22 @@ ALLOWED_SUA_HOSTS = frozenset({"services6.arcgis.com"})
 MAX_SUA_PAGE_BYTES = 30 * 1024 * 1024  # 30 MB per page
 MAX_SUA_PAGES = 20
 SUA_PAGE_SIZE = 500
-SUA_USER_AGENT = "AvGas-Map/4.6"
+SUA_USER_AGENT = "AvGas-Map/4.11"
 SUA_FILENAME = "faa_sua.json"
+CA_SUA_FILENAME = "ca_sua.json"
 SUA_SOURCE_LABEL = "FAA AIS Special Use Airspace"
 SUA_FRESH_TTL_SECONDS = 28 * 86400  # 28-day AIRAC cadence
 _EARTH_RADIUS_NM = 3440.065
 
+RESTRICTED_TYPE_CODES = frozenset({"P", "R", "W", "CYR", "CYD"})
+MOA_ADVISORY_TYPE_CODES = frozenset({"MOA", "M", "CYA"})
+
 _NUM_RE = re.compile(r"([0-9]+(?:\.[0-9]+)?)")
 _FL_RE = re.compile(r"^FL\s*([0-9]+(?:\.[0-9]+)?)$")
 
-# Thread-safe in-memory cache keyed by (abs_path, mtime_ns, size)
+# Thread-safe in-memory cache keyed by ((us_path, mtime_ns, size), (ca_path, mtime_ns, size))
 _SUA_CACHE_LOCK = threading.Lock()
-_SUA_CACHE_KEY: Optional[Tuple[str, int, int]] = None
+_SUA_CACHE_KEY: Optional[Tuple[Any, ...]] = None
 _SUA_CACHE_DATA: Optional[Dict[str, Any]] = None
 
 
@@ -70,6 +74,12 @@ def get_sua_path(data_dir: Optional[str] = None) -> str:
     """Return path to <data_dir>/faa_sua.json."""
     resolved = data_dir or DATA_DIR
     return os.path.join(resolved, SUA_FILENAME)
+
+
+def get_ca_sua_path(data_dir: Optional[str] = None) -> str:
+    """Return path to <data_dir>/ca_sua.json."""
+    resolved = data_dir or DATA_DIR
+    return os.path.join(resolved, CA_SUA_FILENAME)
 
 
 def clear_sua_cache() -> None:
@@ -84,7 +94,10 @@ def _empty_sua_payload() -> Dict[str, Any]:
     return {
         "effective_date": None,
         "fetched_at": None,
+        "ca_generated_at": None,
         "source": SUA_SOURCE_LABEL,
+        "us_count": 0,
+        "ca_count": 0,
         "count": 0,
         "airspaces": [],
     }
@@ -507,6 +520,7 @@ def _parse_geojson_feature(feature: Dict[str, Any], tolerance_deg: float = 0.008
         "lower_is_agl": bool(lower_is_agl),
         "altitude_label": alt_label,
         "state": state,
+        "country": "US",
         "times_of_use": times_of_use,
         "bbox": bbox,
         "rings": rings,
@@ -565,7 +579,7 @@ def sync_faa_sua_data(
 
     if not force and os.path.isfile(dest_path):
         existing = load_sua_data(data_dir=data_dir, force_reload=False)
-        existing_count = int(existing.get("count") or len(existing.get("airspaces") or ()))
+        existing_count = int(existing.get("us_count", existing.get("count") or 0))
         existing_eff = existing.get("effective_date")
         fetched_ts = _parse_iso_ts_simple(existing.get("fetched_at"))
         is_recent = fetched_ts is not None and (now_ts - fetched_ts) < SUA_FRESH_TTL_SECONDS
@@ -657,36 +671,103 @@ def sync_faa_sua_data(
     }
 
 
+def _stat_sig(path: str) -> Tuple[str, int, int]:
+    try:
+        st = os.stat(path)
+        return (path, int(st.st_mtime_ns), int(st.st_size))
+    except OSError:
+        return (path, 0, 0)
+
+
+def _normalize_loaded_airspaces(
+    raw_list: Sequence[Any],
+    default_country: str,
+) -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
+    for item in raw_list or ():
+        if not isinstance(item, dict):
+            continue
+        if item.get("country"):
+            out.append(item)
+        else:
+            copied = dict(item)
+            copied["country"] = default_country
+            out.append(copied)
+    return out
+
+
 def load_sua_data(
     data_dir: str = DATA_DIR,
     force_reload: bool = False,
+    *,
+    directory: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
-    Load cached FAA SUA polygons from <data_dir>/faa_sua.json using a thread-safe
-    in-memory cache keyed by (abs_path, mtime_ns, size).
-    Returns an empty payload gracefully when the file is missing or unreadable.
+    Load cached FAA SUA polygons (<dir>/faa_sua.json) merged automatically with
+    Canadian Class F Special Use Airspace (<dir>/ca_sua.json) when present, using a
+    thread-safe in-memory cache keyed by both files' (abs_path, mtime_ns, size).
+    Returns an empty payload gracefully when both files are missing or unreadable.
     """
     global _SUA_CACHE_KEY, _SUA_CACHE_DATA
-    path = os.path.abspath(get_sua_path(data_dir))
-    try:
-        st = os.stat(path)
-    except OSError:
+    resolved_dir = directory if directory is not None else data_dir
+    us_path = os.path.abspath(get_sua_path(resolved_dir))
+    ca_path = os.path.abspath(get_ca_sua_path(resolved_dir))
+
+    us_sig = _stat_sig(us_path)
+    ca_sig = _stat_sig(ca_path)
+    if us_sig[2] == 0 and ca_sig[2] == 0:
         return _empty_sua_payload()
 
-    cache_key = (path, int(st.st_mtime_ns), int(st.st_size))
+    cache_key = (us_sig, ca_sig)
     if not force_reload:
         with _SUA_CACHE_LOCK:
             if _SUA_CACHE_KEY == cache_key and _SUA_CACHE_DATA is not None:
                 return _SUA_CACHE_DATA
 
-    try:
-        with open(path, "r", encoding="utf-8") as fh:
-            data = json.load(fh)
-        if not isinstance(data, dict) or not isinstance(data.get("airspaces"), list):
-            return _empty_sua_payload()
-    except Exception as exc:
-        logger.warning("Failed to read FAA SUA data from %s: %s", path, exc)
+    us_doc: Optional[Dict[str, Any]] = None
+    us_airspaces: List[Dict[str, Any]] = []
+    if us_sig[2] > 0:
+        try:
+            with open(us_path, "r", encoding="utf-8") as fh:
+                parsed = json.load(fh)
+            if isinstance(parsed, dict) and isinstance(parsed.get("airspaces"), list):
+                us_doc = parsed
+                us_airspaces = _normalize_loaded_airspaces(parsed["airspaces"], "US")
+        except Exception as exc:
+            logger.warning("Failed to read FAA SUA data from %s: %s", us_path, exc)
+
+    ca_doc: Optional[Dict[str, Any]] = None
+    ca_airspaces: List[Dict[str, Any]] = []
+    if ca_sig[2] > 0:
+        try:
+            with open(ca_path, "r", encoding="utf-8") as fh:
+                parsed_ca = json.load(fh)
+            if isinstance(parsed_ca, dict) and isinstance(parsed_ca.get("airspaces"), list):
+                ca_doc = parsed_ca
+                ca_airspaces = _normalize_loaded_airspaces(parsed_ca["airspaces"], "CA")
+        except Exception as exc:
+            logger.warning("Failed to read Canadian Class F SUA data from %s: %s", ca_path, exc)
+
+    if not us_airspaces and not ca_airspaces and us_doc is None and ca_doc is None:
         return _empty_sua_payload()
+
+    merged = us_airspaces + ca_airspaces
+    ca_gen = (ca_doc or {}).get("generated_at") or (ca_doc or {}).get("fetched_at")
+    source_label = (us_doc or {}).get("source") or SUA_SOURCE_LABEL
+    if ca_airspaces:
+        ca_src = (ca_doc or {}).get("source") or "NAV CANADA DAH"
+        source_label = f"{source_label} + {ca_src}" if us_airspaces else ca_src
+
+    data: Dict[str, Any] = {
+        "effective_date": (us_doc or {}).get("effective_date"),
+        "fetched_at": (us_doc or {}).get("fetched_at") or ca_gen,
+        "ca_generated_at": ca_gen,
+        "source": source_label,
+        "us_count": len(us_airspaces),
+        "ca_count": len(ca_airspaces),
+        "count": len(merged),
+        "airspaces": merged,
+    }
 
     with _SUA_CACHE_LOCK:
         _SUA_CACHE_KEY = cache_key
@@ -695,14 +776,81 @@ def load_sua_data(
 
 
 def get_local_sua_meta(data_dir: str = DATA_DIR) -> Dict[str, Any]:
-    """Return lightweight metadata (effective_date, fetched_at, count) for local faa_sua.json."""
+    """Return lightweight metadata (effective_date, fetched_at, counts) for local SUA datasets."""
     data = load_sua_data(data_dir=data_dir, force_reload=False)
     return {
         "effective_date": data.get("effective_date"),
         "fetched_at": data.get("fetched_at"),
+        "ca_generated_at": data.get("ca_generated_at"),
         "source": data.get("source") or SUA_SOURCE_LABEL,
+        "us_count": int(data.get("us_count") or 0),
+        "ca_count": int(data.get("ca_count") or 0),
         "count": int(data.get("count") or len(data.get("airspaces") or ())),
     }
+
+
+def active_sua_types(
+    avoid_restricted: bool = True,
+    avoid_moa: bool = False,
+) -> Set[str]:
+    """
+    Return the active SUA/Class-F type codes for the given avoidance preferences:
+      - avoid_restricted=True -> {'P', 'R', 'W', 'CYR', 'CYD'}
+      - avoid_moa=True        -> {'MOA', 'M', 'CYA'}
+    """
+    allowed: Set[str] = set()
+    if avoid_restricted:
+        allowed.update(RESTRICTED_TYPE_CODES)
+    if avoid_moa:
+        allowed.update(MOA_ADVISORY_TYPE_CODES)
+    return allowed
+
+
+def polygon_matches_filter(
+    sua: Dict[str, Any],
+    avoid_restricted: bool = True,
+    avoid_moa: bool = False,
+    cruise_alt_ft: Optional[int] = None,
+    *,
+    allowed_types: Optional[Set[str]] = None,
+) -> bool:
+    """Return True if a single SUA / Canadian Class F polygon matches type and 3D altitude filters."""
+    if not isinstance(sua, dict):
+        return False
+    types = allowed_types if allowed_types is not None else active_sua_types(
+        avoid_restricted=avoid_restricted, avoid_moa=avoid_moa
+    )
+    if not types:
+        return False
+    tcode = str(sua.get("type_code") or "").strip().upper()
+    if tcode not in types:
+        return False
+    rings = sua.get("rings")
+    if not rings or not isinstance(rings, list):
+        return False
+
+    lower_ft = int(sua.get("lower_ft") or 0)
+    raw_upper = sua.get("upper_ft")
+    upper_ft = int(raw_upper) if raw_upper is not None else 60000
+    lower_is_agl = bool(sua.get("lower_is_agl", False))
+
+    eff_alt: Optional[int] = None
+    if cruise_alt_ft is not None and not isinstance(cruise_alt_ft, bool):
+        try:
+            num = float(cruise_alt_ft)
+            if math.isfinite(num) and num > 0:
+                eff_alt = int(round(num))
+        except (TypeError, ValueError):
+            eff_alt = None
+
+    if eff_alt is None:
+        return lower_ft < 18000
+    eff_floor = 0 if lower_is_agl else lower_ft
+    if eff_floor > eff_alt + 1000:
+        return False
+    if upper_ft < eff_alt - 1000:
+        return False
+    return True
 
 
 def filter_suas_for_flight(
@@ -712,24 +860,19 @@ def filter_suas_for_flight(
     cruise_alt_ft: Optional[int] = None,
 ) -> List[Dict[str, Any]]:
     """
-    Filter SUA records by airspace type preference and 3D cruise altitude band.
+    Filter US FAA SUA and Canadian Class F airspace records by type preference and 3D cruise altitude.
 
     Type rules:
-      - avoid_restricted=True -> includes TYPE_CODE in ('P', 'R')
-      - avoid_moa=True -> includes TYPE_CODE == 'MOA'
+      - avoid_restricted=True -> includes TYPE_CODE in ('P', 'R', 'W', 'CYR', 'CYD')
+      - avoid_moa=True        -> includes TYPE_CODE in ('MOA', 'M', 'CYA')
 
     Altitude rules:
       - cruise_alt_ft is None -> keep SUAs with lower_ft < 18000 (conservative GA default)
-      - cruise_alt_ft is int -> keep SUAs where
+      - cruise_alt_ft is int  -> keep SUAs where
             effective_floor (0 if lower_is_agl else lower_ft) <= cruise_alt_ft + 1000
         AND upper_ft >= cruise_alt_ft - 1000
     """
-    allowed_types: Set[str] = set()
-    if avoid_restricted:
-        allowed_types.add("P")
-        allowed_types.add("R")
-    if avoid_moa:
-        allowed_types.add("MOA")
+    allowed_types = active_sua_types(avoid_restricted=avoid_restricted, avoid_moa=avoid_moa)
     if not allowed_types:
         return []
 
@@ -744,32 +887,141 @@ def filter_suas_for_flight(
 
     out: List[Dict[str, Any]] = []
     for sua in airspaces or ():
-        if not isinstance(sua, dict):
-            continue
-        tcode = str(sua.get("type_code") or "").strip().upper()
-        if tcode not in allowed_types:
-            continue
-        rings = sua.get("rings")
-        if not rings or not isinstance(rings, list):
-            continue
-
-        lower_ft = int(sua.get("lower_ft") or 0)
-        raw_upper = sua.get("upper_ft")
-        upper_ft = int(raw_upper) if raw_upper is not None else 60000
-        lower_is_agl = bool(sua.get("lower_is_agl", False))
-
-        if eff_alt is None:
-            if lower_ft >= 18000:
-                continue
-        else:
-            eff_floor = 0 if lower_is_agl else lower_ft
-            if eff_floor > eff_alt + 1000:
-                continue
-            if upper_ft < eff_alt - 1000:
-                continue
-
-        out.append(sua)
+        if polygon_matches_filter(
+            sua,
+            avoid_restricted=avoid_restricted,
+            avoid_moa=avoid_moa,
+            cruise_alt_ft=eff_alt,
+            allowed_types=allowed_types,
+        ):
+            out.append(sua)
     return out
+
+
+class SUAIndex:
+    """
+    In-memory merged index of US FAA SUAs (`faa_sua.json`) and Canadian Class F
+    airspaces (`ca_sua.json`) with type/altitude filtering and corridor queries.
+    """
+
+    def __init__(self, payload: Optional[Dict[str, Any]] = None) -> None:
+        doc = payload if isinstance(payload, dict) else _empty_sua_payload()
+        self.airspaces: List[Dict[str, Any]] = list(doc.get("airspaces") or ())
+        self.effective_date: Optional[str] = doc.get("effective_date")
+        self.fetched_at: Optional[str] = doc.get("fetched_at")
+        self.ca_generated_at: Optional[str] = doc.get("ca_generated_at")
+        self.source: str = str(doc.get("source") or SUA_SOURCE_LABEL)
+        self.us_count: int = int(doc.get("us_count") or sum(1 for s in self.airspaces if (s.get("country") or "US") == "US"))
+        self.ca_count: int = int(doc.get("ca_count") or sum(1 for s in self.airspaces if s.get("country") == "CA"))
+        self.count: int = len(self.airspaces)
+
+    def __len__(self) -> int:
+        return len(self.airspaces)
+
+    def __bool__(self) -> bool:
+        return bool(self.airspaces)
+
+    def __iter__(self):
+        return iter(self.airspaces)
+
+    @staticmethod
+    def active_types(avoid_restricted: bool = True, avoid_moa: bool = False) -> Set[str]:
+        return active_sua_types(avoid_restricted=avoid_restricted, avoid_moa=avoid_moa)
+
+    @staticmethod
+    def polygon_matches_filter(
+        sua: Dict[str, Any],
+        avoid_restricted: bool = True,
+        avoid_moa: bool = False,
+        cruise_alt_ft: Optional[int] = None,
+    ) -> bool:
+        return polygon_matches_filter(
+            sua,
+            avoid_restricted=avoid_restricted,
+            avoid_moa=avoid_moa,
+            cruise_alt_ft=cruise_alt_ft,
+        )
+
+    def filter_for_flight(
+        self,
+        avoid_restricted: bool = True,
+        avoid_moa: bool = False,
+        cruise_alt_ft: Optional[int] = None,
+    ) -> List[Dict[str, Any]]:
+        return filter_suas_for_flight(
+            self.airspaces,
+            avoid_restricted=avoid_restricted,
+            avoid_moa=avoid_moa,
+            cruise_alt_ft=cruise_alt_ft,
+        )
+
+    def query_corridor(
+        self,
+        lat1: float,
+        lon1: float,
+        lat2: float,
+        lon2: float,
+        *,
+        avoid_restricted: bool = True,
+        avoid_moa: bool = False,
+        cruise_alt_ft: Optional[int] = None,
+        pad_deg: float = 1.5,
+    ) -> List[Dict[str, Any]]:
+        """Return filtered US+CA airspace polygons overlapping the leg corridor bbox."""
+        min_lat = min(lat1, lat2) - pad_deg
+        max_lat = max(lat1, lat2) + pad_deg
+        cos_mid = max(0.2, math.cos(math.radians(0.5 * (lat1 + lat2))))
+        lon_pad = pad_deg / cos_mid
+        min_lon = min(lon1, lon2) - lon_pad
+        max_lon = max(lon1, lon2) + lon_pad
+        allowed_types = active_sua_types(avoid_restricted=avoid_restricted, avoid_moa=avoid_moa)
+        if not allowed_types:
+            return []
+        hits: List[Dict[str, Any]] = []
+        for sua in self.airspaces:
+            bb = _get_sua_bbox(sua)
+            if bb is None:
+                continue
+            if bb[2] < min_lat or bb[0] > max_lat or bb[3] < min_lon or bb[1] > max_lon:
+                continue
+            if polygon_matches_filter(
+                sua,
+                avoid_restricted=avoid_restricted,
+                avoid_moa=avoid_moa,
+                cruise_alt_ft=cruise_alt_ft,
+                allowed_types=allowed_types,
+            ):
+                hits.append(sua)
+        return hits
+
+    def find_intersecting(
+        self,
+        lat1: float,
+        lon1: float,
+        lat2: float,
+        lon2: float,
+        *,
+        avoid_restricted: bool = True,
+        avoid_moa: bool = False,
+        cruise_alt_ft: Optional[int] = None,
+    ) -> List[Dict[str, Any]]:
+        filtered = self.filter_for_flight(
+            avoid_restricted=avoid_restricted,
+            avoid_moa=avoid_moa,
+            cruise_alt_ft=cruise_alt_ft,
+        )
+        return find_intersecting_suas(lat1, lon1, lat2, lon2, filtered)
+
+
+def load_sua_index(
+    directory: str = DATA_DIR,
+    force_reload: bool = False,
+    *,
+    data_dir: Optional[str] = None,
+) -> SUAIndex:
+    """Load merged US FAA SUA + Canadian Class F airspaces into a SUAIndex."""
+    resolved = data_dir if data_dir is not None else directory
+    return SUAIndex(load_sua_data(data_dir=resolved, force_reload=force_reload))
 
 
 # ---------------------------------------------------------------------------
@@ -1376,6 +1628,7 @@ def route_leg_around_suas(
         "distance_nm": round(direct_nm, 2),
         "detour_nm": 0.0,
         "avoided_names": [],
+        "avoided_airspaces": [],
     }
     if not suas or direct_nm < 0.5:
         return direct_result
@@ -1563,14 +1816,21 @@ def route_leg_around_suas(
         )
     detour_nm = max(0.0, total_dist_nm - direct_nm)
 
-    # Deduplicated avoided airspace names (order preserved)
+    # Deduplicated avoided airspace names & metadata (order preserved)
     avoided_names: List[str] = []
+    avoided_airspaces: List[Dict[str, Any]] = []
     seen_names: Set[str] = set()
     for s in avoided_suas:
         nm = str(s.get("name") or "").strip()
         if nm and nm not in seen_names:
             seen_names.add(nm)
             avoided_names.append(nm)
+            avoided_airspaces.append({
+                "name": nm,
+                "type_code": str(s.get("type_code") or "").strip().upper(),
+                "country": str(s.get("country") or "US").strip().upper(),
+                "altitude_label": str(s.get("altitude_label") or "").strip(),
+            })
 
     if len(avoided_names) <= 3:
         reason_str = f"Avoid {', '.join(avoided_names)}" if avoided_names else "Avoid SUA"
@@ -1594,4 +1854,5 @@ def route_leg_around_suas(
         "distance_nm": round(total_dist_nm, 2),
         "detour_nm": round(detour_nm, 2),
         "avoided_names": avoided_names,
+        "avoided_airspaces": avoided_airspaces,
     }

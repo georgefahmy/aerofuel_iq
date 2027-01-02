@@ -22,6 +22,12 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 try:
+    from .customs_aoe import (
+        compact_customs_badge,
+        get_customs_aoe,
+        is_valid_border_aoe,
+        load_customs_aoe_map,
+    )
     from .faa_sua import (
         filter_suas_for_flight,
         find_intersecting_suas,
@@ -34,6 +40,12 @@ try:
         route_leg_around_terrain_and_suas,
     )
 except ImportError:
+    from customs_aoe import (
+        compact_customs_badge,
+        get_customs_aoe,
+        is_valid_border_aoe,
+        load_customs_aoe_map,
+    )
     from faa_sua import (
         filter_suas_for_flight,
         find_intersecting_suas,
@@ -144,6 +156,18 @@ def _airport_route_fingerprint(apt: Any) -> Tuple[Any, ...]:
         for r in (apt.get("runways") or ())
         if isinstance(r, dict)
     )
+    aoe_raw = apt.get("customs_aoe")
+    aoe_sig = (
+        (
+            aoe_raw.get("agency"),
+            aoe_raw.get("label") or aoe_raw.get("aoe_label"),
+            bool(aoe_raw.get("canpass_only")),
+            bool(aoe_raw.get("seaplane_only")),
+            bool(aoe_raw.get("user_fee")),
+        )
+        if isinstance(aoe_raw, dict)
+        else None
+    )
     return (
         (apt.get("icao") or "").upper().strip(),
         (apt.get("country") or "US").upper().strip(),
@@ -162,6 +186,7 @@ def _airport_route_fingerprint(apt: Any) -> Tuple[Any, ...]:
         apt.get("runway_length_ft"),
         runways_sig,
         tuple(fbo_sig),
+        aoe_sig,
     )
 
 
@@ -372,6 +397,85 @@ def _normalize_country(apt: Optional[Dict[str, Any]]) -> str:
         if raw:
             return raw
     return "US"
+
+
+def _customs_aoe_fingerprint(customs_aoe_map: Optional[Dict[str, Dict[str, Any]]]) -> Tuple[Any, ...]:
+    """Compact cache-key fingerprint for customs AOE records (auto-loaded or injected)."""
+    src_tag = "auto" if customs_aoe_map is None else "custom"
+    mapping = load_customs_aoe_map() if customs_aoe_map is None else customs_aoe_map
+    if not mapping:
+        return (src_tag, 0)
+    sig = tuple(
+        (
+            k,
+            v.get("country"),
+            v.get("label") or v.get("aoe_label"),
+            bool(v.get("canpass_only")),
+            bool(v.get("seaplane_only")),
+            bool(v.get("user_fee")),
+        )
+        for k, v in sorted(mapping.items())
+        if isinstance(v, dict)
+    )
+    return (src_tag, len(sig), hash(sig))
+
+
+def _resolve_apt_customs_aoe(
+    apt: Dict[str, Any],
+    aoe_map: Optional[Dict[str, Dict[str, Any]]] = None,
+) -> Optional[Dict[str, Any]]:
+    """Resolve an airport's customs AOE record from inline `apt['customs_aoe']` or `aoe_map`."""
+    if not isinstance(apt, dict):
+        return None
+    apt_country = _normalize_country(apt)
+
+    inline = apt.get("customs_aoe")
+    if isinstance(inline, dict) and (inline.get("label") or inline.get("aoe_label") or inline.get("agency")):
+        rec_country = (
+            inline.get("country")
+            or ("CA" if (inline.get("agency") or "").upper() == "CBSA" else "US")
+        ).upper().strip()
+        if rec_country == apt_country:
+            return inline
+
+    if not aoe_map:
+        return None
+    for fk in ("icao", "faa", "raw_ident"):
+        code = (apt.get(fk) or "").upper().strip()
+        if not code:
+            continue
+        cand = get_customs_aoe(code, aoe_map=aoe_map)
+        if cand is not None:
+            rec_country = (
+                cand.get("country")
+                or ("CA" if (cand.get("agency") or "").upper() == "CBSA" else "US")
+            ).upper().strip()
+            if rec_country == apt_country:
+                return cand
+    return None
+
+
+def _is_apt_qualifying_aoe(
+    apt: Dict[str, Any],
+    target_country: str,
+    has_canpass: bool,
+    aoe_map: Optional[Dict[str, Dict[str, Any]]] = None,
+    allow_seaplane: bool = False,
+) -> Tuple[bool, Optional[Dict[str, Any]]]:
+    """Return `(qualifies, aoe_rec)` for clearing customs at `apt` upon entering `target_country`."""
+    if not isinstance(apt, dict):
+        return False, None
+    apt_country = _normalize_country(apt)
+    if target_country and apt_country != target_country.upper().strip():
+        return False, None
+    rec = _resolve_apt_customs_aoe(apt, aoe_map=aoe_map)
+    if rec is None:
+        return False, None
+    if rec.get("seaplane_only") and not allow_seaplane:
+        return False, rec
+    if rec.get("canpass_only") and not has_canpass:
+        return False, rec
+    return True, rec
 
 
 def _normalize_price_overrides(raw: Optional[Dict[str, Any]]) -> Dict[str, float]:
@@ -1558,6 +1662,9 @@ def compute_local_route(
     terrain_buffer_ft: int = 1000,
     terrain_grid: Optional[Any] = None,
     price_overrides: Optional[Dict[str, float]] = None,
+    require_customs_aoe: bool = False,
+    has_canpass: bool = False,
+    customs_aoe_map: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """
     Compute optimal multi-stop fuel & tankering routes purely from local catalog & cached data.
@@ -1573,6 +1680,8 @@ def compute_local_route(
     eff_max_ceiling_ft = _normalize_max_ceiling_ft(max_ceiling_ft)
     eff_terrain_buffer_ft = _normalize_terrain_buffer_ft(terrain_buffer_ft)
     eff_overrides = _normalize_price_overrides(price_overrides)
+    eff_require_customs_aoe = bool(require_customs_aoe)
+    eff_has_canpass = bool(has_canpass)
     max_entries = _get_route_cache_max()
     ttl_seconds = _get_route_cache_ttl_seconds()
     cache_enabled = (max_entries > 0 and ttl_seconds > 0.0) and (not eff_overrides)
@@ -1619,6 +1728,9 @@ def compute_local_route(
             eff_max_ceiling_ft,
             eff_terrain_buffer_ft,
             _terrain_grid_fingerprint(terrain_grid),
+            eff_require_customs_aoe,
+            eff_has_canpass,
+            _customs_aoe_fingerprint(customs_aoe_map),
         )
         hit_result: Optional[Dict[str, Any]] = None
         now_mono = time.monotonic()
@@ -1673,6 +1785,9 @@ def compute_local_route(
         terrain_buffer_ft=eff_terrain_buffer_ft,
         terrain_grid=terrain_grid,
         price_overrides=eff_overrides or None,
+        require_customs_aoe=eff_require_customs_aoe,
+        has_canpass=eff_has_canpass,
+        customs_aoe_map=customs_aoe_map,
     )
 
     if cache_enabled and cache_key is not None:
@@ -1727,12 +1842,29 @@ def _compute_local_route_uncached(
     terrain_buffer_ft: int = 1000,
     terrain_grid: Optional[Any] = None,
     price_overrides: Optional[Dict[str, float]] = None,
+    require_customs_aoe: bool = False,
+    has_canpass: bool = False,
+    customs_aoe_map: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Uncached implementation of compute_local_route()."""
     now_ts = time.time()
     eff_overrides = _normalize_price_overrides(price_overrides)
+    eff_require_customs_aoe = bool(require_customs_aoe)
+    eff_has_canpass = bool(has_canpass)
+    active_aoe_map = customs_aoe_map if customs_aoe_map is not None else load_customs_aoe_map()
     origin_icao = (origin_apt.get("icao") or "").upper().strip()
     dest_icao = (dest_apt.get("icao") or "").upper().strip()
+    origin_country = _normalize_country(origin_apt)
+    dest_country = _normalize_country(dest_apt)
+    is_cross_border_od = (origin_country != dest_country)
+    allow_seaplane_aoe = not bool(exclude_military_seaplane)
+    dest_qualifies_aoe, _dest_aoe_rec = _is_apt_qualifying_aoe(
+        dest_apt,
+        dest_country,
+        eff_has_canpass,
+        aoe_map=active_aoe_map,
+        allow_seaplane=allow_seaplane_aoe,
+    )
 
     if origin_icao == dest_icao:
         return {
@@ -1854,7 +1986,8 @@ def _compute_local_route_uncached(
     )
 
     # Fast lat/lon bounding box pre-filter (generous padding to handle curvature + corridor)
-    pad_deg = (eff_corridor_nm / 60.0) + max(2.5, (direct_nm / 60.0) * 0.16)
+    aoe_corridor_nm = max(eff_corridor_nm * 1.5, 120.0) if is_cross_border_od else eff_corridor_nm
+    pad_deg = (aoe_corridor_nm / 60.0) + max(2.5, (direct_nm / 60.0) * 0.16)
     min_lat_bb = min(o_lat_f, d_lat_f) - pad_deg
     max_lat_bb = max(o_lat_f, d_lat_f) + pad_deg
     cos_mid = max(0.15, math.cos(math.radians(0.5 * (o_lat_f + d_lat_f))))
@@ -1866,9 +1999,11 @@ def _compute_local_route_uncached(
     spatial_items = _get_spatial_index(catalog_airports)
 
     # Collect priced corridor candidates + unpriced fuel-capable bridge candidates + pinned stops
+    # + qualifying cross-border AOE stops (for suggestions & require_customs_aoe enforcement)
     priced_candidates: List[Dict[str, Any]] = []
     bridge_candidates: List[Dict[str, Any]] = []
     pinned_records: List[Dict[str, Any]] = []
+    corridor_aoe_candidates: List[Dict[str, Any]] = []
     seen_icaos: Set[str] = {origin_icao, dest_icao}
 
     for (
@@ -1916,15 +2051,34 @@ def _compute_local_route_uncached(
 
         along_nm, cross_nm = _project_onto_track((ax, ay, az), o_vec, n_vec, t_vec)
         abs_cross = abs(cross_nm)
+
+        apt_country = _normalize_country(apt)
+        is_entry_aoe_cand = False
+        aoe_cand_rec: Optional[Dict[str, Any]] = None
+        if is_cross_border_od and apt_country != origin_country:
+            qual_aoe, aoe_rec = _is_apt_qualifying_aoe(
+                apt,
+                apt_country,
+                eff_has_canpass,
+                aoe_map=active_aoe_map,
+                allow_seaplane=allow_seaplane_aoe,
+            )
+            if qual_aoe and aoe_rec is not None:
+                if abs_cross <= aoe_corridor_nm and -30.0 <= along_nm <= direct_nm + 45.0:
+                    is_entry_aoe_cand = True
+                    aoe_cand_rec = aoe_rec
+
+        in_normal_corridor = True
         if not is_pinned:
-            if abs_cross > eff_corridor_nm:
-                continue
-            if along_nm < -15.0 or along_nm > direct_nm + 15.0:
-                continue
-            # Avoid micro-hops right next to origin or destination
-            d_o = _vec_dist_nm(*o_vec, ax, ay, az)
-            d_d = _vec_dist_nm(ax, ay, az, *d_vec)
-            if d_o <= 8.0 or d_d <= 8.0:
+            if abs_cross > eff_corridor_nm or along_nm < -15.0 or along_nm > direct_nm + 15.0:
+                in_normal_corridor = False
+            else:
+                # Avoid micro-hops right next to origin or destination
+                d_o = _vec_dist_nm(*o_vec, ax, ay, az)
+                d_d = _vec_dist_nm(ax, ay, az, *d_vec)
+                if d_o <= 8.0 or d_d <= 8.0:
+                    in_normal_corridor = False
+            if not in_normal_corridor and not is_entry_aoe_cand:
                 continue
 
         ov_price = _match_override_price(apt, eff_overrides)
@@ -1947,13 +2101,20 @@ def _compute_local_route_uncached(
             "lighted": has_lighted,
             "fuel": finfo,
             "is_pinned": is_pinned,
-            "price_estimated": False,
+            "price_estimated": finfo["price"] is None,
             "price_simulated": ov_price is not None,
+            "aoe_rec": aoe_cand_rec,
         }
+
+        if is_entry_aoe_cand:
+            corridor_aoe_candidates.append(rec)
 
         if is_pinned:
             seen_icaos.add(icao)
             pinned_records.append(rec)
+            continue
+
+        if not in_normal_corridor:
             continue
 
         if finfo["price"] is not None:
@@ -1967,7 +2128,7 @@ def _compute_local_route_uncached(
             and abs_cross <= min(eff_corridor_nm, 45.0)
             and (
                 apt.get("faa_reports_fuel")
-                or (_normalize_country(apt) == "CA" and max_any_ft >= 3000)
+                or (apt_country == "CA" and max_any_ft >= 3000)
             )
         ):
             rec["price_estimated"] = True
@@ -2053,6 +2214,32 @@ def _compute_local_route_uncached(
         if pr["icao"] not in selected_icaos:
             selected_candidates.append(pr)
             selected_icaos.add(pr["icao"])
+
+    # When require_customs_aoe=True on a cross-border trip, ensure qualifying AOE airports
+    # in the entry country are available as stops even if unpriced or outside strict fuel bins
+    if eff_require_customs_aoe and is_cross_border_od and corridor_aoe_candidates:
+        aoe_sorted = sorted(
+            corridor_aoe_candidates,
+            key=lambda r: (
+                r["abs_cross"],
+                0 if r["fuel"]["price"] is not None else 1,
+                float(r["fuel"]["price"]) if r["fuel"]["price"] is not None else 999.0,
+            ),
+        )
+        injected_aoes = 0
+        for aoe_rec_item in aoe_sorted:
+            if injected_aoes >= 24:
+                break
+            if aoe_rec_item["icao"] in selected_icaos:
+                continue
+            d_o_aoe = _vec_dist_nm(*o_vec, *aoe_rec_item["vec"])
+            d_d_aoe = _vec_dist_nm(*aoe_rec_item["vec"], *d_vec)
+            min_dest_sep = 1.0 if not dest_qualifies_aoe else 5.0
+            if d_o_aoe <= 5.0 or d_d_aoe <= min_dest_sep:
+                continue
+            selected_candidates.append(aoe_rec_item)
+            selected_icaos.add(aoe_rec_item["icao"])
+            injected_aoes += 1
 
     # Unpriced bridge fallback ONLY if an along-track gap exceeds safe_leg_nm * 0.88
     def _inject_bridges_for_gaps() -> None:
@@ -2255,6 +2442,17 @@ def _compute_local_route_uncached(
     adj: List[List[Tuple[int, float, float]]] = [[] for _ in range(n_nodes)]
     vecs = [nd["vec"] for nd in nodes]
     alongs = [nd["along_nm"] for nd in nodes]
+    node_countries = [_normalize_country(nd["apt"]) for nd in nodes]
+    node_is_qualifying_aoe = [
+        _is_apt_qualifying_aoe(
+            nd["apt"],
+            node_countries[nid],
+            eff_has_canpass,
+            aoe_map=active_aoe_map,
+            allow_seaplane=allow_seaplane_aoe,
+        )[0]
+        for nid, nd in enumerate(nodes)
+    ]
     burn_per_nm = eff_gph / gs_kts
 
     direct_edge_nm = direct_nm
@@ -2263,12 +2461,22 @@ def _compute_local_route_uncached(
         ai = alongs[i]
         adj_i = adj[i]
         lat_i, lon_i = nodes[i]["lat"], nodes[i]["lon"]
+        country_i = node_countries[i]
         for j in range(i + 1, n_nodes):
             # Fast along-track filter before vector distance
             da = alongs[j] - ai
             if da > effective_safe_leg_nm + 15.0:
                 break
-            if j != dest_idx and da < 5.0 and not (nodes[i]["is_pinned"] or nodes[j]["is_pinned"]):
+            country_j = node_countries[j]
+            is_border_edge = (country_i != country_j)
+            if eff_require_customs_aoe and is_border_edge and not node_is_qualifying_aoe[j]:
+                continue
+            if (
+                j != dest_idx
+                and da < 5.0
+                and not (nodes[i]["is_pinned"] or nodes[j]["is_pinned"])
+                and not (eff_require_customs_aoe and is_border_edge and node_is_qualifying_aoe[j])
+            ):
                 continue
             d_nm = _vec_dist_nm(xi, yi, zi, *vecs[j])
             if d_nm <= 0.5:
@@ -2460,9 +2668,14 @@ def _compute_local_route_uncached(
             if aircraft_endurance_limited and eff_max_leg_hours is not None
             else ""
         )
+        aoe_note = (
+            " with a qualifying Customs Airport of Entry (AOE)"
+            if (eff_require_customs_aoe and is_cross_border_od)
+            else ""
+        )
         return {
             "success": False,
-            "error": f"No reachable fuel route found within {int(round(effective_safe_leg_nm))} nm safe leg range{endur_note} with current filters.",
+            "error": f"No reachable fuel route found{aoe_note} within {int(round(effective_safe_leg_nm))} nm safe leg range{endur_note} with current filters.",
             "engine": "local_v2",
             "routes": [],
             "stops": [],
@@ -2658,7 +2871,115 @@ def _compute_local_route_uncached(
         route_countries = sorted({_normalize_country(nodes[nid]["apt"]) for nid in sol["path"]})
         route_cross_border = len(route_countries) > 1
 
-        formatted_routes.append({
+        route_customs_status: Optional[Dict[str, Any]] = None
+        if route_cross_border:
+            entry_nid: Optional[int] = None
+            for nid in sol["path"][1:]:
+                if _normalize_country(nodes[nid]["apt"]) != origin_country:
+                    entry_nid = nid
+                    break
+            if entry_nid is not None:
+                entry_nd = nodes[entry_nid]
+                entry_apt = entry_nd["apt"]
+                entry_icao = entry_nd["icao"]
+                entry_country = _normalize_country(entry_apt)
+                entry_aoe = _resolve_apt_customs_aoe(entry_apt, aoe_map=active_aoe_map)
+                entry_is_aoe = bool(
+                    entry_aoe is not None
+                    and (not entry_aoe.get("seaplane_only") or allow_seaplane_aoe)
+                )
+                entry_canpass_only = bool(entry_aoe.get("canpass_only")) if entry_aoe else False
+                entry_user_fee = bool(entry_aoe.get("user_fee")) if entry_aoe else False
+                entry_aoe_label = (
+                    (entry_aoe.get("label") or entry_aoe.get("aoe_label"))
+                    if entry_aoe
+                    else None
+                )
+                is_compliant = bool(entry_is_aoe and (not entry_canpass_only or eff_has_canpass))
+                suggested_aoe_stops: List[Dict[str, Any]] = []
+                if not is_compliant:
+                    cands_for_country = [
+                        c for c in corridor_aoe_candidates
+                        if _normalize_country(c["apt"]) == entry_country and c["icao"] != entry_icao
+                    ]
+                    if not cands_for_country and entry_country != dest_country:
+                        for (
+                            s_apt, s_icao, s_lat, s_lon, sx, sy, sz, s_pub,
+                            _s_ma, _s_mp, _s_mla, _s_mlp, _s_hp, _s_hl,
+                        ) in spatial_items:
+                            if s_icao in (origin_icao, dest_icao, entry_icao):
+                                continue
+                            if exclude_military_seaplane and not s_pub:
+                                continue
+                            if _normalize_country(s_apt) != entry_country:
+                                continue
+                            s_qual, s_aoe = _is_apt_qualifying_aoe(
+                                s_apt,
+                                entry_country,
+                                eff_has_canpass,
+                                aoe_map=active_aoe_map,
+                                allow_seaplane=allow_seaplane_aoe,
+                            )
+                            if not s_qual or s_aoe is None:
+                                continue
+                            s_along, s_cross = _project_onto_track((sx, sy, sz), o_vec, n_vec, t_vec)
+                            if abs(s_cross) <= aoe_corridor_nm and -30.0 <= s_along <= direct_nm + 45.0:
+                                s_finfo = _best_matching_fuel_details(
+                                    s_apt, fuel_type=req_fuel, service_type=req_service, now_ts=now_ts
+                                )
+                                cands_for_country.append({
+                                    "apt": s_apt,
+                                    "icao": s_icao,
+                                    "vec": (sx, sy, sz),
+                                    "abs_cross": abs(s_cross),
+                                    "fuel": s_finfo,
+                                    "aoe_rec": s_aoe,
+                                })
+                    cands_for_country.sort(
+                        key=lambda c: (
+                            round(float(c["abs_cross"]), 2),
+                            _vec_dist_nm(*c["vec"], *entry_nd["vec"]),
+                            c["icao"],
+                        )
+                    )
+                    seen_sugg: Set[str] = set()
+                    for c_aoe in cands_for_country:
+                        if len(suggested_aoe_stops) >= 3:
+                            break
+                        if c_aoe["icao"] in seen_sugg:
+                            continue
+                        seen_sugg.add(c_aoe["icao"])
+                        c_rec = c_aoe.get("aoe_rec") or {}
+                        c_price = (
+                            c_aoe["fuel"]["price"]
+                            if c_aoe["fuel"]["price"] is not None
+                            else c_aoe["apt"].get("best_price")
+                        )
+                        suggested_aoe_stops.append({
+                            "icao": c_aoe["icao"],
+                            "name": c_aoe["apt"].get("name") or f"{c_aoe['icao']} Airport",
+                            "aoe_label": c_rec.get("label") or c_rec.get("aoe_label"),
+                            "dist_off_track_nm": round(float(c_aoe["abs_cross"]), 1),
+                            "best_price": c_price,
+                        })
+
+                route_customs_status = {
+                    "border_crossed": True,
+                    "origin_country": origin_country,
+                    "entry_country": entry_country,
+                    "entry_icao": entry_icao,
+                    "entry_name": entry_apt.get("name") or f"{entry_icao} Airport",
+                    "entry_is_aoe": entry_is_aoe,
+                    "entry_canpass_only": entry_canpass_only,
+                    "entry_user_fee": entry_user_fee,
+                    "entry_aoe_label": entry_aoe_label,
+                    "compliant": is_compliant,
+                    "has_canpass": eff_has_canpass,
+                    "require_customs_aoe": eff_require_customs_aoe,
+                    "suggested_aoe_stops": suggested_aoe_stops,
+                }
+
+        route_entry: Dict[str, Any] = {
             "idx": idx,
             "tag": tag,
             "label": label,
@@ -2705,7 +3026,10 @@ def _compute_local_route_uncached(
             "savings": round(legacy_savings, 2),
             "est_fuel_cost": sol["total_fuel_cost"],
             "est_fuel_gal": sol["total_burn_gal"],
-        })
+        }
+        if route_customs_status is not None:
+            route_entry["customs_status"] = route_customs_status
+        formatted_routes.append(route_entry)
 
     sel_idx = max(0, min(int(selected_route or 0), len(solutions) - 1))
     _sel_tag, _sel_lbl, chosen = solutions[sel_idx]
@@ -3045,7 +3369,8 @@ def _compute_local_route_uncached(
         alt_label = str(sua.get("altitude_label") or "").strip() or format_sua_altitude_label(
             lower_ft, upper_ft, lower_is_agl=lower_is_agl
         )
-        type_prio = 0 if tcode in ("P", "R") else (1 if tcode == "MOA" else 2)
+        sua_country = str(sua.get("country") or "US").strip().upper() or "US"
+        type_prio = 0 if tcode in ("P", "R", "CYR", "CYD") else (1 if tcode in ("MOA", "M", "CYA") else 2)
         corridor_suas_scored.append((
             0 if is_avoided else 1,
             type_prio,
@@ -3053,6 +3378,7 @@ def _compute_local_route_uncached(
             {
                 "name": name,
                 "type_code": tcode,
+                "country": sua_country,
                 "lower_ft": lower_ft,
                 "upper_ft": upper_ft,
                 "altitude_label": alt_label,
@@ -3117,14 +3443,14 @@ def _compute_local_route_uncached(
         "max_ceiling_ft": eff_max_ceiling_ft,
         "terrain_buffer_ft": eff_terrain_buffer_ft,
         "eff_alt_cap_ft": eff_alt_cap_ft,
+        "require_customs_aoe": eff_require_customs_aoe,
+        "has_canpass": eff_has_canpass,
     }
 
-    origin_country = _normalize_country(origin_apt)
-    dest_country = _normalize_country(dest_apt)
     chosen_countries = sorted({_normalize_country(nodes[nid]["apt"]) for nid in chosen_path})
     cross_border = len(chosen_countries) > 1
 
-    return {
+    response_payload: Dict[str, Any] = {
         "status": "ok",
         "success": True,
         "engine": "local_v2",
@@ -3137,6 +3463,8 @@ def _compute_local_route_uncached(
         "destination_country": dest_country,
         "countries": chosen_countries,
         "cross_border": cross_border,
+        "require_customs_aoe": eff_require_customs_aoe,
+        "has_canpass": eff_has_canpass,
         "aircraft": aircraft_out,
         "mission": mission_out,
         "selected_route_idx": sel_idx,
@@ -3174,3 +3502,10 @@ def _compute_local_route_uncached(
         "est_fuel_cost": chosen_meta["est_fuel_cost"],
         "est_fuel_gal": chosen_meta["est_fuel_gal"],
     }
+    if chosen_meta.get("customs_status") is not None:
+        response_payload["customs_status"] = chosen_meta["customs_status"]
+    return response_payload
+
+
+# Convenience alias
+plan_optimal_fuel_route = compute_local_route

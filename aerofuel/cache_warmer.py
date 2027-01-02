@@ -70,10 +70,16 @@ except ImportError:
         refresh_faa_nasr_if_due,
     )
 try:
-    from .faa_sua import get_local_sua_meta, sync_faa_sua_data
+    from .faa_sua import clear_sua_cache, get_local_sua_meta, sync_faa_sua_data
 except ImportError:
-    from faa_sua import get_local_sua_meta, sync_faa_sua_data
+    from faa_sua import clear_sua_cache, get_local_sua_meta, sync_faa_sua_data
 _DEFAULT_SYNC_FAA_SUA_DATA = sync_faa_sua_data
+try:
+    from .ca_airspace import CA_AIRSPACE_SYNC_INTERVAL_SECONDS, sync_canada_airspace
+except ImportError:
+    from ca_airspace import CA_AIRSPACE_SYNC_INTERVAL_SECONDS, sync_canada_airspace
+_DEFAULT_SYNC_CA_AIRSPACE = sync_canada_airspace
+CUSTOMS_AOE_SYNC_INTERVAL_SECONDS = 30 * 86400
 DEFAULT_WARMER_HOME_AIRPORTS = tuple(
     c.strip().upper()
     for c in os.environ.get(
@@ -1318,10 +1324,127 @@ class AirNavCacheWarmer:
                     pass
                 return {"synced": False, "reason": "error", "error": str(exc)}
 
+    def maybe_sync_canada_airspace(self, force: bool = False) -> Dict[str, Any]:
+        """
+        Sync Canadian Class F Special Use Airspace (CYR/CYA/CYD) on the 56-day
+        NAV CANADA AIRAC cadence. Skipped under pytest unless monkeypatched.
+        """
+        in_pytest = bool(os.environ.get("PYTEST_CURRENT_TEST"))
+        if in_pytest and sync_canada_airspace is _DEFAULT_SYNC_CA_AIRSPACE:
+            return {"updated": False, "reason": "pytest_skipped"}
+
+        now = time.time()
+        if not force:
+            conn = self.guard._connect()
+            try:
+                last_check = float(self.guard._get_kv(conn, "ca_airspace_last_check_at", "0") or 0)
+            finally:
+                conn.close()
+            if last_check > 0 and (now - last_check) < CA_AIRSPACE_SYNC_INTERVAL_SECONDS:
+                return {"updated": False, "reason": "interval_not_elapsed"}
+
+        with self.guard.singleflight("ca_airspace:sync", ttl=180.0, wait_timeout=0.1) as (is_leader, _waited):
+            if not is_leader:
+                return {"updated": False, "reason": "lock_held"}
+            try:
+                res = sync_canada_airspace(
+                    directory=self.data_dir,
+                    force=force,
+                    allow_network=True,
+                )
+                updated = bool((res or {}).get("updated"))
+                cnt = int((res or {}).get("count") or 0)
+                status_str = (
+                    f"updated ({cnt} Class F)"
+                    if updated
+                    else f"current ({cnt} Class F)"
+                )
+                with self.guard._write_tx() as conn:
+                    self.guard._set_kv(conn, "ca_airspace_last_check_at", f"{time.time():.3f}")
+                    self.guard._set_kv(conn, "ca_airspace_last_status", status_str[:120])
+                if updated:
+                    clear_sua_cache()
+                return res or {"updated": False}
+            except Exception as exc:
+                try:
+                    with self.guard._write_tx() as conn:
+                        self.guard._set_kv(conn, "ca_airspace_last_check_at", f"{time.time():.3f}")
+                        self.guard._set_kv(conn, "ca_airspace_last_status", f"error ({str(exc)[:80]})")
+                except Exception:
+                    pass
+                return {"updated": False, "reason": "error", "error": str(exc)}
+
+    def maybe_sync_customs_aoe(self, force: bool = False) -> Dict[str, Any]:
+        """
+        Sync official CBSA + US CBP Customs Airport of Entry (AOE) designations
+        every 30 days. Safe when aerofuel.customs_aoe is absent; skipped under pytest.
+        """
+        if os.environ.get("PYTEST_CURRENT_TEST"):
+            return {"updated": False, "reason": "pytest_skipped"}
+
+        try:
+            from .customs_aoe import (
+                CUSTOMS_AOE_SYNC_INTERVAL_SECONDS as _AOE_INTERVAL,
+                sync_customs_aoe,
+            )
+        except ImportError:
+            try:
+                from customs_aoe import (
+                    CUSTOMS_AOE_SYNC_INTERVAL_SECONDS as _AOE_INTERVAL,
+                    sync_customs_aoe,
+                )
+            except ImportError:
+                return {"updated": False, "reason": "module_unavailable"}
+
+        interval = int(_AOE_INTERVAL or CUSTOMS_AOE_SYNC_INTERVAL_SECONDS)
+        now = time.time()
+        if not force:
+            conn = self.guard._connect()
+            try:
+                last_check = float(self.guard._get_kv(conn, "customs_aoe_last_check_at", "0") or 0)
+            finally:
+                conn.close()
+            if last_check > 0 and (now - last_check) < interval:
+                return {"updated": False, "reason": "interval_not_elapsed"}
+
+        with self.guard.singleflight("customs_aoe:sync", ttl=180.0, wait_timeout=0.1) as (is_leader, _waited):
+            if not is_leader:
+                return {"updated": False, "reason": "lock_held"}
+            try:
+                res = sync_customs_aoe(
+                    directory=self.data_dir,
+                    force=force,
+                    allow_network=True,
+                )
+                updated = bool((res or {}).get("updated") or (res or {}).get("synced"))
+                cnt = int((res or {}).get("count") or (res or {}).get("total") or 0)
+                status_str = f"updated ({cnt} AOEs)" if updated else f"current ({cnt} AOEs)"
+                with self.guard._write_tx() as conn:
+                    self.guard._set_kv(conn, "customs_aoe_last_check_at", f"{time.time():.3f}")
+                    self.guard._set_kv(conn, "customs_aoe_last_status", status_str[:120])
+                if updated:
+                    core = self._get_catalog_helpers()
+                    if hasattr(core, "invalidate_summary_cache"):
+                        core.invalidate_summary_cache(directory=self.data_dir, force_catalog_reload=True)
+                    else:
+                        core.load_catalog(directory=self.data_dir, force_reload=True)
+                        core.get_summary_catalog_bytes(directory=self.data_dir, force_reload=True)
+                return res or {"updated": False}
+            except Exception as exc:
+                try:
+                    with self.guard._write_tx() as conn:
+                        self.guard._set_kv(conn, "customs_aoe_last_check_at", f"{time.time():.3f}")
+                        self.guard._set_kv(conn, "customs_aoe_last_status", f"error ({str(exc)[:80]})")
+                except Exception:
+                    pass
+                return {"updated": False, "reason": "error", "error": str(exc)}
+
     def run_once(self, force: bool = False) -> Dict[str, Any]:
         """Execute at most one regional AirNav cache warm if interval and budget allow."""
         self.maybe_prune_expired_pii(force=False)
         self.maybe_sync_canada_fuel_feed(force=False)
+        self.maybe_sync_canada_airspace(force=False)
+        self.maybe_sync_customs_aoe(force=False)
         if not force and not self.enabled:
             return {"ran": False, "reason": "disabled"}
 
@@ -1547,6 +1670,14 @@ class AirNavCacheWarmer:
             except Exception:
                 pass
             try:
+                self.maybe_sync_canada_airspace(force=False)
+            except Exception:
+                pass
+            try:
+                self.maybe_sync_customs_aoe(force=False)
+            except Exception:
+                pass
+            try:
                 self.run_once(force=False)
             except Exception:
                 pass
@@ -1587,6 +1718,8 @@ class AirNavCacheWarmer:
             nasr_kv = dict(conn.execute("SELECT key, value FROM kv_state WHERE key LIKE 'faa_nasr_%'").fetchall())
             sua_kv = dict(conn.execute("SELECT key, value FROM kv_state WHERE key LIKE 'faa_sua_%'").fetchall())
             ca_fuel_kv = dict(conn.execute("SELECT key, value FROM kv_state WHERE key LIKE 'ca_fuel_%'").fetchall())
+            ca_air_kv = dict(conn.execute("SELECT key, value FROM kv_state WHERE key LIKE 'ca_airspace_%'").fetchall())
+            aoe_kv = dict(conn.execute("SELECT key, value FROM kv_state WHERE key LIKE 'customs_aoe_%'").fetchall())
         finally:
             conn.close()
 
@@ -1719,9 +1852,31 @@ class AirNavCacheWarmer:
                 "auto_sync": DEFAULT_FAA_NASR_AUTO_SYNC,
                 "effective_date": sua_meta.get("effective_date"),
                 "fetched_at": sua_meta.get("fetched_at"),
+                "us_count": sua_meta.get("us_count", 0),
+                "ca_count": sua_meta.get("ca_count", 0),
                 "count": sua_meta.get("count", 0),
                 "last_check_at": sua_check_at,
                 "last_status": sua_kv.get("faa_sua_last_status") or ("current" if sua_meta.get("count") else "idle"),
+            },
+            "canada_airspace": {
+                "sync_interval_seconds": CA_AIRSPACE_SYNC_INTERVAL_SECONDS,
+                "count": sua_meta.get("ca_count", 0),
+                "generated_at": sua_meta.get("ca_generated_at"),
+                "last_check_at": (
+                    time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(float(ca_air_kv.get("ca_airspace_last_check_at", "0") or 0)))
+                    if float(ca_air_kv.get("ca_airspace_last_check_at", "0") or 0) > 0
+                    else None
+                ),
+                "last_status": ca_air_kv.get("ca_airspace_last_status") or ("current" if sua_meta.get("ca_count") else "idle"),
+            },
+            "customs_aoe": {
+                "sync_interval_seconds": CUSTOMS_AOE_SYNC_INTERVAL_SECONDS,
+                "last_check_at": (
+                    time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(float(aoe_kv.get("customs_aoe_last_check_at", "0") or 0)))
+                    if float(aoe_kv.get("customs_aoe_last_check_at", "0") or 0) > 0
+                    else None
+                ),
+                "last_status": aoe_kv.get("customs_aoe_last_status") or "idle",
             },
             "canada_fuel": {
                 "sync_interval_seconds": CA_FUEL_SYNC_INTERVAL_SECONDS,
