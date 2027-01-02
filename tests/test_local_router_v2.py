@@ -1425,6 +1425,12 @@ class TestAirspaceSUARouting:
         monkeypatch.setattr(faa_sua, "load_sua_data", lambda *a, **kw: fake_sua_data)
         if hasattr(local_router, "load_sua_data"):
             monkeypatch.setattr(local_router, "load_sua_data", lambda *a, **kw: fake_sua_data)
+        # Hermetic 2-airport catalog so live DB fuel prices never divert KSQL->KSAN away from the synthetic SUA
+        ksql_fix = {"icao": "KSQL", "faa": "SQL", "name": "San Carlos", "state": "CA", "country": "US", "lat": 37.5119, "lon": -122.2495, "best_price": 7.50, "fbos": [{"name": "SQL", "fuels": {"100LL_SS": {"type": "100LL", "service": "Self-Serve", "price": 7.50}}}], "runways": [{"length_ft": 2600, "surface": "ASPH", "lighted": True}]}
+        ksan_fix = {"icao": "KSAN", "faa": "SAN", "name": "San Diego Intl", "state": "CA", "country": "US", "lat": 32.7336, "lon": -117.1897, "best_price": 8.00, "fbos": [{"name": "SAN", "fuels": {"100LL_SS": {"type": "100LL", "service": "Self-Serve", "price": 8.00}}}], "runways": [{"length_ft": 9400, "surface": "ASPH", "lighted": True}]}
+        _fix_map = {"KSQL": ksql_fix, "KSAN": ksan_fix}
+        monkeypatch.setattr(routes, "load_catalog", lambda *a, **kw: {"airports": [ksql_fix, ksan_fix]})
+        monkeypatch.setattr(routes, "find_catalog_airport", lambda code, **kw: _fix_map.get((code or "").upper()))
 
         routes._LOCAL_ROUTE_IP_BUCKETS.clear()
         clear_route_plan_cache()
@@ -1892,6 +1898,12 @@ class TestTerrainMountainRouting:
         monkeypatch.setattr(faa_sua, "load_sua_data", lambda *a, **kw: empty_suas)
         if hasattr(local_router, "load_sua_data"):
             monkeypatch.setattr(local_router, "load_sua_data", lambda *a, **kw: empty_suas)
+        # Hermetic 2-airport catalog so live DB fuel prices never divert KSQL->KSAN away from the synthetic ridge
+        ksql_fix = {"icao": "KSQL", "faa": "SQL", "name": "San Carlos", "state": "CA", "country": "US", "lat": 37.5119, "lon": -122.2495, "best_price": 7.50, "fbos": [{"name": "SQL", "fuels": {"100LL_SS": {"type": "100LL", "service": "Self-Serve", "price": 7.50}}}], "runways": [{"length_ft": 2600, "surface": "ASPH", "lighted": True}]}
+        ksan_fix = {"icao": "KSAN", "faa": "SAN", "name": "San Diego Intl", "state": "CA", "country": "US", "lat": 32.7336, "lon": -117.1897, "best_price": 8.00, "fbos": [{"name": "SAN", "fuels": {"100LL_SS": {"type": "100LL", "service": "Self-Serve", "price": 8.00}}}], "runways": [{"length_ft": 9400, "surface": "ASPH", "lighted": True}]}
+        _fix_map = {"KSQL": ksql_fix, "KSAN": ksan_fix}
+        monkeypatch.setattr(routes, "load_catalog", lambda *a, **kw: {"airports": [ksql_fix, ksan_fix]})
+        monkeypatch.setattr(routes, "find_catalog_airport", lambda code, **kw: _fix_map.get((code or "").upper()))
 
         routes._LOCAL_ROUTE_IP_BUCKETS.clear()
         clear_route_plan_cache()
