@@ -2489,6 +2489,21 @@ def _compute_local_route_uncached(
     origin_finfo = _best_matching_fuel_details(origin_apt, fuel_type=req_fuel, service_type=req_service, now_ts=now_ts)
     dest_finfo = _best_matching_fuel_details(dest_apt, fuel_type=req_fuel, service_type=req_service, now_ts=now_ts)
 
+    origin_no_fuel = bool(
+        origin_finfo["price"] is None
+        and not (origin_apt.get("fbos") or origin_apt.get("known_fbos"))
+        and origin_apt.get("no_fuel_reported")
+    )
+    dest_no_fuel = bool(
+        dest_finfo["price"] is None
+        and not (dest_apt.get("fbos") or dest_apt.get("known_fbos"))
+        and dest_apt.get("no_fuel_reported")
+    )
+    if origin_no_fuel:
+        can_fuel_at_origin = False
+    if dest_no_fuel:
+        eff_dest_mode = "min_reserve"
+
     known_prices = [c["fuel"]["price"] for c in priced_candidates if c["fuel"]["price"] is not None]
     if origin_finfo["price"] is not None:
         known_prices.append(origin_finfo["price"])
@@ -2642,7 +2657,8 @@ def _compute_local_route_uncached(
         "lighted": origin_rwy[5],
         "fuel": origin_finfo,
         "is_pinned": False,
-        "price_estimated": origin_finfo["price"] is None,
+        "no_fuel_reported": origin_no_fuel,
+        "price_estimated": (origin_finfo["price"] is None and not origin_no_fuel),
         "price_simulated": origin_ov is not None,
     }
     dest_node = {
@@ -2659,7 +2675,8 @@ def _compute_local_route_uncached(
         "lighted": dest_rwy[5],
         "fuel": dest_finfo,
         "is_pinned": False,
-        "price_estimated": dest_finfo["price"] is None,
+        "no_fuel_reported": dest_no_fuel,
+        "price_estimated": (dest_finfo["price"] is None and not dest_no_fuel),
         "price_simulated": dest_ov is not None,
     }
 
@@ -3583,15 +3600,16 @@ def _compute_local_route_uncached(
         finfo = nd["fuel"]
         p_val = finfo["price"]
         p_used = pump_prices[nid]
-        price_str = f"${p_val:.2f}" if p_val is not None else (f"~${p_used:.2f}" if nd["price_estimated"] else "")
+        nd_no_fuel = bool(nd.get("no_fuel_reported"))
+        price_str = "" if nd_no_fuel else (f"${p_val:.2f}" if p_val is not None else (f"~${p_used:.2f}" if nd["price_estimated"] else ""))
         city = apt.get("city") or ""
         state = apt.get("state") or ""
         location = f"{city}, {state}".strip(", ")
 
         arr_f = round(chosen["arr_fuels"][stop_i], 1)
-        buy_g = round(chosen["buy_gals"][stop_i], 1)
+        buy_g = 0.0 if nd_no_fuel else round(chosen["buy_gals"][stop_i], 1)
         dep_f = round(min(eff_usable, arr_f + buy_g), 1)
-        stop_cost = round(buy_g * p_used, 2)
+        stop_cost = 0.0 if (nd_no_fuel or buy_g <= 0.0) else round(buy_g * p_used, 2)
 
         is_first = (stop_i == 0)
         is_last = (stop_i == len(chosen_path) - 1)
@@ -3704,12 +3722,13 @@ def _compute_local_route_uncached(
             "lat": nd["lat"],
             "lon": nd["lon"],
             "price": price_str,
-            "price_num": p_val,
-            "price_estimated": bool(nd["price_estimated"]),
+            "price_num": None if nd_no_fuel else p_val,
+            "price_estimated": bool(nd["price_estimated"]) and not nd_no_fuel,
+            "no_fuel_reported": nd_no_fuel,
             "price_simulated": bool(nd.get("price_simulated") or (icao in eff_overrides)),
-            "fuel_label": finfo["label"] or (req_fuel if req_fuel != "all" else "100LL"),
-            "service": finfo["service"] or "Self-Serve",
-            "self_serve": bool(finfo["self_serve"]),
+            "fuel_label": "" if nd_no_fuel else (finfo["label"] or (req_fuel if req_fuel != "all" else "100LL")),
+            "service": "" if nd_no_fuel else (finfo["service"] or ("Self-Serve" if p_val is not None else "")),
+            "self_serve": False if nd_no_fuel else bool(finfo["self_serve"]),
             "fbo_name": finfo["fbo_name"],
             "fuel_source": finfo["source"] or "Local Cache",
             "price_age_days": finfo["age_days"],

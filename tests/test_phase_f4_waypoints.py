@@ -554,12 +554,12 @@ class TestPhaseF4FrontendSmoke:
             html = resp.get_data(as_text=True)
 
             # v4.12.0 versioned static assets
-            assert "/manifest.webmanifest?v=4.12.0" in html
-            assert "/static/css/style.css?v=4.12.0" in html
-            assert "/static/js/duo_init.js?v=4.12.0" in html
-            assert "/static/js/app.js?v=4.12.0" in html
-            assert "/static/js/duo_layout.js?v=4.12.0" in html
-            assert "og-card.png?v=4.12.0" in html
+            assert "/manifest.webmanifest?v=4.12.1" in html
+            assert "/static/css/style.css?v=4.12.1" in html
+            assert "/static/js/duo_init.js?v=4.12.1" in html
+            assert "/static/js/app.js?v=4.12.1" in html
+            assert "/static/js/duo_layout.js?v=4.12.1" in html
+            assert "og-card.png?v=4.12.1" in html
 
             # Phase F4.3 Custom Via Waypoints DOM controls
             assert 'id="route-waypoints-box"' in html

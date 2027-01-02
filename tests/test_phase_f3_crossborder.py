@@ -835,7 +835,7 @@ class TestCrossBorderCustomsRouting:
 
 
 # ============================================================================
-# 5. Admin Panel App Version Display (v4.12.0)
+# 5. Admin Panel App Version Display (v4.12.1)
 # ============================================================================
 
 class TestAdminPanelVersionDisplay:
@@ -850,17 +850,17 @@ class TestAdminPanelVersionDisplay:
 
         flask_app.config["TESTING"] = True
         with flask_app.test_client() as client:
-            # 1. Admin FBO Console renders crisp v4.12.0 badge beside console heading
+            # 1. Admin FBO Console renders crisp v4.12.1 badge beside console heading
             r_fbos = client.get("/admin/fbos", headers=admin_headers)
             assert r_fbos.status_code == 200
             html = r_fbos.get_data(as_text=True)
-            assert '<span class="version-pill">v4.12.0</span>' in html
+            assert '<span class="version-pill">v4.12.1</span>' in html
             assert "FBO Directory &amp; Outreach Console" in html
 
-            # 2. Admin Insights status report exposes app_version == "4.12.0" + top status row "v4.12.0"
+            # 2. Admin Insights status report exposes app_version == "4.12.1" + top status row "v4.12.1"
             r_status = client.get("/api/admin/views/status", headers=admin_headers)
             assert r_status.status_code == 200
             report = r_status.get_json()
-            assert report["app_version"] == "4.12.0"
+            assert report["app_version"] == "4.12.1"
             top_items = report["sections"][0]["items"]
-            assert top_items[0] == {"label": "App Version", "value": "v4.12.0"}
+            assert top_items[0] == {"label": "App Version", "value": "v4.12.1"}

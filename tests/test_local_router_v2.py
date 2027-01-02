@@ -2395,3 +2395,94 @@ class TestCrossBorderCanadaRouting:
         assert res_ca["destination_country"] == "CA"
         assert any(s["airport_code"] == "CYLW" and s["country"] == "CA" for s in res_ca["stops"])
         clear_route_plan_cache()
+
+    def test_no_fuel_destination_and_origin_never_estimate_price_or_top_off(self):
+        """When destination or origin has no_fuel_reported=True (e.g. A34 Dayton Valley),
+        router must never invent ~$6.99 Est. Price, fake SS badge, or plan a Top-Off purchase there."""
+        from aerofuel.local_router import clear_route_plan_cache, compute_local_route
+
+        clear_route_plan_cache()
+        e16 = {
+            "icao": "E16",
+            "faa": "E16",
+            "name": "San Martin Airport",
+            "city": "San Martin",
+            "state": "CA",
+            "country": "US",
+            "lat": 37.0816,
+            "lon": -121.5969,
+            "best_price": 8.99,
+            "no_fuel_reported": False,
+            "faa_reports_fuel": True,
+            "fbos": [{"name": "County SS", "fuels": {"100LL_SS": {"type": "100LL", "service": "Self-Serve", "price": 8.99}}}],
+            "runways": [{"length_ft": 3095, "surface": "ASPH", "lighted": True}],
+        }
+        a34 = {
+            "icao": "A34",
+            "faa": "A34",
+            "name": "Dayton Valley Airpark",
+            "city": "Dayton",
+            "state": "NV",
+            "country": "US",
+            "lat": 39.2392,
+            "lon": -119.5514,
+            "best_price": None,
+            "no_fuel_reported": True,
+            "faa_reports_fuel": False,
+            "fbos": [],
+            "runways": [{"length_ft": 5343, "surface": "ASPH", "lighted": False}],
+        }
+        kmev = {
+            "icao": "KMEV",
+            "faa": "MEV",
+            "name": "Minden-Tahoe Airport",
+            "city": "Minden",
+            "state": "NV",
+            "country": "US",
+            "lat": 39.0005,
+            "lon": -119.7511,
+            "best_price": 7.25,
+            "no_fuel_reported": False,
+            "faa_reports_fuel": True,
+            "fbos": [{"name": "Minden FBO", "fuels": {"100LL_SS": {"type": "100LL", "service": "Self-Serve", "price": 7.25}}}],
+            "runways": [{"length_ft": 7400, "surface": "ASPH", "lighted": True}],
+        }
+        catalog = [e16, kmev, a34]
+
+        # 1. Destination A34 has no fuel — even with dest_fuel_mode='top_off_at_dest'
+        res_dest = compute_local_route(
+            e16, a34, catalog,
+            usable_gal=40.0, start_gal=40.0, reserve_min=45.0, tas_kts=155.0, gph=8.5,
+            dest_fuel_mode="top_off_at_dest",
+            avoid_terrain=False, sua_airspaces=[],
+        )
+        assert res_dest["success"] is True
+        dest_stop = res_dest["stops"][-1]
+        assert dest_stop["airport_code"] == "A34"
+        assert dest_stop["no_fuel_reported"] is True
+        assert dest_stop["price_estimated"] is False
+        assert dest_stop["price"] == ""
+        assert dest_stop["price_num"] is None
+        assert dest_stop["service"] == ""
+        assert dest_stop["buy_gal"] == 0.0
+        assert dest_stop["stop_cost_usd"] == 0.0
+        assert dest_stop["fuel_action"] == "arrive"
+
+        # 2. Origin A34 has no fuel — must never plan an origin fuel purchase even if start_gal < usable_gal
+        res_orig = compute_local_route(
+            a34, e16, catalog,
+            usable_gal=40.0, start_gal=30.0, reserve_min=45.0, tas_kts=155.0, gph=8.5,
+            can_fuel_at_origin=True,
+            dest_fuel_mode="top_off_at_dest",
+            avoid_terrain=False, sua_airspaces=[],
+        )
+        assert res_orig["success"] is True
+        orig_stop = res_orig["stops"][0]
+        assert orig_stop["airport_code"] == "A34"
+        assert orig_stop["no_fuel_reported"] is True
+        assert orig_stop["price_estimated"] is False
+        assert orig_stop["price"] == ""
+        assert orig_stop["service"] == ""
+        assert orig_stop["buy_gal"] == 0.0
+        assert orig_stop["departure_fuel_gal"] == 30.0
+        clear_route_plan_cache()

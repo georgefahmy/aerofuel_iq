@@ -3576,8 +3576,8 @@
     if (stateBordersLoaded || stateBordersLoading) return;
     stateBordersLoading = true;
     Promise.all([
-      fetch('/static/data/us-state-borders.json?v=4.12.0', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null),
-      fetch('/static/data/ca-province-borders.json?v=4.12.0', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null)
+      fetch('/static/data/us-state-borders.json?v=4.12.1', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null),
+      fetch('/static/data/ca-province-borders.json?v=4.12.1', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null)
     ])
       .then(([usGeo, caGeo]) => {
         stateBordersLoading = false;
@@ -8820,9 +8820,12 @@
       const stopApt = lookupAirportByCode(s.airport_code);
       const isCaStop = (s.country || stopApt?.country) === 'CA';
       const caStopBadge = isCaStop ? '<span class="ca-country-badge" title="Canada">🇨🇦</span>' : '';
-      const priceVal = typeof s.price_num === 'number'
-        ? formatPumpPrice(s.price_num, { compact: false, withUnit: false })
-        : (s.price || '--');
+      const isNoFuelStop = Boolean(s.no_fuel_reported);
+      const priceVal = isNoFuelStop
+        ? 'No Fuel'
+        : (typeof s.price_num === 'number'
+          ? formatPumpPrice(s.price_num, { compact: false, withUnit: false })
+          : (s.price || '--'));
       const arrGal = Number(s.arrival_fuel_gal ?? 0);
       const buyGal = Number(s.buy_gal ?? 0);
       const depGal = Number(s.departure_fuel_gal ?? (arrGal + buyGal));
@@ -8836,9 +8839,11 @@
       const rwyBadge = s.longest_runway_ft
         ? `<span class="ops-chip ${s.paved === false ? 'is-turf' : ''}">${Number(s.longest_runway_ft).toLocaleString()}' ${s.paved === false ? 'Turf' : 'Paved'}${s.lighted ? ' · Lgt' : ''}</span>`
         : '';
-      const ageBadge = typeof s.price_age_days === 'number'
-        ? `<span class="ops-chip ${s.price_age_days > 30 ? 'is-stale' : 'is-fresh'}">${s.price_age_days > 30 ? '⚠ ' : ''}${Math.round(s.price_age_days)}d${s.confirm_count > 0 ? ' ✓' : ''}</span>`
-        : (s.price_estimated ? '<span class="ops-chip is-stale">Est. Price</span>' : '');
+      const ageBadge = isNoFuelStop
+        ? '<span class="ops-chip is-stale">No Fuel</span>'
+        : (typeof s.price_age_days === 'number'
+          ? `<span class="ops-chip ${s.price_age_days > 30 ? 'is-stale' : 'is-fresh'}">${s.price_age_days > 30 ? '⚠ ' : ''}${Math.round(s.price_age_days)}d${s.confirm_count > 0 ? ' ✓' : ''}</span>`
+          : (s.price_estimated ? '<span class="ops-chip is-stale">Est. Price</span>' : ''));
 
       const legObj = !isLast ? (activeLegs[idx] || null) : null;
       const legTimeLabel = !isLast
@@ -8885,7 +8890,7 @@
 
       const legText = s.distance_to_next_nm
         ? `Next leg: ${formatNmDist(s.distance_to_next_nm)}${s.leg_burn_gal ? ' · ' + Number(s.leg_burn_gal).toFixed(1) + 'g' : ''}`
-        : (isLast ? 'Final Destination' : (s.distance_to_next || ''));
+        : (isLast ? (isNoFuelStop ? 'Final Destination · No fuel on field' : 'Final Destination') : (s.distance_to_next || ''));
 
       return `
         <div class="route-stop-card" data-stop-code="${escHtml(s.airport_code)}">
@@ -8898,7 +8903,7 @@
               </div>
             </div>
             <div class="route-stop-price-col">
-              <div class="route-stop-price">${s.price_simulated ? '<span class="badge-whatif-icon" title="Simulated What-If price">🧪</span> ' : ''}${escHtml(priceVal)}</div>
+              <div class="route-stop-price"${isNoFuelStop ? ' style="color:var(--text-dim);font-size:0.78rem;"' : ''}>${s.price_simulated ? '<span class="badge-whatif-icon" title="Simulated What-If price">🧪</span> ' : ''}${escHtml(priceVal)}</div>
               ${buyGal > 0.2 ? `<div class="route-stop-cost">$${Number(s.stop_cost_usd || (buyGal * (s.price_num || 0))).toFixed(0)}</div>` : ''}
             </div>
           </div>
@@ -11479,7 +11484,7 @@
         </div>
         <div class="modal-footer">
           <button type="button" class="btn-hud btn-hud-danger" id="btn-auth-logout">Sign Out</button>
-          <button type="button" class="btn-hud btn-hud-primary" id="auth-modal-done">Done</button>
+          <button type="button" class="btn-hud btn-hud-primary" id="auth-modal-done">Close</button>
         </div>
       </div>
     `;
@@ -11487,7 +11492,6 @@
     bindPasswordToggles(backdrop);
     bindLegalTriggers(backdrop);
     document.getElementById('auth-modal-close-x')?.addEventListener('click', closeAuthModal);
-    document.getElementById('auth-modal-done')?.addEventListener('click', closeAuthModal);
     backdrop.onclick = (e) => { if (e.target === backdrop) closeAuthModal(); };
 
     const setBanner = (msg, kind = 'info') => {
@@ -11497,6 +11501,92 @@
       b.className = `auth-status-banner is-${kind}`;
       b.textContent = msg || '';
     };
+
+    const readProfilePrefsValues = () => ({
+      home_airport: (document.getElementById('profile-home-airport')?.value || '').trim().toUpperCase(),
+      priority_fuel: document.getElementById('profile-priority-fuel')?.value || '100LL',
+      service_type: document.getElementById('profile-service-type')?.value || 'any',
+      min_runway: document.getElementById('profile-min-runway')?.value || '0',
+      distance_unit: document.getElementById('profile-distance-unit')?.value || 'NM',
+      price_display: document.getElementById('profile-price-display')?.value || STATE.priceDisplay || 'usd_gal',
+      default_radius: Number(document.getElementById('profile-default-radius')?.value || 50),
+      nearby_sort: document.getElementById('profile-nearby-sort')?.value || 'eff_price',
+      fresh_only: Boolean(document.getElementById('profile-fresh-only')?.checked),
+      show_eff_price_on_map: Boolean(document.getElementById('profile-show-eff-map')?.checked)
+    });
+    let initialPrefsSnapshot = JSON.stringify(readProfilePrefsValues());
+    const isProfilePrefsDirty = () => JSON.stringify(readProfilePrefsValues()) !== initialPrefsSnapshot;
+    const syncProfileDoneButton = () => {
+      const doneBtn = document.getElementById('auth-modal-done');
+      if (!doneBtn) return;
+      doneBtn.textContent = isProfilePrefsDirty() ? 'Save and Close' : 'Close';
+    };
+
+    const saveProfilePreferences = async ({ closeOnSuccess = false } = {}) => {
+      ensureAirplanesNonEmpty();
+      const activePlane = getActiveAirplane();
+      const formVals = readProfilePrefsValues();
+      const payload = Object.assign({}, formVals, {
+        airplanes: STATE.airplanes,
+        default_airplane_id: STATE.defaultAirplaneId,
+        active_airplane_id: STATE.activeAirplaneId,
+        aircraft: activePlane
+      });
+      const res = await fetch('/api/account/preferences', {
+        method: 'PATCH', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.status !== 'ok') {
+        setBanner(data.message || 'Save failed', 'error');
+        return false;
+      }
+      if (data.user) {
+        STATE.authUser = data.user;
+        const canonHome = data.user.preferences?.home_airport ?? '';
+        const homeEl = document.getElementById('profile-home-airport');
+        if (homeEl) homeEl.value = canonHome;
+        applyUserPreferences(data.user.preferences || payload, { refreshUI: true, fromExplicitSave: true });
+        renderAccountAirplanesList();
+      } else {
+        applyUserPreferences(payload, { refreshUI: true, fromExplicitSave: true });
+      }
+      initialPrefsSnapshot = JSON.stringify(readProfilePrefsValues());
+      syncProfileDoneButton();
+      if (closeOnSuccess) {
+        closeAuthModal();
+        showToast('☁️ Preferences saved');
+      } else {
+        setBanner('Preferences saved & synced to your account!', 'success');
+      }
+      return true;
+    };
+
+    document.getElementById('auth-modal-done')?.addEventListener('click', async () => {
+      if (!isProfilePrefsDirty()) {
+        closeAuthModal();
+        return;
+      }
+      const doneBtn = document.getElementById('auth-modal-done');
+      if (doneBtn) {
+        doneBtn.disabled = true;
+        doneBtn.textContent = 'Saving...';
+      }
+      try {
+        const ok = await saveProfilePreferences({ closeOnSuccess: true });
+        if (!ok && doneBtn) {
+          doneBtn.disabled = false;
+          syncProfileDoneButton();
+        }
+      } catch (_err) {
+        setBanner('Network error while saving preferences.', 'error');
+        if (doneBtn) {
+          doneBtn.disabled = false;
+          syncProfileDoneButton();
+        }
+      }
+    });
 
     backdrop.querySelectorAll('[data-profile-tab]').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -11623,47 +11713,16 @@
       setChk('profile-fresh-only', STATE.freshOnly);
       setChk('profile-show-eff-map', STATE.showEffPriceOnMap);
       renderAccountAirplanesList();
-      setBanner('Copied current map & airplane settings — click Save Preferences to store them.', 'info');
+      syncProfileDoneButton();
+      setBanner('Copied current map & airplane settings — click Save and Close or Save Preferences to store them.', 'info');
     });
 
-    document.getElementById('profile-pane-preferences')?.addEventListener('submit', async (ev) => {
+    const prefsFormEl = document.getElementById('profile-pane-preferences');
+    prefsFormEl?.addEventListener('input', syncProfileDoneButton);
+    prefsFormEl?.addEventListener('change', syncProfileDoneButton);
+    prefsFormEl?.addEventListener('submit', async (ev) => {
       ev.preventDefault();
-      ensureAirplanesNonEmpty();
-      const activePlane = getActiveAirplane();
-      const payload = {
-        home_airport: (document.getElementById('profile-home-airport')?.value || '').trim().toUpperCase(),
-        priority_fuel: document.getElementById('profile-priority-fuel')?.value || '100LL',
-        service_type: document.getElementById('profile-service-type')?.value || 'any',
-        min_runway: document.getElementById('profile-min-runway')?.value || '0',
-        distance_unit: document.getElementById('profile-distance-unit')?.value || 'NM',
-        price_display: document.getElementById('profile-price-display')?.value || STATE.priceDisplay || 'usd_gal',
-        default_radius: Number(document.getElementById('profile-default-radius')?.value || 50),
-        nearby_sort: document.getElementById('profile-nearby-sort')?.value || 'eff_price',
-        fresh_only: Boolean(document.getElementById('profile-fresh-only')?.checked),
-        show_eff_price_on_map: Boolean(document.getElementById('profile-show-eff-map')?.checked),
-        airplanes: STATE.airplanes,
-        default_airplane_id: STATE.defaultAirplaneId,
-        active_airplane_id: STATE.activeAirplaneId,
-        aircraft: activePlane
-      };
-      const res = await fetch('/api/account/preferences', {
-        method: 'PATCH', credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-        body: JSON.stringify(payload)
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || data.status !== 'ok') { setBanner(data.message || 'Save failed', 'error'); return; }
-      if (data.user) {
-        STATE.authUser = data.user;
-        const canonHome = data.user.preferences?.home_airport ?? '';
-        const homeEl = document.getElementById('profile-home-airport');
-        if (homeEl) homeEl.value = canonHome;
-        applyUserPreferences(data.user.preferences || payload, { refreshUI: true, fromExplicitSave: true });
-        renderAccountAirplanesList();
-      } else {
-        applyUserPreferences(payload, { refreshUI: true, fromExplicitSave: true });
-      }
-      setBanner('Preferences saved & synced to your account!', 'success');
+      await saveProfilePreferences({ closeOnSuccess: false });
     });
 
     document.getElementById('profile-pane-password')?.addEventListener('submit', async (ev) => {
