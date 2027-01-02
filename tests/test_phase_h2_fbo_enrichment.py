@@ -571,7 +571,7 @@ class TestCoreKnownFbosDirectoryBridge:
         from aerofuel import core
         from app import app as flask_app
 
-        assert core.CATALOG_SCHEMA_VERSION == "3.9.0"
+        assert core.CATALOG_SCHEMA_VERSION == "3.10.0"
 
         env = _setup_isolated_h2_env(tmp_path, monkeypatch)
         try:
@@ -916,12 +916,12 @@ class TestPhaseH2FrontendSmoke:
             assert resp.status_code == 200
             html = resp.get_data(as_text=True)
 
-            assert "/manifest.webmanifest?v=4.14.2" in html
-            assert "/static/css/style.css?v=4.14.2" in html
-            assert "/static/js/duo_init.js?v=4.14.2" in html
-            assert "/static/js/app.js?v=4.14.2" in html
-            assert "/static/js/duo_layout.js?v=4.14.2" in html
-            assert "og-card.png?v=4.14.2" in html
+            assert "/manifest.webmanifest?v=4.15.0" in html
+            assert "/static/css/style.css?v=4.15.0" in html
+            assert "/static/js/duo_init.js?v=4.15.0" in html
+            assert "/static/js/app.js?v=4.15.0" in html
+            assert "/static/js/duo_layout.js?v=4.15.0" in html
+            assert "og-card.png?v=4.15.0" in html
 
             # Strict CSP: zero inline JS event handlers and zero inline <script> blocks
             inline_handlers = re.findall(
@@ -935,7 +935,7 @@ class TestPhaseH2FrontendSmoke:
 
             r_sw = client.get("/sw.js")
             assert r_sw.status_code == 200
-            assert "4.14.2" in r_sw.get_data(as_text=True)
+            assert "4.15.0" in r_sw.get_data(as_text=True)
             assert "Network-first with offline cache fallback" in r_sw.get_data(as_text=True)
 
         app_js = open(os.path.join(PROJECT_ROOT, "static", "js", "app.js"), "r", encoding="utf-8").read()

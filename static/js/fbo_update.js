@@ -197,12 +197,16 @@
 
       try {
         const notesInput = document.getElementById('p-notes');
+        const programs = Array.from(form.querySelectorAll('input.fbo-program-checkbox:checked'))
+          .map((cb) => cb.value)
+          .filter(Boolean);
         const bodyPayload = {
           prices,
           currency: activeCurrency,
           unit: activeUnit,
           tax_included: Boolean(taxCheckbox && taxCheckbox.checked),
-          notes: notesInput ? notesInput.value.trim() : ''
+          notes: notesInput ? notesInput.value.trim() : '',
+          programs
         };
         const res = await fetch(window.location.pathname, {
           method: 'POST',

@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 try:
     from .airnav_client import _get_ssl_context
     from .auth import is_smtp_configured, validate_email_address
-    from .db import connect_db, get_db_lock, get_default_db_path
+    from .db import connect_db, get_db_lock, get_default_db_path, hmac_ip_hash
     from .fx import (
         DEFAULT_USD_CAD_RATE,
         cad_per_litre_to_usd_per_gal,
@@ -45,7 +45,7 @@ try:
 except ImportError:
     from airnav_client import _get_ssl_context
     from auth import is_smtp_configured, validate_email_address
-    from db import connect_db, get_db_lock, get_default_db_path
+    from db import connect_db, get_db_lock, get_default_db_path, hmac_ip_hash
     from fx import (
         DEFAULT_USD_CAD_RATE,
         cad_per_litre_to_usd_per_gal,
@@ -65,6 +65,131 @@ MAX_FBO_PRICE_CAD_L = 6.00
 MAX_PRICE_ENTRIES_PER_UPDATE = 20
 DEFAULT_OUTREACH_COOLDOWN_DAYS = 14
 DEFAULT_UPDATE_TOKEN_TTL_DAYS = 7
+FBO_SUGGESTION_DAILY_LIMIT = 10
+FBO_SUGGESTION_WINDOW_SECONDS = 86400.0
+
+CANONICAL_FUEL_PROGRAMS: Tuple[str, ...] = (
+    "avfuel",
+    "titan",
+    "phillips66",
+    "worldfuel",
+    "aeg",
+    "shell",
+    "caa",
+)
+
+FUEL_PROGRAM_LABELS: Dict[str, str] = {
+    "avfuel": "Avfuel",
+    "titan": "Titan",
+    "phillips66": "Phillips 66",
+    "worldfuel": "World Fuel",
+    "aeg": "AEG Fuels",
+    "shell": "Shell",
+    "caa": "CAA Preferred",
+}
+
+_FUEL_PROGRAM_ALIASES: Dict[str, str] = {
+    "avfuel": "avfuel",
+    "avfuel corporation": "avfuel",
+    "avfuel pro card": "avfuel",
+    "titan": "titan",
+    "titan aviation": "titan",
+    "titan aviation fuels": "titan",
+    "phillips66": "phillips66",
+    "phillips 66": "phillips66",
+    "phillips 66 aviation": "phillips66",
+    "phillips": "phillips66",
+    "worldfuel": "worldfuel",
+    "world fuel": "worldfuel",
+    "world fuel services": "worldfuel",
+    "world fuel contract": "worldfuel",
+    "ascent": "worldfuel",
+    "ascent aviation": "worldfuel",
+    "aeg": "aeg",
+    "aeg fuels": "aeg",
+    "aeg fuel": "aeg",
+    "shell": "shell",
+    "shell aviation": "shell",
+    "aeroshell": "shell",
+    "aero shell": "shell",
+    "caa": "caa",
+    "caa preferred": "caa",
+    "corporate aircraft association": "caa",
+}
+
+_BRAND_PROGRAM_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
+    ("avfuel", re.compile(r"\bavfuel\b", re.IGNORECASE)),
+    ("titan", re.compile(r"\btitan\b", re.IGNORECASE)),
+    ("phillips66", re.compile(r"\bphillips\s*66\b", re.IGNORECASE)),
+    ("worldfuel", re.compile(r"\b(?:world\s*fuel(?:\s*services)?|ascent)\b", re.IGNORECASE)),
+    ("aeg", re.compile(r"\baeg(?:\s+fuels?)?\b", re.IGNORECASE)),
+    ("shell", re.compile(r"\bshell\b", re.IGNORECASE)),
+    ("caa", re.compile(r"\bcaa\b", re.IGNORECASE)),
+)
+
+
+class FBOSuggestionRateLimitError(RuntimeError):
+    """Raised when a pilot or IP exceeds the daily FBO suggestion limit."""
+
+    def __init__(self, message: str, retry_after: int = 3600):
+        super().__init__(message)
+        self.retry_after = max(1, int(retry_after or 1))
+
+
+def derive_programs_from_brand(brand: str) -> List[str]:
+    """Map known FBO fuel brand strings case-insensitively to canonical program keys."""
+    if not brand or not isinstance(brand, str):
+        return []
+    cleaned = re.sub(r"\s+", " ", brand).strip().lower()
+    if not cleaned or cleaned in ("independent", "none", "n/a", "unknown", "-"):
+        return []
+    direct = _FUEL_PROGRAM_ALIASES.get(cleaned)
+    if direct:
+        return [direct]
+    compact = re.sub(r"[^a-z0-9]+", "", cleaned)
+    if compact in _FUEL_PROGRAM_ALIASES:
+        return [_FUEL_PROGRAM_ALIASES[compact]]
+    found = [prog for prog, pat in _BRAND_PROGRAM_PATTERNS if pat.search(cleaned)]
+    return [p for p in CANONICAL_FUEL_PROGRAMS if p in found]
+
+
+def normalize_fuel_programs(programs: Any, brand: str = "") -> List[str]:
+    """Normalize a list/set/comma-string/JSON-string of program keys or labels, merged with brand."""
+    raw_items: List[Any] = []
+    if isinstance(programs, str):
+        stripped = programs.strip()
+        if stripped:
+            parsed_json = None
+            if stripped.startswith("["):
+                try:
+                    parsed_json = json.loads(stripped)
+                except Exception:
+                    parsed_json = None
+            if isinstance(parsed_json, list):
+                raw_items = parsed_json
+            else:
+                raw_items = [part for part in re.split(r"[,;]+", stripped) if part.strip()]
+    elif isinstance(programs, (list, tuple, set, frozenset)):
+        raw_items = list(programs)
+
+    found: set[str] = set()
+    for item in raw_items:
+        if item is None or isinstance(item, bool):
+            continue
+        cleaned = re.sub(r"\s+", " ", str(item)).strip().lower()
+        if not cleaned or cleaned in ("independent", "none", "n/a"):
+            continue
+        mapped = _FUEL_PROGRAM_ALIASES.get(cleaned)
+        if not mapped:
+            compact = re.sub(r"[^a-z0-9]+", "", cleaned)
+            mapped = _FUEL_PROGRAM_ALIASES.get(compact)
+        if mapped:
+            found.add(mapped)
+
+    if brand:
+        found.update(derive_programs_from_brand(str(brand)))
+
+    return [p for p in CANONICAL_FUEL_PROGRAMS if p in found]
 
 # 26 verified Canadian FBO / airport fuel operator contacts from Phase F4.1 discovery audit.
 VERIFIED_CA_FBO_SEEDS: Tuple[Dict[str, str], ...] = (
@@ -479,6 +604,7 @@ class FBODirectoryStore:
                     "status TEXT NOT NULL DEFAULT 'active', "
                     "contact_checked_at REAL, "
                     "source TEXT NOT NULL DEFAULT '', "
+                    "programs_json TEXT NOT NULL DEFAULT '[]', "
                     "created_at REAL NOT NULL, "
                     "created_iso TEXT NOT NULL, "
                     "updated_at REAL NOT NULL, "
@@ -493,6 +619,8 @@ class FBODirectoryStore:
                     conn.execute("ALTER TABLE fbos ADD COLUMN contact_checked_at REAL")
                 if "source" not in cols:
                     conn.execute("ALTER TABLE fbos ADD COLUMN source TEXT NOT NULL DEFAULT ''")
+                if "programs_json" not in cols:
+                    conn.execute("ALTER TABLE fbos ADD COLUMN programs_json TEXT NOT NULL DEFAULT '[]'")
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_fbos_icao ON fbos(icao)")
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_fbos_email ON fbos(email)")
                 conn.execute(
@@ -532,6 +660,34 @@ class FBODirectoryStore:
                 conn.execute(
                     "CREATE INDEX IF NOT EXISTS idx_fbo_tokens_fbo ON fbo_update_tokens(fbo_id, expires_at)"
                 )
+
+                conn.execute(
+                    "CREATE TABLE IF NOT EXISTS fbo_suggestions ("
+                    "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                    "icao TEXT NOT NULL, "
+                    "name TEXT NOT NULL, "
+                    "brand TEXT NOT NULL DEFAULT '', "
+                    "programs_json TEXT NOT NULL DEFAULT '[]', "
+                    "phone TEXT NOT NULL DEFAULT '', "
+                    "website TEXT NOT NULL DEFAULT '', "
+                    "notes TEXT NOT NULL DEFAULT '', "
+                    "submitter_user_id INTEGER, "
+                    "submitter_email TEXT NOT NULL DEFAULT '', "
+                    "submitter_ip_hash TEXT NOT NULL DEFAULT '', "
+                    "status TEXT NOT NULL DEFAULT 'pending', "
+                    "created_at REAL NOT NULL, "
+                    "created_iso TEXT NOT NULL, "
+                    "reviewed_at REAL, "
+                    "reviewed_by TEXT NOT NULL DEFAULT '')"
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_fbo_suggestions_status_created "
+                    "ON fbo_suggestions(status, created_at)"
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_fbo_suggestions_icao_status "
+                    "ON fbo_suggestions(icao, status)"
+                )
             finally:
                 conn.close()
 
@@ -539,7 +695,12 @@ class FBODirectoryStore:
         "id, icao, name, name_key, brand, phone, email, website, unicom_freq, "
         "contact_name, notes, fuels_json, last_price_updated_at, last_price_updated_iso, "
         "last_price_source, last_contacted_at, last_contacted_iso, contact_count, "
-        "opt_out, status, created_at, created_iso, updated_at, updated_iso, contact_checked_at, source"
+        "opt_out, status, created_at, created_iso, updated_at, updated_iso, contact_checked_at, source, programs_json"
+    )
+
+    _SUGGESTION_COLS = (
+        "id, icao, name, brand, programs_json, phone, website, notes, "
+        "submitter_user_id, submitter_email, status, created_at, created_iso, reviewed_at, reviewed_by"
     )
 
     @staticmethod
@@ -572,12 +733,16 @@ class FBODirectoryStore:
             if best_piston is None or pnum < best_piston:
                 best_piston = pnum
 
+        brand_val = row[4] or ""
+        raw_programs_json = row[26] if len(row) > 26 and row[26] else "[]"
+
         return {
             "id": int(row[0]),
             "icao": row[1],
             "name": row[2],
             "name_key": row[3],
-            "brand": row[4] or "",
+            "brand": brand_val,
+            "programs": normalize_fuel_programs(raw_programs_json, brand=brand_val),
             "phone": row[5] or "",
             "email": row[6] or "",
             "website": row[7] or "",
@@ -600,6 +765,29 @@ class FBODirectoryStore:
             "updated_iso": row[23],
             "contact_checked_at": float(row[24]) if len(row) > 24 and row[24] is not None else None,
             "source": (row[25] if len(row) > 25 and row[25] else (row[14] or "feed")),
+        }
+
+    @staticmethod
+    def _suggestion_row_to_dict(row) -> Optional[Dict[str, Any]]:
+        if not row:
+            return None
+        brand_val = row[3] or ""
+        return {
+            "id": int(row[0]),
+            "icao": row[1],
+            "name": row[2],
+            "brand": brand_val,
+            "programs": normalize_fuel_programs(row[4] or "[]", brand=brand_val),
+            "phone": row[5] or "",
+            "website": row[6] or "",
+            "notes": row[7] or "",
+            "submitter_user_id": int(row[8]) if row[8] is not None else None,
+            "submitter_email": row[9] or "",
+            "status": row[10] or "pending",
+            "created_at": float(row[11]),
+            "created_iso": row[12] or "",
+            "reviewed_at": float(row[13]) if row[13] is not None else None,
+            "reviewed_by": row[14] or "",
         }
 
     def count_fbos(self) -> int:
@@ -654,10 +842,12 @@ class FBODirectoryStore:
 
         existing = conn.execute(
             "SELECT id, brand, phone, email, website, unicom_freq, contact_name, notes, "
-            "fuels_json, last_price_updated_at, last_price_updated_iso, last_price_source "
+            "fuels_json, last_price_updated_at, last_price_updated_iso, last_price_source, programs_json "
             "FROM fbos WHERE icao = ? AND name_key = ?",
             (clean_icao, name_key),
         ).fetchone()
+
+        incoming_programs = normalize_fuel_programs(fbo_obj.get("programs"))
 
         if existing:
             fbo_id = int(existing[0])
@@ -667,6 +857,9 @@ class FBODirectoryStore:
             new_website = existing[4] or website
             new_unicom = existing[5] or unicom
             new_notes = existing[7] or notes_clean
+            existing_progs = normalize_fuel_programs(existing[12] or "[]")
+            merged_progs = normalize_fuel_programs(existing_progs + incoming_programs)
+            final_programs_json = json.dumps(merged_progs, separators=(",", ":"))
 
             existing_src = existing[11] or "feed"
             existing_price_ts = float(existing[9]) if existing[9] is not None else 0.0
@@ -689,7 +882,8 @@ class FBODirectoryStore:
             conn.execute(
                 "UPDATE fbos SET name = ?, brand = ?, phone = ?, email = ?, website = ?, "
                 "unicom_freq = ?, notes = ?, fuels_json = ?, last_price_updated_at = ?, "
-                "last_price_updated_iso = ?, last_price_source = ?, updated_at = ?, updated_iso = ? "
+                "last_price_updated_iso = ?, last_price_source = ?, programs_json = ?, "
+                "updated_at = ?, updated_iso = ? "
                 "WHERE id = ?",
                 (
                     name,
@@ -703,6 +897,7 @@ class FBODirectoryStore:
                     final_price_ts,
                     final_price_iso,
                     final_price_src,
+                    final_programs_json,
                     ts_now,
                     iso_now,
                     fbo_id,
@@ -713,9 +908,9 @@ class FBODirectoryStore:
         cur = conn.execute(
             "INSERT INTO fbos ("
             "icao, name, name_key, brand, phone, email, website, unicom_freq, contact_name, notes, "
-            "fuels_json, last_price_updated_at, last_price_updated_iso, last_price_source, "
+            "fuels_json, last_price_updated_at, last_price_updated_iso, last_price_source, programs_json, "
             "created_at, created_iso, updated_at, updated_iso"
-            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 clean_icao,
                 name,
@@ -730,6 +925,7 @@ class FBODirectoryStore:
                 price_ts,
                 price_iso,
                 source if fuels else "none",
+                json.dumps(incoming_programs, separators=(",", ":")),
                 ts_now,
                 iso_now,
                 ts_now,
@@ -1000,6 +1196,8 @@ class FBODirectoryStore:
         contact_name: str = "",
         notes: str = "",
         opt_out: bool = False,
+        programs: Any = None,
+        source: str = "",
     ) -> Dict[str, Any]:
         clean_icao = re.sub(r"[^A-Z0-9]", "", (icao or "").upper().strip())
         if not clean_icao or len(clean_icao) < 3:
@@ -1019,6 +1217,7 @@ class FBODirectoryStore:
         clean_unicom = sanitize_plain_text(unicom_freq, max_len=16)
         clean_contact = sanitize_plain_text(contact_name, max_len=100)
         clean_notes = sanitize_plain_text(notes, max_len=500)
+        clean_source = sanitize_plain_text(source, max_len=32)
 
         name_key = normalize_fbo_key(clean_name)
         now = time.time()
@@ -1026,15 +1225,21 @@ class FBODirectoryStore:
 
         with self._write_tx() as conn:
             existing = conn.execute(
-                "SELECT id FROM fbos WHERE icao = ? AND name_key = ?",
+                "SELECT id, programs_json, source FROM fbos WHERE icao = ? AND name_key = ?",
                 (clean_icao, name_key),
             ).fetchone()
             if existing:
                 fbo_id = int(existing[0])
+                if programs is not None:
+                    prog_list = normalize_fuel_programs(programs)
+                else:
+                    prog_list = normalize_fuel_programs(existing[1] or "[]")
+                prog_json = json.dumps(prog_list, separators=(",", ":"))
+                final_source = clean_source or (existing[2] or "")
                 conn.execute(
                     "UPDATE fbos SET name = ?, brand = ?, phone = ?, email = ?, website = ?, "
                     "unicom_freq = ?, contact_name = ?, notes = ?, opt_out = ?, status = 'active', "
-                    "updated_at = ?, updated_iso = ? WHERE id = ?",
+                    "programs_json = ?, source = ?, updated_at = ?, updated_iso = ? WHERE id = ?",
                     (
                         clean_name,
                         clean_brand,
@@ -1045,17 +1250,21 @@ class FBODirectoryStore:
                         clean_contact,
                         clean_notes,
                         1 if opt_out else 0,
+                        prog_json,
+                        final_source,
                         now,
                         iso,
                         fbo_id,
                     ),
                 )
             else:
+                prog_list = normalize_fuel_programs(programs)
+                prog_json = json.dumps(prog_list, separators=(",", ":"))
                 cur = conn.execute(
                     "INSERT INTO fbos ("
                     "icao, name, name_key, brand, phone, email, website, unicom_freq, contact_name, notes, "
-                    "fuels_json, opt_out, status, created_at, created_iso, updated_at, updated_iso"
-                    ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', ?, 'active', ?, ?, ?, ?)",
+                    "fuels_json, opt_out, status, source, programs_json, created_at, created_iso, updated_at, updated_iso"
+                    ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', ?, 'active', ?, ?, ?, ?, ?, ?)",
                     (
                         clean_icao,
                         clean_name,
@@ -1068,6 +1277,8 @@ class FBODirectoryStore:
                         clean_contact,
                         clean_notes,
                         1 if opt_out else 0,
+                        clean_source,
+                        prog_json,
                         now,
                         iso,
                         now,
@@ -1121,6 +1332,11 @@ class FBODirectoryStore:
             if col in fields and fields[col] is not None:
                 updates.append(f"{col} = ?")
                 params.append(sanitize_plain_text(fields[col], max_len=max_len))
+
+        if "programs" in fields and fields["programs"] is not None:
+            norm_progs = normalize_fuel_programs(fields["programs"])
+            updates.append("programs_json = ?")
+            params.append(json.dumps(norm_progs, separators=(",", ":")))
 
         if "opt_out" in fields and fields["opt_out"] is not None:
             updates.append("opt_out = ?")
@@ -1653,9 +1869,9 @@ class FBODirectoryStore:
             "fbos_total": int(fbos_total or 0),
         }
 
-    def get_public_contacts_for_icao(self, icao: str) -> Dict[str, Dict[str, str]]:
+    def get_public_contacts_for_icao(self, icao: str) -> Dict[str, Dict[str, Any]]:
         """
-        Return public-safe FBO contact fields keyed by name_key for an airport.
+        Return public-safe FBO contact, brand, and program fields keyed by name_key for an airport.
         Explicitly excludes email addresses so private outreach contacts never leak publicly.
         """
         aliases = self._ident_aliases(icao)
@@ -1665,51 +1881,471 @@ class FBODirectoryStore:
         conn = self._connect()
         try:
             rows = conn.execute(
-                f"SELECT name_key, phone, website, unicom_freq FROM fbos "
+                f"SELECT name_key, phone, website, unicom_freq, brand, programs_json FROM fbos "
                 f"WHERE status = 'active' AND icao IN ({placeholders}) "
-                f"  AND (phone != '' OR website != '' OR unicom_freq != '')",
+                f"  AND (phone != '' OR website != '' OR unicom_freq != '' OR brand != '' OR (programs_json != '' AND programs_json != '[]'))",
                 tuple(aliases),
             ).fetchall()
         finally:
             conn.close()
 
-        contacts: Dict[str, Dict[str, str]] = {}
-        for name_key, phone, website, unicom_freq in rows:
+        contacts: Dict[str, Dict[str, Any]] = {}
+        for name_key, phone, website, unicom_freq, brand, programs_json in rows:
             if not name_key:
                 continue
-            entry = contacts.setdefault(str(name_key), {"phone": "", "website": "", "unicom_freq": ""})
+            entry = contacts.setdefault(
+                str(name_key),
+                {"phone": "", "website": "", "unicom_freq": "", "brand": "", "programs": []},
+            )
             if not entry["phone"] and phone:
                 entry["phone"] = str(phone)
             if not entry["website"] and website:
                 entry["website"] = str(website)
             if not entry["unicom_freq"] and unicom_freq:
                 entry["unicom_freq"] = str(unicom_freq)
+            brand_str = str(brand or "").strip()
+            if brand_str and brand_str.lower() != "independent" and not entry["brand"]:
+                entry["brand"] = brand_str
+            row_progs = normalize_fuel_programs(programs_json or "[]", brand=brand_str)
+            entry["programs"] = normalize_fuel_programs(
+                list(entry["programs"]) + row_progs,
+                brand=entry["brand"],
+            )
         return contacts
 
-    def get_all_public_contacts_by_icao(self) -> Dict[str, Dict[str, Dict[str, str]]]:
-        """Bulk-load public-safe FBO contacts (phone, website, unicom_freq; never email) keyed by ICAO."""
+    def get_all_public_contacts_by_icao(self) -> Dict[str, Dict[str, Dict[str, Any]]]:
+        """Bulk-load public-safe FBO contacts, brand, and programs (never email) keyed by ICAO."""
         conn = self._connect()
         try:
             rows = conn.execute(
-                "SELECT icao, name_key, phone, website, unicom_freq FROM fbos "
-                "WHERE status = 'active' AND (phone != '' OR website != '' OR unicom_freq != '')"
+                "SELECT icao, name_key, phone, website, unicom_freq, brand, programs_json FROM fbos "
+                "WHERE status = 'active' "
+                "  AND (phone != '' OR website != '' OR unicom_freq != '' OR brand != '' OR (programs_json != '' AND programs_json != '[]'))"
             ).fetchall()
         finally:
             conn.close()
 
-        by_icao: Dict[str, Dict[str, Dict[str, str]]] = {}
-        for icao, name_key, phone, website, unicom_freq in rows:
+        by_icao: Dict[str, Dict[str, Dict[str, Any]]] = {}
+        for icao, name_key, phone, website, unicom_freq, brand, programs_json in rows:
             if not icao or not name_key:
                 continue
             apt_map = by_icao.setdefault(str(icao).upper(), {})
-            entry = apt_map.setdefault(str(name_key), {"phone": "", "website": "", "unicom_freq": ""})
+            entry = apt_map.setdefault(
+                str(name_key),
+                {"phone": "", "website": "", "unicom_freq": "", "brand": "", "programs": []},
+            )
             if not entry["phone"] and phone:
                 entry["phone"] = str(phone)
             if not entry["website"] and website:
                 entry["website"] = str(website)
             if not entry["unicom_freq"] and unicom_freq:
                 entry["unicom_freq"] = str(unicom_freq)
+            brand_str = str(brand or "").strip()
+            if brand_str and brand_str.lower() != "independent" and not entry["brand"]:
+                entry["brand"] = brand_str
+            row_progs = normalize_fuel_programs(programs_json or "[]", brand=brand_str)
+            entry["programs"] = normalize_fuel_programs(
+                list(entry["programs"]) + row_progs,
+                brand=entry["brand"],
+            )
         return by_icao
+
+    def submit_fbo_suggestion(
+        self,
+        icao: str,
+        name: str,
+        *,
+        brand: str = "",
+        programs: Any = None,
+        phone: str = "",
+        website: str = "",
+        notes: str = "",
+        user_id: Optional[int] = None,
+        user_email: str = "",
+        ip: str = "",
+    ) -> Dict[str, Any]:
+        """Submit a pilot FBO suggestion with input sanitization, rate limiting, and pending dedup."""
+        clean_icao = re.sub(r"[^A-Z0-9]", "", (icao or "").upper().strip())
+        if not clean_icao or not (3 <= len(clean_icao) <= 5):
+            raise ValueError("Valid 3–5 character airport ICAO/ident is required.")
+        raw_name = sanitize_plain_text(name, max_len=120)
+        if not raw_name or len(raw_name) < 2:
+            raise ValueError("FBO name is required (at least 2 characters).")
+        clean_name = sanitize_fbo_name(raw_name)
+        name_key = normalize_fbo_key(clean_name)
+
+        clean_brand = sanitize_plain_text(brand, max_len=64)
+        norm_programs = normalize_fuel_programs(programs, brand=clean_brand)
+        programs_json = json.dumps(norm_programs, separators=(",", ":"))
+        clean_phone = sanitize_phone(phone)
+        clean_website = sanitize_website(website, strict=True)
+        clean_notes = sanitize_plain_text(notes, max_len=500)
+
+        clean_email = ""
+        if user_email and str(user_email).strip():
+            ok_e, norm_e = validate_email_address(user_email)
+            clean_email = norm_e if ok_e else sanitize_plain_text(user_email, max_len=160).lower()
+
+        uid: Optional[int] = None
+        if user_id is not None:
+            try:
+                uid = int(user_id)
+            except (TypeError, ValueError):
+                uid = None
+
+        ip_hash = (
+            hmac_ip_hash("fbo_suggestion", ip, db_path=self.db_path)
+            if ip and str(ip).strip()
+            else ""
+        )
+
+        now = time.time()
+        iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+        cutoff = now - FBO_SUGGESTION_WINDOW_SECONDS
+
+        with self._write_tx() as conn:
+            # Check for duplicate pending suggestion for the same (icao, name_key)
+            pending_rows = conn.execute(
+                f"SELECT {self._SUGGESTION_COLS} FROM fbo_suggestions "
+                "WHERE icao = ? AND status = 'pending' ORDER BY id ASC",
+                (clean_icao,),
+            ).fetchall()
+            for prow in pending_rows:
+                if normalize_fbo_key(prow[2]) == name_key:
+                    sid = int(prow[0])
+                    ex_brand = prow[3] or ""
+                    ex_progs = normalize_fuel_programs(prow[4] or "[]", brand=ex_brand)
+                    ex_phone = prow[5] or ""
+                    ex_website = prow[6] or ""
+                    ex_notes = prow[7] or ""
+
+                    merged_brand = ex_brand or clean_brand
+                    merged_progs = normalize_fuel_programs(ex_progs + norm_programs, brand=merged_brand)
+                    merged_phone = ex_phone or clean_phone
+                    merged_website = ex_website or clean_website
+                    merged_notes = ex_notes or clean_notes
+                    merged_progs_json = json.dumps(merged_progs, separators=(",", ":"))
+
+                    if (
+                        merged_brand != ex_brand
+                        or merged_progs_json != (prow[4] or "[]")
+                        or merged_phone != ex_phone
+                        or merged_website != ex_website
+                        or merged_notes != ex_notes
+                    ):
+                        conn.execute(
+                            "UPDATE fbo_suggestions SET brand = ?, programs_json = ?, phone = ?, "
+                            "website = ?, notes = ? WHERE id = ?",
+                            (merged_brand, merged_progs_json, merged_phone, merged_website, merged_notes, sid),
+                        )
+                    refreshed = conn.execute(
+                        f"SELECT {self._SUGGESTION_COLS} FROM fbo_suggestions WHERE id = ?",
+                        (sid,),
+                    ).fetchone()
+                    result = self._suggestion_row_to_dict(refreshed)
+                    if result is not None:
+                        result["deduplicated"] = True
+                    return result
+
+            # Enforce daily rate limit (max 10/day per user or IP)
+            if uid is not None:
+                rl_rows = conn.execute(
+                    "SELECT created_at FROM fbo_suggestions "
+                    "WHERE submitter_user_id = ? AND created_at >= ? "
+                    "ORDER BY created_at ASC",
+                    (uid, cutoff),
+                ).fetchall()
+                if len(rl_rows) >= FBO_SUGGESTION_DAILY_LIMIT:
+                    oldest_ts = float(rl_rows[0][0])
+                    retry_after = max(1, int(oldest_ts + FBO_SUGGESTION_WINDOW_SECONDS - now))
+                    raise FBOSuggestionRateLimitError(
+                        "Daily FBO suggestion limit reached. Please try again later.",
+                        retry_after=retry_after,
+                    )
+
+            if ip_hash:
+                rl_rows = conn.execute(
+                    "SELECT created_at FROM fbo_suggestions "
+                    "WHERE submitter_ip_hash = ? AND created_at >= ? "
+                    "ORDER BY created_at ASC",
+                    (ip_hash, cutoff),
+                ).fetchall()
+                if len(rl_rows) >= FBO_SUGGESTION_DAILY_LIMIT:
+                    oldest_ts = float(rl_rows[0][0])
+                    retry_after = max(1, int(oldest_ts + FBO_SUGGESTION_WINDOW_SECONDS - now))
+                    raise FBOSuggestionRateLimitError(
+                        "Daily FBO suggestion limit reached. Please try again later.",
+                        retry_after=retry_after,
+                    )
+
+            cur = conn.execute(
+                "INSERT INTO fbo_suggestions ("
+                "icao, name, brand, programs_json, phone, website, notes, "
+                "submitter_user_id, submitter_email, submitter_ip_hash, status, "
+                "created_at, created_iso, reviewed_at, reviewed_by"
+                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, NULL, '')",
+                (
+                    clean_icao,
+                    clean_name,
+                    clean_brand,
+                    programs_json,
+                    clean_phone,
+                    clean_website,
+                    clean_notes,
+                    uid,
+                    clean_email,
+                    ip_hash,
+                    now,
+                    iso,
+                ),
+            )
+            new_id = int(cur.lastrowid)
+            created_row = conn.execute(
+                f"SELECT {self._SUGGESTION_COLS} FROM fbo_suggestions WHERE id = ?",
+                (new_id,),
+            ).fetchone()
+
+        return self._suggestion_row_to_dict(created_row)
+
+    def list_fbo_suggestions(
+        self,
+        status: Optional[str] = None,
+        limit: int = 150,
+    ) -> List[Dict[str, Any]]:
+        """List pilot FBO suggestions optionally filtered by status ('pending', 'approved', 'rejected')."""
+        lim = max(1, min(500, int(limit)))
+        clean_status = str(status or "").strip().lower()
+        if clean_status and clean_status not in ("all", "pending", "approved", "rejected"):
+            raise ValueError("status must be 'pending', 'approved', 'rejected', or 'all'.")
+
+        conn = self._connect()
+        try:
+            if clean_status and clean_status != "all":
+                rows = conn.execute(
+                    f"SELECT {self._SUGGESTION_COLS} FROM fbo_suggestions "
+                    "WHERE status = ? ORDER BY created_at DESC, id DESC LIMIT ?",
+                    (clean_status, lim),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    f"SELECT {self._SUGGESTION_COLS} FROM fbo_suggestions "
+                    "ORDER BY created_at DESC, id DESC LIMIT ?",
+                    (lim,),
+                ).fetchall()
+        finally:
+            conn.close()
+        return [d for d in (self._suggestion_row_to_dict(r) for r in rows) if d]
+
+    def count_fbo_suggestions_by_status(self) -> Dict[str, int]:
+        """Return counts of FBO suggestions grouped by status."""
+        counts = {"pending": 0, "approved": 0, "rejected": 0, "total": 0}
+        conn = self._connect()
+        try:
+            rows = conn.execute(
+                "SELECT status, COUNT(*) FROM fbo_suggestions GROUP BY status"
+            ).fetchall()
+        finally:
+            conn.close()
+        total = 0
+        for st, cnt in rows:
+            n = int(cnt or 0)
+            total += n
+            key = str(st or "").strip().lower()
+            if key in counts:
+                counts[key] = n
+        counts["total"] = total
+        return counts
+
+    def approve_fbo_suggestion(
+        self,
+        suggestion_id: Any,
+        *,
+        reviewer: str = "admin",
+        overrides: Optional[Dict[str, Any]] = None,
+    ) -> Optional[Tuple[Dict[str, Any], Dict[str, Any]]]:
+        """Approve a suggestion, upsert into fbos with source='pilot_suggestion', and return (suggestion, fbo)."""
+        try:
+            sid = int(suggestion_id)
+        except (TypeError, ValueError):
+            return None
+
+        ov = overrides if isinstance(overrides, dict) else {}
+        clean_reviewer = sanitize_plain_text(reviewer or "admin", max_len=120) or "admin"
+        now = time.time()
+        iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+
+        with self._write_tx() as conn:
+            row = conn.execute(
+                f"SELECT {self._SUGGESTION_COLS} FROM fbo_suggestions WHERE id = ?",
+                (sid,),
+            ).fetchone()
+            if not row:
+                return None
+            sug = self._suggestion_row_to_dict(row)
+
+            final_icao = re.sub(r"[^A-Z0-9]", "", str(ov.get("icao") if ov.get("icao") is not None else sug["icao"]).upper().strip())
+            if not final_icao or not (3 <= len(final_icao) <= 5):
+                raise ValueError("Valid airport ICAO/ident is required.")
+            raw_final_name = ov.get("name") if ov.get("name") is not None else sug["name"]
+            if not sanitize_plain_text(raw_final_name, max_len=120):
+                raise ValueError("FBO name is required.")
+            final_name = sanitize_fbo_name(raw_final_name)
+            name_key = normalize_fbo_key(final_name)
+            final_brand = sanitize_plain_text(
+                ov.get("brand") if ov.get("brand") is not None else sug["brand"],
+                max_len=64,
+            )
+            final_phone = sanitize_phone(
+                ov.get("phone") if ov.get("phone") is not None else sug["phone"]
+            )
+            final_website = sanitize_website(
+                ov.get("website") if ov.get("website") is not None else sug["website"],
+                strict=True,
+            )
+            final_notes = sanitize_plain_text(
+                ov.get("notes") if ov.get("notes") is not None else sug["notes"],
+                max_len=500,
+            )
+            final_unicom = sanitize_plain_text(ov.get("unicom_freq") or "", max_len=16)
+            final_contact = sanitize_plain_text(ov.get("contact_name") or "", max_len=100)
+            final_email = ""
+            if ov.get("email") and str(ov.get("email")).strip():
+                ok_e, norm_e = validate_email_address(ov.get("email"))
+                if not ok_e:
+                    raise ValueError(norm_e)
+                final_email = norm_e
+
+            if "programs" in ov and ov["programs"] is not None:
+                explicit_progs = normalize_fuel_programs(ov["programs"])
+            else:
+                explicit_progs = normalize_fuel_programs(sug["programs"])
+            sug_progs_json = json.dumps(
+                normalize_fuel_programs(explicit_progs, brand=final_brand),
+                separators=(",", ":"),
+            )
+
+            existing = conn.execute(
+                "SELECT id, brand, phone, email, website, unicom_freq, contact_name, notes, programs_json "
+                "FROM fbos WHERE icao = ? AND name_key = ?",
+                (final_icao, name_key),
+            ).fetchone()
+            if existing:
+                fbo_id = int(existing[0])
+                merged_brand = final_brand or (existing[1] or "")
+                merged_phone = final_phone or (existing[2] or "")
+                merged_email = final_email or (existing[3] or "")
+                merged_website = final_website or (existing[4] or "")
+                merged_unicom = final_unicom or (existing[5] or "")
+                merged_contact = final_contact or (existing[6] or "")
+                merged_notes = final_notes or (existing[7] or "")
+                if "programs" in ov and ov["programs"] is not None:
+                    fbo_progs = explicit_progs
+                else:
+                    fbo_progs = normalize_fuel_programs(
+                        normalize_fuel_programs(existing[8] or "[]") + explicit_progs
+                    )
+                conn.execute(
+                    "UPDATE fbos SET name = ?, brand = ?, phone = ?, email = ?, website = ?, "
+                    "unicom_freq = ?, contact_name = ?, notes = ?, programs_json = ?, "
+                    "source = 'pilot_suggestion', status = 'active', updated_at = ?, updated_iso = ? "
+                    "WHERE id = ?",
+                    (
+                        final_name,
+                        merged_brand,
+                        merged_phone,
+                        merged_email,
+                        merged_website,
+                        merged_unicom,
+                        merged_contact,
+                        merged_notes,
+                        json.dumps(fbo_progs, separators=(",", ":")),
+                        now,
+                        iso,
+                        fbo_id,
+                    ),
+                )
+            else:
+                cur = conn.execute(
+                    "INSERT INTO fbos ("
+                    "icao, name, name_key, brand, phone, email, website, unicom_freq, contact_name, notes, "
+                    "fuels_json, opt_out, status, source, programs_json, created_at, created_iso, updated_at, updated_iso"
+                    ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', 0, 'active', 'pilot_suggestion', ?, ?, ?, ?, ?)",
+                    (
+                        final_icao,
+                        final_name,
+                        name_key,
+                        final_brand,
+                        final_phone,
+                        final_email,
+                        final_website,
+                        final_unicom,
+                        final_contact,
+                        final_notes,
+                        json.dumps(explicit_progs, separators=(",", ":")),
+                        now,
+                        iso,
+                        now,
+                        iso,
+                    ),
+                )
+                fbo_id = int(cur.lastrowid)
+
+            conn.execute(
+                "UPDATE fbo_suggestions SET icao = ?, name = ?, brand = ?, programs_json = ?, "
+                "phone = ?, website = ?, notes = ?, status = 'approved', reviewed_at = ?, reviewed_by = ? "
+                "WHERE id = ?",
+                (
+                    final_icao,
+                    final_name,
+                    final_brand,
+                    sug_progs_json,
+                    final_phone,
+                    final_website,
+                    final_notes,
+                    now,
+                    clean_reviewer,
+                    sid,
+                ),
+            )
+            updated_sug_row = conn.execute(
+                f"SELECT {self._SUGGESTION_COLS} FROM fbo_suggestions WHERE id = ?",
+                (sid,),
+            ).fetchone()
+            fbo_row = conn.execute(
+                f"SELECT {self._COLS} FROM fbos WHERE id = ?",
+                (fbo_id,),
+            ).fetchone()
+
+        return self._suggestion_row_to_dict(updated_sug_row), self._row_to_dict(fbo_row)
+
+    def reject_fbo_suggestion(
+        self,
+        suggestion_id: Any,
+        *,
+        reviewer: str = "admin",
+    ) -> Optional[Dict[str, Any]]:
+        """Mark a pilot FBO suggestion as rejected and return the updated suggestion dict."""
+        try:
+            sid = int(suggestion_id)
+        except (TypeError, ValueError):
+            return None
+
+        clean_reviewer = sanitize_plain_text(reviewer or "admin", max_len=120) or "admin"
+        now = time.time()
+
+        with self._write_tx() as conn:
+            cur = conn.execute(
+                "UPDATE fbo_suggestions SET status = 'rejected', reviewed_at = ?, reviewed_by = ? "
+                "WHERE id = ?",
+                (now, clean_reviewer, sid),
+            )
+            if cur.rowcount == 0:
+                return None
+            row = conn.execute(
+                f"SELECT {self._SUGGESTION_COLS} FROM fbo_suggestions WHERE id = ?",
+                (sid,),
+            ).fetchone()
+        return self._suggestion_row_to_dict(row)
 
     def get_stats(self) -> Dict[str, Any]:
         cutoff_30d = time.time() - 30 * 86400.0

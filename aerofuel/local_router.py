@@ -83,6 +83,26 @@ _QUOTE_DM_RE = re.compile(r"^(\d{1,2})[-/\s]([A-Za-z]{3})(?:[-/\s](\d{2,4}))?$")
 _QUOTE_MD_RE = re.compile(r"^([A-Za-z]{3})[-/\s](\d{1,2})(?:,?\s*(\d{2,4}))?$")
 _ISO_DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})")
 _OVERRIDE_ICAO_RE = re.compile(r"^[A-Z0-9]{3,5}$")
+CANONICAL_FUEL_PROGRAMS: Tuple[str, ...] = (
+    "avfuel",
+    "titan",
+    "phillips66",
+    "worldfuel",
+    "aeg",
+    "shell",
+    "caa",
+)
+FUEL_PROGRAM_LABELS: Dict[str, str] = {
+    "avfuel": "Avfuel",
+    "titan": "Titan",
+    "phillips66": "Phillips 66",
+    "worldfuel": "World Fuel",
+    "aeg": "AEG Fuels",
+    "shell": "Shell",
+    "caa": "CAA Preferred",
+}
+_CANONICAL_PROGRAM_SET = frozenset(CANONICAL_FUEL_PROGRAMS)
+_MAX_AIRPORT_DISCOUNTS = 25
 MAX_VIA_WAYPOINTS = 8
 _VIA_HTML_TAG_RE = re.compile(r"<[^>]*>")
 _VIA_CTRL_RE = re.compile(r"[\x00-\x1f\x7f<>]+")
@@ -581,6 +601,247 @@ def _match_override_price(apt: Dict[str, Any], eff_overrides: Dict[str, float]) 
     return None
 
 
+def _canonical_program_key(raw: Any) -> Optional[str]:
+    """Map a raw fuel program key or brand label to a canonical program key (or None)."""
+    if raw is None or isinstance(raw, (bool, dict, list)):
+        return None
+    s = str(raw).strip().lower()
+    if not s or s in ("independent", "none", "n/a", "other", "unbranded"):
+        return None
+    compact = re.sub(r"[^a-z0-9]+", "", s)
+    if compact in _CANONICAL_PROGRAM_SET:
+        return compact
+    if "avfuel" in compact:
+        return "avfuel"
+    if "titan" in compact:
+        return "titan"
+    if "phillips" in compact or compact == "p66":
+        return "phillips66"
+    if "worldfuel" in compact or "ascent" in compact:
+        return "worldfuel"
+    if compact in ("aeg", "aegfuels", "aegfuel") or "aegfuel" in compact or re.search(r"\baeg\b", s):
+        return "aeg"
+    if "shell" in compact:
+        return "shell"
+    if compact in ("caa", "caapreferred") or re.search(r"\bcaa\b", s) or "corporateaircraftassociation" in compact:
+        return "caa"
+    return None
+
+
+def _derive_fbo_programs(fbo: Any) -> List[str]:
+    """Derive deduplicated canonical program keys from fbo['programs'] and fbo['brand']."""
+    if not isinstance(fbo, dict):
+        return []
+    found: Set[str] = set()
+
+    raw_programs = fbo.get("programs")
+    tokens: List[Any] = []
+    if isinstance(raw_programs, str):
+        stripped = raw_programs.strip()
+        if stripped.startswith("["):
+            try:
+                import json as _json
+                parsed = _json.loads(stripped)
+                if isinstance(parsed, list):
+                    tokens.extend(parsed)
+                else:
+                    tokens.append(stripped)
+            except Exception:
+                tokens.extend(re.split(r"[,;]+", stripped))
+        elif stripped:
+            tokens.extend(re.split(r"[,;]+", stripped))
+    elif isinstance(raw_programs, (list, tuple, set)):
+        tokens.extend(raw_programs)
+
+    raw_brand = fbo.get("brand")
+    if isinstance(raw_brand, str) and raw_brand.strip():
+        tokens.append(raw_brand)
+        if any(sep in raw_brand for sep in (",", "/", ";", "|")):
+            tokens.extend(re.split(r"[,/;|]+", raw_brand))
+
+    for tok in tokens:
+        canon = _canonical_program_key(tok)
+        if canon:
+            found.add(canon)
+
+    return [p for p in CANONICAL_FUEL_PROGRAMS if p in found]
+
+
+def _normalize_discount_rule(raw: Any) -> Optional[Dict[str, Any]]:
+    """
+    Normalize a manual fuel discount rule to {'type': 'flat' | 'pct', 'value': float} or None.
+    - flat: 0.01..5.00 US$/gal (2 decimals)
+    - pct: 0.5..50.0 % (1 decimal)
+    - bare positive number -> {'type': 'flat', 'value': round(v, 2)}
+    """
+    if raw is None or isinstance(raw, bool):
+        return None
+    if isinstance(raw, (int, float)):
+        fval = float(raw)
+        if not math.isfinite(fval) or fval <= 0.0:
+            return None
+        rounded = round(fval, 2)
+        if rounded < 0.01:
+            return None
+        return {"type": "flat", "value": min(rounded, 5.00)}
+    if isinstance(raw, str):
+        s = raw.strip()
+        if not s:
+            return None
+        try:
+            fval = float(s)
+        except (TypeError, ValueError):
+            return None
+        if not math.isfinite(fval) or fval <= 0.0:
+            return None
+        rounded = round(fval, 2)
+        if rounded < 0.01:
+            return None
+        return {"type": "flat", "value": min(rounded, 5.00)}
+    if not isinstance(raw, dict):
+        return None
+
+    raw_type = str(raw.get("type") or "flat").strip().lower()
+    if raw_type in ("flat", "usd", "dollar", "dollars", "$/gal"):
+        norm_type = "flat"
+    elif raw_type in ("pct", "percent", "percentage", "%"):
+        norm_type = "pct"
+    else:
+        return None
+
+    raw_val = raw.get("value")
+    if raw_val is None or isinstance(raw_val, bool):
+        return None
+    if isinstance(raw_val, str) and not raw_val.strip():
+        return None
+    try:
+        fval = float(raw_val)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(fval) or fval <= 0.0:
+        return None
+
+    raw_ft = raw.get("fuel_type") if "fuel_type" in raw else raw.get("fuelType")
+    norm_ft = "all"
+    if raw_ft is not None and str(raw_ft).strip():
+        cand_ft = _normalize_fuel_filter(str(raw_ft))
+        if cand_ft:
+            norm_ft = cand_ft
+
+    if norm_type == "flat":
+        rounded = round(fval, 2)
+        if rounded < 0.01:
+            return None
+        rule_out: Dict[str, Any] = {"type": "flat", "value": min(rounded, 5.00)}
+        if norm_ft != "all":
+            rule_out["fuel_type"] = norm_ft
+        return rule_out
+
+    rounded_pct = round(fval, 1)
+    if rounded_pct < 0.5:
+        return None
+    rule_out = {"type": "pct", "value": min(rounded_pct, 50.0)}
+    if norm_ft != "all":
+        rule_out["fuel_type"] = norm_ft
+    return rule_out
+
+
+def _discount_rule_matches_fuel(rule: Optional[Dict[str, Any]], fuel_grade: str) -> bool:
+    """Return True when a discount rule's optional fuel_type applies to fuel_grade."""
+    if not isinstance(rule, dict):
+        return False
+    rule_ft = str(rule.get("fuel_type") or "all").strip()
+    if not rule_ft or rule_ft.lower() == "all":
+        return True
+    grade = str(fuel_grade or "").strip()
+    if not grade:
+        return False
+    return grade.lower() == rule_ft.lower()
+
+
+def _normalize_program_discounts(raw: Any) -> Dict[str, Dict[str, Any]]:
+    """Normalize optional program_discounts map (canonical fuel program keys only)."""
+    if not isinstance(raw, dict) or not raw:
+        return {}
+    out: Dict[str, Dict[str, Any]] = {}
+    for raw_k, raw_v in raw.items():
+        canon = _canonical_program_key(raw_k)
+        if not canon:
+            continue
+        rule = _normalize_discount_rule(raw_v)
+        if rule is not None:
+            out[canon] = rule
+    return out
+
+
+def _normalize_airport_discounts(raw: Any) -> Dict[str, Dict[str, Any]]:
+    """Normalize optional airport_discounts map (3-5 char uppercase alphanumeric codes, max 25)."""
+    if not isinstance(raw, dict) or not raw:
+        return {}
+    out: Dict[str, Dict[str, Any]] = {}
+    for raw_k, raw_v in raw.items():
+        if len(out) >= _MAX_AIRPORT_DISCOUNTS:
+            break
+        if not isinstance(raw_k, str):
+            continue
+        code = raw_k.strip().upper()
+        if not _OVERRIDE_ICAO_RE.match(code):
+            continue
+        rule = _normalize_discount_rule(raw_v)
+        if rule is not None:
+            out[code] = rule
+    return out
+
+
+def _apply_discount_rule(retail_price: float, rule: Dict[str, Any]) -> Tuple[float, float]:
+    """
+    Apply a normalized discount rule to a retail price.
+    Returns (net_price, savings_per_gal).
+    """
+    retail = round(float(retail_price), 2)
+    if not isinstance(rule, dict) or retail <= 0.0:
+        return retail, 0.0
+    rtype = rule.get("type")
+    try:
+        val = float(rule.get("value") or 0.0)
+    except (TypeError, ValueError):
+        return retail, 0.0
+    if not math.isfinite(val) or val <= 0.0:
+        return retail, 0.0
+
+    if rtype == "pct":
+        net = max(0.50, round(retail * (1.0 - val / 100.0), 2))
+    else:
+        net = max(0.50, round(retail - val, 2))
+    savings = round(max(0.0, retail - net), 2)
+    return net, savings
+
+
+def _format_discount_label(rule: Dict[str, Any], scope_label: str) -> str:
+    """Format a compact display label like '-$0.35 Airport' or '-3% Phillips 66'."""
+    val = float(rule.get("value") or 0.0)
+    if rule.get("type") == "pct":
+        pct_str = f"{val:.1f}".rstrip("0").rstrip(".")
+        return f"-{pct_str}% {scope_label}"
+    return f"-${val:.2f} {scope_label}"
+
+
+def _match_airport_discount(
+    apt: Dict[str, Any],
+    eff_airport_discounts: Optional[Dict[str, Dict[str, Any]]],
+) -> Optional[Dict[str, Any]]:
+    """Return matching per-airport discount rule by ICAO or FAA ident (or None)."""
+    if not eff_airport_discounts or not isinstance(apt, dict):
+        return None
+    icao = (apt.get("icao") or "").upper().strip()
+    if icao and icao in eff_airport_discounts:
+        return eff_airport_discounts[icao]
+    faa = (apt.get("faa") or "").upper().strip()
+    if faa and faa in eff_airport_discounts:
+        return eff_airport_discounts[faa]
+    return None
+
+
 def _apply_price_override_copy(
     apt: Dict[str, Any],
     ov_price: float,
@@ -1006,14 +1267,23 @@ def _best_matching_fuel_details(
     fuel_type: str = "all",
     service_type: str = "any",
     now_ts: Optional[float] = None,
+    program_discounts: Optional[Dict[str, Dict[str, Any]]] = None,
+    airport_discounts: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """
-    Find the lowest price at an airport matching fuel_type and service_type along with
-    service, FBO name, freshness, and solver staleness penalty.
+    Find the lowest net price at an airport matching fuel_type and service_type along with
+    service, FBO name, freshness, solver staleness penalty, and optional personal discount metadata.
+    Precedence (zero double-stacking):
+      1. What-If price_overrides (apt['price_simulated']) -> no discount applied.
+      2. Per-airport discount (airport_discounts[icao] or [faa]) -> applies to lowest matching retail price.
+      3. Best matching program discount per eligible FBO -> pick FBO yielding lowest net price.
     """
     ts_now = now_ts if now_ts is not None else time.time()
     req_fuel = _normalize_fuel_filter(fuel_type)
     req_service = _normalize_service_filter(service_type)
+    is_simulated = bool(apt.get("price_simulated"))
+    airport_rule = None if is_simulated else _match_airport_discount(apt, airport_discounts)
+    eff_prog_disc = None if (is_simulated or airport_rule is not None or not program_discounts) else program_discounts
 
     best_ll: Optional[Dict[str, Any]] = None
     best_other: Optional[Dict[str, Any]] = None
@@ -1022,6 +1292,7 @@ def _best_matching_fuel_details(
         if not isinstance(fbo, dict):
             continue
         is_pilot = bool(fbo.get("pilot_reported"))
+        fbo_programs = _derive_fbo_programs(fbo) if eff_prog_disc else []
         for _key, f_obj in (fbo.get("fuels") or {}).items():
             if not isinstance(f_obj, dict):
                 continue
@@ -1047,7 +1318,36 @@ def _best_matching_fuel_details(
             if req_service != "any" and fsvc != req_service:
                 continue
 
-            rounded = round(pnum, 2)
+            retail = round(pnum, 2)
+            net_price = retail
+            disc_savings = 0.0
+            disc_label: Optional[str] = None
+            disc_scope: Optional[str] = None
+
+            if eff_prog_disc and fbo_programs:
+                best_prog_savings = 0.0
+                best_prog_net = retail
+                best_prog_key: Optional[str] = None
+                best_prog_rule: Optional[Dict[str, Any]] = None
+                for prog_key in fbo_programs:
+                    rule = eff_prog_disc.get(prog_key)
+                    if not rule or not _discount_rule_matches_fuel(rule, ftype):
+                        continue
+                    cand_net, cand_sav = _apply_discount_rule(retail, rule)
+                    if cand_sav > best_prog_savings + 1e-6:
+                        best_prog_savings = cand_sav
+                        best_prog_net = cand_net
+                        best_prog_key = prog_key
+                        best_prog_rule = rule
+                if best_prog_savings > 0.0 and best_prog_key and best_prog_rule:
+                    net_price = best_prog_net
+                    disc_savings = best_prog_savings
+                    disc_label = _format_discount_label(
+                        best_prog_rule,
+                        FUEL_PROGRAM_LABELS.get(best_prog_key, best_prog_key),
+                    )
+                    disc_scope = "program"
+
             label = f_obj.get("label") or f"{ftype} ({fsvc})"
             source = (
                 "Pilot Reported"
@@ -1056,7 +1356,11 @@ def _best_matching_fuel_details(
             )
             age_days, freshness, stale_pen = _compute_price_freshness(apt, fbo, f_obj, ts_now)
             rec = {
-                "price": rounded,
+                "price": net_price,
+                "retail_price": retail,
+                "discount_applied": disc_savings,
+                "discount_label": disc_label,
+                "discount_scope": disc_scope,
                 "fuel_type": ftype,
                 "label": label,
                 "service": fsvc,
@@ -1070,30 +1374,58 @@ def _best_matching_fuel_details(
             }
 
             if req_fuel == "all" and ftype.upper() == "100LL":
-                if best_ll is None or rounded < best_ll["price"] or (
-                    rounded == best_ll["price"] and rec["self_serve"] and not best_ll["self_serve"]
+                if best_ll is None or net_price < best_ll["price"] or (
+                    net_price == best_ll["price"] and rec["self_serve"] and not best_ll["self_serve"]
                 ):
                     best_ll = rec
             else:
-                if best_other is None or rounded < best_other["price"] or (
-                    rounded == best_other["price"] and rec["self_serve"] and not best_other["self_serve"]
+                if best_other is None or net_price < best_other["price"] or (
+                    net_price == best_other["price"] and rec["self_serve"] and not best_other["self_serve"]
                 ):
                     best_other = rec
 
+    chosen: Optional[Dict[str, Any]] = None
     if req_fuel == "all" and best_ll is not None:
-        return best_ll
-    if best_other is not None:
-        return best_other
+        chosen = best_ll
+    elif best_other is not None:
+        chosen = best_other
+
+    if chosen is not None:
+        if airport_rule is not None:
+            retail = float(chosen["retail_price"])
+            net_price, disc_savings = _apply_discount_rule(retail, airport_rule)
+            chosen["price"] = net_price
+            chosen["discount_applied"] = disc_savings
+            if disc_savings > 0.0:
+                chosen["discount_label"] = _format_discount_label(airport_rule, "Airport")
+                chosen["discount_scope"] = "airport"
+            else:
+                chosen["discount_label"] = None
+                chosen["discount_scope"] = None
+        return chosen
 
     fallback_price = apt.get("best_price")
     if fallback_price is not None and req_fuel in ("all", "100LL") and req_service == "any":
         try:
-            pnum = round(float(fallback_price), 2)
-            if pnum > 0:
+            retail = round(float(fallback_price), 2)
+            if retail > 0:
                 prim = apt.get("primary_fuel") or "100LL"
                 age_days, freshness, stale_pen = _compute_price_freshness(apt, None, None, ts_now)
+                net_price = retail
+                disc_savings = 0.0
+                disc_label = None
+                disc_scope = None
+                if airport_rule is not None:
+                    net_price, disc_savings = _apply_discount_rule(retail, airport_rule)
+                    if disc_savings > 0.0:
+                        disc_label = _format_discount_label(airport_rule, "Airport")
+                        disc_scope = "airport"
                 return {
-                    "price": pnum,
+                    "price": net_price,
+                    "retail_price": retail,
+                    "discount_applied": disc_savings,
+                    "discount_label": disc_label,
+                    "discount_scope": disc_scope,
                     "fuel_type": prim,
                     "label": prim,
                     "service": "Self-Serve",
@@ -1110,6 +1442,10 @@ def _best_matching_fuel_details(
 
     return {
         "price": None,
+        "retail_price": None,
+        "discount_applied": 0.0,
+        "discount_label": None,
+        "discount_scope": None,
         "fuel_type": None,
         "label": None,
         "service": None,
@@ -1972,6 +2308,8 @@ def compute_local_route(
     terrain_buffer_ft: int = 1000,
     terrain_grid: Optional[Any] = None,
     price_overrides: Optional[Dict[str, float]] = None,
+    program_discounts: Optional[Dict[str, Any]] = None,
+    airport_discounts: Optional[Dict[str, Any]] = None,
     require_customs_aoe: bool = False,
     has_canpass: bool = False,
     customs_aoe_map: Optional[Dict[str, Dict[str, Any]]] = None,
@@ -1980,8 +2318,9 @@ def compute_local_route(
     """
     Compute optimal multi-stop fuel & tankering routes purely from local catalog & cached data.
     Results are cached in a thread-safe bounded short-TTL LRU cache keyed by all mission inputs
-    and a lightweight catalog fingerprint. When temporary What-If price_overrides are active,
-    the shared LRU cache is bypassed completely so simulated prices never leak.
+    and a lightweight catalog fingerprint. When temporary What-If price_overrides or personal
+    program/airport discounts are active, the shared LRU cache is bypassed completely so
+    personalized prices never leak between users.
     """
     eff_max_leg_hours = _normalize_max_leg_hours(max_leg_hours)
     eff_cruise_alt_ft = _normalize_cruise_alt_ft(cruise_alt_ft)
@@ -1991,12 +2330,19 @@ def compute_local_route(
     eff_max_ceiling_ft = _normalize_max_ceiling_ft(max_ceiling_ft)
     eff_terrain_buffer_ft = _normalize_terrain_buffer_ft(terrain_buffer_ft)
     eff_overrides = _normalize_price_overrides(price_overrides)
+    eff_program_discounts = _normalize_program_discounts(program_discounts)
+    eff_airport_discounts = _normalize_airport_discounts(airport_discounts)
     eff_require_customs_aoe = bool(require_customs_aoe)
     eff_has_canpass = bool(has_canpass)
     eff_via_waypoints = normalize_via_waypoints(via_waypoints)
     max_entries = _get_route_cache_max()
     ttl_seconds = _get_route_cache_ttl_seconds()
-    cache_enabled = (max_entries > 0 and ttl_seconds > 0.0) and (not eff_overrides)
+    cache_enabled = (
+        (max_entries > 0 and ttl_seconds > 0.0)
+        and (not eff_overrides)
+        and (not eff_program_discounts)
+        and (not eff_airport_discounts)
+    )
     cache_key: Optional[Tuple[Any, ...]] = None
 
     if cache_enabled:
@@ -2102,6 +2448,8 @@ def compute_local_route(
         terrain_buffer_ft=eff_terrain_buffer_ft,
         terrain_grid=terrain_grid,
         price_overrides=eff_overrides or None,
+        program_discounts=eff_program_discounts or None,
+        airport_discounts=eff_airport_discounts or None,
         require_customs_aoe=eff_require_customs_aoe,
         has_canpass=eff_has_canpass,
         customs_aoe_map=customs_aoe_map,
@@ -2160,6 +2508,8 @@ def _compute_local_route_uncached(
     terrain_buffer_ft: int = 1000,
     terrain_grid: Optional[Any] = None,
     price_overrides: Optional[Dict[str, float]] = None,
+    program_discounts: Optional[Dict[str, Any]] = None,
+    airport_discounts: Optional[Dict[str, Any]] = None,
     require_customs_aoe: bool = False,
     has_canpass: bool = False,
     customs_aoe_map: Optional[Dict[str, Dict[str, Any]]] = None,
@@ -2168,6 +2518,9 @@ def _compute_local_route_uncached(
     """Uncached implementation of compute_local_route()."""
     now_ts = time.time()
     eff_overrides = _normalize_price_overrides(price_overrides)
+    eff_program_discounts = _normalize_program_discounts(program_discounts)
+    eff_airport_discounts = _normalize_airport_discounts(airport_discounts)
+    discounts_active = bool(eff_program_discounts or eff_airport_discounts)
     eff_require_customs_aoe = bool(require_customs_aoe)
     eff_has_canpass = bool(has_canpass)
     eff_via_waypoints = normalize_via_waypoints(via_waypoints)
@@ -2436,7 +2789,14 @@ def _compute_local_route_uncached(
         if ov_price is not None:
             apt = _apply_price_override_copy(apt, ov_price, req_fuel, req_service, now_ts)
 
-        finfo = _best_matching_fuel_details(apt, fuel_type=req_fuel, service_type=req_service, now_ts=now_ts)
+        finfo = _best_matching_fuel_details(
+            apt,
+            fuel_type=req_fuel,
+            service_type=req_service,
+            now_ts=now_ts,
+            program_discounts=eff_program_discounts,
+            airport_discounts=eff_airport_discounts,
+        )
         rec = {
             "apt": apt,
             "icao": icao,
@@ -2486,8 +2846,22 @@ def _compute_local_route_uncached(
             bridge_candidates.append(rec)
 
     # Compute origin / destination fuel details & corridor baseline price
-    origin_finfo = _best_matching_fuel_details(origin_apt, fuel_type=req_fuel, service_type=req_service, now_ts=now_ts)
-    dest_finfo = _best_matching_fuel_details(dest_apt, fuel_type=req_fuel, service_type=req_service, now_ts=now_ts)
+    origin_finfo = _best_matching_fuel_details(
+        origin_apt,
+        fuel_type=req_fuel,
+        service_type=req_service,
+        now_ts=now_ts,
+        program_discounts=eff_program_discounts,
+        airport_discounts=eff_airport_discounts,
+    )
+    dest_finfo = _best_matching_fuel_details(
+        dest_apt,
+        fuel_type=req_fuel,
+        service_type=req_service,
+        now_ts=now_ts,
+        program_discounts=eff_program_discounts,
+        airport_discounts=eff_airport_discounts,
+    )
 
     origin_no_fuel = bool(
         origin_finfo["price"] is None
@@ -2568,10 +2942,15 @@ def _compute_local_route_uncached(
             selected_candidates.append(it)
             selected_icaos.add(it["icao"])
 
-    # Retain any What-If overridden corridor candidates so bin caps never drop them
+    # Retain any What-If overridden or per-airport discounted corridor candidates so bin caps never drop them
     if eff_overrides:
         for rec in priced_candidates:
             if rec.get("price_simulated") and rec["icao"] not in selected_icaos:
+                selected_candidates.append(rec)
+                selected_icaos.add(rec["icao"])
+    if eff_airport_discounts:
+        for rec in priced_candidates:
+            if rec["fuel"].get("discount_scope") == "airport" and rec["icao"] not in selected_icaos:
                 selected_candidates.append(rec)
                 selected_icaos.add(rec["icao"])
 
@@ -3220,6 +3599,7 @@ def _compute_local_route_uncached(
             "route_string": "",
             "what_if_active": bool(eff_overrides),
             "price_overrides": dict(eff_overrides),
+            "discounts_active": discounts_active,
         }
 
     # Stage 2: Exact combined Terrain + SUA dogleg geometry, fuel/endurance verification, and tankering re-solve
@@ -3478,7 +3858,12 @@ def _compute_local_route_uncached(
                                 s_abs_cross = abs(s_cross)
                             if s_abs_cross <= aoe_corridor_nm and -30.0 <= s_along <= ref_total_nm + 45.0:
                                 s_finfo = _best_matching_fuel_details(
-                                    s_apt, fuel_type=req_fuel, service_type=req_service, now_ts=now_ts
+                                    s_apt,
+                                    fuel_type=req_fuel,
+                                    service_type=req_service,
+                                    now_ts=now_ts,
+                                    program_discounts=eff_program_discounts,
+                                    airport_discounts=eff_airport_discounts,
                                 )
                                 cands_for_country.append({
                                     "apt": s_apt,
@@ -3713,7 +4098,7 @@ def _compute_local_route_uncached(
             if ref_p > p_used + 0.01:
                 detour_be_gal = round(extra_cost / (ref_p - p_used), 1)
 
-        stops_out.append({
+        stop_entry: Dict[str, Any] = {
             "stop_index": stop_i,
             "airport_code": icao,
             "airport_name": apt.get("name") or f"{icao} Airport",
@@ -3772,7 +4157,14 @@ def _compute_local_route_uncached(
             "terrain_detour_nm": leg_terrain_detour_nm,
             "terrain_impassable": leg_terrain_impassable,
             "min_required_alt_ft": leg_min_required_alt_ft,
-        })
+        }
+        disc_savings = float(finfo.get("discount_applied") or 0.0)
+        if not nd_no_fuel and not nd.get("price_simulated") and disc_savings > 0.0:
+            stop_entry["retail_price"] = finfo.get("retail_price")
+            stop_entry["discount_applied"] = round(disc_savings, 2)
+            stop_entry["discount_label"] = finfo.get("discount_label")
+            stop_entry["discount_scope"] = finfo.get("discount_scope")
+        stops_out.append(stop_entry)
 
     # Score top ~25 corridor alternate stops with exact 1D tankering swap deltas
     chosen_set = set(chosen_path)
@@ -3848,7 +4240,7 @@ def _compute_local_route_uncached(
             if be_val > 0.0:
                 breakeven_price = be_val
 
-        corridor_cands_out.append({
+        cand_entry: Dict[str, Any] = {
             "icao": nd["icao"],
             "name": nd["apt"].get("name") or f"{nd['icao']} Airport",
             "country": _normalize_country(nd["apt"]),
@@ -3870,7 +4262,14 @@ def _compute_local_route_uncached(
             "lighted": bool(nd["lighted"]),
             "longest_runway_ft": nd["longest_runway_ft"],
             "self_serve": bool(nd["fuel"]["self_serve"]),
-        })
+        }
+        cand_disc = float(nd["fuel"].get("discount_applied") or 0.0)
+        if not nd.get("price_simulated") and cand_disc > 0.0:
+            cand_entry["retail_price"] = nd["fuel"].get("retail_price")
+            cand_entry["discount_applied"] = round(cand_disc, 2)
+            cand_entry["discount_label"] = nd["fuel"].get("discount_label")
+            cand_entry["discount_scope"] = nd["fuel"].get("discount_scope")
+        corridor_cands_out.append(cand_entry)
 
     corridor_cands_out.sort(key=lambda c: (c["delta_cost_usd"], abs(c["detour_nm"])))
     corridor_cands_out = corridor_cands_out[:24]
@@ -4033,6 +4432,7 @@ def _compute_local_route_uncached(
         "from_cache": True,
         "what_if_active": bool(eff_overrides),
         "price_overrides": dict(eff_overrides),
+        "discounts_active": discounts_active,
         "origin": origin_icao,
         "destination": dest_icao,
         "origin_country": origin_country,
@@ -4085,5 +4485,6 @@ def _compute_local_route_uncached(
     return response_payload
 
 
-# Convenience alias
+# Convenience aliases
 plan_optimal_fuel_route = compute_local_route
+plan_optimal_route = compute_local_route

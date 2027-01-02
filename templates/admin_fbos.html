@@ -214,7 +214,48 @@
     }
     .pill.direct, .pill.active { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; border-color: rgba(52, 211, 153, 0.4); }
     .pill.pending { background: rgba(245, 158, 11, 0.18); color: #fde68a; border-color: rgba(251, 191, 36, 0.45); }
-    .pill.optout { background: rgba(244, 63, 94, 0.18); color: #fda4af; border-color: rgba(244, 63, 94, 0.4); }
+    .pill.optout, .pill.rejected { background: rgba(244, 63, 94, 0.18); color: #fda4af; border-color: rgba(244, 63, 94, 0.4); }
+    .pill.program {
+      background: rgba(56, 189, 248, 0.12);
+      color: #bae6fd;
+      border-color: rgba(56, 189, 248, 0.34);
+      font-size: 0.68rem;
+      padding: 1px 7px;
+    }
+    .program-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin-top: 4px;
+    }
+    .program-checkbox-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
+      gap: 6px;
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+    .program-check-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.79rem;
+      color: var(--text);
+      cursor: pointer;
+    }
+    .program-check-item input[type="checkbox"] {
+      width: 15px;
+      height: 15px;
+      margin: 0;
+      accent-color: #0284c7;
+      cursor: pointer;
+    }
+    tr.is-removing {
+      opacity: 0;
+      transition: opacity 0.18s ease;
+    }
     .actions { display: flex; flex-wrap: wrap; gap: 5px; }
     .fb-status-select { padding: 5px 8px; font-size: 0.78rem; min-width: 110px; }
     .banner {
@@ -264,7 +305,7 @@
           <span class="version-pill">v{{ config.APP_VERSION }}</span>
         </div>
         <div class="sub">
-          Manage FBO contacts, pilot fuel price reports, and pilot feedback.{% if admin_email %} • Signed in as <strong>{{ admin_email }}</strong>{% endif %}
+          Manage FBO contacts, pilot fuel price reports, pilot feedback, and community FBO suggestions.{% if admin_email %} • Signed in as <strong>{{ admin_email }}</strong>{% endif %}
         </div>
       </div>
       <div class="header-actions">
@@ -285,6 +326,10 @@
       <button type="button" id="tab-btn-feedback" class="console-tab" role="tab" aria-selected="false" aria-controls="panel-feedback" data-tab="feedback">
         <span>💬 Pilot Feedback</span>
         <span class="tab-count" id="tab-count-feedback"></span>
+      </button>
+      <button type="button" id="tab-btn-suggestions" class="console-tab" role="tab" aria-selected="false" aria-controls="panel-suggestions" data-tab="suggestions">
+        <span>🏢 Suggestions</span>
+        <span class="tab-count" id="tab-count-suggestions"></span>
       </button>
     </nav>
 
@@ -393,6 +438,36 @@
           </thead>
           <tbody id="feedback-tbody">
             <tr><td colspan="7" class="empty-row">Select Pilot Feedback to load submissions...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="panel-suggestions" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-suggestions">
+      <div class="toolbar">
+        <div class="filter-chips" id="suggestions-status-filters">
+          <button type="button" class="filter-chip active" data-suggestion-status="pending">Pending <span id="sug-cnt-pending"></span></button>
+          <button type="button" class="filter-chip" data-suggestion-status="approved">Approved <span id="sug-cnt-approved"></span></button>
+          <button type="button" class="filter-chip" data-suggestion-status="rejected">Rejected <span id="sug-cnt-rejected"></span></button>
+          <button type="button" class="filter-chip" data-suggestion-status="all">All <span id="sug-cnt-all"></span></button>
+        </div>
+        <button type="button" id="btn-suggestions-refresh" class="btn-primary">↻ Refresh</button>
+      </div>
+
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Airport</th>
+              <th>FBO Name</th>
+              <th>Brand / Programs</th>
+              <th>Contact &amp; Notes</th>
+              <th>Submitted By</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="suggestions-tbody">
+            <tr><td colspan="6" class="empty-row">Select Suggestions to load pilot FBO submissions...</td></tr>
           </tbody>
         </table>
       </div>

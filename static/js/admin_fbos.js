@@ -1,6 +1,55 @@
 (function () {
   'use strict';
 
+  const FUEL_PROGRAMS = [
+    { key: 'avfuel', label: 'Avfuel' },
+    { key: 'titan', label: 'Titan' },
+    { key: 'phillips66', label: 'Phillips 66' },
+    { key: 'worldfuel', label: 'World Fuel' },
+    { key: 'aeg', label: 'AEG Fuels' },
+    { key: 'shell', label: 'Shell' },
+    { key: 'caa', label: 'CAA Preferred' }
+  ];
+
+  const FUEL_PROGRAM_LABEL_MAP = FUEL_PROGRAMS.reduce((acc, p) => {
+    acc[p.key] = p.label;
+    return acc;
+  }, {});
+
+  function deriveProgramsFromBrand(brand) {
+    const b = String(brand || '').trim().toLowerCase();
+    if (!b || b === 'independent') return [];
+    const found = [];
+    if (b.includes('avfuel')) found.push('avfuel');
+    if (b.includes('titan')) found.push('titan');
+    if (b.includes('phillips')) found.push('phillips66');
+    if (b.includes('world fuel') || b.includes('worldfuel') || b.includes('ascent')) found.push('worldfuel');
+    if (b.includes('aeg')) found.push('aeg');
+    if (b.includes('shell')) found.push('shell');
+    if (/\bcaa\b/.test(b) || b.includes('caa preferred')) found.push('caa');
+    return found;
+  }
+
+  function normalizeProgramKeys(programs, brand) {
+    const set = new Set();
+    if (Array.isArray(programs)) {
+      programs.forEach((raw) => {
+        const k = String(raw || '').trim().toLowerCase();
+        if (FUEL_PROGRAM_LABEL_MAP[k]) set.add(k);
+      });
+    }
+    deriveProgramsFromBrand(brand).forEach((k) => set.add(k));
+    return FUEL_PROGRAMS.map((p) => p.key).filter((k) => set.has(k));
+  }
+
+  function renderProgramPillsHtml(programs, brand) {
+    const keys = normalizeProgramKeys(programs, brand);
+    if (!keys.length) return '';
+    return `<div class="program-pills">${keys.map((k) => (
+      `<span class="pill program">${esc(FUEL_PROGRAM_LABEL_MAP[k] || k)}</span>`
+    )).join('')}</div>`;
+  }
+
   function adminHeaders(extra) {
     return Object.assign({ 'X-Requested-With': 'XMLHttpRequest' }, extra || {});
   }
@@ -61,10 +110,12 @@
   let currentReportsStatus = 'all';
   let currentFeedback = [];
   let currentFeedbackStatus = 'all';
+  let currentSuggestions = [];
+  let currentSuggestionsStatus = 'pending';
   let editingReportOrigFbo = '';
 
   function switchTab(tabName) {
-    const valid = ['fbos', 'reports', 'feedback'];
+    const valid = ['fbos', 'reports', 'feedback', 'suggestions'];
     const target = valid.includes(tabName) ? tabName : 'fbos';
     activeTab = target;
 
@@ -85,6 +136,8 @@
       loadReports();
     } else if (target === 'feedback') {
       loadFeedback();
+    } else if (target === 'suggestions') {
+      loadSuggestions();
     }
   }
 
@@ -146,12 +199,14 @@
         : '';
       const safeId = Number(f.id);
       const airportHref = `/?airport=${encodeURIComponent(String(f.icao || ''))}`;
+      const programPillsHtml = renderProgramPillsHtml(f.programs, f.brand);
       return `
         <tr>
           <td class="mono"><a href="${esc(airportHref)}" class="icao-link">${esc(f.icao)}</a></td>
           <td>
             <div style="font-weight:700;color:#fff;">${esc(f.name)}${optPill}</div>
             ${f.brand ? `<div class="sub-meta">${esc(f.brand)}</div>` : ''}
+            ${programPillsHtml}
           </td>
           <td style="font-size:0.78rem;">
             ${f.contact_name ? `<div>👤 ${esc(f.contact_name)}</div>` : ''}
@@ -183,6 +238,13 @@
   function openEditModal(fboId) {
     const f = fboId ? (currentFbos.find(x => x.id === fboId) || {}) : {};
     const isNew = !fboId;
+    const selectedPrograms = new Set(normalizeProgramKeys(f.programs, f.brand));
+    const programCheckboxesHtml = FUEL_PROGRAMS.map((p) => (
+      `<label class="program-check-item">` +
+        `<input type="checkbox" class="ed-program-cb" value="${esc(p.key)}" ${selectedPrograms.has(p.key) ? 'checked' : ''} />` +
+        `<span>${esc(p.label)}</span>` +
+      `</label>`
+    )).join('');
     const m = document.getElementById('modal-body');
     if (!m) return;
     m.innerHTML = `
@@ -196,6 +258,12 @@
         <div class="row2">
           <div class="field"><label>Contact Person</label><input id="ed-contact" value="${esc(f.contact_name)}" /></div>
           <div class="field"><label>Brand / UNICOM</label><input id="ed-brand" value="${esc(f.brand)}" placeholder="Avfuel" /></div>
+        </div>
+        <div class="field">
+          <label>Fuel Programs Accepted</label>
+          <div class="program-checkbox-grid" id="ed-programs-grid">
+            ${programCheckboxesHtml}
+          </div>
         </div>
         <div class="field"><label>Website</label><input id="ed-website" value="${esc(f.website)}" placeholder="https://..." /></div>
         <div class="field"><label>Notes</label><textarea id="ed-notes" rows="2">${esc(f.notes)}</textarea></div>
@@ -211,12 +279,15 @@
     document.getElementById('modal-bg').classList.add('open');
     document.getElementById('fbo-edit-form').addEventListener('submit', async (ev) => {
       ev.preventDefault();
+      const programs = Array.from(document.querySelectorAll('#ed-programs-grid input.ed-program-cb:checked'))
+        .map((cb) => cb.value);
       const body = {
         name: document.getElementById('ed-name').value.trim(),
         email: document.getElementById('ed-email').value.trim(),
         phone: document.getElementById('ed-phone').value.trim(),
         contact_name: document.getElementById('ed-contact').value.trim(),
         brand: document.getElementById('ed-brand').value.trim(),
+        programs,
         website: document.getElementById('ed-website').value.trim(),
         notes: document.getElementById('ed-notes').value.trim(),
         opt_out: document.getElementById('ed-optout').checked
@@ -679,6 +750,170 @@
   }
 
   /* ======================================================================
+   * 3b. Community FBO Suggestions Tab
+   * ==================================================================== */
+
+  function updateSuggestionCountPills(counts) {
+    if (!counts) return;
+    const setCnt = (id, val) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = `(${Number(val || 0)})`;
+    };
+    const total = counts.total != null ? counts.total : counts.all;
+    setCnt('sug-cnt-pending', counts.pending);
+    setCnt('sug-cnt-approved', counts.approved);
+    setCnt('sug-cnt-rejected', counts.rejected);
+    setCnt('sug-cnt-all', total);
+    const pending = Number(counts.pending || 0);
+    updateTabBadge('tab-count-suggestions', pending > 0 ? pending : Number(total || 0), pending > 0);
+  }
+
+  async function loadSuggestions(quiet = false) {
+    const params = new URLSearchParams({ limit: '150' });
+    if (currentSuggestionsStatus && currentSuggestionsStatus !== 'all') {
+      params.set('status', currentSuggestionsStatus);
+    } else {
+      params.set('status', 'all');
+    }
+
+    const res = await fetch('/api/admin/fbo-suggestions?' + params.toString(), {
+      credentials: 'same-origin',
+      headers: adminHeaders()
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.status !== 'ok') {
+      if (!quiet) setBanner(data.message || 'Failed to load FBO suggestions', false);
+      return;
+    }
+    currentSuggestions = data.suggestions || [];
+    updateSuggestionCountPills(data.counts);
+    renderSuggestionsTable();
+  }
+
+  function renderSuggestionActionsHtml(item) {
+    const safeId = Number(item.id);
+    const status = String(item.status || 'pending').toLowerCase();
+    if (status === 'pending') {
+      return `
+        <div class="actions">
+          <button type="button" class="btn-green" data-suggestion-action="approve" data-id="${esc(safeId)}">✓ Approve</button>
+          <button type="button" class="btn-rose" data-suggestion-action="reject" data-id="${esc(safeId)}">✕ Reject</button>
+        </div>
+      `;
+    }
+    if (status === 'approved') {
+      return `<span class="pill active">✓ Approved</span>`;
+    }
+    return `<span class="pill rejected">✕ Rejected</span>`;
+  }
+
+  function renderSuggestionRowHtml(item) {
+    const safeId = Number(item.id);
+    const icao = String(item.icao || '').trim().toUpperCase();
+    const airportHref = `/?airport=${encodeURIComponent(icao)}`;
+    const programPills = renderProgramPillsHtml(item.programs, item.brand);
+    const brandHtml = item.brand
+      ? `<div style="font-weight:600;color:#e2e8f0;">${esc(item.brand)}</div>`
+      : '';
+    const brandProgHtml = (brandHtml || programPills)
+      ? `${brandHtml}${programPills}`
+      : '<span class="dim-text">—</span>';
+
+    const validWebsite = safeHttpUrl(item.website);
+    const contactParts = [];
+    if (item.phone) contactParts.push(`<div>📞 ${esc(item.phone)}</div>`);
+    if (validWebsite) {
+      contactParts.push(`<div>🔗 <a href="${esc(validWebsite)}" target="_blank" rel="noopener noreferrer" style="color:var(--cyan);">Website</a></div>`);
+    }
+    if (item.notes) contactParts.push(`<div class="notes-cell">${esc(item.notes)}</div>`);
+    const contactHtml = contactParts.length ? contactParts.join('') : '<span class="dim-text">—</span>';
+
+    const submitter = item.submitter_email
+      ? `<div>${esc(item.submitter_email)}</div>`
+      : '<div class="dim-text">Pilot</div>';
+    const tsHtml = `<div class="sub-meta mono">${esc(formatTimestamp(item.created_iso))}</div>`;
+
+    return `
+      <tr data-suggestion-row="${esc(safeId)}">
+        <td class="mono"><a href="${esc(airportHref)}" class="icao-link">${esc(icao)}</a></td>
+        <td><strong>${esc(item.name || '')}</strong></td>
+        <td>${brandProgHtml}</td>
+        <td style="font-size:0.78rem;">${contactHtml}</td>
+        <td style="font-size:0.78rem;">${submitter}${tsHtml}</td>
+        <td class="sug-actions-cell">${renderSuggestionActionsHtml(item)}</td>
+      </tr>
+    `;
+  }
+
+  function renderSuggestionsTable() {
+    const tb = document.getElementById('suggestions-tbody');
+    if (!tb) return;
+    if (!currentSuggestions.length) {
+      tb.innerHTML = '<tr><td colspan="6" class="empty-row">No matching FBO suggestions found.</td></tr>';
+      return;
+    }
+    tb.innerHTML = currentSuggestions.map(renderSuggestionRowHtml).join('');
+  }
+
+  async function triageSuggestion(suggestionId, action) {
+    const numId = Number(suggestionId);
+    const rowEl = document.querySelector(`tr[data-suggestion-row="${numId}"]`);
+    const btns = rowEl ? Array.from(rowEl.querySelectorAll('button[data-suggestion-action]')) : [];
+    btns.forEach((b) => { b.disabled = true; });
+
+    const endpoint = action === 'approve'
+      ? `/api/admin/fbo-suggestions/${encodeURIComponent(numId)}/approve`
+      : `/api/admin/fbo-suggestions/${encodeURIComponent(numId)}/reject`;
+
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: adminHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({})
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.status !== 'ok') {
+      btns.forEach((b) => { b.disabled = false; });
+      setBanner(data.message || `Failed to ${action} FBO suggestion`, false);
+      return;
+    }
+
+    if (data.counts) updateSuggestionCountPills(data.counts);
+
+    const newStatus = action === 'approve' ? 'approved' : 'rejected';
+    const item = currentSuggestions.find((s) => Number(s.id) === numId);
+    if (item) {
+      item.status = newStatus;
+      if (data.suggestion) Object.assign(item, data.suggestion);
+    }
+
+    if (currentSuggestionsStatus && currentSuggestionsStatus !== 'all' && currentSuggestionsStatus !== newStatus) {
+      currentSuggestions = currentSuggestions.filter((s) => Number(s.id) !== numId);
+      if (rowEl) {
+        rowEl.classList.add('is-removing');
+        rowEl.remove();
+      }
+      const tb = document.getElementById('suggestions-tbody');
+      if (tb && !currentSuggestions.length) {
+        tb.innerHTML = '<tr><td colspan="6" class="empty-row">No matching FBO suggestions found.</td></tr>';
+      }
+    } else if (rowEl) {
+      const cell = rowEl.querySelector('.sug-actions-cell');
+      if (cell) {
+        cell.innerHTML = renderSuggestionActionsHtml(item || { id: numId, status: newStatus });
+      }
+    }
+
+    const label = item ? `${item.name} (${item.icao})` : `#${numId}`;
+    if (action === 'approve') {
+      setBanner(`Approved FBO suggestion ${label} — added to directory & live radar.`);
+      loadFbos();
+    } else {
+      setBanner(`Rejected FBO suggestion ${label}.`);
+    }
+  }
+
+  /* ======================================================================
    * 4. Initialization & Event Wiring (Strict CSP — Zero Inline Handlers)
    * ==================================================================== */
 
@@ -863,18 +1098,42 @@
       if (action === 'delete') deleteFeedback(id);
     });
 
-    // Optional initial tab via ?tab=reports|feedback
+    // Community FBO Suggestions filters & table actions
+    document.getElementById('suggestions-status-filters')?.addEventListener('click', (e) => {
+      const chip = e.target && e.target.closest ? e.target.closest('button[data-suggestion-status]') : null;
+      if (!chip) return;
+      currentSuggestionsStatus = chip.getAttribute('data-suggestion-status') || 'pending';
+      document.querySelectorAll('#suggestions-status-filters .filter-chip').forEach((c) => {
+        c.classList.toggle('active', c === chip);
+      });
+      loadSuggestions();
+    });
+    document.getElementById('btn-suggestions-refresh')?.addEventListener('click', () => loadSuggestions());
+    document.getElementById('suggestions-tbody')?.addEventListener('click', (e) => {
+      const btn = e.target && e.target.closest ? e.target.closest('button[data-suggestion-action]') : null;
+      if (!btn) return;
+      const action = btn.getAttribute('data-suggestion-action');
+      const id = Number(btn.getAttribute('data-id'));
+      if (!Number.isFinite(id)) return;
+      if (action === 'approve' || action === 'reject') {
+        triageSuggestion(id, action);
+      }
+    });
+
+    // Optional initial tab via ?tab=reports|feedback|suggestions
     const urlParams = new URLSearchParams(window.location.search);
     const initialTab = urlParams.get('tab');
-    if (initialTab && ['fbos', 'reports', 'feedback'].includes(initialTab)) {
+    if (initialTab && ['fbos', 'reports', 'feedback', 'suggestions'].includes(initialTab)) {
       switchTab(initialTab);
       if (initialTab !== 'fbos') loadFbos();
       if (initialTab !== 'reports') loadReports(true);
       if (initialTab !== 'feedback') loadFeedback(true);
+      if (initialTab !== 'suggestions') loadSuggestions(true);
     } else {
       loadFbos();
       loadReports(true);
       loadFeedback(true);
+      loadSuggestions(true);
     }
   });
 })();

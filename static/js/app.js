@@ -332,11 +332,201 @@
   const UNIT_STORAGE_KEY = 'AEROFUEL_UNIT_SYSTEM_V1';
   const PRICE_DISPLAY_STORAGE_KEY = 'AEROFUEL_PRICE_DISPLAY_V1';
   const WHATIF_STORAGE_KEY = 'AEROFUEL_WHATIF_V1';
+  const FUEL_DISCOUNTS_STORAGE_KEY = 'AEROFUEL_FUEL_DISCOUNTS_V1';
   const MAX_WHATIF_AIRPORTS = 15;
+  const MAX_AIRPORT_DISCOUNTS = 25;
   const NM_TO_MI = 1.15078;
   const LITRES_PER_US_GAL = 3.785411784;
   const STALE_QUOTE_DAYS = 30;
   const MAX_AIRPLANES = 15;
+
+  const FUEL_PROGRAMS = [
+    { key: 'avfuel', label: 'Avfuel' },
+    { key: 'titan', label: 'Titan' },
+    { key: 'phillips66', label: 'Phillips 66' },
+    { key: 'worldfuel', label: 'World Fuel' },
+    { key: 'aeg', label: 'AEG Fuels' },
+    { key: 'shell', label: 'Shell' },
+    { key: 'caa', label: 'CAA Preferred' }
+  ];
+  const FUEL_PROGRAM_KEYS = new Set(FUEL_PROGRAMS.map((p) => p.key));
+  const FUEL_PROGRAM_LABEL_MAP = Object.fromEntries(FUEL_PROGRAMS.map((p) => [p.key, p.label]));
+  const FUEL_BRAND_PROGRAM_KEYS = new Set(['avfuel', 'titan', 'phillips66', 'worldfuel', 'aeg', 'shell']);
+
+  function normalizeProgramKey(raw) {
+    if (!raw || typeof raw !== 'string') return null;
+    const s = raw.trim().toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!s || s === 'independent' || s === 'unbranded' || s === 'none') return null;
+    if (FUEL_PROGRAM_KEYS.has(s)) return s;
+    if (s.includes('avfuel')) return 'avfuel';
+    if (s.includes('titan')) return 'titan';
+    if (s.includes('phillips')) return 'phillips66';
+    if (s.includes('world fuel') || s.includes('worldfuel') || s.includes('ascent')) return 'worldfuel';
+    if (s === 'aeg' || s.includes('aeg fuel') || s.startsWith('aeg ')) return 'aeg';
+    if (s.includes('shell')) return 'shell';
+    if (s === 'caa' || s.includes('caa preferred') || s.startsWith('caa ')) return 'caa';
+    return null;
+  }
+
+  function deriveProgramsFromBrand(brand) {
+    if (!brand || typeof brand !== 'string') return [];
+    const found = new Set();
+    const parts = brand.split(/[,/|;&]+/);
+    for (let i = 0; i < parts.length; i++) {
+      const k = normalizeProgramKey(parts[i]);
+      if (k) found.add(k);
+    }
+    if (found.size === 0) {
+      const whole = normalizeProgramKey(brand);
+      if (whole) found.add(whole);
+    }
+    return FUEL_PROGRAMS.map((p) => p.key).filter((k) => found.has(k));
+  }
+
+  function getFboPrograms(fbo) {
+    if (!fbo || typeof fbo !== 'object') return [];
+    const found = new Set();
+    const rawList = Array.isArray(fbo.programs)
+      ? fbo.programs
+      : (typeof fbo.programs === 'string' && fbo.programs.trim() ? fbo.programs.split(',') : []);
+    for (let i = 0; i < rawList.length; i++) {
+      const k = normalizeProgramKey(String(rawList[i] || ''));
+      if (k) found.add(k);
+    }
+    if (typeof fbo.brand === 'string' && fbo.brand.trim()) {
+      deriveProgramsFromBrand(fbo.brand).forEach((k) => found.add(k));
+    }
+    return FUEL_PROGRAMS.map((p) => p.key).filter((k) => found.has(k));
+  }
+
+  function getAirportPrograms(apt) {
+    if (!apt || typeof apt !== 'object') return [];
+    const found = new Set();
+    const fbos = Array.isArray(apt.fbos) ? apt.fbos : [];
+    for (let i = 0; i < fbos.length; i++) {
+      getFboPrograms(fbos[i]).forEach((k) => found.add(k));
+    }
+    const known = Array.isArray(apt.known_fbos) ? apt.known_fbos : [];
+    for (let i = 0; i < known.length; i++) {
+      getFboPrograms(known[i]).forEach((k) => found.add(k));
+    }
+    return FUEL_PROGRAMS.map((p) => p.key).filter((k) => found.has(k));
+  }
+
+  const DISCOUNT_FUEL_TYPE_OPTIONS = [
+    ['all', 'All Fuels'],
+    ['100LL', '100LL'],
+    ['Jet-A', 'Jet-A'],
+    ['94UL', '94UL'],
+    ['100UL', '100UL'],
+    ['Mogas', 'Mogas'],
+    ['SAF', 'SAF']
+  ];
+
+  function normalizeDiscountFuelType(raw) {
+    const clean = String(raw || '').trim().toLowerCase();
+    if (!clean || clean === 'all') return 'all';
+    const mapped = AIRPLANE_FUEL_CANON_MAP[clean];
+    return (mapped && VALID_AIRPLANE_FUEL_TYPES.has(mapped)) ? mapped : 'all';
+  }
+
+  function discountRuleMatchesFuel(rule, fuelGrade) {
+    if (!rule || typeof rule !== 'object') return false;
+    const rft = normalizeDiscountFuelType(rule.fuel_type);
+    if (rft === 'all') return true;
+    const g = String(fuelGrade || '').trim();
+    if (!g) return false;
+    return g.toLowerCase() === rft.toLowerCase();
+  }
+
+  function normalizeDiscountRule(raw) {
+    if (raw === null || raw === undefined || raw === '' || raw === 0 || raw === '0') return null;
+    let type = 'flat';
+    let num = NaN;
+    let fuelType = 'all';
+    if (typeof raw === 'number' || typeof raw === 'string') {
+      num = Number(raw);
+    } else if (typeof raw === 'object') {
+      const rawType = String(raw.type || 'flat').trim().toLowerCase();
+      type = (rawType === 'pct' || rawType === 'percent' || rawType === '%') ? 'pct' : 'flat';
+      num = Number(raw.value);
+      fuelType = normalizeDiscountFuelType(raw.fuel_type ?? raw.fuelType);
+    } else {
+      return null;
+    }
+    if (!Number.isFinite(num) || num <= 0) return null;
+    if (type === 'pct') {
+      if (num < 0.5 || num > 50) return null;
+      const out = { type: 'pct', value: Math.round(num * 10) / 10 };
+      if (fuelType !== 'all') out.fuel_type = fuelType;
+      return out;
+    }
+    if (num < 0.01 || num > 5.0) return null;
+    const out = { type: 'flat', value: Math.round(num * 100) / 100 };
+    if (fuelType !== 'all') out.fuel_type = fuelType;
+    return out;
+  }
+
+  function normalizeFuelDiscounts(raw) {
+    const out = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    for (const [k, v] of Object.entries(raw)) {
+      const canon = normalizeProgramKey(k);
+      if (!canon || !FUEL_PROGRAM_KEYS.has(canon)) continue;
+      const rule = normalizeDiscountRule(v);
+      if (rule) out[canon] = rule;
+    }
+    return out;
+  }
+
+  function normalizeAirportDiscounts(raw) {
+    const out = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    const entries = Object.entries(raw);
+    for (let i = 0; i < entries.length; i++) {
+      if (Object.keys(out).length >= MAX_AIRPORT_DISCOUNTS) break;
+      const code = String(entries[i][0] || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (code.length < 3 || code.length > 5) continue;
+      const rule = normalizeDiscountRule(entries[i][1]);
+      if (rule) out[code] = rule;
+    }
+    return out;
+  }
+
+  function formatDiscountRuleShort(rule) {
+    if (!rule) return '';
+    if (rule.type === 'pct') {
+      const pctStr = Number.isInteger(rule.value) ? String(rule.value) : rule.value.toFixed(1).replace(/\.0$/, '');
+      return `-${pctStr}%`;
+    }
+    return `-$${Number(rule.value).toFixed(2)}/gal`;
+  }
+
+  function formatDiscountLabel(rule, scopeLabel) {
+    if (!rule) return '';
+    const amount = rule.type === 'pct'
+      ? `-${Number.isInteger(rule.value) ? String(rule.value) : rule.value.toFixed(1).replace(/\.0$/, '')}%`
+      : `-$${Number(rule.value).toFixed(2)}`;
+    return `${amount} ${scopeLabel}`.trim();
+  }
+
+  function loadInitialFuelDiscountsState() {
+    try {
+      const raw = localStorage.getItem(FUEL_DISCOUNTS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          return {
+            fuelDiscounts: normalizeFuelDiscounts(parsed.fuel_discounts ?? parsed.fuelDiscounts),
+            airportDiscounts: normalizeAirportDiscounts(parsed.airport_discounts ?? parsed.airportDiscounts)
+          };
+        }
+      }
+    } catch (_e) {}
+    return { fuelDiscounts: {}, airportDiscounts: {} };
+  }
+
+  const _initialFuelDiscountsState = loadInitialFuelDiscountsState();
 
   const VALID_AIRPLANE_FUEL_TYPES = new Set(['all', '100LL', '94UL', '100UL', '100R', 'Mogas', 'Jet-A', 'SAF']);
   const AIRPLANE_FUEL_CANON_MAP = {
@@ -706,8 +896,11 @@
       : 'all',
     priorityFuel: '100LL',
     selectedService: 'any',
+    selectedProgram: 'all',
     minRunwayFilter: '0', // '0' | 'paved' | '2500' | '3000' | '4000' | '5000'
     freshOnly: false,
+    fuelDiscounts: _initialFuelDiscountsState.fuelDiscounts,
+    airportDiscounts: _initialFuelDiscountsState.airportDiscounts,
     selectedPriceTier: 'all', // 'all' | 'cheap' | 'mid' | 'high' | 'stale' | 'no-fuel' | 'unpriced' | 'priced-only'
     nearbySort: 'eff_price', // 'eff_price' | 'net_savings' | 'pump_price' | 'distance'
     showEffPriceOnMap: false,
@@ -1784,6 +1977,30 @@
       }
     }
 
+    // 11. Personal Fuel Discounts (Global Program + Per-Airport)
+    const rawFuelDiscs = prefs.fuel_discounts !== undefined ? prefs.fuel_discounts : prefs.fuelDiscounts;
+    const rawAptDiscs = prefs.airport_discounts !== undefined ? prefs.airport_discounts : prefs.airportDiscounts;
+    let discountsChanged = false;
+    if (rawFuelDiscs !== undefined) {
+      const normProg = normalizeFuelDiscounts(rawFuelDiscs);
+      if (JSON.stringify(normProg) !== JSON.stringify(STATE.fuelDiscounts)) {
+        STATE.fuelDiscounts = normProg;
+        discountsChanged = true;
+        needsRefresh = true;
+      }
+    }
+    if (rawAptDiscs !== undefined) {
+      const normApt = normalizeAirportDiscounts(rawAptDiscs);
+      if (JSON.stringify(normApt) !== JSON.stringify(STATE.airportDiscounts)) {
+        STATE.airportDiscounts = normApt;
+        discountsChanged = true;
+        needsRefresh = true;
+      }
+    }
+    if (discountsChanged) {
+      saveFuelDiscountsLocal();
+    }
+
     updateMobileFilterBadge();
 
     if (refreshUI && needsRefresh && STATE.airports.length > 0) {
@@ -1989,6 +2206,423 @@
     return true;
   }
 
+  // --- Personal Fuel Discount Engine (Phase H3 v4.15.0) ---
+  let _persistDiscountsTimer = null;
+
+  function saveFuelDiscountsLocal() {
+    try {
+      localStorage.setItem(FUEL_DISCOUNTS_STORAGE_KEY, JSON.stringify({
+        fuel_discounts: STATE.fuelDiscounts || {},
+        airport_discounts: STATE.airportDiscounts || {}
+      }));
+    } catch (_e) {}
+  }
+
+  async function persistFuelDiscountsRemote({ immediate = false } = {}) {
+    if (!isAuthenticatedPilot()) return;
+    const sendNow = async () => {
+      try {
+        const res = await fetch('/api/account/preferences', {
+          method: 'PATCH',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+          body: JSON.stringify({
+            fuel_discounts: STATE.fuelDiscounts || {},
+            airport_discounts: STATE.airportDiscounts || {}
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.status === 'ok' && data.user) {
+          STATE.authUser = data.user;
+        }
+      } catch (_e) {}
+    };
+    if (_persistDiscountsTimer) {
+      clearTimeout(_persistDiscountsTimer);
+      _persistDiscountsTimer = null;
+    }
+    if (immediate) {
+      await sendNow();
+    } else {
+      _persistDiscountsTimer = setTimeout(() => {
+        _persistDiscountsTimer = null;
+        sendNow();
+      }, 300);
+    }
+  }
+
+  function getAirportDiscountRule(apt) {
+    if (!apt || !STATE.airportDiscounts) return null;
+    const icao = (apt.icao || '').toUpperCase().trim();
+    const faa = (apt.faa || '').toUpperCase().trim();
+    if (icao && STATE.airportDiscounts[icao]) {
+      return { code: icao, rule: STATE.airportDiscounts[icao] };
+    }
+    if (faa && STATE.airportDiscounts[faa]) {
+      return { code: faa, rule: STATE.airportDiscounts[faa] };
+    }
+    if (icao.startsWith('K') && icao.length === 4 && STATE.airportDiscounts[icao.slice(1)]) {
+      return { code: icao.slice(1), rule: STATE.airportDiscounts[icao.slice(1)] };
+    }
+    if (faa && faa.length === 3 && STATE.airportDiscounts['K' + faa]) {
+      return { code: 'K' + faa, rule: STATE.airportDiscounts['K' + faa] };
+    }
+    return null;
+  }
+
+  function _evalDiscountRule(retailPrice, rule) {
+    const rawSavings = rule.type === 'pct'
+      ? (retailPrice * rule.value / 100)
+      : rule.value;
+    const netPrice = Math.max(0.50, Math.round((retailPrice - rawSavings) * 100) / 100);
+    const savings = Math.round(Math.max(0, retailPrice - netPrice) * 100) / 100;
+    return { netPrice, savings };
+  }
+
+  function computePersonalDiscountForFbo(apt, fbo, retailPrice, fuelGrade = '') {
+    const basePrice = Number(retailPrice);
+    if (!Number.isFinite(basePrice) || basePrice <= 0) return null;
+
+    // 1. Per-Airport discount (beats global program, never stacked)
+    const aptMatch = getAirportDiscountRule(apt);
+    if (aptMatch && aptMatch.rule && discountRuleMatchesFuel(aptMatch.rule, fuelGrade)) {
+      const { netPrice, savings } = _evalDiscountRule(basePrice, aptMatch.rule);
+      if (savings > 0) {
+        return {
+          netPrice,
+          retailPrice: basePrice,
+          savings,
+          scope: 'airport',
+          programKey: null,
+          rule: aptMatch.rule,
+          label: formatDiscountLabel(aptMatch.rule, 'Airport')
+        };
+      }
+    }
+
+    // 2. Best single matching Global Program discount (largest dollar savings)
+    const progRules = STATE.fuelDiscounts || {};
+    if (Object.keys(progRules).length === 0) return null;
+    const programs = getFboPrograms(fbo);
+    if (programs.length === 0) return null;
+
+    let best = null;
+    for (let i = 0; i < programs.length; i++) {
+      const progKey = programs[i];
+      const rule = progRules[progKey];
+      if (!rule || !discountRuleMatchesFuel(rule, fuelGrade)) continue;
+      const { netPrice, savings } = _evalDiscountRule(basePrice, rule);
+      if (savings > 0 && (!best || savings > best.savings)) {
+        best = {
+          netPrice,
+          retailPrice: basePrice,
+          savings,
+          scope: 'program',
+          programKey: progKey,
+          rule,
+          label: formatDiscountLabel(rule, FUEL_PROGRAM_LABEL_MAP[progKey] || progKey)
+        };
+      }
+    }
+    return best;
+  }
+
+  function renderFboProgramChipsHtml(fbo) {
+    if (!fbo || typeof fbo !== 'object') return '';
+    const programs = getFboPrograms(fbo);
+    if (programs.length > 0) {
+      return `<div class="fbo-program-chips" aria-label="Fuel brand and programs">${programs.map((k) => {
+        const lbl = FUEL_PROGRAM_LABEL_MAP[k] || k;
+        return `<span class="fbo-program-chip is-prog-${escHtml(k)}" data-program="${escHtml(k)}">${escHtml(lbl)}</span>`;
+      }).join('')}</div>`;
+    }
+    const rawBrand = typeof fbo.brand === 'string' ? fbo.brand.trim() : '';
+    if (rawBrand && rawBrand.toLowerCase() !== 'independent' && rawBrand.toLowerCase() !== 'unbranded') {
+      return `<div class="fbo-program-chips"><span class="fbo-program-chip is-brand">${escHtml(rawBrand)}</span></div>`;
+    }
+    return '';
+  }
+
+  function renderFuelDiscountsEditorHtml(prefix, fuelDiscounts, airportDiscounts) {
+    const progMap = normalizeFuelDiscounts(fuelDiscounts);
+    const aptMap = normalizeAirportDiscounts(airportDiscounts);
+    const homeCode = (STATE.originAirport?.faa || STATE.originAirport?.icao || '').toUpperCase().trim();
+    const progRowsHtml = FUEL_PROGRAMS.map((prog) => {
+      const rule = progMap[prog.key] || null;
+      const valStr = rule ? String(rule.value) : '';
+      const typeVal = rule ? rule.type : 'flat';
+      const fuelVal = normalizeDiscountFuelType(rule?.fuel_type);
+      const fuelOptsHtml = DISCOUNT_FUEL_TYPE_OPTIONS.map(([fv, fl]) =>
+        `<option value="${escHtml(fv)}"${fuelVal === fv ? ' selected' : ''}>${escHtml(fl)}</option>`
+      ).join('');
+      return `
+        <div class="prefs-discount-prog-row" data-discount-prog="${escHtml(prog.key)}">
+          <label class="prefs-discount-prog-label" for="${escHtml(prefix)}-prog-val-${escHtml(prog.key)}">${escHtml(prog.label)}</label>
+          <div class="prefs-discount-inputs">
+            <input type="number" id="${escHtml(prefix)}-prog-val-${escHtml(prog.key)}" class="hud-number-input prefs-discount-val" data-prog-val="${escHtml(prog.key)}" min="0" max="${typeVal === 'pct' ? '50' : '5'}" step="${typeVal === 'pct' ? '0.5' : '0.01'}" placeholder="0.00" value="${escHtml(valStr)}" aria-label="${escHtml(prog.label)} discount value" />
+            <select id="${escHtml(prefix)}-prog-type-${escHtml(prog.key)}" class="hud-select compact-select prefs-discount-type" data-prog-type="${escHtml(prog.key)}" aria-label="${escHtml(prog.label)} discount unit">
+              <option value="flat"${typeVal === 'flat' ? ' selected' : ''}>$/gal</option>
+              <option value="pct"${typeVal === 'pct' ? ' selected' : ''}>%</option>
+            </select>
+            <select id="${escHtml(prefix)}-prog-fuel-${escHtml(prog.key)}" class="hud-select compact-select prefs-discount-fuel" data-prog-fuel="${escHtml(prog.key)}" aria-label="${escHtml(prog.label)} fuel type">
+              ${fuelOptsHtml}
+            </select>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    const aptEntries = Object.entries(aptMap).sort((a, b) => a[0].localeCompare(b[0]));
+    const aptChipsHtml = aptEntries.length > 0
+      ? aptEntries.map(([code, rule]) => `
+          <span class="prefs-airport-discount-chip" data-apt-disc-code="${escHtml(code)}">
+            <span><strong>${escHtml(code)}</strong> · ${escHtml(formatDiscountRuleShort(rule))}</span>
+            <button type="button" class="prefs-apt-disc-remove" data-remove-apt-disc="${escHtml(code)}" aria-label="Remove discount for ${escHtml(code)}" title="Remove ${escHtml(code)} discount">&times;</button>
+          </span>
+        `).join('')
+      : '<div class="prefs-airport-discount-empty">No per-airport overrides yet.</div>';
+
+    return `
+      <div class="prefs-discounts-section" id="${escHtml(prefix)}-discounts-section">
+        <div class="prefs-discounts-header">
+          <div>
+            <div class="prefs-discounts-title">💳 Fuel Discounts ($/gal or % off)</div>
+            <div class="prefs-discounts-sub">Personal only — applied on map, nearby deals, inspector &amp; optimal routes. Per-airport overrides program discounts.</div>
+          </div>
+          <button type="button" class="btn-hud btn-hud-subtle btn-discounts-clear-all" id="${escHtml(prefix)}-discounts-clear-all" title="Clear all program and airport discounts">Clear All</button>
+        </div>
+
+        <div class="prefs-discounts-subhead">Global by Brand / Program</div>
+        <div class="prefs-discounts-grid">
+          ${progRowsHtml}
+        </div>
+
+        <div class="prefs-discounts-subhead-row">
+          <span class="prefs-discounts-subhead">Per-Airport Discounts <span class="prefs-discounts-count" id="${escHtml(prefix)}-apt-disc-count">(${aptEntries.length}/${MAX_AIRPORT_DISCOUNTS})</span></span>
+          ${homeCode ? `<button type="button" class="btn-inline-chip" id="${escHtml(prefix)}-apt-disc-home-btn" title="Use Home Base ${escHtml(homeCode)}">+ Home Base (${escHtml(homeCode)})</button>` : ''}
+        </div>
+        <div class="prefs-airport-discount-list" id="${escHtml(prefix)}-apt-disc-list">
+          ${aptChipsHtml}
+        </div>
+        <div class="prefs-airport-discount-add-row">
+          <input type="text" id="${escHtml(prefix)}-apt-disc-icao" class="hud-text-input prefs-apt-disc-icao" maxlength="5" spellcheck="false" autocomplete="off" placeholder="e.g. KSQL, E16" aria-label="Airport ICAO code" />
+          <input type="number" id="${escHtml(prefix)}-apt-disc-val" class="hud-number-input prefs-apt-disc-val" min="0.01" max="5" step="0.01" placeholder="0.35" aria-label="Airport discount value" />
+          <select id="${escHtml(prefix)}-apt-disc-type" class="hud-select compact-select prefs-discount-type" aria-label="Airport discount unit">
+            <option value="flat">$/gal</option>
+            <option value="pct">%</option>
+          </select>
+          <button type="button" class="btn-hud btn-hud-primary prefs-apt-disc-add-btn" id="${escHtml(prefix)}-apt-disc-add">+ Add</button>
+        </div>
+        <div class="prefs-discounts-error" id="${escHtml(prefix)}-discounts-err" style="display:none;" role="status"></div>
+      </div>
+    `;
+  }
+
+  function bindFuelDiscountsEditor(container, prefix, initialFuelDiscounts, initialAirportDiscounts, onChange) {
+    const section = container?.querySelector(`#${prefix}-discounts-section`);
+    const working = {
+      fuel_discounts: normalizeFuelDiscounts(initialFuelDiscounts),
+      airport_discounts: normalizeAirportDiscounts(initialAirportDiscounts)
+    };
+
+    const setErr = (msg) => {
+      const errEl = section?.querySelector(`#${prefix}-discounts-err`);
+      if (!errEl) return;
+      errEl.textContent = msg || '';
+      errEl.style.display = msg ? 'block' : 'none';
+    };
+
+    const syncProgramInputsFromWorking = () => {
+      if (!section) return;
+      FUEL_PROGRAMS.forEach((prog) => {
+        const valEl = section.querySelector(`[data-prog-val="${prog.key}"]`);
+        const typeEl = section.querySelector(`[data-prog-type="${prog.key}"]`);
+        const fuelEl = section.querySelector(`[data-prog-fuel="${prog.key}"]`);
+        const rule = working.fuel_discounts[prog.key] || null;
+        if (typeEl) typeEl.value = rule ? rule.type : 'flat';
+        if (fuelEl) fuelEl.value = normalizeDiscountFuelType(rule?.fuel_type);
+        if (valEl) {
+          valEl.value = rule ? String(rule.value) : '';
+          valEl.max = (rule && rule.type === 'pct') ? '50' : '5';
+          valEl.step = (rule && rule.type === 'pct') ? '0.5' : '0.01';
+        }
+      });
+    };
+
+    const renderAirportChips = () => {
+      if (!section) return;
+      const listEl = section.querySelector(`#${prefix}-apt-disc-list`);
+      const countEl = section.querySelector(`#${prefix}-apt-disc-count`);
+      const entries = Object.entries(working.airport_discounts).sort((a, b) => a[0].localeCompare(b[0]));
+      if (countEl) countEl.textContent = `(${entries.length}/${MAX_AIRPORT_DISCOUNTS})`;
+      if (!listEl) return;
+      if (entries.length === 0) {
+        listEl.innerHTML = '<div class="prefs-airport-discount-empty">No per-airport overrides yet.</div>';
+        return;
+      }
+      listEl.innerHTML = entries.map(([code, rule]) => `
+        <span class="prefs-airport-discount-chip" data-apt-disc-code="${escHtml(code)}">
+          <span><strong>${escHtml(code)}</strong> · ${escHtml(formatDiscountRuleShort(rule))}</span>
+          <button type="button" class="prefs-apt-disc-remove" data-remove-apt-disc="${escHtml(code)}" aria-label="Remove discount for ${escHtml(code)}" title="Remove ${escHtml(code)} discount">&times;</button>
+        </span>
+      `).join('');
+      listEl.querySelectorAll('[data-remove-apt-disc]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const code = (btn.getAttribute('data-remove-apt-disc') || '').toUpperCase().trim();
+          if (code && working.airport_discounts[code]) {
+            delete working.airport_discounts[code];
+            setErr('');
+            renderAirportChips();
+            if (typeof onChange === 'function') onChange(getValues());
+          }
+        });
+      });
+    };
+
+    const readProgramFromDom = (progKey) => {
+      const valEl = section?.querySelector(`[data-prog-val="${progKey}"]`);
+      const typeEl = section?.querySelector(`[data-prog-type="${progKey}"]`);
+      const fuelEl = section?.querySelector(`[data-prog-fuel="${progKey}"]`);
+      if (!valEl || !typeEl) return;
+      const typeVal = typeEl.value === 'pct' ? 'pct' : 'flat';
+      const fuelVal = normalizeDiscountFuelType(fuelEl?.value);
+      valEl.max = typeVal === 'pct' ? '50' : '5';
+      valEl.step = typeVal === 'pct' ? '0.5' : '0.01';
+      const rawStr = (valEl.value || '').trim();
+      if (!rawStr || Number(rawStr) === 0) {
+        delete working.fuel_discounts[progKey];
+        setErr('');
+        return;
+      }
+      const rule = normalizeDiscountRule({ type: typeVal, value: Number(rawStr), fuel_type: fuelVal });
+      if (!rule) {
+        setErr(typeVal === 'pct'
+          ? `${FUEL_PROGRAM_LABEL_MAP[progKey] || progKey}: enter 0.5% to 50%.`
+          : `${FUEL_PROGRAM_LABEL_MAP[progKey] || progKey}: enter $0.01 to $5.00/gal.`);
+        delete working.fuel_discounts[progKey];
+      } else {
+        setErr('');
+        working.fuel_discounts[progKey] = rule;
+      }
+    };
+
+    const getValues = () => ({
+      fuel_discounts: normalizeFuelDiscounts(working.fuel_discounts),
+      airport_discounts: normalizeAirportDiscounts(working.airport_discounts)
+    });
+
+    const setValues = (nextFuel, nextApt) => {
+      working.fuel_discounts = normalizeFuelDiscounts(nextFuel);
+      working.airport_discounts = normalizeAirportDiscounts(nextApt);
+      setErr('');
+      syncProgramInputsFromWorking();
+      renderAirportChips();
+    };
+
+    if (section) {
+      FUEL_PROGRAMS.forEach((prog) => {
+        const valEl = section.querySelector(`[data-prog-val="${prog.key}"]`);
+        const typeEl = section.querySelector(`[data-prog-type="${prog.key}"]`);
+        const fuelEl = section.querySelector(`[data-prog-fuel="${prog.key}"]`);
+        valEl?.addEventListener('input', () => {
+          readProgramFromDom(prog.key);
+          if (typeof onChange === 'function') onChange(getValues());
+        });
+        typeEl?.addEventListener('change', () => {
+          readProgramFromDom(prog.key);
+          if (typeof onChange === 'function') onChange(getValues());
+        });
+        fuelEl?.addEventListener('change', () => {
+          readProgramFromDom(prog.key);
+          if (typeof onChange === 'function') onChange(getValues());
+        });
+      });
+
+      const aptTypeEl = section.querySelector(`#${prefix}-apt-disc-type`);
+      const aptValEl = section.querySelector(`#${prefix}-apt-disc-val`);
+      const aptIcaoEl = section.querySelector(`#${prefix}-apt-disc-icao`);
+      aptTypeEl?.addEventListener('change', () => {
+        if (!aptValEl) return;
+        const isPct = aptTypeEl.value === 'pct';
+        aptValEl.min = isPct ? '0.5' : '0.01';
+        aptValEl.max = isPct ? '50' : '5';
+        aptValEl.step = isPct ? '0.5' : '0.01';
+        aptValEl.placeholder = isPct ? '5' : '0.35';
+      });
+
+      const addAirportRule = () => {
+        const rawCode = (aptIcaoEl?.value || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+        const resolved = rawCode ? resolveAirport(rawCode) : null;
+        const code = (resolved?.icao || rawCode).toUpperCase().trim();
+        if (code.length < 3 || code.length > 5) {
+          setErr('Enter a valid 3–5 character airport code (e.g. KSQL or E16).');
+          aptIcaoEl?.focus();
+          return;
+        }
+        const typeVal = aptTypeEl?.value === 'pct' ? 'pct' : 'flat';
+        const numVal = Number(aptValEl?.value);
+        const rule = normalizeDiscountRule({ type: typeVal, value: numVal });
+        if (!rule) {
+          setErr(typeVal === 'pct'
+            ? 'Enter a percentage discount between 0.5% and 50%.'
+            : 'Enter a flat discount between $0.01 and $5.00/gal.');
+          aptValEl?.focus();
+          return;
+        }
+        if (!working.airport_discounts[code] && Object.keys(working.airport_discounts).length >= MAX_AIRPORT_DISCOUNTS) {
+          setErr(`Maximum ${MAX_AIRPORT_DISCOUNTS} per-airport discounts allowed.`);
+          return;
+        }
+        working.airport_discounts[code] = rule;
+        setErr('');
+        if (aptIcaoEl) aptIcaoEl.value = '';
+        if (aptValEl) aptValEl.value = '';
+        renderAirportChips();
+        if (typeof onChange === 'function') onChange(getValues());
+      };
+
+      section.querySelector(`#${prefix}-apt-disc-add`)?.addEventListener('click', addAirportRule);
+      aptValEl?.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          addAirportRule();
+        }
+      });
+      aptIcaoEl?.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          if (aptValEl && !aptValEl.value.trim()) aptValEl.focus();
+          else addAirportRule();
+        }
+      });
+
+      section.querySelector(`#${prefix}-apt-disc-home-btn`)?.addEventListener('click', () => {
+        const homeCode = (STATE.originAirport?.icao || STATE.originAirport?.faa || '').toUpperCase().trim();
+        if (!homeCode || !aptIcaoEl) return;
+        aptIcaoEl.value = homeCode;
+        if (aptValEl && aptValEl.value.trim()) {
+          addAirportRule();
+        } else {
+          aptValEl?.focus();
+        }
+      });
+
+      section.querySelector(`#${prefix}-discounts-clear-all`)?.addEventListener('click', () => {
+        if (Object.keys(working.fuel_discounts).length === 0 && Object.keys(working.airport_discounts).length === 0) return;
+        working.fuel_discounts = {};
+        working.airport_discounts = {};
+        setErr('');
+        syncProgramInputsFromWorking();
+        renderAirportChips();
+        if (typeof onChange === 'function') onChange(getValues());
+      });
+
+      renderAirportChips();
+    }
+
+    return { getValues, setValues };
+  }
+
   // --- Fuel Extraction & True Round-Trip Trip Economics ---
   function hasFetchedPrice(airport) {
     if (!airport) return false;
@@ -2070,10 +2704,20 @@
     if (!canonical.fbos || canonical.fbos.length === 0) {
       if (canonical.best_price && typeof canonical.best_price === 'number' && canonical.best_price > 0) {
         if (STATE.selectedService !== 'any') return null;
+        if (STATE.selectedProgram && STATE.selectedProgram !== 'all') {
+          if (!getAirportPrograms(canonical).includes(STATE.selectedProgram)) return null;
+        }
         const pFuel = canonical.primary_fuel || '100LL';
         if (STATE.selectedFuelType !== 'all' && STATE.selectedFuelType !== pFuel) return null;
+        const disc = opts.ignoreDiscounts ? null : computePersonalDiscountForFbo(canonical, null, canonical.best_price, pFuel);
         return {
-          price: canonical.best_price,
+          price: disc ? disc.netPrice : canonical.best_price,
+          retailPrice: disc ? disc.retailPrice : null,
+          discountSavings: disc ? disc.savings : 0,
+          discountScope: disc ? disc.scope : null,
+          discountProgramKey: disc ? disc.programKey : null,
+          discountLabel: disc ? disc.label : null,
+          discount: disc || null,
           type: pFuel,
           service: 'Self-Serve',
           label: pFuel,
@@ -2087,10 +2731,13 @@
 
     const custom = STATE.customPrices[cleanIcao] || (cleanFaa ? STATE.customPrices[cleanFaa] : null) || null;
     const priorityFuel = getActivePriorityFuel();
+    const progFilter = STATE.selectedProgram || 'all';
     const eligible = [];
 
     for (let i = 0; i < canonical.fbos.length; i++) {
       const fbo = canonical.fbos[i];
+      const fboPrograms = getFboPrograms(fbo);
+      if (progFilter !== 'all' && !fboPrograms.includes(progFilter)) continue;
       const fuels = fbo.fuels || {};
       for (const [fuelKey, fuelObj] of Object.entries(fuels)) {
         if (!fuelObj || fuelObj.price === undefined) continue;
@@ -2103,11 +2750,24 @@
         if (STATE.selectedService === 'self' && fuelObj.service !== 'Self-Serve') continue;
         if (STATE.selectedService === 'full' && fuelObj.service !== 'Full-Serve') continue;
 
-        let price = fuelObj.price;
-        if (custom && typeof custom[fuelKey] === 'number') price = custom[fuelKey];
-        if (typeof price === 'number' && price > 0) {
+        let retailPrice = fuelObj.price;
+        if (custom && typeof custom[fuelKey] === 'number') retailPrice = custom[fuelKey];
+        if (typeof retailPrice === 'number' && retailPrice > 0) {
+          const disc = opts.ignoreDiscounts ? null : computePersonalDiscountForFbo(canonical, fbo, retailPrice, fuelObj.type || '');
+          const effectivePrice = disc ? disc.netPrice : retailPrice;
+          let nativePriceVal = typeof fuelObj.native_price === 'number' ? fuelObj.native_price : null;
+          if (disc && nativePriceVal !== null && retailPrice > 0) {
+            nativePriceVal = Math.round(nativePriceVal * (effectivePrice / retailPrice) * 100) / 100;
+          }
           eligible.push({
-            price,
+            price: effectivePrice,
+            retailPrice: disc ? disc.retailPrice : null,
+            discountSavings: disc ? disc.savings : 0,
+            discountScope: disc ? disc.scope : null,
+            discountProgramKey: disc ? disc.programKey : null,
+            discountLabel: disc ? disc.label : null,
+            discount: disc || null,
+            fboPrograms,
             type: fuelObj.type,
             service: fuelObj.service || 'Self-Serve',
             label: fuelObj.label || `${fuelObj.type} (${fuelObj.service || 'Self-Serve'})`,
@@ -2117,7 +2777,7 @@
             fbo,
             pilot_reported: Boolean(fbo.pilot_reported || fuelObj.pilot_reported),
             reported_at: fuelObj.reported_at || null,
-            native_price: typeof fuelObj.native_price === 'number' ? fuelObj.native_price : null,
+            native_price: nativePriceVal,
             native_currency: fuelObj.native_currency || null,
             native_unit: fuelObj.native_unit || null,
             fx_usd_cad: typeof fuelObj.fx_usd_cad === 'number' ? fuelObj.fx_usd_cad : null,
@@ -2712,6 +3372,12 @@
       if (!r.fuelInfo || r.isStale) return false;
     }
 
+    // 2b. Fuel Brand / Program filter
+    const progFilter = STATE.selectedProgram || 'all';
+    if (progFilter !== 'all') {
+      if (!Array.isArray(r.programs) || !r.programs.includes(progFilter)) return false;
+    }
+
     // 3. Price Tier / Legend filter
     const tierFilter = STATE.selectedPriceTier || 'all';
     if (tierFilter === 'all') return true;
@@ -2835,6 +3501,7 @@
         confirmCount,
         isSelfServe: fuelInfo ? (fuelInfo.service === 'Self-Serve') : ops.hasSelfServe,
         fboCount: ops.fboCount,
+        programs: getAirportPrograms(apt),
         maxRwyFt: ops.displayLenFt,
         maxPavedFt: ops.maxPavedFt,
         isPaved: ops.isPaved,
@@ -2922,6 +3589,7 @@
       confirmCount,
       isSelfServe: fuelInfo ? (fuelInfo.service === 'Self-Serve') : ops.hasSelfServe,
       fboCount: ops.fboCount,
+      programs: getAirportPrograms(apt),
       maxRwyFt: ops.displayLenFt,
       maxPavedFt: ops.maxPavedFt,
       isPaved: ops.isPaved,
@@ -3591,8 +4259,8 @@
     if (stateBordersLoaded || stateBordersLoading) return;
     stateBordersLoading = true;
     Promise.all([
-      fetch('/static/data/us-state-borders.json?v=4.14.2', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null),
-      fetch('/static/data/ca-province-borders.json?v=4.14.2', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null)
+      fetch('/static/data/us-state-borders.json?v=4.15.0', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null),
+      fetch('/static/data/ca-province-borders.json?v=4.15.0', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null)
     ])
       .then(([usGeo, caGeo]) => {
         stateBordersLoading = false;
@@ -3958,6 +4626,9 @@
       const priceText = formatPumpPrice(displayPrice, { compact: true, fuelInfo: useEff ? null : r.fuelInfo });
       const staleIcon = r.isStale ? '<span class="badge-stale-icon" title="Quote >30 days old">🕒</span>' : '';
       const confTick = (!r.isStale && !isSimulated && r.isConfirmed) ? '<span class="badge-confirm-tick" title="Pilot confirmed">✓</span>' : '';
+      const discDot = (!isSimulated && r.fuelInfo.discountLabel)
+        ? `<span class="badge-discount-dot" title="Personal discount applied: ${escHtml(r.fuelInfo.discountLabel)}">🏷️</span>`
+        : '';
       const svcPip = isSimulated
         ? ''
         : (r.isSelfServe
@@ -3965,14 +4636,14 @@
           : '<span class="badge-svc-pip" title="Full-Serve">F</span>');
 
       if (mode === 'compact') {
-        badgeInner = `${privTag}${whatIfIcon}<span class="badge-price">${escHtml(priceText)}</span>${staleIcon}`;
+        badgeInner = `${privTag}${whatIfIcon}${discDot}<span class="badge-price">${escHtml(priceText)}</span>${staleIcon}`;
       } else if (mode === 'code-price') {
-        badgeInner = `${privTag}${whatIfIcon}<span class="badge-code">${escIdent}</span><span class="badge-price">${escHtml(priceText)}</span>${useEff ? '<span class="badge-eff-tag">eff</span>' : ''}${staleIcon}`;
+        badgeInner = `${privTag}${whatIfIcon}${discDot}<span class="badge-code">${escIdent}</span><span class="badge-price">${escHtml(priceText)}</span>${useEff ? '<span class="badge-eff-tag">eff</span>' : ''}${staleIcon}`;
       } else if (mode === 'standard') {
-        badgeInner = `${privTag}${whatIfIcon}<span class="badge-code">${escIdent}</span><span class="badge-price">${escHtml(priceText)}</span>${useEff ? '<span class="badge-eff-tag">eff</span>' : ''}${svcPip}${confTick}${staleIcon}`;
+        badgeInner = `${privTag}${whatIfIcon}${discDot}<span class="badge-code">${escIdent}</span><span class="badge-price">${escHtml(priceText)}</span>${useEff ? '<span class="badge-eff-tag">eff</span>' : ''}${svcPip}${confTick}${staleIcon}`;
       } else {
         const svcFull = isSimulated ? '' : `<span class="badge-svc-pip ${r.isSelfServe ? 'is-ss' : ''}">${r.isSelfServe ? 'SS' : 'FS'}</span>`;
-        badgeInner = `${privTag}${whatIfIcon}<span class="badge-code">${escIdent}</span><span class="badge-price">${escHtml(priceText)}</span>${useEff ? '<span class="badge-eff-tag">eff</span>' : ''}${svcFull}${confTick}${staleIcon}`;
+        badgeInner = `${privTag}${whatIfIcon}${discDot}<span class="badge-code">${escIdent}</span><span class="badge-price">${escHtml(priceText)}</span>${useEff ? '<span class="badge-eff-tag">eff</span>' : ''}${svcFull}${confTick}${staleIcon}`;
       }
     } else if (routeInfo && routeInfo.stop && typeof routeInfo.stop.price_num === 'number') {
       badgeInner = `${privTag}${whatIfIcon}<span class="badge-code">${escIdent}</span><span class="badge-price">${escHtml(formatPumpPrice(routeInfo.stop.price_num, { compact: true }))}</span>`;
@@ -3987,6 +4658,7 @@
       r.tierClass || 'tier-ident',
       isPrivate ? 'is-private-pill' : '',
       isSimulated ? 'is-whatif-pill' : '',
+      (!isSimulated && r.fuelInfo?.discountLabel) ? 'is-discounted-pill' : '',
       isOrigin ? 'is-origin' : '',
       isLowest ? 'is-lowest' : '',
       isSelected ? 'is-selected' : '',
@@ -4877,8 +5549,8 @@
 
     const selIcao = STATE.selectedAirport ? STATE.selectedAirport.icao : '';
     const lowestIcao = STATE.lowestAirport ? STATE.lowestAirport.icao : '';
-    const sig = `${STATE.ringEnabled}:${STATE.nearbySort}:${STATE.radiusUnit}:${STATE.priceDisplay}:${getUsdCadRate().toFixed(4)}:${STATE.whatIfMode ? 1 : 0}:${selIcao}:${lowestIcao}:${STATE.originAirport?.icao || ''}:${STATE.aircraft.tas}:${STATE.aircraft.gph}:${STATE.aircraft.buyGal}:${STATE.aircraft.opCostPerHr}:` +
-      priced.slice(0, 80).map(i => `${i.apt.icao}:${i.r.price.toFixed(2)}:${i.r.fuelInfo?.isSimulated ? 1 : 0}:${i.r.isConfirmed ? 1 : 0}:${isFavoriteAirport(i.apt.icao) ? 1 : 0}`).join('|') +
+    const sig = `${STATE.ringEnabled}:${STATE.nearbySort}:${STATE.radiusUnit}:${STATE.priceDisplay}:${STATE.selectedProgram}:${getUsdCadRate().toFixed(4)}:${STATE.whatIfMode ? 1 : 0}:${selIcao}:${lowestIcao}:${STATE.originAirport?.icao || ''}:${STATE.aircraft.tas}:${STATE.aircraft.gph}:${STATE.aircraft.buyGal}:${STATE.aircraft.opCostPerHr}:` +
+      priced.slice(0, 80).map(i => `${i.apt.icao}:${i.r.price.toFixed(2)}:${i.r.fuelInfo?.discountLabel || ''}:${i.r.fuelInfo?.isSimulated ? 1 : 0}:${i.r.isConfirmed ? 1 : 0}:${isFavoriteAirport(i.apt.icao) ? 1 : 0}`).join('|') +
       `:u${unfetched.length}:n${noFuel.length}`;
     if (STATE.prevSidebarSignature === sig) return;
     STATE.prevSidebarSignature = sig;
@@ -4915,6 +5587,9 @@
       const ageLabel = r.ageDays !== null ? (r.ageDays < 1 ? 'today' : `${Math.floor(r.ageDays)}d`) : '';
       const freshChip = ageLabel
         ? `<span class="ops-chip ${r.isStale ? 'is-stale' : 'is-fresh'}">${r.isStale ? '🕒 ' : ''}${escHtml(ageLabel)}${r.isConfirmed ? ' ✓' : ''}</span>`
+        : '';
+      const discChip = (!r.fuelInfo?.isSimulated && r.fuelInfo?.discountLabel)
+        ? `<span class="discount-applied-badge is-compact" title="Personal fuel discount">${escHtml(r.fuelInfo.discountLabel)}</span>`
         : '';
 
       let econHtml = '';
@@ -4973,7 +5648,7 @@
                 <span class="card-dist-val">${escHtml(formatDistance(distRefMi))}</span>
               </div>
               <div class="card-ops-row">
-                ${rwyChip}${ctlChip}${svcChip}${freshChip}
+                ${rwyChip}${ctlChip}${svcChip}${freshChip}${discChip}
               </div>
             </div>
             <div class="card-price-section">
@@ -5636,9 +6311,17 @@
       const heroTaxTagHtml = isCaTaxInclHero
         ? ' <span class="ca-tax-tag" title="Quoted rate includes applicable Canadian local taxes">incl. tax</span>'
         : '';
+      const hasHeroDiscount = Boolean(!isSimulatedHero && fuelInfo.discountLabel && typeof fuelInfo.retailPrice === 'number' && fuelInfo.retailPrice > fuelInfo.price);
+      const heroStrikeHtml = hasHeroDiscount
+        ? `<span class="retail-strike-price" title="Retail pump price before personal discount">${escHtml(formatPumpPrice(fuelInfo.retailPrice, { withUnit: false }))}</span>`
+        : '';
+      const heroDiscountBadgeHtml = hasHeroDiscount
+        ? `<span class="discount-applied-badge" title="Personal discount applied (local &amp; synced to your account only)">🏷️ ${escHtml(fuelInfo.discountLabel)}</span>`
+        : '';
       heroPriceHtml = `
         <div>
-          <div class="hero-price-val" id="inspector-hero-price-val">${simHeroTag}${heroPrimaryVal}</div>
+          <div class="hero-price-val" id="inspector-hero-price-val">${simHeroTag}${heroPrimaryVal}${heroStrikeHtml}</div>
+          ${heroDiscountBadgeHtml ? `<div class="hero-discount-row">${heroDiscountBadgeHtml}</div>` : ''}
           ${heroSecondaryHtml}
           <div class="hero-price-meta" id="inspector-hero-price-meta">${escHtml(fuelInfo.type)} • ${escHtml(fuelInfo.service)}${heroTaxTagHtml} ${confBadge}</div>
           <div class="hero-price-meta" id="inspector-hero-date-meta" style="color:var(--text-muted);">${escHtml(dateMeta)}</div>
@@ -5825,12 +6508,14 @@
         const headMetaHtml = (serviceTag || phoneHtml)
           ? `<div class="ca-known-fbo-head-meta">${serviceTag}${phoneHtml}</div>`
           : '';
+        const kfProgramChipsHtml = renderFboProgramChipsHtml(kf);
         return `
           <div class="ca-known-fbo-card">
             <div class="ca-known-fbo-head">
               <span class="fbo-name">🏢 ${escHtml(fboName)}</span>
               ${headMetaHtml}
             </div>
+            ${kfProgramChipsHtml}
             ${kfNotes ? `<p class="fbo-notes-line">${escHtml(kfNotes)}</p>` : ''}
             <div class="ca-known-fuel-rows">${fuelRowsHtml}</div>
           </div>
@@ -5881,12 +6566,30 @@
       fbosWithFuels.forEach((fbo, fboIdx) => {
         let fboHasAdminEditableReport = false;
         const rows = Object.entries(fbo.fuels || {}).map(([k, f]) => {
-          const rowPrimary = formatPumpPrice(Number(f.price), {
+          const retailVal = Number(f.price);
+          const rowDisc = (!STATE.whatIfMode && Number.isFinite(retailVal) && retailVal > 0)
+            ? computePersonalDiscountForFbo(apt, fbo, retailVal, f.type || '')
+            : null;
+          const displayVal = rowDisc ? rowDisc.netPrice : retailVal;
+          const rowFuelInfo = rowDisc
+            ? Object.assign({}, f, {
+                native_price: (typeof f.native_price === 'number' && retailVal > 0)
+                  ? Math.round(f.native_price * (displayVal / retailVal) * 100) / 100
+                  : f.native_price
+              })
+            : f;
+          const rowPrimary = formatPumpPrice(displayVal, {
             withUnit: isCadLitreDisplay(),
             compact: !isCadLitreDisplay(),
-            fuelInfo: f
+            fuelInfo: rowFuelInfo
           });
-          const rowSecondary = formatSecondaryPriceHint(Number(f.price), apt, f);
+          const rowStrikeHtml = rowDisc
+            ? `<span class="retail-strike-price is-table">${escHtml(formatPumpPrice(retailVal, { withUnit: false, compact: !isCadLitreDisplay(), fuelInfo: f }))}</span>`
+            : '';
+          const rowDiscBadgeHtml = rowDisc
+            ? `<span class="discount-applied-badge is-compact">${escHtml(rowDisc.label)}</span>`
+            : '';
+          const rowSecondary = formatSecondaryPriceHint(displayVal, apt, rowFuelInfo);
           const rowSecondaryHtml = rowSecondary
             ? `<span class="price-dual-hint">${escHtml(rowSecondary)}</span>`
             : '';
@@ -5923,7 +6626,7 @@
           <tr>
             <td><strong>${escHtml(f.type || k)}</strong></td>
             <td class="service-cell">${escHtml(f.service || 'Self-Serve')}</td>
-            <td class="price-cell"><div class="price-cell-main">${escHtml(rowPrimary)}${rowSecondaryHtml}${rowTaxTagHtml}</div>${adminCellActionsHtml}</td>
+            <td class="price-cell"><div class="price-cell-main">${escHtml(rowPrimary)}${rowStrikeHtml}${rowDiscBadgeHtml}${rowSecondaryHtml}${rowTaxTagHtml}</div>${adminCellActionsHtml}</td>
           </tr>
         `;
         }).join('');
@@ -5942,6 +6645,7 @@
         const badgeHtml = fbo.quarantined
           ? '<span class="quarantine-badge">⏳ Pending (Your View)</span>'
           : (fbo.pilot_reported ? '<span class="pilot-reported-badge">Pilot Report</span>' : '');
+        const fboProgramChipsHtml = renderFboProgramChipsHtml(fbo);
         const displayFboName = cleanFboDisplayName(fbo.name);
         const rawKey = normalizeFboCommentKey(fbo.name);
         const cleanKey = normalizeFboCommentKey(displayFboName);
@@ -5956,6 +6660,7 @@
               <span class="fbo-name">🏢 ${escHtml(displayFboName)}${badgeHtml}</span>
               ${fbo.phone ? `<span class="fbo-phone">📞 ${escHtml(fbo.phone)}</span>` : ''}
             </div>
+            ${fboProgramChipsHtml}
             ${notes ? `<p class="fbo-notes-line">${escHtml(notes)}</p>` : ''}
             <table class="fuels-table">
               <thead><tr><th>Grade</th><th>Service</th><th>Price</th></tr></thead>
@@ -6101,6 +6806,15 @@
     const encodedIcaoUrl = encodeURIComponent(apt.icao || '');
     const safeLat = Number(apt.lat);
     const safeLon = Number(apt.lon);
+    const curAptDiscMatch = getAirportDiscountRule(apt);
+    const curAptDiscRule = curAptDiscMatch?.rule || null;
+    const myDiscountBtnLabel = curAptDiscRule
+      ? `🏷️ My Discount (${formatDiscountRuleShort(curAptDiscRule)})`
+      : '🏷️ My Discount';
+    const isProminentSuggestFbo = Boolean(!isLoading && fbosWithFuels.length === 0 && (faaFuelTypes.length > 0 || knownFbos.length > 0 || !r.isNoFuel));
+    const suggestFboProgramChipsHtml = FUEL_PROGRAMS.map((p) => (
+      `<button type="button" class="suggest-fbo-prog-chip" data-suggest-prog="${escHtml(p.key)}" aria-pressed="false">${escHtml(p.label)}</button>`
+    )).join('');
 
     host.innerHTML = `
       <div class="inspector-header">
@@ -6125,6 +6839,20 @@
         ${privateNoticeHtml}
         <div id="inspector-price-hero" class="inspector-price-hero ${r.tierClass || ''}">
           ${heroPriceHtml}
+        </div>
+        <div class="inspector-discount-bar">
+          <button type="button" class="btn-hud inspector-discount-toggle${curAptDiscRule ? ' is-active' : ''}" id="btn-toggle-my-discount" aria-expanded="false" title="Set a personal per-airport fuel discount for ${escHtml(apt.faa || apt.icao)}">${escHtml(myDiscountBtnLabel)}</button>
+          ${curAptDiscRule ? '<span class="inspector-discount-hint">Personal override active</span>' : '<span class="inspector-discount-hint">Overrides program discounts for this airport</span>'}
+        </div>
+        <div id="inspector-discount-editor" class="inspector-discount-editor" style="display: none;">
+          <input type="number" id="inspector-discount-val" class="hud-number-input inspector-discount-val" min="${curAptDiscRule?.type === 'pct' ? '0.5' : '0.01'}" max="${curAptDiscRule?.type === 'pct' ? '50' : '5'}" step="${curAptDiscRule?.type === 'pct' ? '0.5' : '0.01'}" placeholder="${curAptDiscRule?.type === 'pct' ? '5' : '0.25'}" value="${curAptDiscRule ? escHtml(String(curAptDiscRule.value)) : ''}" aria-label="Per-airport discount amount" />
+          <select id="inspector-discount-type" class="hud-select compact-select inspector-discount-type" aria-label="Discount type">
+            <option value="flat"${(!curAptDiscRule || curAptDiscRule.type === 'flat') ? ' selected' : ''}>$/gal</option>
+            <option value="pct"${curAptDiscRule?.type === 'pct' ? ' selected' : ''}>%</option>
+          </select>
+          <button type="button" class="btn-hud btn-hud-primary btn-inspector-disc-action" id="btn-save-my-discount">Save</button>
+          <button type="button" class="btn-hud btn-hud-danger btn-inspector-disc-action" id="btn-clear-my-discount"${curAptDiscRule ? '' : ' disabled'}>Clear</button>
+          <button type="button" class="btn-hud btn-hud-subtle btn-inspector-disc-action" id="btn-cancel-my-discount">Cancel</button>
         </div>
         ${canConfirmPrice ? '<div id="confirm-price-turnstile-slot" class="turnstile-slot turnstile-slot-inspector"></div>' : ''}
 
@@ -6198,7 +6926,42 @@
 
         <!-- FBO Directory & Rates -->
         <div>
-          <div class="section-heading">⛽ FBO Fuel Rates</div>
+          <div class="fbo-section-header-row">
+            <div class="section-heading" style="margin-bottom:0;">⛽ FBO Fuel Rates</div>
+            <button type="button" class="btn-hud btn-suggest-fbo${isProminentSuggestFbo ? ' btn-hud-primary is-prominent' : ''}" id="btn-toggle-suggest-fbo" aria-expanded="false" title="Suggest an FBO or self-serve fuel operator for ${escHtml(apt.faa || apt.icao)}">+ Suggest FBO</button>
+          </div>
+          <form id="suggest-fbo-form" class="suggest-fbo-panel" style="display: none;">
+            <div class="suggest-fbo-title">🏢 Suggest FBO / Fuel Operator for ${escHtml(apt.faa || apt.icao)}</div>
+            <div class="suggest-fbo-grid">
+              <div class="suggest-fbo-field-wide">
+                <label class="pilot-report-label" for="suggest-fbo-name">FBO / Operator Name *</label>
+                <input type="text" id="suggest-fbo-name" class="hud-text-input" maxlength="90" required placeholder="e.g. Summit Aviation / City Self-Serve" autocomplete="off" />
+              </div>
+              <div class="suggest-fbo-field-wide">
+                <span class="pilot-report-label">Brand / Fuel Programs (Optional)</span>
+                <div class="suggest-fbo-program-chips" id="suggest-fbo-program-chips" role="group" aria-label="Fuel brand and programs">
+                  ${suggestFboProgramChipsHtml}
+                </div>
+              </div>
+              <div>
+                <label class="pilot-report-label" for="suggest-fbo-phone">Phone (Optional)</label>
+                <input type="tel" id="suggest-fbo-phone" class="hud-text-input" maxlength="40" placeholder="e.g. 555-234-5678" autocomplete="off" />
+              </div>
+              <div>
+                <label class="pilot-report-label" for="suggest-fbo-website">Website (Optional)</label>
+                <input type="url" id="suggest-fbo-website" class="hud-text-input" maxlength="160" placeholder="https://..." autocomplete="off" />
+              </div>
+              <div class="suggest-fbo-field-wide">
+                <label class="pilot-report-label" for="suggest-fbo-notes">Notes (Optional)</label>
+                <input type="text" id="suggest-fbo-notes" class="hud-text-input" maxlength="200" placeholder="e.g. 24/7 cardlock, crew car, tie-downs" autocomplete="off" />
+              </div>
+            </div>
+            <div id="suggest-fbo-status" class="pilot-report-status" style="display: none;" role="status" aria-live="polite"></div>
+            <div class="pilot-report-actions">
+              <button type="button" id="btn-cancel-suggest-fbo" class="btn-hud btn-hud-subtle">Cancel</button>
+              <button type="submit" id="btn-submit-suggest-fbo" class="btn-hud btn-hud-primary">✅ Submit</button>
+            </div>
+          </form>
           ${fbosHtml}
           ${faaFuelRemarksHtml}
         </div>
@@ -6270,6 +7033,208 @@
 
     // Bind Per-FBO Comment Controls
     bindFboCommentListeners(host, apt);
+
+    // Bind Per-Airport Quick Discount Editor (`🏷️ My Discount`)
+    const btnMyDisc = document.getElementById('btn-toggle-my-discount');
+    const myDiscEditor = document.getElementById('inspector-discount-editor');
+    const myDiscValEl = document.getElementById('inspector-discount-val');
+    const myDiscTypeEl = document.getElementById('inspector-discount-type');
+    if (btnMyDisc && myDiscEditor) {
+      const collapseMyDiscEditor = () => {
+        myDiscEditor.style.display = 'none';
+        btnMyDisc.setAttribute('aria-expanded', 'false');
+      };
+      btnMyDisc.addEventListener('click', () => {
+        const opening = myDiscEditor.style.display === 'none';
+        myDiscEditor.style.display = opening ? 'flex' : 'none';
+        btnMyDisc.setAttribute('aria-expanded', opening ? 'true' : 'false');
+        if (opening) myDiscValEl?.focus();
+      });
+      myDiscTypeEl?.addEventListener('change', () => {
+        if (!myDiscValEl) return;
+        const isPct = myDiscTypeEl.value === 'pct';
+        myDiscValEl.min = isPct ? '0.5' : '0.01';
+        myDiscValEl.max = isPct ? '50' : '5';
+        myDiscValEl.step = isPct ? '0.5' : '0.01';
+        myDiscValEl.placeholder = isPct ? '5' : '0.25';
+      });
+      document.getElementById('btn-cancel-my-discount')?.addEventListener('click', collapseMyDiscEditor);
+      myDiscEditor.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Escape') {
+          ev.preventDefault();
+          ev.stopPropagation();
+          collapseMyDiscEditor();
+        } else if (ev.key === 'Enter') {
+          ev.preventDefault();
+          document.getElementById('btn-save-my-discount')?.click();
+        }
+      });
+      document.getElementById('btn-save-my-discount')?.addEventListener('click', () => {
+        const typeVal = myDiscTypeEl?.value === 'pct' ? 'pct' : 'flat';
+        const numVal = Number(myDiscValEl?.value);
+        const rule = normalizeDiscountRule({ type: typeVal, value: numVal });
+        if (!rule) {
+          showToast(typeVal === 'pct'
+            ? '⚠️ Enter a percentage discount between 0.5% and 50%'
+            : '⚠️ Enter a flat discount between $0.01 and $5.00/gal');
+          myDiscValEl?.focus();
+          return;
+        }
+        const targetCode = (apt.icao || apt.faa || '').toUpperCase().trim();
+        const existingMatch = getAirportDiscountRule(apt);
+        if (!existingMatch && Object.keys(STATE.airportDiscounts).length >= MAX_AIRPORT_DISCOUNTS) {
+          showToast(`⚠️ Maximum ${MAX_AIRPORT_DISCOUNTS} per-airport discounts allowed`);
+          return;
+        }
+        if (existingMatch && existingMatch.code !== targetCode) {
+          delete STATE.airportDiscounts[existingMatch.code];
+        }
+        STATE.airportDiscounts[targetCode] = rule;
+        saveFuelDiscountsLocal();
+        persistFuelDiscountsRemote();
+        refreshAllViews();
+        renderInspector(apt, false);
+        showToast(`🏷️ Saved ${formatDiscountRuleShort(rule)} discount for ${apt.faa || apt.icao}`);
+      });
+      document.getElementById('btn-clear-my-discount')?.addEventListener('click', () => {
+        const existingMatch = getAirportDiscountRule(apt);
+        if (!existingMatch) {
+          collapseMyDiscEditor();
+          return;
+        }
+        delete STATE.airportDiscounts[existingMatch.code];
+        saveFuelDiscountsLocal();
+        persistFuelDiscountsRemote();
+        refreshAllViews();
+        renderInspector(apt, false);
+        showToast(`Cleared personal discount for ${apt.faa || apt.icao}`);
+      });
+    }
+
+    // Bind Inline `+ Suggest FBO` Form
+    const btnSuggestFbo = document.getElementById('btn-toggle-suggest-fbo');
+    const suggestFboForm = document.getElementById('suggest-fbo-form');
+    if (btnSuggestFbo && suggestFboForm) {
+      const suggestStatusEl = document.getElementById('suggest-fbo-status');
+      const setSuggestStatus = (msg, kind = 'error') => {
+        if (!suggestStatusEl) return;
+        suggestStatusEl.textContent = msg || '';
+        suggestStatusEl.className = `pilot-report-status${kind === 'success' ? ' is-success' : ' is-error'}`;
+        suggestStatusEl.style.display = msg ? 'block' : 'none';
+      };
+      const collapseSuggestForm = () => {
+        setSuggestStatus('');
+        suggestFboForm.style.display = 'none';
+        btnSuggestFbo.setAttribute('aria-expanded', 'false');
+      };
+      btnSuggestFbo.addEventListener('click', () => {
+        if (!isAuthenticatedPilot()) {
+          openAuthModal({
+            reason: `Sign in with a verified email to suggest an FBO for ${apt.faa || apt.icao}.`,
+            onSuccess: () => {
+              if (STATE.selectedAirport && STATE.selectedAirport.icao === apt.icao) {
+                renderInspector(STATE.selectedAirport, false);
+                const reopenForm = document.getElementById('suggest-fbo-form');
+                const reopenBtn = document.getElementById('btn-toggle-suggest-fbo');
+                if (reopenForm) reopenForm.style.display = 'block';
+                if (reopenBtn) reopenBtn.setAttribute('aria-expanded', 'true');
+                document.getElementById('suggest-fbo-name')?.focus();
+              }
+            }
+          });
+          return;
+        }
+        const opening = suggestFboForm.style.display === 'none';
+        suggestFboForm.style.display = opening ? 'block' : 'none';
+        btnSuggestFbo.setAttribute('aria-expanded', opening ? 'true' : 'false');
+        if (opening) {
+          setSuggestStatus('');
+          document.getElementById('suggest-fbo-name')?.focus();
+        }
+      });
+      document.getElementById('btn-cancel-suggest-fbo')?.addEventListener('click', collapseSuggestForm);
+      suggestFboForm.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Escape' && suggestFboForm.style.display !== 'none') {
+          ev.preventDefault();
+          ev.stopPropagation();
+          collapseSuggestForm();
+        }
+      });
+      suggestFboForm.querySelectorAll('.suggest-fbo-prog-chip[data-suggest-prog]').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          const active = chip.classList.toggle('active');
+          chip.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+      });
+      suggestFboForm.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        if (!isAuthenticatedPilot()) {
+          openAuthModal({ reason: 'Please sign in with a verified email to suggest an FBO.' });
+          return;
+        }
+        const nameVal = (document.getElementById('suggest-fbo-name')?.value || '').trim();
+        if (!nameVal) {
+          setSuggestStatus('Please enter the FBO or operator name.');
+          document.getElementById('suggest-fbo-name')?.focus();
+          return;
+        }
+        const selectedPrograms = Array.from(suggestFboForm.querySelectorAll('.suggest-fbo-prog-chip.active'))
+          .map((c) => c.getAttribute('data-suggest-prog'))
+          .filter((k) => k && FUEL_PROGRAM_KEYS.has(k));
+        const firstBrandKey = selectedPrograms.find((k) => FUEL_BRAND_PROGRAM_KEYS.has(k)) || '';
+        const brandVal = firstBrandKey ? (FUEL_PROGRAM_LABEL_MAP[firstBrandKey] || '') : '';
+        const phoneVal = (document.getElementById('suggest-fbo-phone')?.value || '').trim();
+        const websiteVal = (document.getElementById('suggest-fbo-website')?.value || '').trim();
+        const notesVal = (document.getElementById('suggest-fbo-notes')?.value || '').trim();
+
+        const submitBtn = document.getElementById('btn-submit-suggest-fbo');
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.textContent = '⏳ Submitting...';
+        }
+        setSuggestStatus('');
+        try {
+          const res = await fetch(`/api/airports/${encodeURIComponent(apt.icao)}/suggest-fbo`, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            body: JSON.stringify({
+              name: nameVal,
+              brand: brandVal,
+              programs: selectedPrograms,
+              phone: phoneVal,
+              website: websiteVal,
+              notes: notesVal
+            })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (res.status === 401) {
+            STATE.authUser = null;
+            updateAuthNavButton();
+            openAuthModal({ reason: data.message || 'Please sign in to suggest an FBO.' });
+            return;
+          }
+          if (!res.ok || data.status !== 'ok') {
+            setSuggestStatus(data.message || 'Could not submit FBO suggestion.');
+            return;
+          }
+          suggestFboForm.reset();
+          suggestFboForm.querySelectorAll('.suggest-fbo-prog-chip.active').forEach((c) => {
+            c.classList.remove('active');
+            c.setAttribute('aria-pressed', 'false');
+          });
+          collapseSuggestForm();
+          showToast(data.message || `🏢 Submitted FBO suggestion "${nameVal}" for ${apt.faa || apt.icao} — thank you!`);
+        } catch (err) {
+          setSuggestStatus(`Network error: ${err.message}`);
+        } finally {
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = '✅ Submit';
+          }
+        }
+      });
+    }
 
     // Bind What-If Sandbox Inspector Controls
     const wiInput = document.getElementById('whatif-price-input');
@@ -7115,6 +8080,14 @@
           payload.price_overrides = priceOverrides;
         }
       }
+    }
+    const cleanProgramDiscounts = normalizeFuelDiscounts(STATE.fuelDiscounts);
+    const cleanAirportDiscounts = normalizeAirportDiscounts(STATE.airportDiscounts);
+    if (Object.keys(cleanProgramDiscounts).length > 0) {
+      payload.program_discounts = cleanProgramDiscounts;
+    }
+    if (Object.keys(cleanAirportDiscounts).length > 0) {
+      payload.airport_discounts = cleanAirportDiscounts;
     }
 
     try {
@@ -9047,8 +10020,11 @@
     const whatIfRouteBadgeHtml = routeData.what_if_active
       ? `<div class="route-endurance-pill" style="background:rgba(139,92,246,0.22);border-color:rgba(251,191,36,0.65);color:#fde68a;">🧪 What-If Simulated Route</div>`
       : '';
-    const routePillsHtml = (enduranceBadgeHtml || whatIfRouteBadgeHtml)
-      ? `<div class="route-pills-row">${whatIfRouteBadgeHtml}${enduranceBadgeHtml}</div>`
+    const discountsRouteBadgeHtml = routeData.discounts_active
+      ? `<div class="route-endurance-pill is-discount">🏷️ Personal Discounts Active</div>`
+      : '';
+    const routePillsHtml = (enduranceBadgeHtml || whatIfRouteBadgeHtml || discountsRouteBadgeHtml)
+      ? `<div class="route-pills-row">${whatIfRouteBadgeHtml}${discountsRouteBadgeHtml}${enduranceBadgeHtml}</div>`
       : '';
 
     const altTabsHtml = routes.length > 1 ? `
@@ -9153,6 +10129,14 @@
         ? `Next leg: ${formatNmDist(s.distance_to_next_nm)}${s.leg_burn_gal ? ' · ' + Number(s.leg_burn_gal).toFixed(1) + 'g' : ''}`
         : (isLast ? (isNoFuelStop ? 'Final Destination · No fuel on field' : 'Final Destination') : (s.distance_to_next || ''));
 
+      const hasStopDiscount = Boolean(!isNoFuelStop && !s.price_simulated && s.discount_label);
+      const stopRetailStrikeHtml = (hasStopDiscount && typeof s.retail_price === 'number' && typeof s.price_num === 'number' && s.retail_price > s.price_num)
+        ? `<span class="retail-strike-price is-route">${escHtml(formatPumpPrice(s.retail_price, { compact: false, withUnit: false }))}</span>`
+        : '';
+      const stopDiscountBadgeHtml = hasStopDiscount
+        ? `<span class="discount-applied-badge is-compact" title="Personal discount applied on route stop">🏷️ ${escHtml(s.discount_label)}</span>`
+        : '';
+
       return `
         <div class="route-stop-card" data-stop-code="${escHtml(s.airport_code)}">
           <div class="route-stop-top">
@@ -9164,7 +10148,7 @@
               </div>
             </div>
             <div class="route-stop-price-col">
-              <div class="route-stop-price"${isNoFuelStop ? ' style="color:var(--text-dim);font-size:0.78rem;"' : ''}>${s.price_simulated ? '<span class="badge-whatif-icon" title="Simulated What-If price">🧪</span> ' : ''}${escHtml(priceVal)}</div>
+              <div class="route-stop-price"${isNoFuelStop ? ' style="color:var(--text-dim);font-size:0.78rem;"' : ''}>${s.price_simulated ? '<span class="badge-whatif-icon" title="Simulated What-If price">🧪</span> ' : ''}${escHtml(priceVal)}${stopRetailStrikeHtml}</div>
               ${buyGal > 0.2 ? `<div class="route-stop-cost">$${Number(s.stop_cost_usd || (buyGal * (s.price_num || 0))).toFixed(0)}</div>` : ''}
             </div>
           </div>
@@ -9173,6 +10157,7 @@
             ${rwyBadge}
             ${s.service ? `<span class="ops-chip ${s.service === 'Self-Serve' ? 'is-ss' : ''}">${s.service === 'Self-Serve' ? 'SS' : 'FS'}</span>` : ''}
             ${ageBadge}
+            ${stopDiscountBadgeHtml}
           </div>
 
           ${(arrGal > 0 || buyGal > 0 || depGal > 0) ? `
@@ -12043,6 +13028,8 @@
               const curSort = p.nearby_sort || 'eff_price';
               const curFresh = Boolean(p.fresh_only);
               const curEffMap = Boolean(p.show_eff_price_on_map);
+              const curFuelDiscs = p.fuel_discounts !== undefined ? p.fuel_discounts : STATE.fuelDiscounts;
+              const curAptDiscs = p.airport_discounts !== undefined ? p.airport_discounts : STATE.airportDiscounts;
               return `
             <div class="prefs-sync-bar">
               <span class="prefs-sync-note">☁️ Synced across devices when signed in</span>
@@ -12075,22 +13062,10 @@
               </div>
             </div>
 
-            <div class="prefs-section-heading">📡 Radar &amp; Display Defaults</div>
-            <div class="prefs-grid-3">
+            <div class="prefs-section-heading">📡 Radar &amp; Filter Defaults</div>
+            <div class="prefs-grid-2">
               <div class="prefs-field">
-                <label class="pilot-report-label" for="profile-distance-unit">Units</label>
-                <select id="profile-distance-unit" class="hud-select auth-text-input">
-                  ${[['NM', 'Nautical (NM / kts)'], ['mi', 'Statute (mi / mph)']].map(([v, l]) => `<option value="${v}"${curUnit === v ? ' selected' : ''}>${l}</option>`).join('')}
-                </select>
-              </div>
-              <div class="prefs-field">
-                <label class="pilot-report-label" for="profile-price-display">Price Currency</label>
-                <select id="profile-price-display" class="hud-select auth-text-input">
-                  ${[['usd_gal', 'US$ / gal'], ['cad_l', 'CA$ / L']].map(([v, l]) => `<option value="${v}"${curPriceDisp === v ? ' selected' : ''}>${l}</option>`).join('')}
-                </select>
-              </div>
-              <div class="prefs-field">
-                <label class="pilot-report-label" for="profile-default-radius">Scan Radius</label>
+                <label class="pilot-report-label" for="profile-default-radius">Default Scan Radius (${escHtml(getDistUnitLabel())})</label>
                 <input type="number" id="profile-default-radius" class="auth-text-input" min="10" max="500" step="1" value="${curRad}" />
               </div>
               <div class="prefs-field">
@@ -12110,6 +13085,8 @@
                 <span>💰 Effective $/gal on Map Pills</span>
               </label>
             </div>
+
+            ${renderFuelDiscountsEditorHtml('profile', curFuelDiscs, curAptDiscs)}
 
             <div class="prefs-section-heading-row" style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;">
               <div class="prefs-section-heading" style="margin:0;">✈️ My Airplanes</div>
@@ -12146,7 +13123,7 @@
             <div class="admin-hub-toolbar">
               <div class="admin-hub-toolbar-left">
                 <span class="admin-hub-title">🛡️ Admin Hub</span>
-                <span id="admin-hub-version-pill" class="admin-hub-version-pill" title="Live server version">v4.14.2</span>
+                <span id="admin-hub-version-pill" class="admin-hub-version-pill" title="Live server version">v4.15.0</span>
               </div>
               <div class="admin-hub-toolbar-actions">
                 <button type="button" class="btn-hud btn-hud-subtle" id="btn-admin-sync-ca" title="Sync Canadian fuel prices from live feed">🔄 Sync CA Fuel</button>
@@ -12160,8 +13137,12 @@
                 <span id="admin-hub-reports-count" class="admin-hub-count-pill">0</span>
               </button>
               <button type="button" class="admin-hub-subtab-btn" data-admin-subtab="feedback" role="tab" aria-selected="false">
-                <span>💬 Pilot Feedback</span>
+                <span>💬 Feedback</span>
                 <span id="admin-hub-feedback-unread" class="admin-hub-count-pill is-unread is-zero">0</span>
+              </button>
+              <button type="button" class="admin-hub-subtab-btn" data-admin-subtab="suggestions" role="tab" aria-selected="false">
+                <span>🏢 Suggestions</span>
+                <span id="admin-hub-suggestions-pending" class="admin-hub-count-pill is-unread is-zero">0</span>
               </button>
             </div>
 
@@ -12196,6 +13177,21 @@
                 <div class="profile-empty-note">Loading pilot feedback...</div>
               </div>
             </div>
+
+            <div id="admin-subpane-suggestions" class="admin-hub-subpane" style="display:none;">
+              <div class="admin-hub-filters">
+                <div class="admin-hub-filter-chips">
+                  <button type="button" class="admin-filter-chip active" data-admin-suggestion-filter="pending">⏳ Pending</button>
+                  <button type="button" class="admin-filter-chip" data-admin-suggestion-filter="approved">✓ Approved</button>
+                  <button type="button" class="admin-filter-chip" data-admin-suggestion-filter="rejected">✕ Rejected</button>
+                  <button type="button" class="admin-filter-chip" data-admin-suggestion-filter="all">All</button>
+                </div>
+                <button type="button" class="btn-hud btn-hud-subtle btn-admin-mini" id="btn-admin-refresh-suggestions" title="Reload FBO suggestions">↻</button>
+              </div>
+              <div id="admin-suggestions-list" class="admin-hub-list">
+                <div class="profile-empty-note">Loading FBO suggestions...</div>
+              </div>
+            </div>
           </div>
           ` : ''}
         </div>
@@ -12224,18 +13220,32 @@
       b.textContent = msg || '';
     };
 
-    const readProfilePrefsValues = () => ({
-      home_airport: (document.getElementById('profile-home-airport')?.value || '').trim().toUpperCase(),
-      priority_fuel: document.getElementById('profile-priority-fuel')?.value || '100LL',
-      service_type: document.getElementById('profile-service-type')?.value || 'any',
-      min_runway: document.getElementById('profile-min-runway')?.value || '0',
-      distance_unit: document.getElementById('profile-distance-unit')?.value || 'NM',
-      price_display: document.getElementById('profile-price-display')?.value || STATE.priceDisplay || 'usd_gal',
-      default_radius: Number(document.getElementById('profile-default-radius')?.value || 50),
-      nearby_sort: document.getElementById('profile-nearby-sort')?.value || 'eff_price',
-      fresh_only: Boolean(document.getElementById('profile-fresh-only')?.checked),
-      show_eff_price_on_map: Boolean(document.getElementById('profile-show-eff-map')?.checked)
-    });
+    const profilePrefsInit = user.preferences || {};
+    const profileDiscountsCtrl = bindFuelDiscountsEditor(
+      backdrop,
+      'profile',
+      profilePrefsInit.fuel_discounts !== undefined ? profilePrefsInit.fuel_discounts : STATE.fuelDiscounts,
+      profilePrefsInit.airport_discounts !== undefined ? profilePrefsInit.airport_discounts : STATE.airportDiscounts,
+      () => syncProfileDoneButton()
+    );
+
+    const readProfilePrefsValues = () => {
+      const discVals = profileDiscountsCtrl.getValues();
+      return {
+        home_airport: (document.getElementById('profile-home-airport')?.value || '').trim().toUpperCase(),
+        priority_fuel: document.getElementById('profile-priority-fuel')?.value || '100LL',
+        service_type: document.getElementById('profile-service-type')?.value || 'any',
+        min_runway: document.getElementById('profile-min-runway')?.value || '0',
+        distance_unit: STATE.radiusUnit || 'NM',
+        price_display: STATE.priceDisplay || 'usd_gal',
+        default_radius: Number(document.getElementById('profile-default-radius')?.value || 50),
+        nearby_sort: document.getElementById('profile-nearby-sort')?.value || 'eff_price',
+        fresh_only: Boolean(document.getElementById('profile-fresh-only')?.checked),
+        show_eff_price_on_map: Boolean(document.getElementById('profile-show-eff-map')?.checked),
+        fuel_discounts: discVals.fuel_discounts,
+        airport_discounts: discVals.airport_discounts
+      };
+    };
     let initialPrefsSnapshot = JSON.stringify(readProfilePrefsValues());
     const isProfilePrefsDirty = () => JSON.stringify(readProfilePrefsValues()) !== initialPrefsSnapshot;
     const syncProfileDoneButton = () => {
@@ -12319,6 +13329,7 @@
     let adminReportFilter = 'all';
     let adminReportQuery = '';
     let adminFeedbackFilter = '';
+    let adminSuggestionFilter = 'pending';
     let adminSearchDebounce = null;
     const adminHubReportsById = new Map();
 
@@ -12660,6 +13671,264 @@
       }
     };
 
+    const updateAdminSuggestionsCounts = (counts) => {
+      if (!counts || typeof counts !== 'object') return;
+      const pendingBadge = document.getElementById('admin-hub-suggestions-pending');
+      if (pendingBadge) {
+        const pendingCnt = Number(counts.pending ?? 0);
+        pendingBadge.textContent = String(pendingCnt);
+        pendingBadge.classList.toggle('is-zero', pendingCnt <= 0);
+      }
+      backdrop.querySelectorAll('[data-admin-suggestion-filter]').forEach(chip => {
+        const f = chip.getAttribute('data-admin-suggestion-filter');
+        if (f === 'pending') chip.textContent = counts.pending != null ? `⏳ Pending (${counts.pending})` : '⏳ Pending';
+        else if (f === 'approved') chip.textContent = counts.approved != null ? `✓ Approved (${counts.approved})` : '✓ Approved';
+        else if (f === 'rejected') chip.textContent = counts.rejected != null ? `✕ Rejected (${counts.rejected})` : '✕ Rejected';
+        else if (f === 'all') chip.textContent = counts.total != null ? `All (${counts.total})` : 'All';
+      });
+    };
+
+    const removeSuggestionCardSmoothly = (listEl, cardEl) => {
+      if (!cardEl || !cardEl.isConnected) return;
+      cardEl.classList.add('is-removing');
+      window.setTimeout(() => {
+        cardEl.remove();
+        if (listEl && listEl.isConnected && !listEl.querySelector('.admin-suggestion-card')) {
+          listEl.innerHTML = '<div class="profile-empty-note">No FBO suggestions match this filter.</div>';
+        }
+      }, 180);
+    };
+
+    const loadAdminHubSuggestions = async () => {
+      const listEl = document.getElementById('admin-suggestions-list');
+      if (!listEl) return;
+      if (!listEl.querySelector('.admin-suggestion-card')) {
+        listEl.innerHTML = '<div class="profile-empty-note">Loading FBO suggestions...</div>';
+      }
+      try {
+        const params = new URLSearchParams();
+        params.set('limit', '150');
+        if (adminSuggestionFilter) params.set('status', adminSuggestionFilter);
+        const res = await fetch(`/api/admin/fbo-suggestions?${params.toString()}`, { credentials: 'same-origin' });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.status !== 'ok') {
+          listEl.innerHTML = `<div class="profile-empty-note">${escHtml(data.message || 'Could not load FBO suggestions.')}</div>`;
+          return;
+        }
+        const items = Array.isArray(data.suggestions) ? data.suggestions : [];
+        updateAdminSuggestionsCounts(data.counts || {});
+
+        if (items.length === 0) {
+          listEl.innerHTML = '<div class="profile-empty-note">No FBO suggestions match this filter.</div>';
+          return;
+        }
+
+        listEl.innerHTML = items.map((sug) => {
+          const sugId = Number(sug.id || 0);
+          const icao = String(sug.icao || '').toUpperCase().trim();
+          const st = String(sug.status || 'pending').toLowerCase();
+          const isPending = st === 'pending';
+          const statusChipClass = isPending ? 'is-pending' : (st === 'approved' ? 'is-live' : 'is-rejected');
+          const statusChipLabel = isPending ? '⏳ Pending' : (st === 'approved' ? '✓ Approved' : '✕ Rejected');
+          const relTime = formatRelativeTime(sug.created_iso);
+          const submitter = sug.submitter_email || 'Pilot';
+          const sugPrograms = getFboPrograms(sug);
+
+          if (isPending) {
+            const progChipsHtml = FUEL_PROGRAMS.map((p) => {
+              const active = sugPrograms.includes(p.key);
+              return `<button type="button" class="suggest-fbo-prog-chip${active ? ' active' : ''}" data-sug-prog="${escHtml(p.key)}" aria-pressed="${active ? 'true' : 'false'}">${escHtml(p.label)}</button>`;
+            }).join('');
+            return `
+              <div class="admin-suggestion-card is-status-pending" data-admin-sug-card="${sugId}" data-sug-icao="${escHtml(icao)}">
+                <div class="admin-suggestion-head">
+                  <div class="admin-suggestion-head-left">
+                    <button type="button" class="admin-hub-icao-btn" data-admin-jump-icao="${escHtml(icao)}" title="Fly to ${escHtml(icao)} and open Inspector">✈️ ${escHtml(icao)}</button>
+                    <span class="admin-status-chip ${statusChipClass}">${statusChipLabel}</span>
+                    <span class="admin-feedback-time">${escHtml(relTime || sug.created_iso || '')}</span>
+                  </div>
+                  <span class="admin-feedback-sender">👤 ${escHtml(submitter)}</span>
+                </div>
+                <div class="admin-suggestion-edit-grid">
+                  <div class="admin-sug-field-wide">
+                    <label class="pilot-report-label">FBO Name</label>
+                    <input type="text" class="hud-text-input" data-sug-field="name" maxlength="90" value="${escHtml(sug.name || '')}" />
+                  </div>
+                  <div class="admin-sug-field-wide">
+                    <span class="pilot-report-label">Brand / Programs</span>
+                    <div class="suggest-fbo-program-chips">${progChipsHtml}</div>
+                  </div>
+                  <div>
+                    <label class="pilot-report-label">Phone</label>
+                    <input type="text" class="hud-text-input" data-sug-field="phone" maxlength="40" value="${escHtml(sug.phone || '')}" placeholder="Optional" />
+                  </div>
+                  <div>
+                    <label class="pilot-report-label">Website</label>
+                    <input type="text" class="hud-text-input" data-sug-field="website" maxlength="160" value="${escHtml(sug.website || '')}" placeholder="Optional" />
+                  </div>
+                  <div class="admin-sug-field-wide">
+                    <label class="pilot-report-label">Notes</label>
+                    <input type="text" class="hud-text-input" data-sug-field="notes" maxlength="200" value="${escHtml(sug.notes || '')}" placeholder="Optional" />
+                  </div>
+                </div>
+                <div class="admin-report-actions">
+                  <button type="button" class="btn-hud btn-hud-primary btn-admin-mini" data-admin-sug-approve="${sugId}">✓ Approve</button>
+                  <button type="button" class="btn-hud btn-hud-danger btn-admin-mini" data-admin-sug-reject="${sugId}">✕ Reject</button>
+                </div>
+              </div>
+            `;
+          }
+
+          const chipsHtml = renderFboProgramChipsHtml(sug);
+          return `
+            <div class="admin-suggestion-card is-status-${escHtml(st)}" data-admin-sug-card="${sugId}" data-sug-icao="${escHtml(icao)}">
+              <div class="admin-suggestion-head">
+                <div class="admin-suggestion-head-left">
+                  <button type="button" class="admin-hub-icao-btn" data-admin-jump-icao="${escHtml(icao)}" title="Fly to ${escHtml(icao)} and open Inspector">✈️ ${escHtml(icao)}</button>
+                  <strong class="admin-hub-fbo">${escHtml(sug.name || '')}</strong>
+                  <span class="admin-status-chip ${statusChipClass}">${statusChipLabel}</span>
+                </div>
+                <span class="admin-feedback-time">${escHtml(relTime || sug.created_iso || '')}</span>
+              </div>
+              ${chipsHtml}
+              <div class="admin-feedback-sender">👤 ${escHtml(submitter)}${sug.reviewed_by ? ` • Reviewed by ${escHtml(sug.reviewed_by)}` : ''}</div>
+              ${(sug.phone || sug.website) ? `<div class="admin-suggestion-contact">${sug.phone ? `📞 ${escHtml(sug.phone)}` : ''}${sug.phone && sug.website ? ' • ' : ''}${sug.website ? `🌐 ${escHtml(sug.website)}` : ''}</div>` : ''}
+              ${sug.notes ? `<div class="admin-hub-row-notes">📝 ${escHtml(sug.notes)}</div>` : ''}
+            </div>
+          `;
+        }).join('');
+
+        listEl.querySelectorAll('[data-admin-jump-icao]').forEach(b => {
+          b.addEventListener('click', () => jumpToAirportFromAdminHub(b.getAttribute('data-admin-jump-icao')));
+        });
+
+        listEl.querySelectorAll('.suggest-fbo-prog-chip[data-sug-prog]').forEach(chip => {
+          chip.addEventListener('click', () => {
+            const active = chip.classList.toggle('active');
+            chip.setAttribute('aria-pressed', active ? 'true' : 'false');
+          });
+        });
+
+        listEl.querySelectorAll('[data-admin-sug-approve]').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            const sugId = Number(btn.getAttribute('data-admin-sug-approve') || 0);
+            const cardEl = btn.closest('.admin-suggestion-card');
+            if (!sugId || !cardEl) return;
+            const nameVal = (cardEl.querySelector('[data-sug-field="name"]')?.value || '').trim();
+            if (!nameVal) {
+              showToast('⚠️ FBO name cannot be empty');
+              cardEl.querySelector('[data-sug-field="name"]')?.focus();
+              return;
+            }
+            const selectedProgs = Array.from(cardEl.querySelectorAll('.suggest-fbo-prog-chip.active[data-sug-prog]'))
+              .map(c => c.getAttribute('data-sug-prog'))
+              .filter(k => k && FUEL_PROGRAM_KEYS.has(k));
+            const firstBrandKey = selectedProgs.find(k => FUEL_BRAND_PROGRAM_KEYS.has(k)) || '';
+            const overrides = {
+              name: nameVal,
+              brand: firstBrandKey ? (FUEL_PROGRAM_LABEL_MAP[firstBrandKey] || '') : '',
+              programs: selectedProgs,
+              phone: (cardEl.querySelector('[data-sug-field="phone"]')?.value || '').trim(),
+              website: (cardEl.querySelector('[data-sug-field="website"]')?.value || '').trim(),
+              notes: (cardEl.querySelector('[data-sug-field="notes"]')?.value || '').trim()
+            };
+            const rejectBtn = cardEl.querySelector('[data-admin-sug-reject]');
+            btn.disabled = true;
+            if (rejectBtn) rejectBtn.disabled = true;
+            btn.textContent = '⏳...';
+            try {
+              const res = await fetch(`/api/admin/fbo-suggestions/${sugId}/approve`, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                body: JSON.stringify(overrides)
+              });
+              const d = await res.json().catch(() => ({}));
+              if (!res.ok || d.status !== 'ok') {
+                showToast(`⚠️ ${d.message || 'Could not approve FBO suggestion'}`);
+                btn.disabled = false;
+                if (rejectBtn) rejectBtn.disabled = false;
+                btn.textContent = '✓ Approve';
+                return;
+              }
+              if (d.counts) updateAdminSuggestionsCounts(d.counts);
+              const sugIcao = (d.suggestion?.icao || cardEl.getAttribute('data-sug-icao') || '').toUpperCase().trim();
+              if (adminSuggestionFilter === 'pending') {
+                removeSuggestionCardSmoothly(listEl, cardEl);
+              } else {
+                cardEl.classList.remove('is-status-pending');
+                cardEl.classList.add('is-status-approved');
+                const chip = cardEl.querySelector('.admin-status-chip');
+                if (chip) {
+                  chip.className = 'admin-status-chip is-live';
+                  chip.textContent = '✓ Approved';
+                }
+                const actions = cardEl.querySelector('.admin-report-actions');
+                if (actions) actions.remove();
+              }
+              showToast(`✓ Approved FBO "${nameVal}"${sugIcao ? ` (${sugIcao})` : ''}`);
+              refreshAirportCatalogFromServer({ inspectIcao: sugIcao || null });
+            } catch (err) {
+              showToast(`⚠️ Approve failed (${err.message})`);
+              btn.disabled = false;
+              if (rejectBtn) rejectBtn.disabled = false;
+              btn.textContent = '✓ Approve';
+            }
+          });
+        });
+
+        listEl.querySelectorAll('[data-admin-sug-reject]').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            const sugId = Number(btn.getAttribute('data-admin-sug-reject') || 0);
+            const cardEl = btn.closest('.admin-suggestion-card');
+            if (!sugId || !cardEl) return;
+            const approveBtn = cardEl.querySelector('[data-admin-sug-approve]');
+            btn.disabled = true;
+            if (approveBtn) approveBtn.disabled = true;
+            btn.textContent = '⏳...';
+            try {
+              const res = await fetch(`/api/admin/fbo-suggestions/${sugId}/reject`, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                body: '{}'
+              });
+              const d = await res.json().catch(() => ({}));
+              if (!res.ok || d.status !== 'ok') {
+                showToast(`⚠️ ${d.message || 'Could not reject FBO suggestion'}`);
+                btn.disabled = false;
+                if (approveBtn) approveBtn.disabled = false;
+                btn.textContent = '✕ Reject';
+                return;
+              }
+              if (d.counts) updateAdminSuggestionsCounts(d.counts);
+              if (adminSuggestionFilter === 'pending') {
+                removeSuggestionCardSmoothly(listEl, cardEl);
+              } else {
+                cardEl.classList.remove('is-status-pending');
+                cardEl.classList.add('is-status-rejected');
+                const chip = cardEl.querySelector('.admin-status-chip');
+                if (chip) {
+                  chip.className = 'admin-status-chip is-rejected';
+                  chip.textContent = '✕ Rejected';
+                }
+                const actions = cardEl.querySelector('.admin-report-actions');
+                if (actions) actions.remove();
+              }
+              showToast(`✕ Rejected FBO suggestion #${sugId}`);
+            } catch (err) {
+              showToast(`⚠️ Reject failed (${err.message})`);
+              btn.disabled = false;
+              if (approveBtn) approveBtn.disabled = false;
+              btn.textContent = '✕ Reject';
+            }
+          });
+        });
+      } catch (err) {
+        listEl.innerHTML = `<div class="profile-empty-note">Failed to load FBO suggestions (${escHtml(err.message)}).</div>`;
+      }
+    };
+
     const activateProfileTab = (tabName) => {
       setBanner('');
       resetPasswordToggles(backdrop);
@@ -12678,6 +13947,7 @@
         loadAdminHealthVersion();
         loadAdminHubReports();
         loadAdminHubFeedback();
+        loadAdminHubSuggestions();
       }
     };
 
@@ -12725,10 +13995,21 @@
           });
           const repPane = document.getElementById('admin-subpane-reports');
           const fbPane = document.getElementById('admin-subpane-feedback');
+          const sugPane = document.getElementById('admin-subpane-suggestions');
           if (repPane) repPane.style.display = target === 'reports' ? 'block' : 'none';
           if (fbPane) fbPane.style.display = target === 'feedback' ? 'block' : 'none';
+          if (sugPane) sugPane.style.display = target === 'suggestions' ? 'block' : 'none';
         });
       });
+
+      backdrop.querySelectorAll('[data-admin-suggestion-filter]').forEach(chip => {
+        chip.addEventListener('click', () => {
+          adminSuggestionFilter = chip.getAttribute('data-admin-suggestion-filter') || 'pending';
+          backdrop.querySelectorAll('[data-admin-suggestion-filter]').forEach(c => c.classList.toggle('active', c === chip));
+          loadAdminHubSuggestions();
+        });
+      });
+      document.getElementById('btn-admin-refresh-suggestions')?.addEventListener('click', () => loadAdminHubSuggestions());
 
       backdrop.querySelectorAll('[data-admin-report-filter]').forEach(chip => {
         chip.addEventListener('click', () => {
@@ -12861,12 +14142,11 @@
       setVal('profile-priority-fuel', getActivePriorityFuel());
       setVal('profile-service-type', STATE.selectedService || 'any');
       setVal('profile-min-runway', STATE.minRunwayFilter || '0');
-      setVal('profile-distance-unit', STATE.radiusUnit || 'NM');
-      setVal('profile-price-display', STATE.priceDisplay || 'usd_gal');
       setVal('profile-default-radius', STATE.radiusValue || 50);
       setVal('profile-nearby-sort', STATE.nearbySort || 'eff_price');
       setChk('profile-fresh-only', STATE.freshOnly);
       setChk('profile-show-eff-map', STATE.showEffPriceOnMap);
+      profileDiscountsCtrl.setValues(STATE.fuelDiscounts, STATE.airportDiscounts);
       renderAccountAirplanesList();
       syncProfileDoneButton();
       setBanner('Copied current map & airplane settings — click Save and Close or Save Preferences to store them.', 'info');
@@ -13000,6 +14280,33 @@
             <div id="ds-fx-caption" class="ds-fx-caption">${escHtml(formatFxRateCaption())}</div>
           </div>
 
+          <div class="fbo-card" style="border-color:rgba(16,185,129,0.38);">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+              <div>
+                <strong>💳 Personal Fuel Discounts</strong>
+                <div style="font-size:0.73rem;color:var(--text-muted);">${isAuthenticatedPilot()
+                  ? 'Manage global brand/program &amp; per-airport discounts in your account Preferences'
+                  : 'Sign in to configure global brand/program &amp; per-airport fuel discounts'}</div>
+              </div>
+              <button type="button" class="btn-hud btn-hud-primary" id="btn-ds-open-discounts-prefs">${isAuthenticatedPilot() ? 'Open Preferences' : '🔒 Sign In'}</button>
+            </div>
+          </div>
+
+          <div class="fbo-card" style="border-color:rgba(56,189,248,0.32);">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+              <div>
+                <strong>🏷️ Fuel Brand / Program Filter</strong>
+                <div style="font-size:0.73rem;color:var(--text-muted);">Filter map &amp; nearby airports by accepted fuel brand or card program</div>
+              </div>
+              <div class="select-wrapper" style="min-width:150px;">
+                <select id="ds-fuel-program-select" class="hud-select compact-select" aria-label="Fuel Program Filter">
+                  <option value="all"${STATE.selectedProgram === 'all' ? ' selected' : ''}>All Programs</option>
+                  ${FUEL_PROGRAMS.map((p) => `<option value="${escHtml(p.key)}"${STATE.selectedProgram === p.key ? ' selected' : ''}>${escHtml(p.label)}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+          </div>
+
           <div class="fbo-card" style="border-color:rgba(168,85,247,0.42);">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
               <div>
@@ -13082,6 +14389,28 @@
     document.getElementById('ds-modal-close')?.addEventListener('click', closeDs);
     document.getElementById('ds-modal-done')?.addEventListener('click', closeDs);
     backdrop.onclick = (e) => { if (e.target === backdrop) closeDs(); };
+
+    document.getElementById('btn-ds-open-discounts-prefs')?.addEventListener('click', () => {
+      closeDs();
+      if (isAuthenticatedPilot()) {
+        openProfileModal('preferences');
+      } else {
+        openAuthModal('login', {
+          reason: 'Sign in to configure global program & per-airport fuel discounts in your Preferences.',
+          onSuccess: () => openProfileModal('preferences')
+        });
+      }
+    });
+
+    document.getElementById('ds-fuel-program-select')?.addEventListener('change', function () {
+      const nextProg = this.value || 'all';
+      STATE.selectedProgram = nextProg;
+      const topProgSel = document.getElementById('fuel-program-select');
+      if (topProgSel) topProgSel.value = nextProg;
+      updateMobileFilterBadge();
+      refreshAllViews();
+      if (STATE.selectedAirport) renderInspector(STATE.selectedAirport, false);
+    });
     const dsUnitNm = document.getElementById('btn-ds-unit-nm');
     const dsUnitMi = document.getElementById('btn-ds-unit-mi');
     const refreshDsUnitBtns = () => {
@@ -13674,6 +15003,7 @@
     let activeCount = 0;
     if (STATE.selectedFuelType && STATE.selectedFuelType !== 'all') activeCount += 1;
     if (STATE.selectedService && STATE.selectedService !== 'any') activeCount += 1;
+    if (STATE.selectedProgram && STATE.selectedProgram !== 'all') activeCount += 1;
     if (STATE.minRunwayFilter && STATE.minRunwayFilter !== '0') activeCount += 1;
     if (STATE.freshOnly) activeCount += 1;
     const badge = document.getElementById('mobile-filters-badge');
@@ -14055,6 +15385,12 @@
       updateMobileFilterBadge();
       refreshAllViews();
     });
+    document.getElementById('fuel-program-select')?.addEventListener('change', function () {
+      STATE.selectedProgram = this.value || 'all';
+      updateMobileFilterBadge();
+      refreshAllViews();
+      if (STATE.selectedAirport) renderInspector(STATE.selectedAirport, false);
+    });
     document.getElementById('min-runway-select')?.addEventListener('change', function () {
       STATE.minRunwayFilter = this.value;
       updateMobileFilterBadge();
@@ -14070,14 +15406,17 @@
     document.getElementById('btn-reset-mobile-filters')?.addEventListener('click', () => {
       STATE.selectedFuelType = 'all';
       STATE.selectedService = 'any';
+      STATE.selectedProgram = 'all';
       STATE.minRunwayFilter = '0';
       STATE.freshOnly = false;
       const fuelSel = document.getElementById('fuel-type-select');
       const svcSel = document.getElementById('service-type-select');
+      const progSel = document.getElementById('fuel-program-select');
       const rwySel = document.getElementById('min-runway-select');
       const freshBtn = document.getElementById('btn-fresh-toggle');
       if (fuelSel) fuelSel.value = 'all';
       if (svcSel) svcSel.value = 'any';
+      if (progSel) progSel.value = 'all';
       if (rwySel) rwySel.value = '0';
       if (freshBtn) {
         freshBtn.classList.remove('active');
@@ -14806,6 +16145,9 @@
       formatPumpPrice,
       formatSecondaryPriceHint,
       getEffectiveFuelInfo,
+      FUEL_PROGRAMS,
+      getFboPrograms,
+      computePersonalDiscountForFbo,
       getAirportDateInfo,
       getAirportQuoteAgeDays,
       getFuelTierInfo,

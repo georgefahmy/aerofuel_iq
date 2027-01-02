@@ -114,6 +114,31 @@ _AIRPLANE_FUEL_LOOKUP.update({
 _AIRPLANE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]+")
 MAX_AIRPLANE_PROFILES = 15
+CANONICAL_FUEL_PROGRAMS: Tuple[str, ...] = (
+    "avfuel",
+    "titan",
+    "phillips66",
+    "worldfuel",
+    "aeg",
+    "shell",
+    "caa",
+)
+_FUEL_DISCOUNT_PROGRAM_LOOKUP: Dict[str, str] = {
+    "avfuel": "avfuel",
+    "titan": "titan",
+    "phillips66": "phillips66",
+    "phillips 66": "phillips66",
+    "worldfuel": "worldfuel",
+    "world fuel": "worldfuel",
+    "world fuel services": "worldfuel",
+    "ascent": "worldfuel",
+    "aeg": "aeg",
+    "aeg fuels": "aeg",
+    "shell": "shell",
+    "caa": "caa",
+    "caa preferred": "caa",
+}
+MAX_AIRPORT_DISCOUNTS = 25
 _PRIORITY_FUEL_LOOKUP = {f.lower(): f for f in VALID_PRIORITY_FUELS}
 _PRIORITY_FUEL_LOOKUP.update({
     "ul94": "94UL",
@@ -139,6 +164,196 @@ def normalize_airplane_fuel(raw: Any) -> Optional[str]:
     return _AIRPLANE_FUEL_LOOKUP.get(raw.strip().lower())
 
 
+def normalize_discount_rule(raw: Any, *, strict: bool = False) -> Optional[Dict[str, Any]]:
+    """
+    Normalize a fuel discount rule to {"type": "flat"|"pct", "value": float} or None (clear).
+    - flat: 0.01..5.00 rounded to 2 decimals
+    - pct: 0.5..50.0 rounded to 1 decimal
+    - bare positive number (or numeric string) normalized as flat
+    - 0 / empty / None / {} -> None (remove/clear)
+    """
+    if raw is None:
+        return None
+    if isinstance(raw, bool):
+        if strict:
+            raise ValueError("Invalid discount rule value.")
+        return None
+
+    if isinstance(raw, (int, float)):
+        num = float(raw)
+        if not math.isfinite(num):
+            if strict:
+                raise ValueError("Invalid discount value.")
+            return None
+        if num == 0.0:
+            return None
+        if num < 0.01 or num > 5.00:
+            if strict:
+                raise ValueError("Flat fuel discount must be between $0.01 and $5.00/gal.")
+            return None
+        return {"type": "flat", "value": round(num, 2)}
+
+    if isinstance(raw, str):
+        stripped = raw.strip()
+        if not stripped:
+            return None
+        try:
+            num = float(stripped)
+        except (TypeError, ValueError):
+            if strict:
+                raise ValueError(f"Invalid discount value '{stripped}'.")
+            return None
+        if not math.isfinite(num):
+            if strict:
+                raise ValueError("Invalid discount value.")
+            return None
+        if num == 0.0:
+            return None
+        if num < 0.01 or num > 5.00:
+            if strict:
+                raise ValueError("Flat fuel discount must be between $0.01 and $5.00/gal.")
+            return None
+        return {"type": "flat", "value": round(num, 2)}
+
+    if isinstance(raw, dict):
+        if not raw:
+            return None
+        raw_type_val = raw.get("type")
+        if raw_type_val is None or (isinstance(raw_type_val, str) and not raw_type_val.strip()):
+            norm_type = "flat"
+        elif isinstance(raw_type_val, str):
+            low_t = raw_type_val.strip().lower()
+            if low_t == "flat":
+                norm_type = "flat"
+            elif low_t in ("pct", "percent", "%"):
+                norm_type = "pct"
+            else:
+                if strict:
+                    raise ValueError(f"Invalid discount type '{raw_type_val}'. Use 'flat' or 'pct'.")
+                return None
+        else:
+            if strict:
+                raise ValueError("Discount type must be 'flat' or 'pct'.")
+            return None
+
+        raw_val = raw.get("value")
+        if raw_val is None or (isinstance(raw_val, str) and not raw_val.strip()):
+            return None
+        if isinstance(raw_val, bool):
+            if strict:
+                raise ValueError("Invalid discount value.")
+            return None
+        try:
+            num = float(raw_val)
+        except (TypeError, ValueError):
+            if strict:
+                raise ValueError(f"Invalid discount value '{raw_val}'.")
+            return None
+        if not math.isfinite(num):
+            if strict:
+                raise ValueError("Invalid discount value.")
+            return None
+        if num == 0.0:
+            return None
+
+        raw_ft = raw.get("fuel_type") if "fuel_type" in raw else raw.get("fuelType")
+        norm_ft = "all"
+        if raw_ft is not None and str(raw_ft).strip():
+            parsed_ft = normalize_airplane_fuel(str(raw_ft))
+            if not parsed_ft:
+                if strict:
+                    raise ValueError(f"Invalid discount fuel_type '{raw_ft}'.")
+                return None
+            norm_ft = parsed_ft
+
+        if norm_type == "flat":
+            if num < 0.01 or num > 5.00:
+                if strict:
+                    raise ValueError("Flat fuel discount must be between $0.01 and $5.00/gal.")
+                return None
+            out_rule: Dict[str, Any] = {"type": "flat", "value": round(num, 2)}
+            if norm_ft != "all":
+                out_rule["fuel_type"] = norm_ft
+            return out_rule
+
+        if num < 0.5 or num > 50.0:
+            if strict:
+                raise ValueError("Percentage fuel discount must be between 0.5% and 50.0%.")
+            return None
+        out_rule = {"type": "pct", "value": round(num, 1)}
+        if norm_ft != "all":
+            out_rule["fuel_type"] = norm_ft
+        return out_rule
+
+    if strict:
+        raise ValueError("Discount rule must be a number or object with 'type' and 'value'.")
+    return None
+
+
+def normalize_fuel_discounts(raw: Any, *, strict: bool = False) -> Dict[str, Dict[str, Any]]:
+    """Normalize per-program fuel card discounts keyed by CANONICAL_FUEL_PROGRAMS."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        if strict:
+            raise ValueError("fuel_discounts must be an object mapping program keys to discount rules.")
+        return {}
+
+    out: Dict[str, Dict[str, Any]] = {}
+    for raw_key, raw_rule in raw.items():
+        cleaned_key = re.sub(r"\s+", " ", str(raw_key or "")).strip().lower()
+        canon_key = _FUEL_DISCOUNT_PROGRAM_LOOKUP.get(cleaned_key)
+        if not canon_key:
+            compact_key = re.sub(r"[^a-z0-9]+", "", cleaned_key)
+            canon_key = _FUEL_DISCOUNT_PROGRAM_LOOKUP.get(compact_key)
+        if not canon_key:
+            if strict:
+                raise ValueError(
+                    f"Unsupported fuel discount program '{raw_key}'. Choose from: {', '.join(CANONICAL_FUEL_PROGRAMS)}."
+                )
+            continue
+        rule = normalize_discount_rule(raw_rule, strict=strict)
+        if rule is not None:
+            out[canon_key] = rule
+        else:
+            out.pop(canon_key, None)
+
+    return {k: out[k] for k in CANONICAL_FUEL_PROGRAMS if k in out}
+
+
+def normalize_airport_discounts(raw: Any, *, strict: bool = False) -> Dict[str, Dict[str, Any]]:
+    """Normalize per-airport fuel discounts keyed by 3–5 char uppercase ICAO/FAA codes (max 25)."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        if strict:
+            raise ValueError("airport_discounts must be an object mapping airport codes to discount rules.")
+        return {}
+
+    out: Dict[str, Dict[str, Any]] = {}
+    for raw_code, raw_rule in raw.items():
+        code = str(raw_code or "").strip().upper()
+        if not code or not _HOME_AIRPORT_RE.match(code):
+            if strict:
+                raise ValueError(
+                    f"Invalid airport code '{raw_code}' in airport_discounts. Must be 3–5 alphanumeric characters."
+                )
+            continue
+        rule = normalize_discount_rule(raw_rule, strict=strict)
+        if rule is not None:
+            if code not in out and len(out) >= MAX_AIRPORT_DISCOUNTS:
+                if strict:
+                    raise ValueError(
+                        f"You can save at most {MAX_AIRPORT_DISCOUNTS} airport-specific discounts."
+                    )
+                continue
+            out[code] = rule
+        else:
+            out.pop(code, None)
+
+    return out
+
+
 def default_user_preferences(priority_fuel: str = DEFAULT_PRIORITY_FUEL) -> Dict[str, Any]:
     pf = normalize_priority_fuel(priority_fuel) or DEFAULT_PRIORITY_FUEL
     return {
@@ -156,6 +371,8 @@ def default_user_preferences(priority_fuel: str = DEFAULT_PRIORITY_FUEL) -> Dict
         "airplanes": [],
         "default_airplane_id": "",
         "active_airplane_id": "",
+        "fuel_discounts": {},
+        "airport_discounts": {},
     }
 
 
@@ -462,6 +679,10 @@ def validate_and_merge_preferences(
         merged["default_airplane_id"] = existing["default_airplane_id"]
     if isinstance(existing.get("active_airplane_id"), str):
         merged["active_airplane_id"] = existing["active_airplane_id"]
+    if isinstance(existing.get("fuel_discounts"), dict):
+        merged["fuel_discounts"] = normalize_fuel_discounts(existing["fuel_discounts"], strict=False)
+    if isinstance(existing.get("airport_discounts"), dict):
+        merged["airport_discounts"] = normalize_airport_discounts(existing["airport_discounts"], strict=False)
 
     def _pick(*keys: str):
         for k in keys:
@@ -693,6 +914,26 @@ def validate_and_merge_preferences(
         target_id = merged["active_airplane_id"] or merged["default_airplane_id"] or first_plane_id
         selected_plane = next((p for p in merged["airplanes"] if p["id"] == target_id), merged["airplanes"][0])
         merged["aircraft"] = _aircraft_dict_from_airplane(selected_plane)
+
+    has_fd, raw_fd = _pick("fuel_discounts", "fuelDiscounts")
+    if has_fd:
+        if raw_fd is None:
+            merged["fuel_discounts"] = {}
+        else:
+            try:
+                merged["fuel_discounts"] = normalize_fuel_discounts(raw_fd, strict=not lenient)
+            except ValueError as exc:
+                return False, str(exc), None
+
+    has_ad, raw_ad = _pick("airport_discounts", "airportDiscounts")
+    if has_ad:
+        if raw_ad is None:
+            merged["airport_discounts"] = {}
+        else:
+            try:
+                merged["airport_discounts"] = normalize_airport_discounts(raw_ad, strict=not lenient)
+            except ValueError as exc:
+                return False, str(exc), None
 
     return True, "ok", merged
 

@@ -115,6 +115,31 @@
       color: #94a3b8;
     }
     .fx-rate-note.hidden { display: none; }
+    .programs-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+      gap: 6px;
+      background: #0f172a;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+    .program-opt {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.8rem;
+      color: #cbd5e1;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .program-opt input[type="checkbox"] {
+      width: 15px;
+      height: 15px;
+      margin: 0;
+      accent-color: #0284c7;
+      cursor: pointer;
+    }
     .submit-btn {
       width: 100%;
       padding: 11px 16px;
@@ -240,6 +265,26 @@
         <div class="field">
           <label for="p-notes">Notes / Hours / Ramp Fee Info (optional)</label>
           <input id="p-notes" type="text" maxlength="200" value="{{ fbo.notes }}" placeholder="24/7 card reader open; fee waived with 10 gal" />
+        </div>
+        {% set existing_programs = (fbo.programs if fbo and fbo.programs else []) %}
+        <div class="field">
+          <label>Fuel Brand / Programs Accepted (optional)</label>
+          <div class="programs-grid" id="fbo-programs-group" role="group" aria-label="Fuel Brand or Programs Accepted">
+            {% for prog_key, prog_label in [
+              ('avfuel', 'Avfuel'),
+              ('titan', 'Titan'),
+              ('phillips66', 'Phillips 66'),
+              ('worldfuel', 'World Fuel'),
+              ('aeg', 'AEG Fuels'),
+              ('shell', 'Shell'),
+              ('caa', 'CAA Preferred')
+            ] %}
+            <label class="program-opt">
+              <input type="checkbox" class="fbo-program-checkbox" name="programs" value="{{ prog_key }}"{% if prog_key in existing_programs %} checked{% endif %} />
+              <span>{{ prog_label }}</span>
+            </label>
+            {% endfor %}
+          </div>
         </div>
         <div id="token-status"></div>
         <button type="submit" id="btn-submit-prices" class="submit-btn">Publish Updated Fuel Prices</button>

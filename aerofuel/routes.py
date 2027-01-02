@@ -26,6 +26,7 @@ from urllib.parse import urlsplit
 
 from flask import Blueprint, Response, current_app, jsonify, redirect, render_template, request, send_from_directory, session
 
+from . import core as _core_mod
 from .core import (
     CACHE_DIR,
     DATA_DIR,
@@ -61,6 +62,10 @@ from .core import (
     search_airports,
     update_stored_fuel_data,
 )
+try:
+    from .core import apply_fbo_directory_update_to_catalog
+except ImportError:
+    apply_fbo_directory_update_to_catalog = None  # type: ignore[assignment]
 from .airnav_client import DEFAULT_USER_AGENT, _urlopen_with_ssl_fallback
 from .airnav_guard import (
     AirNavGuardBlocked,
@@ -82,9 +87,22 @@ from .auth import (
 from .db import get_default_db_path, rate_limit_ip_key
 from .fbo_comments import FBOCommentRateLimitError
 from .fbo_directory import normalize_fbo_key, validate_price_submission
+try:
+    from .fbo_directory import FBOSuggestionRateLimitError
+except ImportError:
+    class FBOSuggestionRateLimitError(RuntimeError):  # type: ignore[no-redef]
+        def __init__(self, message: str, retry_after: int = 60):
+            super().__init__(message)
+            self.retry_after = int(retry_after)
 from .feedback import FeedbackRateLimitError, FeedbackValidationError
 from .fetch_fuel_data import ALLOWED_OURAIRPORTS_HOSTS
-from .local_router import MAX_VIA_WAYPOINTS, compute_local_route, normalize_via_waypoints
+from .local_router import (
+    MAX_VIA_WAYPOINTS,
+    _normalize_airport_discounts,
+    _normalize_program_discounts,
+    compute_local_route,
+    normalize_via_waypoints,
+)
 from .pilot_reports import (
     PILOT_REPORT_MAX_PRICE,
     PILOT_REPORT_MAX_PRICE_CAD_L,
@@ -1054,12 +1072,21 @@ def api_account_profile():
     })
 
 
-@aerofuel_bp.route("/api/account/preferences", methods=["PATCH", "POST"])
+@aerofuel_bp.route("/api/account/preferences", methods=["GET", "PUT", "PATCH", "POST"])
 def api_account_preferences():
-    """Save profile preferences (priority fuel, home airport, runway/service/map/aircraft defaults)."""
+    """Read or save profile preferences (priority fuel, home airport, discounts, runway/service/map/aircraft defaults)."""
     user = _get_current_user()
     if not user:
         return jsonify({"status": "error", "auth_required": True, "message": "Please sign in first."}), 401
+
+    if request.method == "GET":
+        resp = jsonify({
+            "status": "ok",
+            "preferences": user.get("preferences") or {},
+            "user": user,
+        })
+        resp.headers["Cache-Control"] = "no-store, private"
+        return resp
 
     if not user.get("is_admin") and not _has_machine_admin_auth():
         allowed, retry_after = _check_prefs_rate_limit(user["id"])
@@ -1114,11 +1141,14 @@ def api_account_preferences():
         f"| svc={sanitize_audit_value(saved_prefs.get('service_type') or 'any', 32)} "
         f"| rwy={sanitize_audit_value(saved_prefs.get('min_runway') or '0', 16)}",
     )
-    return jsonify({
+    resp = jsonify({
         "status": "ok",
         "message": msg,
+        "preferences": saved_prefs,
         "user": updated_user,
     })
+    resp.headers["Cache-Control"] = "no-store, private"
+    return resp
 
 
 @aerofuel_bp.route("/api/account/password", methods=["POST"])
@@ -2234,6 +2264,118 @@ def api_delete_fbo_comment(target_code, comment_id: int):
     }), 200
 
 
+def _apply_fbo_directory_update(icao: str):
+    """Best-effort live catalog refresh after an FBO directory program/brand/suggestion update."""
+    canon = str(icao or "").strip().upper()
+    if not canon:
+        return None
+    fn = apply_fbo_directory_update_to_catalog or getattr(_core_mod, "apply_fbo_directory_update_to_catalog", None)
+    if callable(fn):
+        try:
+            return fn(canon, directory=DATA_DIR)
+        except Exception:
+            current_app.logger.exception("Failed to apply FBO directory update to catalog for %s", canon)
+    return None
+
+
+@aerofuel_bp.route("/api/airports/<target_code>/suggest-fbo", methods=["POST"])
+def api_suggest_fbo(target_code):
+    """Allow an authenticated, email-verified pilot to suggest an FBO or brand/program update for an airport."""
+    current_user = _get_current_user()
+    is_admin = _is_admin_request()
+    if not current_user and not is_admin:
+        resp = jsonify({
+            "status": "error",
+            "auth_required": True,
+            "message": "Please sign in with a verified email to suggest an FBO.",
+        })
+        resp.status_code = 401
+        resp.headers["Cache-Control"] = "no-store, private"
+        return resp
+    if current_user and not current_user.get("email_verified") and not is_admin:
+        resp = jsonify({
+            "status": "error",
+            "verification_required": True,
+            "message": "Please verify your email address before suggesting an FBO.",
+        })
+        resp.status_code = 403
+        resp.headers["Cache-Control"] = "no-store, private"
+        return resp
+
+    clean_code = target_code.strip().upper()
+    matched = find_catalog_airport(clean_code, directory=DATA_DIR, include_private=True)
+    if not matched:
+        return jsonify({"status": "error", "message": f"Airport '{clean_code}' not found in catalog"}), 404
+
+    payload, body_err = _parse_json_dict_body()
+    if body_err is not None:
+        return body_err
+    if payload.get("_hp"):
+        return jsonify({"status": "error", "message": "Invalid submission"}), 400
+
+    canon = matched["icao"]
+    ip = _get_client_ip()
+    actor_email = current_user["email"] if current_user else "admin"
+    actor_uid = current_user["id"] if current_user else None
+
+    try:
+        suggestion = fbo_directory.submit_fbo_suggestion(
+            icao=canon,
+            name=payload.get("name", ""),
+            brand=payload.get("brand", ""),
+            programs=payload.get("programs"),
+            phone=payload.get("phone", ""),
+            website=payload.get("website", ""),
+            notes=payload.get("notes", ""),
+            user_id=actor_uid,
+            user_email=actor_email,
+            ip=ip,
+        )
+    except FBOSuggestionRateLimitError as rl_err:
+        retry_after = int(getattr(rl_err, "retry_after", 60) or 60)
+        resp = jsonify({
+            "status": "error",
+            "rate_limited": True,
+            "retry_after": retry_after,
+            "message": str(rl_err),
+        })
+        resp.status_code = 429
+        resp.headers["Retry-After"] = str(retry_after)
+        resp.headers["Cache-Control"] = "no-store, private"
+        return resp
+    except ValueError as val_err:
+        return jsonify({"status": "error", "message": str(val_err)}), 400
+    except RuntimeError as rt_err:
+        if hasattr(rt_err, "retry_after"):
+            retry_after = int(getattr(rt_err, "retry_after", 60) or 60)
+            resp = jsonify({
+                "status": "error",
+                "rate_limited": True,
+                "retry_after": retry_after,
+                "message": str(rt_err),
+            })
+            resp.status_code = 429
+            resp.headers["Retry-After"] = str(retry_after)
+            resp.headers["Cache-Control"] = "no-store, private"
+            return resp
+        raise
+
+    _audit_log(
+        "FBO_SUGGESTION",
+        f"FBO_SUGGESTION_SUBMIT | ip={sanitize_audit_value(ip, 64)} | user={sanitize_audit_value(actor_email)} "
+        f"| icao={sanitize_audit_value(canon, 16)} | id={suggestion.get('id')} "
+        f"| name={sanitize_audit_value(suggestion.get('name', ''), 100)}",
+    )
+    resp = jsonify({
+        "status": "ok",
+        "suggestion": suggestion,
+        "message": f"Thanks! Your FBO suggestion for {canon} has been submitted for admin review.",
+    })
+    resp.status_code = 201
+    resp.headers["Cache-Control"] = "no-store, private"
+    return resp
+
+
 @aerofuel_bp.route("/api/airports/<target_code>/history", methods=["GET"])
 def api_get_airport_history(target_code):
     """Return historical daily fuel price trend and confirmation summary for an airport."""
@@ -2854,21 +2996,25 @@ def api_admin_create_fbo():
     payload, body_err = _parse_json_dict_body()
     if body_err is not None:
         return body_err
+    upsert_kwargs = {
+        "icao": payload.get("icao", ""),
+        "name": payload.get("name", ""),
+        "brand": payload.get("brand", ""),
+        "phone": payload.get("phone", ""),
+        "email": payload.get("email", ""),
+        "website": payload.get("website", ""),
+        "unicom_freq": payload.get("unicom_freq", ""),
+        "contact_name": payload.get("contact_name", ""),
+        "notes": payload.get("notes", ""),
+        "opt_out": bool(payload.get("opt_out", False)),
+    }
+    if "programs" in payload:
+        upsert_kwargs["programs"] = payload.get("programs")
     try:
-        fbo = fbo_directory.upsert_fbo(
-            icao=payload.get("icao", ""),
-            name=payload.get("name", ""),
-            brand=payload.get("brand", ""),
-            phone=payload.get("phone", ""),
-            email=payload.get("email", ""),
-            website=payload.get("website", ""),
-            unicom_freq=payload.get("unicom_freq", ""),
-            contact_name=payload.get("contact_name", ""),
-            notes=payload.get("notes", ""),
-            opt_out=bool(payload.get("opt_out", False)),
-        )
+        fbo = fbo_directory.upsert_fbo(**upsert_kwargs)
     except ValueError as val_err:
         return jsonify({"status": "error", "message": str(val_err)}), 400
+    _apply_fbo_directory_update(fbo["icao"])
     _audit_log(
         "FBO_ADMIN",
         f"UPSERT | ip={sanitize_audit_value(_get_client_ip(), 64)} | id={fbo['id']} | icao={sanitize_audit_value(fbo['icao'], 16)} | name={sanitize_audit_value(fbo['name'], 100)}",
@@ -2878,14 +3024,26 @@ def api_admin_create_fbo():
 
 @aerofuel_bp.route("/api/admin/fbos/<int:fbo_id>", methods=["PATCH"])
 def api_admin_update_fbo(fbo_id: int):
-    """Edit contact details, notes, or opt-out status on an FBO."""
+    """Edit contact details, brand/programs, notes, or opt-out status on an FBO."""
     auth_err = _require_strict_admin()
     if auth_err is not None:
         return auth_err
     payload, body_err = _parse_json_dict_body()
     if body_err is not None:
         return body_err
-    allowed_keys = ("name", "brand", "phone", "email", "website", "unicom_freq", "contact_name", "notes", "opt_out", "status")
+    allowed_keys = (
+        "name",
+        "brand",
+        "programs",
+        "phone",
+        "email",
+        "website",
+        "unicom_freq",
+        "contact_name",
+        "notes",
+        "opt_out",
+        "status",
+    )
     kwargs = {k: payload[k] for k in allowed_keys if k in payload}
     try:
         updated = fbo_directory.update_fbo(fbo_id, **kwargs)
@@ -2893,11 +3051,109 @@ def api_admin_update_fbo(fbo_id: int):
         return jsonify({"status": "error", "message": str(val_err)}), 400
     if not updated:
         return jsonify({"status": "error", "message": f"FBO #{fbo_id} not found"}), 404
+    if any(k in kwargs for k in ("programs", "brand", "name", "phone", "website", "status")):
+        _apply_fbo_directory_update(updated["icao"])
     _audit_log(
         "FBO_ADMIN",
         f"EDIT | ip={sanitize_audit_value(_get_client_ip(), 64)} | id={updated['id']} | icao={sanitize_audit_value(updated['icao'], 16)}",
     )
     return jsonify({"status": "ok", "fbo": updated})
+
+
+@aerofuel_bp.route("/api/admin/fbo-suggestions", methods=["GET"])
+def api_admin_list_fbo_suggestions():
+    """Admin endpoint to list community FBO suggestions with status triage counts."""
+    auth_err = _require_strict_admin()
+    if auth_err is not None:
+        return auth_err
+    status_param = (request.args.get("status") or "").strip().lower()
+    if status_param and status_param not in ("all", "pending", "approved", "rejected"):
+        return jsonify({
+            "status": "error",
+            "message": "status must be one of: pending, approved, rejected, all.",
+        }), 400
+    query_status = None if (not status_param or status_param == "all") else status_param
+    limit = _parse_opt_int_param(request.args.get("limit"), 1, 300, default=150)
+    items = fbo_directory.list_fbo_suggestions(status=query_status, limit=limit)
+    counts = fbo_directory.count_fbo_suggestions_by_status()
+    resp = jsonify({
+        "status": "ok",
+        "suggestions": items,
+        "counts": counts,
+    })
+    resp.headers["Cache-Control"] = "no-store, private"
+    return resp
+
+
+@aerofuel_bp.route("/api/admin/fbo-suggestions/<int:suggestion_id>/approve", methods=["POST"])
+def api_admin_approve_fbo_suggestion(suggestion_id: int):
+    """Admin endpoint to approve a community FBO suggestion and publish it to the FBO directory & live catalog."""
+    auth_err = _require_strict_admin()
+    if auth_err is not None:
+        return auth_err
+    payload, body_err = _parse_json_dict_body()
+    if body_err is not None:
+        return body_err
+    override_keys = ("name", "brand", "programs", "phone", "website", "notes")
+    overrides = {k: payload[k] for k in override_keys if k in payload}
+    actor = (_get_current_user() or {}).get("email") or "admin"
+    try:
+        result = fbo_directory.approve_fbo_suggestion(
+            suggestion_id,
+            reviewer=actor,
+            overrides=(overrides or None),
+        )
+    except ValueError as val_err:
+        return jsonify({"status": "error", "message": str(val_err)}), 400
+    if not result:
+        return jsonify({"status": "error", "message": f"FBO suggestion #{suggestion_id} not found"}), 404
+
+    updated_suggestion, fbo_record = result
+    canon_icao = str(fbo_record.get("icao") or updated_suggestion.get("icao") or "").strip().upper()
+    updated_apt = _apply_fbo_directory_update(canon_icao)
+    counts = fbo_directory.count_fbo_suggestions_by_status()
+    _audit_log(
+        "ADMIN",
+        f"ADMIN_FBO_SUGGESTION_APPROVE | ip={sanitize_audit_value(_get_client_ip(), 64)} "
+        f"| actor={sanitize_audit_value(actor)} | id={suggestion_id} "
+        f"| icao={sanitize_audit_value(canon_icao, 16)} | fbo_id={fbo_record.get('id')} "
+        f"| name={sanitize_audit_value(fbo_record.get('name', ''), 100)}",
+    )
+    resp = jsonify({
+        "status": "ok",
+        "suggestion": updated_suggestion,
+        "fbo": fbo_record,
+        "airport": updated_apt,
+        "counts": counts,
+    })
+    resp.headers["Cache-Control"] = "no-store, private"
+    return resp
+
+
+@aerofuel_bp.route("/api/admin/fbo-suggestions/<int:suggestion_id>/reject", methods=["POST"])
+def api_admin_reject_fbo_suggestion(suggestion_id: int):
+    """Admin endpoint to reject a community FBO suggestion."""
+    auth_err = _require_strict_admin()
+    if auth_err is not None:
+        return auth_err
+    actor = (_get_current_user() or {}).get("email") or "admin"
+    rejected = fbo_directory.reject_fbo_suggestion(suggestion_id, reviewer=actor)
+    if not rejected:
+        return jsonify({"status": "error", "message": f"FBO suggestion #{suggestion_id} not found"}), 404
+    counts = fbo_directory.count_fbo_suggestions_by_status()
+    _audit_log(
+        "ADMIN",
+        f"ADMIN_FBO_SUGGESTION_REJECT | ip={sanitize_audit_value(_get_client_ip(), 64)} "
+        f"| actor={sanitize_audit_value(actor)} | id={suggestion_id} "
+        f"| icao={sanitize_audit_value(rejected.get('icao', ''), 16)}",
+    )
+    resp = jsonify({
+        "status": "ok",
+        "suggestion": rejected,
+        "counts": counts,
+    })
+    resp.headers["Cache-Control"] = "no-store, private"
+    return resp
 
 
 @aerofuel_bp.route("/api/admin/fbos/<int:fbo_id>/prices", methods=["POST"])
@@ -3183,8 +3439,20 @@ def fbo_self_service_update(token: str):
             return jsonify({"status": "error", "message": f"{grade}: {val_err}"}), 400
         valid_entries.append(entry)
 
+    has_programs_field = "programs" in payload and payload["programs"] is not None
+    raw_programs = payload.get("programs") if has_programs_field else None
+    if has_programs_field:
+        if not isinstance(raw_programs, list) or len(raw_programs) > 20:
+            return jsonify({"status": "error", "message": "Invalid 'programs' list."}), 400
+
     if not fbo_directory.consume_update_token(token):
         return jsonify({"status": "error", "message": "This update link is invalid, expired, or has already been used."}), 410
+
+    if has_programs_field:
+        try:
+            fbo_directory.update_fbo(fbo["id"], programs=raw_programs)
+        except ValueError as val_err:
+            return jsonify({"status": "error", "message": str(val_err)}), 400
 
     notes = str(payload.get("notes", "") or "")
     try:
@@ -3197,6 +3465,8 @@ def fbo_self_service_update(token: str):
         )
     except ValueError as val_err:
         return jsonify({"status": "error", "message": str(val_err)}), 400
+    if has_programs_field:
+        _apply_fbo_directory_update(fbo["icao"])
 
     _audit_log(
         "FBO_SELF_UPDATE",
@@ -3207,6 +3477,8 @@ def fbo_self_service_update(token: str):
         "id": updated_fbo.get("id", fbo["id"]),
         "icao": updated_fbo.get("icao", fbo["icao"]),
         "name": updated_fbo.get("name", fbo["name"]),
+        "brand": updated_fbo.get("brand", fbo.get("brand") or ""),
+        "programs": updated_fbo.get("programs", fbo.get("programs") or []),
         "best_price": updated_fbo.get("best_price"),
         "primary_fuel": updated_fbo.get("primary_fuel"),
         "fuels": updated_fbo.get("fuels") or {},
@@ -3677,6 +3949,60 @@ def api_route_plan():
                 }), 400
             parsed_overrides[ov_code] = round(ov_val, 2)
 
+    parsed_program_discounts = {}
+    raw_prog_disc = None
+    if request.method == "POST":
+        if "program_discounts" in payload and payload["program_discounts"] is not None:
+            raw_prog_disc = payload["program_discounts"]
+        elif "fuel_discounts" in payload and payload["fuel_discounts"] is not None:
+            raw_prog_disc = payload["fuel_discounts"]
+    else:
+        q_prog = request.args.get("program_discounts")
+        if q_prog is None:
+            q_prog = request.args.get("fuel_discounts")
+        if q_prog is not None and str(q_prog).strip() != "":
+            try:
+                raw_prog_disc = json.loads(q_prog)
+            except (TypeError, ValueError):
+                return jsonify({
+                    "status": "error",
+                    "success": False,
+                    "message": "Invalid 'program_discounts' JSON payload.",
+                }), 400
+    if raw_prog_disc is not None:
+        if not isinstance(raw_prog_disc, dict):
+            return jsonify({
+                "status": "error",
+                "success": False,
+                "message": "'program_discounts' must be a JSON object mapping fuel program keys to discount rules.",
+            }), 400
+        parsed_program_discounts = _normalize_program_discounts(raw_prog_disc)
+
+    parsed_airport_discounts = {}
+    raw_apt_disc = None
+    if request.method == "POST":
+        if "airport_discounts" in payload and payload["airport_discounts"] is not None:
+            raw_apt_disc = payload["airport_discounts"]
+    else:
+        q_apt = request.args.get("airport_discounts")
+        if q_apt is not None and str(q_apt).strip() != "":
+            try:
+                raw_apt_disc = json.loads(q_apt)
+            except (TypeError, ValueError):
+                return jsonify({
+                    "status": "error",
+                    "success": False,
+                    "message": "Invalid 'airport_discounts' JSON payload.",
+                }), 400
+    if raw_apt_disc is not None:
+        if not isinstance(raw_apt_disc, dict):
+            return jsonify({
+                "status": "error",
+                "success": False,
+                "message": "'airport_discounts' must be a JSON object mapping airport codes to discount rules.",
+            }), 400
+        parsed_airport_discounts = _normalize_airport_discounts(raw_apt_disc)
+
     parsed_via_waypoints = []
     if request.method == "POST" and "via_waypoints" in payload and payload["via_waypoints"] is not None:
         parsed_via_waypoints, via_err = _parse_via_waypoints_param(payload["via_waypoints"], from_query=False)
@@ -3802,13 +4128,15 @@ def api_route_plan():
         max_ceiling_ft=max_ceiling_ft,
         terrain_buffer_ft=terrain_buffer_ft,
         price_overrides=parsed_overrides or None,
+        program_discounts=parsed_program_discounts or None,
+        airport_discounts=parsed_airport_discounts or None,
         require_customs_aoe=require_customs_aoe,
         has_canpass=has_canpass,
         via_waypoints=parsed_via_waypoints or None,
     )
     if route_res.get("success"):
         resp = jsonify({"status": "ok", **route_res})
-        if parsed_overrides:
+        if parsed_overrides or parsed_program_discounts or parsed_airport_discounts:
             resp.headers["Cache-Control"] = "no-store"
         elif request.method == "GET":
             resp.headers["Cache-Control"] = "public, max-age=60"

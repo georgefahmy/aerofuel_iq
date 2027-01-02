@@ -511,7 +511,7 @@ class TestCustomsAOEEngine:
     def test_lookup_helpers_and_core_summary_integration(self, tmp_path):
         import aerofuel.core as core_mod
 
-        assert core_mod.CATALOG_SCHEMA_VERSION == "3.9.0"
+        assert core_mod.CATALOG_SCHEMA_VERSION == "3.10.0"
 
         aoe_doc = {
             "version": "1.0",
@@ -850,17 +850,17 @@ class TestAdminPanelVersionDisplay:
 
         flask_app.config["TESTING"] = True
         with flask_app.test_client() as client:
-            # 1. Admin FBO Console renders crisp v4.14.2 badge beside console heading
+            # 1. Admin FBO Console renders crisp v4.15.0 badge beside console heading
             r_fbos = client.get("/admin/fbos", headers=admin_headers)
             assert r_fbos.status_code == 200
             html = r_fbos.get_data(as_text=True)
-            assert '<span class="version-pill">v4.14.2</span>' in html
+            assert '<span class="version-pill">v4.15.0</span>' in html
             assert "FBO Directory &amp; Outreach Console" in html
 
-            # 2. Admin Insights status report exposes app_version == "4.14.2" + top status row "v4.14.2"
+            # 2. Admin Insights status report exposes app_version == "4.15.0" + top status row "v4.15.0"
             r_status = client.get("/api/admin/views/status", headers=admin_headers)
             assert r_status.status_code == 200
             report = r_status.get_json()
-            assert report["app_version"] == "4.14.2"
+            assert report["app_version"] == "4.15.0"
             top_items = report["sections"][0]["items"]
-            assert top_items[0] == {"label": "App Version", "value": "v4.14.2"}
+            assert top_items[0] == {"label": "App Version", "value": "v4.15.0"}

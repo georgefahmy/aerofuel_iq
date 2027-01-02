@@ -8017,7 +8017,7 @@ select.admin-feedback-status-select:focus {
 
 .admin-hub-subtabs {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
   margin-bottom: 10px;
 }
@@ -8638,4 +8638,783 @@ body.basemap-light .report-fbo-chip.active {
   border-color: #38bdf8;
   color: #ffffff;
   box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.42);
+}
+
+/* ==========================================================================
+   Phase H3 (v4.15.0): Fuel Brands, Personal Discounts, Suggest FBO & Admin Queue
+   ========================================================================== */
+
+/* Fuel Brand / Program Chips */
+.fbo-program-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 5px 0 6px;
+}
+
+.fbo-program-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.25;
+  color: #bae6fd;
+  background: rgba(14, 165, 233, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.36);
+  white-space: nowrap;
+}
+
+.fbo-program-chip.is-prog-avfuel {
+  color: #a7f3d0;
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(52, 211, 153, 0.38);
+}
+
+.fbo-program-chip.is-prog-titan {
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(251, 191, 36, 0.38);
+}
+
+.fbo-program-chip.is-prog-phillips66 {
+  color: #fecaca;
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(248, 113, 113, 0.38);
+}
+
+.fbo-program-chip.is-prog-worldfuel {
+  color: #bfdbfe;
+  background: rgba(59, 130, 246, 0.16);
+  border-color: rgba(96, 165, 250, 0.40);
+}
+
+.fbo-program-chip.is-prog-aeg {
+  color: #ddd6fe;
+  background: rgba(139, 92, 246, 0.16);
+  border-color: rgba(167, 139, 250, 0.40);
+}
+
+.fbo-program-chip.is-prog-shell {
+  color: #fef08a;
+  background: rgba(234, 179, 8, 0.16);
+  border-color: rgba(250, 204, 21, 0.42);
+}
+
+.fbo-program-chip.is-prog-caa {
+  color: #99f6e4;
+  background: rgba(20, 184, 166, 0.18);
+  border-color: rgba(45, 212, 191, 0.46);
+}
+
+.fbo-program-chip.is-brand {
+  color: #e2e8f0;
+  background: rgba(148, 163, 184, 0.16);
+  border-color: rgba(148, 163, 184, 0.36);
+}
+
+/* Discount Applied Pill & Retail Strikethrough */
+.hero-discount-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  flex-wrap: wrap;
+}
+
+.discount-applied-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: #99f6e4;
+  background: rgba(13, 148, 136, 0.24);
+  border: 1px solid rgba(45, 212, 191, 0.56);
+  white-space: nowrap;
+  line-height: 1.25;
+}
+
+.discount-applied-badge.is-compact {
+  padding: 1px 6px;
+  font-size: 0.62rem;
+  font-weight: 700;
+}
+
+.retail-strike-price {
+  display: inline-block;
+  margin-left: 7px;
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text-dim);
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+  opacity: 0.88;
+}
+
+.retail-strike-price.is-table {
+  margin-left: 5px;
+  font-size: 0.70rem;
+}
+
+.retail-strike-price.is-route {
+  margin-left: 5px;
+  font-size: 0.72rem;
+}
+
+.badge-discount-dot {
+  font-size: 0.66rem;
+  line-height: 1;
+  margin-right: 1px;
+}
+
+.airport-marker-container.is-discounted-pill .fuel-price-badge {
+  box-shadow: 0 0 0 1.5px rgba(45, 212, 191, 0.72), 0 4px 12px rgba(0, 0, 0, 0.45);
+}
+
+.route-endurance-pill.is-discount {
+  background: rgba(13, 148, 136, 0.22);
+  border-color: rgba(45, 212, 191, 0.62);
+  color: #99f6e4;
+}
+
+/* Airport Inspector Per-Airport Discount Toggle & Inline Editor */
+.inspector-discount-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.inspector-discount-toggle {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  border-color: rgba(45, 212, 191, 0.42);
+  color: #99f6e4;
+  background: rgba(13, 148, 136, 0.14);
+}
+
+.inspector-discount-toggle:hover {
+  background: rgba(13, 148, 136, 0.26);
+  border-color: rgba(45, 212, 191, 0.72);
+  color: #ccfbf1;
+}
+
+.inspector-discount-toggle.is-active {
+  background: rgba(13, 148, 136, 0.30);
+  border-color: rgba(45, 212, 191, 0.78);
+  color: #ccfbf1;
+}
+
+.inspector-discount-hint {
+  font-size: 0.68rem;
+  color: var(--text-dim);
+}
+
+.inspector-discount-editor {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: rgba(15, 23, 42, 0.84);
+  border: 1px solid rgba(45, 212, 191, 0.45);
+}
+
+.inspector-discount-val {
+  width: 86px;
+  min-width: 82px;
+  height: 30px;
+  padding: 0 4px 0 8px;
+  font-size: 0.78rem;
+  font-family: var(--font-mono);
+  background: rgba(15, 23, 42, 0.90);
+  border: 1px solid rgba(148, 163, 184, 0.36);
+  border-radius: var(--radius-sm);
+  color: var(--text-main);
+  box-sizing: border-box;
+  color-scheme: dark;
+}
+
+.inspector-discount-type {
+  width: 78px;
+  min-width: 74px;
+  height: 30px;
+  font-size: 0.74rem;
+  appearance: none;
+  -webkit-appearance: none;
+  padding: 0 22px 0 8px;
+  background-color: rgba(15, 23, 42, 0.90);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M2.5 4.25L6 7.75L9.5 4.25' stroke='%2394a3b8' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 6px center;
+  background-size: 11px 11px;
+  border: 1px solid rgba(148, 163, 184, 0.38);
+  border-radius: var(--radius-sm);
+}
+
+.btn-inspector-disc-action {
+  height: 30px;
+  padding: 0 9px;
+  font-size: 0.72rem;
+}
+
+/* Preferences & Settings Fuel Discounts Section */
+.prefs-discounts-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 11px;
+  border-radius: var(--radius-md);
+  background: rgba(15, 23, 42, 0.56);
+  border: 1px solid rgba(45, 212, 191, 0.30);
+}
+
+.prefs-discounts-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.prefs-discounts-title {
+  font-size: 0.80rem;
+  font-weight: 800;
+  color: #f1f5f9;
+}
+
+.prefs-discounts-sub {
+  font-size: 0.70rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+  line-height: 1.35;
+}
+
+.btn-discounts-clear-all {
+  height: 26px;
+  padding: 0 8px;
+  font-size: 0.69rem;
+  flex-shrink: 0;
+}
+
+.prefs-discounts-subhead {
+  font-size: 0.69rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #99f6e4;
+}
+
+.prefs-discounts-subhead-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.prefs-discounts-count {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.prefs-discounts-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 6px;
+}
+
+.prefs-discount-prog-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  background: rgba(30, 41, 59, 0.62);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  min-width: 0;
+}
+
+.prefs-discount-prog-label {
+  font-size: 0.73rem;
+  font-weight: 700;
+  color: #e2e8f0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.prefs-discount-inputs {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.prefs-discount-val,
+.prefs-apt-disc-val,
+.prefs-apt-disc-icao {
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.34);
+  border-radius: var(--radius-sm);
+  color: var(--text-main);
+  font-family: var(--font-mono);
+  box-sizing: border-box;
+  color-scheme: dark;
+  transition: border-color 0.14s ease;
+}
+
+.prefs-discount-val:focus,
+.prefs-apt-disc-val:focus,
+.prefs-apt-disc-icao:focus,
+.inspector-discount-val:focus {
+  border-color: var(--accent-cyan);
+  outline: none;
+}
+
+.prefs-discount-val {
+  width: 84px;
+  height: 28px;
+  padding: 0 4px 0 8px;
+  font-size: 0.74rem;
+}
+
+.prefs-discount-val::-webkit-inner-spin-button,
+.prefs-apt-disc-val::-webkit-inner-spin-button,
+.inspector-discount-val::-webkit-inner-spin-button {
+  margin-left: 4px;
+  opacity: 0.85;
+}
+
+.prefs-discount-type,
+.prefs-discount-fuel {
+  height: 28px;
+  font-size: 0.71rem;
+  appearance: none;
+  -webkit-appearance: none;
+  padding: 0 22px 0 8px;
+  background-color: rgba(15, 23, 42, 0.88);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M2.5 4.25L6 7.75L9.5 4.25' stroke='%2394a3b8' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 6px center;
+  background-size: 11px 11px;
+  border: 1px solid rgba(148, 163, 184, 0.36);
+  border-radius: var(--radius-sm);
+  box-sizing: border-box;
+  cursor: pointer;
+}
+
+.prefs-discount-type {
+  width: 74px;
+}
+
+.prefs-discount-fuel {
+  width: 92px;
+}
+
+.prefs-discount-type:hover,
+.prefs-discount-type:focus,
+.prefs-discount-fuel:hover,
+.prefs-discount-fuel:focus,
+.inspector-discount-type:hover,
+.inspector-discount-type:focus {
+  border-color: var(--accent-cyan);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M2.5 4.25L6 7.75L9.5 4.25' stroke='%2338bdf8' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+.prefs-airport-discount-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.prefs-airport-discount-empty {
+  font-size: 0.71rem;
+  color: var(--text-dim);
+  font-style: italic;
+}
+
+.prefs-airport-discount-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(13, 148, 136, 0.20);
+  border: 1px solid rgba(45, 212, 191, 0.45);
+  color: #ccfbf1;
+  font-family: var(--font-mono);
+  font-size: 0.70rem;
+}
+
+.prefs-apt-disc-remove {
+  appearance: none;
+  background: transparent;
+  border: none;
+  color: #99f6e4;
+  font-size: 0.92rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.prefs-apt-disc-remove:hover {
+  color: #fecaca;
+}
+
+.prefs-airport-discount-add-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.prefs-apt-disc-icao {
+  flex: 1 1 124px;
+  min-width: 118px;
+  max-width: 150px;
+  height: 30px;
+  padding: 0 8px;
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  font-family: var(--font-mono);
+}
+
+.prefs-apt-disc-icao::placeholder {
+  text-transform: none;
+  font-family: inherit;
+  font-size: 0.72rem;
+}
+
+.prefs-apt-disc-val {
+  width: 84px;
+  height: 30px;
+  padding: 0 4px 0 8px;
+  font-size: 0.74rem;
+}
+
+.prefs-apt-disc-add-btn {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 0.72rem;
+}
+
+.prefs-discounts-error {
+  font-size: 0.71rem;
+  color: #fca5a5;
+  background: rgba(185, 28, 28, 0.18);
+  border: 1px solid rgba(248, 113, 113, 0.36);
+  border-radius: var(--radius-sm);
+  padding: 5px 8px;
+}
+
+/* Airport Inspector `+ Suggest FBO` Inline Panel */
+.fbo-section-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.btn-suggest-fbo {
+  height: 26px;
+  padding: 0 9px;
+  font-size: 0.70rem;
+  font-weight: 700;
+}
+
+.btn-suggest-fbo.is-prominent {
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.45);
+}
+
+.suggest-fbo-panel {
+  margin-bottom: 10px;
+  padding: 10px 11px;
+  border-radius: var(--radius-md);
+  background: rgba(15, 23, 42, 0.86);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.suggest-fbo-title {
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: #e0f2fe;
+}
+
+.suggest-fbo-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px 8px;
+}
+
+.suggest-fbo-field-wide {
+  grid-column: 1 / -1;
+}
+
+.suggest-fbo-grid .hud-text-input {
+  width: 100%;
+  height: 30px;
+  font-size: 0.75rem;
+}
+
+.suggest-fbo-program-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 3px;
+}
+
+.suggest-fbo-prog-chip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.34);
+  color: #cbd5e1;
+  font-size: 0.68rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.suggest-fbo-prog-chip:hover {
+  background: rgba(14, 165, 233, 0.22);
+  border-color: rgba(56, 189, 248, 0.60);
+  color: #f8fafc;
+}
+
+.suggest-fbo-prog-chip.active {
+  background: rgba(13, 148, 136, 0.30);
+  border-color: rgba(45, 212, 191, 0.82);
+  color: #ccfbf1;
+}
+
+/* Admin Hub FBO Suggestions Queue Cards */
+.admin-suggestion-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px;
+  border-radius: var(--radius-md);
+  background: rgba(15, 23, 42, 0.76);
+  border: 1px solid var(--card-border);
+  transition: border-color 0.18s ease, background-color 0.18s ease, opacity 0.18s ease, transform 0.18s ease;
+}
+
+.admin-suggestion-card.is-status-pending {
+  border-color: rgba(251, 191, 36, 0.48);
+  background: rgba(245, 158, 11, 0.07);
+}
+
+.admin-suggestion-card.is-status-approved {
+  border-color: rgba(16, 185, 129, 0.38);
+}
+
+.admin-suggestion-card.is-status-rejected {
+  border-color: rgba(248, 113, 113, 0.32);
+  opacity: 0.86;
+}
+
+.admin-suggestion-card.is-removing {
+  opacity: 0;
+  transform: translateY(-4px);
+  pointer-events: none;
+}
+
+.admin-suggestion-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.admin-suggestion-head-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.admin-suggestion-edit-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 8px;
+}
+
+.admin-sug-field-wide {
+  grid-column: 1 / -1;
+}
+
+.admin-suggestion-edit-grid .hud-text-input {
+  width: 100%;
+  height: 28px;
+  font-size: 0.73rem;
+}
+
+.admin-suggestion-contact {
+  font-size: 0.72rem;
+  color: #cbd5e1;
+  word-break: break-word;
+}
+
+.admin-status-chip.is-rejected {
+  background: rgba(185, 28, 28, 0.24);
+  border-color: rgba(248, 113, 113, 0.48);
+  color: #fecaca;
+}
+
+@media (max-width: 560px) {
+  .prefs-discounts-grid,
+  .suggest-fbo-grid,
+  .admin-suggestion-edit-grid {
+    grid-template-columns: 1fr;
+  }
+  .admin-hub-subtabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .admin-hub-subtab-btn {
+    padding: 6px 6px;
+    font-size: 0.70rem;
+    gap: 4px;
+  }
+}
+
+/* Light Basemap Theme Overrides (Phase H3) */
+body.basemap-light .fbo-program-chip {
+  background: rgba(2, 132, 199, 0.24);
+  border-color: rgba(56, 189, 248, 0.62);
+  color: #e0f2fe;
+}
+
+body.basemap-light .fbo-program-chip.is-prog-avfuel {
+  background: rgba(6, 95, 70, 0.42);
+  border-color: rgba(52, 211, 153, 0.65);
+  color: #d1fae5;
+}
+
+body.basemap-light .fbo-program-chip.is-prog-titan {
+  background: rgba(146, 64, 14, 0.44);
+  border-color: rgba(251, 191, 36, 0.68);
+  color: #fef3c7;
+}
+
+body.basemap-light .fbo-program-chip.is-prog-phillips66 {
+  background: rgba(153, 27, 27, 0.42);
+  border-color: rgba(248, 113, 113, 0.66);
+  color: #fee2e2;
+}
+
+body.basemap-light .fbo-program-chip.is-prog-worldfuel {
+  background: rgba(30, 64, 175, 0.42);
+  border-color: rgba(96, 165, 250, 0.66);
+  color: #dbeafe;
+}
+
+body.basemap-light .fbo-program-chip.is-prog-aeg {
+  background: rgba(91, 33, 182, 0.42);
+  border-color: rgba(167, 139, 250, 0.66);
+  color: #ede9fe;
+}
+
+body.basemap-light .fbo-program-chip.is-prog-shell {
+  background: rgba(133, 77, 14, 0.46);
+  border-color: rgba(250, 204, 21, 0.70);
+  color: #fef9c3;
+}
+
+body.basemap-light .fbo-program-chip.is-prog-caa {
+  background: rgba(17, 94, 89, 0.48);
+  border-color: rgba(45, 212, 191, 0.72);
+  color: #ccfbf1;
+}
+
+body.basemap-light .discount-applied-badge {
+  background: rgba(15, 118, 110, 0.48);
+  border-color: rgba(45, 212, 191, 0.78);
+  color: #ccfbf1;
+}
+
+body.basemap-light .retail-strike-price {
+  color: #94a3b8;
+}
+
+body.basemap-light .inspector-discount-toggle {
+  background: rgba(15, 118, 110, 0.34);
+  border-color: rgba(45, 212, 191, 0.66);
+  color: #ccfbf1;
+}
+
+body.basemap-light .inspector-discount-editor {
+  background: rgba(15, 23, 42, 0.90);
+  border-color: rgba(45, 212, 191, 0.64);
+}
+
+body.basemap-light .prefs-discounts-section {
+  background: rgba(15, 23, 42, 0.78);
+  border-color: rgba(45, 212, 191, 0.44);
+}
+
+body.basemap-light .prefs-discount-prog-row {
+  background: rgba(30, 41, 59, 0.84);
+  border-color: rgba(148, 163, 184, 0.28);
+}
+
+body.basemap-light .prefs-airport-discount-chip {
+  background: rgba(15, 118, 110, 0.40);
+  border-color: rgba(45, 212, 191, 0.68);
+  color: #ccfbf1;
+}
+
+body.basemap-light .suggest-fbo-panel {
+  background: rgba(15, 23, 42, 0.92);
+  border-color: rgba(56, 189, 248, 0.64);
+}
+
+body.basemap-light .suggest-fbo-prog-chip {
+  background: rgba(15, 23, 42, 0.84);
+  border-color: rgba(148, 163, 184, 0.42);
+  color: #e2e8f0;
+}
+
+body.basemap-light .suggest-fbo-prog-chip.active {
+  background: rgba(15, 118, 110, 0.48);
+  border-color: #2dd4bf;
+  color: #ffffff;
+}
+
+body.basemap-light .admin-suggestion-card {
+  background: rgba(15, 23, 42, 0.86);
+  border-color: rgba(148, 163, 184, 0.36);
+}
+
+body.basemap-light .admin-suggestion-card.is-status-pending {
+  background: rgba(120, 53, 15, 0.34);
+  border-color: rgba(251, 191, 36, 0.62);
+}
+
+body.basemap-light .admin-status-chip.is-rejected {
+  background: rgba(153, 27, 27, 0.46);
+  border-color: rgba(248, 113, 113, 0.68);
+  color: #fee2e2;
 }
