@@ -3591,8 +3591,8 @@
     if (stateBordersLoaded || stateBordersLoading) return;
     stateBordersLoading = true;
     Promise.all([
-      fetch('/static/data/us-state-borders.json?v=4.14.1', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null),
-      fetch('/static/data/ca-province-borders.json?v=4.14.1', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null)
+      fetch('/static/data/us-state-borders.json?v=4.14.2', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null),
+      fetch('/static/data/ca-province-borders.json?v=4.14.2', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null)
     ])
       .then(([usGeo, caGeo]) => {
         stateBordersLoading = false;
@@ -12146,7 +12146,7 @@
             <div class="admin-hub-toolbar">
               <div class="admin-hub-toolbar-left">
                 <span class="admin-hub-title">🛡️ Admin Hub</span>
-                <span id="admin-hub-version-pill" class="admin-hub-version-pill" title="Live server version">v4.14.1</span>
+                <span id="admin-hub-version-pill" class="admin-hub-version-pill" title="Live server version">v4.14.2</span>
               </div>
               <div class="admin-hub-toolbar-actions">
                 <button type="button" class="btn-hud btn-hud-subtle" id="btn-admin-sync-ca" title="Sync Canadian fuel prices from live feed">🔄 Sync CA Fuel</button>
@@ -12491,10 +12491,40 @@
       }
     };
 
+    const updateAdminFeedbackCounts = (counts) => {
+      if (!counts || typeof counts !== 'object') return;
+      const unreadBadge = document.getElementById('admin-hub-feedback-unread');
+      if (unreadBadge) {
+        const newCnt = Number(counts.new ?? 0);
+        unreadBadge.textContent = String(newCnt);
+        unreadBadge.classList.toggle('is-zero', newCnt <= 0);
+      }
+      backdrop.querySelectorAll('[data-admin-feedback-filter]').forEach(chip => {
+        const f = chip.getAttribute('data-admin-feedback-filter');
+        if (!f) chip.textContent = counts.total != null ? `All (${counts.total})` : 'All';
+        else if (f === 'new') chip.textContent = counts.new != null ? `New (${counts.new})` : 'New';
+        else if (f === 'reviewed') chip.textContent = counts.reviewed != null ? `Reviewed (${counts.reviewed})` : 'Reviewed';
+        else if (f === 'resolved') chip.textContent = counts.resolved != null ? `Resolved (${counts.resolved})` : 'Resolved';
+      });
+    };
+
+    const removeFeedbackCardSmoothly = (listEl, cardEl) => {
+      if (!cardEl || !cardEl.isConnected) return;
+      cardEl.classList.add('is-removing');
+      window.setTimeout(() => {
+        cardEl.remove();
+        if (listEl && listEl.isConnected && !listEl.querySelector('.admin-feedback-card')) {
+          listEl.innerHTML = '<div class="profile-empty-note">No feedback items match this filter.</div>';
+        }
+      }, 180);
+    };
+
     const loadAdminHubFeedback = async () => {
       const listEl = document.getElementById('admin-feedback-list');
       if (!listEl) return;
-      listEl.innerHTML = '<div class="profile-empty-note">Loading pilot feedback...</div>';
+      if (!listEl.querySelector('.admin-feedback-card')) {
+        listEl.innerHTML = '<div class="profile-empty-note">Loading pilot feedback...</div>';
+      }
       try {
         const params = new URLSearchParams();
         params.set('limit', '150');
@@ -12506,20 +12536,7 @@
           return;
         }
         const items = Array.isArray(data.feedback) ? data.feedback : [];
-        const counts = data.counts || {};
-        const unreadBadge = document.getElementById('admin-hub-feedback-unread');
-        if (unreadBadge) {
-          const newCnt = Number(counts.new ?? 0);
-          unreadBadge.textContent = String(newCnt);
-          unreadBadge.classList.toggle('is-zero', newCnt <= 0);
-        }
-        backdrop.querySelectorAll('[data-admin-feedback-filter]').forEach(chip => {
-          const f = chip.getAttribute('data-admin-feedback-filter');
-          if (!f) chip.textContent = counts.total != null ? `All (${counts.total})` : 'All';
-          else if (f === 'new') chip.textContent = counts.new != null ? `New (${counts.new})` : 'New';
-          else if (f === 'reviewed') chip.textContent = counts.reviewed != null ? `Reviewed (${counts.reviewed})` : 'Reviewed';
-          else if (f === 'resolved') chip.textContent = counts.resolved != null ? `Resolved (${counts.resolved})` : 'Resolved';
-        });
+        updateAdminFeedbackCounts(data.counts || {});
 
         if (items.length === 0) {
           listEl.innerHTML = '<div class="profile-empty-note">No feedback items match this filter.</div>';
@@ -12548,7 +12565,7 @@
                   <span class="admin-feedback-time">${escHtml(relTime || fb.created_iso || '')}</span>
                 </div>
                 <div class="admin-feedback-head-right">
-                  <select class="hud-select compact-select admin-feedback-status-select" data-admin-fb-status="${fbId}" aria-label="Feedback status">
+                  <select class="hud-select compact-select admin-feedback-status-select" data-admin-fb-status="${fbId}" data-prev-status="${escHtml(statusVal)}" aria-label="Feedback status">
                     ${[['new', 'New'], ['reviewed', 'Reviewed'], ['resolved', 'Resolved'], ['dismissed', 'Dismissed']].map(([v, l]) =>
                       `<option value="${v}"${statusVal === v ? ' selected' : ''}>${l}</option>`
                     ).join('')}
@@ -12570,6 +12587,7 @@
         listEl.querySelectorAll('[data-admin-fb-status]').forEach(sel => {
           sel.addEventListener('change', async () => {
             const fbId = Number(sel.getAttribute('data-admin-fb-status') || 0);
+            const prevStatus = sel.getAttribute('data-prev-status') || 'new';
             const nextStatus = sel.value;
             if (!fbId) return;
             sel.disabled = true;
@@ -12582,13 +12600,25 @@
               });
               const d = await res.json().catch(() => ({}));
               if (!res.ok || d.status !== 'ok') {
+                sel.value = prevStatus;
                 showToast(`⚠️ ${d.message || 'Could not update feedback status'}`);
                 sel.disabled = false;
                 return;
               }
+              sel.setAttribute('data-prev-status', nextStatus);
+              sel.disabled = false;
+              if (d.counts) updateAdminFeedbackCounts(d.counts);
+              const cardEl = sel.closest('.admin-feedback-card');
+              if (cardEl) {
+                cardEl.classList.remove('is-status-new', 'is-status-reviewed', 'is-status-resolved', 'is-status-dismissed');
+                cardEl.classList.add(`is-status-${nextStatus}`);
+                if (adminFeedbackFilter && adminFeedbackFilter !== nextStatus) {
+                  removeFeedbackCardSmoothly(listEl, cardEl);
+                }
+              }
               showToast(`✓ Feedback #${fbId} marked ${nextStatus}`);
-              await loadAdminHubFeedback();
             } catch (err) {
+              sel.value = prevStatus;
               showToast(`⚠️ Update failed (${err.message})`);
               sel.disabled = false;
             }
@@ -12613,8 +12643,12 @@
                 b.disabled = false;
                 return;
               }
+              if (d.counts) updateAdminFeedbackCounts(d.counts);
+              const cardEl = b.closest('.admin-feedback-card');
+              if (cardEl) {
+                removeFeedbackCardSmoothly(listEl, cardEl);
+              }
               showToast(`🗑️ Deleted feedback #${fbId}`);
-              await loadAdminHubFeedback();
             } catch (err) {
               showToast(`⚠️ Delete failed (${err.message})`);
               b.disabled = false;

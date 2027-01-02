@@ -598,7 +598,7 @@
       )).join('');
 
       return `
-        <tr>
+        <tr data-feedback-row="${esc(safeId)}">
           <td><span class="pill">${esc(item.category_label || item.category || 'General')}</span></td>
           <td>${airportHtml}</td>
           <td class="msg-cell">${esc(item.message || '')}</td>
@@ -620,6 +620,10 @@
   }
 
   async function updateFeedbackStatus(feedbackId, newStatus) {
+    const numId = Number(feedbackId);
+    const rowEl = document.querySelector(`tr[data-feedback-row="${numId}"]`);
+    const selEl = rowEl ? rowEl.querySelector('.fb-status-select') : null;
+    if (selEl) selEl.disabled = true;
     const res = await fetch(`/api/admin/feedback/${encodeURIComponent(feedbackId)}`, {
       method: 'PATCH',
       credentials: 'same-origin',
@@ -628,18 +632,31 @@
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || data.status !== 'ok') {
+      if (selEl) selEl.disabled = false;
       setBanner(data.message || 'Failed to update feedback status', false);
       loadFeedback(true);
       return;
     }
+    if (selEl) selEl.disabled = false;
+    if (data.counts) updateFeedbackCountPills(data.counts);
+    const target = currentFeedback.find((it) => Number(it.id) === numId);
+    if (target) target.status = newStatus;
+    if (currentFeedbackStatus && currentFeedbackStatus !== 'all' && currentFeedbackStatus !== newStatus) {
+      currentFeedback = currentFeedback.filter((it) => Number(it.id) !== numId);
+      if (rowEl) rowEl.remove();
+      const tb = document.getElementById('feedback-tbody');
+      if (tb && !currentFeedback.length) {
+        tb.innerHTML = '<tr><td colspan="7" class="empty-row">No matching pilot feedback found.</td></tr>';
+      }
+    }
     setBanner(`Updated feedback #${feedbackId} status to "${newStatus}".`);
-    loadFeedback();
   }
 
   async function deleteFeedback(feedbackId) {
     if (!window.confirm(`Delete pilot feedback #${feedbackId}? This cannot be undone.`)) {
       return;
     }
+    const numId = Number(feedbackId);
     const res = await fetch(`/api/admin/feedback/${encodeURIComponent(feedbackId)}`, {
       method: 'DELETE',
       credentials: 'same-origin',
@@ -650,8 +667,15 @@
       setBanner(data.message || 'Failed to delete feedback', false);
       return;
     }
+    if (data.counts) updateFeedbackCountPills(data.counts);
+    currentFeedback = currentFeedback.filter((it) => Number(it.id) !== numId);
+    const rowEl = document.querySelector(`tr[data-feedback-row="${numId}"]`);
+    if (rowEl) rowEl.remove();
+    const tb = document.getElementById('feedback-tbody');
+    if (tb && !currentFeedback.length) {
+      tb.innerHTML = '<tr><td colspan="7" class="empty-row">No matching pilot feedback found.</td></tr>';
+    }
     setBanner(`Deleted pilot feedback #${feedbackId}.`);
-    loadFeedback();
   }
 
   /* ======================================================================

@@ -8298,6 +8298,13 @@ select.admin-feedback-status-select:focus {
   border-radius: var(--radius-md);
   background: rgba(15, 23, 42, 0.74);
   border: 1px solid var(--card-border);
+  transition: border-color 0.18s ease, background-color 0.18s ease, opacity 0.18s ease, transform 0.18s ease;
+}
+
+.admin-feedback-card.is-removing {
+  opacity: 0;
+  transform: translateY(-4px);
+  pointer-events: none;
 }
 
 .admin-feedback-card.is-status-new {

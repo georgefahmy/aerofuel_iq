@@ -916,12 +916,12 @@ class TestPhaseH2FrontendSmoke:
             assert resp.status_code == 200
             html = resp.get_data(as_text=True)
 
-            assert "/manifest.webmanifest?v=4.14.1" in html
-            assert "/static/css/style.css?v=4.14.1" in html
-            assert "/static/js/duo_init.js?v=4.14.1" in html
-            assert "/static/js/app.js?v=4.14.1" in html
-            assert "/static/js/duo_layout.js?v=4.14.1" in html
-            assert "og-card.png?v=4.14.1" in html
+            assert "/manifest.webmanifest?v=4.14.2" in html
+            assert "/static/css/style.css?v=4.14.2" in html
+            assert "/static/js/duo_init.js?v=4.14.2" in html
+            assert "/static/js/app.js?v=4.14.2" in html
+            assert "/static/js/duo_layout.js?v=4.14.2" in html
+            assert "og-card.png?v=4.14.2" in html
 
             # Strict CSP: zero inline JS event handlers and zero inline <script> blocks
             inline_handlers = re.findall(
@@ -935,7 +935,7 @@ class TestPhaseH2FrontendSmoke:
 
             r_sw = client.get("/sw.js")
             assert r_sw.status_code == 200
-            assert "4.14.1" in r_sw.get_data(as_text=True)
+            assert "4.14.2" in r_sw.get_data(as_text=True)
             assert "Network-first with offline cache fallback" in r_sw.get_data(as_text=True)
 
         app_js = open(os.path.join(PROJECT_ROOT, "static", "js", "app.js"), "r", encoding="utf-8").read()
@@ -955,7 +955,7 @@ class TestPhaseH2FrontendSmoke:
     def test_cross_worker_summary_freshness_detects_pilot_reports_and_peer_disk_write(
         self, tmp_path, monkeypatch
     ):
-        """v4.14.1: Pilot reports advance freshness ts and peer-worker disk summary writes reload cleanly."""
+        """v4.14.2: Pilot reports advance freshness ts and peer-worker disk summary writes reload cleanly."""
         import time as _time
         from aerofuel import core
 

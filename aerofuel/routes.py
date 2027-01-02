@@ -2741,9 +2741,11 @@ def api_admin_update_feedback(feedback_id: int):
         f"| actor={sanitize_audit_value(actor)} | id={feedback_id} "
         f"| status={sanitize_audit_value(updated['status'], 24)}",
     )
+    counts = feedback_store.count_feedback_by_status()
     resp = jsonify({
         "status": "ok",
         "feedback": updated,
+        "counts": counts,
     })
     resp.headers["Cache-Control"] = "no-store, private"
     return resp
@@ -2764,9 +2766,11 @@ def api_admin_delete_feedback(feedback_id: int):
         f"ADMIN_FEEDBACK_DELETE | ip={sanitize_audit_value(_get_client_ip(), 64)} "
         f"| actor={sanitize_audit_value(actor)} | id={feedback_id}",
     )
+    counts = feedback_store.count_feedback_by_status()
     resp = jsonify({
         "status": "ok",
         "deleted": True,
+        "counts": counts,
     })
     resp.headers["Cache-Control"] = "no-store, private"
     return resp
