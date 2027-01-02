@@ -608,7 +608,7 @@ class TestFboPortalCadAndAdminSync:
             assert 'min="0.50"' in html
             assert 'max="6.00"' in html
             assert 'id="p-tax-included" type="checkbox" checked' in html
-            assert "/static/js/fbo_update.js?v=4.11.0" in html
+            assert "/static/js/fbo_update.js?v=4.12.0" in html
             # Strict CSP: zero inline JS handlers or inline <script> bodies
             assert not re.search(r"\bon(?:click|change|input|submit|load)\s*=", html, flags=re.IGNORECASE)
             inline_scripts = re.findall(r"<script(?![^>]*\bsrc=)[^>]*>", html, flags=re.IGNORECASE)

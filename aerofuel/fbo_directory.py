@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 try:
     from .airnav_client import _get_ssl_context
     from .auth import is_smtp_configured, validate_email_address
-    from .db import connect_db, get_db_lock
+    from .db import connect_db, get_db_lock, get_default_db_path
     from .fx import (
         DEFAULT_USD_CAD_RATE,
         cad_per_litre_to_usd_per_gal,
@@ -45,7 +45,7 @@ try:
 except ImportError:
     from airnav_client import _get_ssl_context
     from auth import is_smtp_configured, validate_email_address
-    from db import connect_db, get_db_lock
+    from db import connect_db, get_db_lock, get_default_db_path
     from fx import (
         DEFAULT_USD_CAD_RATE,
         cad_per_litre_to_usd_per_gal,
@@ -65,6 +65,166 @@ MAX_FBO_PRICE_CAD_L = 6.00
 MAX_PRICE_ENTRIES_PER_UPDATE = 20
 DEFAULT_OUTREACH_COOLDOWN_DAYS = 14
 DEFAULT_UPDATE_TOKEN_TTL_DAYS = 7
+
+# 26 verified Canadian FBO / airport fuel operator contacts from Phase F4.1 discovery audit.
+VERIFIED_CA_FBO_SEEDS: Tuple[Dict[str, str], ...] = (
+    {
+        "icao": "CYAM",
+        "name": "Executive Aviation Services",
+        "email": "bmackinnon@executiveaviation.ca",
+        "website": "https://saultairport.com/",
+    },
+    {
+        "icao": "CYFD",
+        "name": "Brantford Municipal Airport",
+        "email": "airportinquiries@brantford.ca",
+        "website": "https://www.brantford.ca/transportation/brantford-airport/",
+    },
+    {
+        "icao": "CYKF",
+        "name": "Waterloo Wellington Flight Centre",
+        "email": "info@wwfc.ca",
+        "website": "https://wwfc.ca/",
+    },
+    {
+        "icao": "CYPQ",
+        "name": "Peterborough Regional Airport",
+        "email": "airportcontact@peterborough.ca",
+        "website": "https://www.peterborough.ca/business-building-development/airport/",
+    },
+    {
+        "icao": "CYQG",
+        "name": "Windsor International Airport",
+        "email": "info@yqg.ca",
+        "website": "https://flyyqg.ca/",
+    },
+    {
+        "icao": "CYRI",
+        "name": "Rivière-du-Loup Airport",
+        "email": "service.technique@villerdl.ca",
+        "website": "https://villerdl.ca/fr",
+    },
+    {
+        "icao": "CYTA",
+        "name": "Pembroke Airport",
+        "email": "info@flycyta.ca",
+        "website": "https://www.flycyta.ca/",
+    },
+    {
+        "icao": "CYVO",
+        "name": "Val-d'Or Airport",
+        "email": "info@arvo.qc.ca",
+        "website": "https://www.arvo.qc.ca/",
+    },
+    {
+        "icao": "CYYT",
+        "name": "St. John's International Airport",
+        "email": "marketing@stjohnsairport.com",
+        "website": "https://stjohnsairport.com/",
+    },
+    {
+        "icao": "CYZH",
+        "name": "Slave Lake Airport",
+        "email": "info@slavelakeairport.ca",
+        "website": "https://slavelakeairport.com/",
+    },
+    {
+        "icao": "CBS8",
+        "name": "Alberni Valley Regional Airport",
+        "email": "airports@acrd.bc.ca",
+        "website": "https://www.acrd.bc.ca/avra",
+    },
+    {
+        "icao": "CYAZ",
+        "name": "Tofino / Long Beach Airport",
+        "email": "administration@acrd.bc.ca",
+        "website": "https://www.acrd.bc.ca/",
+    },
+    {
+        "icao": "CYBW",
+        "name": "Calgary Flying Club",
+        "email": "cfcdispatch@calgaryflyingclub.com",
+        "website": "https://calgaryflyingclub.com/",
+    },
+    {
+        "icao": "CYCD",
+        "name": "Nanaimo Flying Club",
+        "email": "fuel@nanaimoflyingclub.org",
+        "website": "https://www.nanaimoflyingclub.org/",
+    },
+    {
+        "icao": "CYCG",
+        "name": "Castlegar / West Kootenay Regional",
+        "email": "apm@castlegar.ca",
+        "website": "https://www.wkrairport.ca/",
+    },
+    {
+        "icao": "CYHU",
+        "name": "Montréal / Saint-Hubert Airport",
+        "email": "administration@metmtl.com",
+        "website": "https://metmtl.com/fr",
+    },
+    {
+        "icao": "CYLS",
+        "name": "Chartright Air Group (Barrie-Lake Simcoe)",
+        "email": "ylsfrontdesk@chartright.com",
+        "website": "https://lakesimcoeairport.com/",
+    },
+    {
+        "icao": "CYOO",
+        "name": "Oshawa Executive Airport",
+        "email": "airport@oshawa.ca",
+        "website": "https://www.oshawa.ca/business-development/oshawa-executive-airport/",
+    },
+    {
+        "icao": "CYPK",
+        "name": "Pitt Meadows Regional Airport",
+        "email": "info@flyypk.ca",
+        "website": "https://www.flyypk.ca/",
+    },
+    {
+        "icao": "CYQU",
+        "name": "Executive Flight Centre (Grande Prairie)",
+        "email": "fuel.yqu@efcaviation.ca",
+        "website": "https://grandeprairieairport.com/",
+    },
+    {
+        "icao": "CYRO",
+        "name": "Rockcliffe Flying Club",
+        "email": "dispatch@rfc.ca",
+        "website": "https://www.rfc.ca/",
+    },
+    {
+        "icao": "CYTZ",
+        "name": "Billy Bishop Toronto City Airport",
+        "email": "bbtca@blackandmcdonald.com",
+        "website": "https://www.billybishopairport.com/",
+    },
+    {
+        "icao": "CYYB",
+        "name": "North Bay Jack Garland Airport",
+        "email": "airportmanager@yyb.ca",
+        "website": "https://yyb.ca/",
+    },
+    {
+        "icao": "CZBA",
+        "name": "Burlington Executive Airpark",
+        "email": "info@burlingtonairpark.com",
+        "website": "http://burlingtonairpark.com/",
+    },
+    {
+        "icao": "CZBB",
+        "name": "Alpha Aviation (Boundary Bay)",
+        "email": "info@alpha-aviation.ca",
+        "website": "https://czbb.com/",
+    },
+    {
+        "icao": "CYND",
+        "name": "Gatineau-Ottawa Executive Airport",
+        "email": "info@aeroportdegatineau.com",
+        "website": "https://www.aeroportdegatineau.com/",
+    },
+)
 
 _HTML_TAG_RE = re.compile(r"<[^>]*>")
 _CTRL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
@@ -318,6 +478,7 @@ class FBODirectoryStore:
                     "opt_out INTEGER NOT NULL DEFAULT 0, "
                     "status TEXT NOT NULL DEFAULT 'active', "
                     "contact_checked_at REAL, "
+                    "source TEXT NOT NULL DEFAULT '', "
                     "created_at REAL NOT NULL, "
                     "created_iso TEXT NOT NULL, "
                     "updated_at REAL NOT NULL, "
@@ -330,6 +491,8 @@ class FBODirectoryStore:
                 }
                 if "contact_checked_at" not in cols:
                     conn.execute("ALTER TABLE fbos ADD COLUMN contact_checked_at REAL")
+                if "source" not in cols:
+                    conn.execute("ALTER TABLE fbos ADD COLUMN source TEXT NOT NULL DEFAULT ''")
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_fbos_icao ON fbos(icao)")
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_fbos_email ON fbos(email)")
                 conn.execute(
@@ -376,7 +539,7 @@ class FBODirectoryStore:
         "id, icao, name, name_key, brand, phone, email, website, unicom_freq, "
         "contact_name, notes, fuels_json, last_price_updated_at, last_price_updated_iso, "
         "last_price_source, last_contacted_at, last_contacted_iso, contact_count, "
-        "opt_out, status, created_at, created_iso, updated_at, updated_iso, contact_checked_at"
+        "opt_out, status, created_at, created_iso, updated_at, updated_iso, contact_checked_at, source"
     )
 
     @staticmethod
@@ -436,6 +599,7 @@ class FBODirectoryStore:
             "updated_at": float(row[22]),
             "updated_iso": row[23],
             "contact_checked_at": float(row[24]) if len(row) > 24 and row[24] is not None else None,
+            "source": (row[25] if len(row) > 25 and row[25] else (row[14] or "feed")),
         }
 
     def count_fbos(self) -> int:
@@ -599,7 +763,91 @@ class FBODirectoryStore:
                     synced += 1
         return synced
 
-    def backfill_from_airnav_cache(self) -> Dict[str, int]:
+    def seed_canadian_fbo_contacts(self) -> Dict[str, int]:
+        """
+        Idempotently seed the 26 verified Canadian FBO/airport contacts.
+        - Inserts missing records with source='ca_fbo_seed'.
+        - Never overwrites existing non-empty email, phone, or website fields.
+        - Never queues or sends any outreach email.
+        """
+        now = time.time()
+        iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+        inserted = 0
+        updated = 0
+        skipped = 0
+
+        with self._write_tx() as conn:
+            for seed in VERIFIED_CA_FBO_SEEDS:
+                clean_icao = re.sub(r"[^A-Z0-9]", "", str(seed.get("icao") or "").upper().strip())
+                if not clean_icao:
+                    continue
+                clean_name = sanitize_fbo_name(seed.get("name"))
+                name_key = normalize_fbo_key(clean_name)
+                clean_email = ""
+                raw_email = str(seed.get("email") or "").strip().lower()
+                if raw_email:
+                    ok_e, norm_e = validate_email_address(raw_email)
+                    if ok_e:
+                        clean_email = norm_e
+                clean_website = sanitize_website(seed.get("website"), strict=False)
+
+                existing = conn.execute(
+                    "SELECT id, email, website, source FROM fbos WHERE icao = ? AND name_key = ?",
+                    (clean_icao, name_key),
+                ).fetchone()
+                if existing:
+                    fbo_id = int(existing[0])
+                    ex_email = str(existing[1] or "").strip()
+                    ex_website = str(existing[2] or "").strip()
+                    ex_source = str(existing[3] or "").strip()
+
+                    new_email = ex_email or clean_email
+                    new_website = ex_website or clean_website
+                    new_source = ex_source or "ca_fbo_seed"
+
+                    if new_email != ex_email or new_website != ex_website:
+                        conn.execute(
+                            "UPDATE fbos SET email = ?, website = ?, source = ?, "
+                            "updated_at = ?, updated_iso = ? WHERE id = ?",
+                            (new_email, new_website, new_source, now, iso, fbo_id),
+                        )
+                        updated += 1
+                    else:
+                        skipped += 1
+                else:
+                    conn.execute(
+                        "INSERT INTO fbos ("
+                        "icao, name, name_key, brand, phone, email, website, unicom_freq, contact_name, notes, "
+                        "fuels_json, last_price_updated_at, last_price_updated_iso, last_price_source, source, "
+                        "created_at, created_iso, updated_at, updated_iso"
+                        ") VALUES (?, ?, ?, '', '', ?, ?, '', '', ?, '{}', NULL, '', 'ca_fbo_seed', 'ca_fbo_seed', ?, ?, ?, ?)",
+                        (
+                            clean_icao,
+                            clean_name,
+                            name_key,
+                            clean_email,
+                            clean_website,
+                            "Verified Canadian FBO contact seed",
+                            now,
+                            iso,
+                            now,
+                            iso,
+                        ),
+                    )
+                    inserted += 1
+
+            total_row = conn.execute("SELECT COUNT(*) FROM fbos WHERE status = 'active'").fetchone()
+            total_fbos = int(total_row[0] or 0) if total_row else 0
+
+        return {
+            "total_seeds": len(VERIFIED_CA_FBO_SEEDS),
+            "inserted": inserted,
+            "updated": updated,
+            "skipped": skipped,
+            "total_fbos": total_fbos,
+        }
+
+    def backfill_from_airnav_cache(self, *, seed_canadian_contacts: bool = False) -> Dict[str, int]:
         """Populate/sync FBO directory from all positive entries in airnav_cache in one transaction."""
         conn_read = self._connect()
         try:
@@ -607,44 +855,52 @@ class FBODirectoryStore:
                 r[0]
                 for r in conn_read.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
             }
-            if "airnav_cache" not in tables:
-                return {"airports_scanned": 0, "fbos_synced": 0, "total_fbos": self.count_fbos()}
-            rows = conn_read.execute(
-                "SELECT icao, data_json, cached_at FROM airnav_cache WHERE is_negative = 0"
-            ).fetchall()
+            has_cache_table = "airnav_cache" in tables
+            rows = (
+                conn_read.execute(
+                    "SELECT icao, data_json, cached_at FROM airnav_cache WHERE is_negative = 0"
+                ).fetchall()
+                if has_cache_table
+                else []
+            )
         finally:
             conn_read.close()
 
         airports_scanned = 0
         fbos_synced = 0
-        now = time.time()
-        with self._write_tx() as conn:
-            for row_icao, data_json, cached_at in rows:
-                airports_scanned += 1
-                try:
-                    data = json.loads(data_json)
-                except Exception:
-                    continue
-                if not isinstance(data, dict):
-                    continue
-                canon = re.sub(r"[^A-Z0-9]", "", str(data.get("icao") or row_icao or "").upper().strip())
-                if not canon:
-                    continue
-                rec_ts = float(cached_at) if cached_at else _parse_iso_to_ts(data.get("fetched_at"))
-                for fbo in data.get("fbos") or []:
-                    if not isinstance(fbo, dict) or fbo.get("pilot_reported"):
+        if rows:
+            now = time.time()
+            with self._write_tx() as conn:
+                for row_icao, data_json, cached_at in rows:
+                    airports_scanned += 1
+                    try:
+                        data = json.loads(data_json)
+                    except Exception:
                         continue
-                    if self._upsert_fbo_in_tx(conn, canon, fbo, source="feed", record_ts=rec_ts, now=now):
-                        fbos_synced += 1
+                    if not isinstance(data, dict):
+                        continue
+                    canon = re.sub(r"[^A-Z0-9]", "", str(data.get("icao") or row_icao or "").upper().strip())
+                    if not canon:
+                        continue
+                    rec_ts = float(cached_at) if cached_at else _parse_iso_to_ts(data.get("fetched_at"))
+                    for fbo in data.get("fbos") or []:
+                        if not isinstance(fbo, dict) or fbo.get("pilot_reported"):
+                            continue
+                        if self._upsert_fbo_in_tx(conn, canon, fbo, source="feed", record_ts=rec_ts, now=now):
+                            fbos_synced += 1
 
-            total_row = conn.execute("SELECT COUNT(*) FROM fbos WHERE status = 'active'").fetchone()
-            total_fbos = int(total_row[0] or 0) if total_row else 0
-
-        return {
+        summary: Dict[str, int] = {
             "airports_scanned": airports_scanned,
             "fbos_synced": fbos_synced,
-            "total_fbos": total_fbos,
+            "total_fbos": self.count_fbos(),
         }
+        if seed_canadian_contacts:
+            ca_res = self.seed_canadian_fbo_contacts()
+            summary["ca_fbos_inserted"] = ca_res["inserted"]
+            summary["ca_fbos_updated"] = ca_res["updated"]
+            summary["ca_fbos_skipped"] = ca_res["skipped"]
+            summary["total_fbos"] = ca_res["total_fbos"]
+        return summary
 
     def get_fbo(self, fbo_id: Any) -> Optional[Dict[str, Any]]:
         try:
@@ -1498,3 +1754,39 @@ class FBODirectoryStore:
             "airports_checked": int(airports_checked or 0),
             "smtp_configured": is_smtp_configured(),
         }
+
+
+def seed_canadian_fbo_contacts(db_path: Optional[str] = None) -> Dict[str, int]:
+    """Module-level helper to idempotently seed verified Canadian FBO contacts."""
+    resolved_db = os.path.abspath(db_path) if db_path else get_default_db_path()
+    store = FBODirectoryStore(resolved_db)
+    return store.seed_canadian_fbo_contacts()
+
+
+def _main(argv: Optional[List[str]] = None) -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="AvGas Map FBO Directory CLI")
+    parser.add_argument(
+        "--seed-ca",
+        action="store_true",
+        help="Idempotently seed the 26 verified Canadian FBO/airport contacts.",
+    )
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="Path to SQLite database (defaults to data/aerofuel.db).",
+    )
+    args = parser.parse_args(argv)
+
+    if args.seed_ca:
+        res = seed_canadian_fbo_contacts(db_path=args.db)
+        print(json.dumps(res, indent=2, sort_keys=True))
+        return 0
+
+    parser.print_help()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(_main())

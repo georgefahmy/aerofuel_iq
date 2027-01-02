@@ -82,7 +82,7 @@ from .fbo_comments import FBOCommentRateLimitError
 from .fbo_directory import validate_price_submission
 from .feedback import FeedbackRateLimitError, FeedbackValidationError
 from .fetch_fuel_data import ALLOWED_OURAIRPORTS_HOSTS
-from .local_router import compute_local_route
+from .local_router import MAX_VIA_WAYPOINTS, compute_local_route, normalize_via_waypoints
 from .pilot_reports import (
     PILOT_REPORT_MAX_PRICE,
     PILOT_REPORT_MAX_PRICE_CAD_L,
@@ -2731,14 +2731,14 @@ def api_admin_fbo_outreach_log(fbo_id: int):
 
 @aerofuel_bp.route("/api/admin/fbos/backfill", methods=["POST"])
 def api_admin_backfill_fbos():
-    """Backfill FBO directory entries from cached airport fuel records."""
+    """Backfill FBO directory entries from cached airport fuel records and Canadian contact seeds."""
     auth_err = _require_strict_admin()
     if auth_err is not None:
         return auth_err
-    summary = fbo_directory.backfill_from_airnav_cache()
+    summary = fbo_directory.backfill_from_airnav_cache(seed_canadian_contacts=True)
     _audit_log(
         "FBO_ADMIN",
-        f"BACKFILL | ip={sanitize_audit_value(_get_client_ip(), 64)} | synced={summary['fbos_synced']} | total={summary['total_fbos']}",
+        f"BACKFILL | ip={sanitize_audit_value(_get_client_ip(), 64)} | synced={summary['fbos_synced']} | ca_inserted={summary.get('ca_fbos_inserted', 0)} | total={summary['total_fbos']}",
     )
     return jsonify({"status": "ok", **summary})
 
@@ -3219,6 +3219,52 @@ def _parse_icao_list_param(raw_val, max_items: int = 12) -> list[str]:
     return out
 
 
+def _parse_via_waypoints_param(raw_val, *, from_query: bool = False):
+    """
+    Parse and strictly validate optional `via_waypoints` for /api/route/plan.
+    Returns (normalized_list, error_message).
+    """
+    if raw_val is None:
+        return [], None
+    if from_query and isinstance(raw_val, str) and not raw_val.strip():
+        return [], None
+    if isinstance(raw_val, str):
+        try:
+            raw_val = json.loads(raw_val)
+        except (TypeError, ValueError):
+            return None, "Invalid 'via_waypoints' JSON payload."
+    if not isinstance(raw_val, list):
+        return None, "'via_waypoints' must be a list of waypoint objects."
+    if len(raw_val) > MAX_VIA_WAYPOINTS:
+        return None, f"At most {MAX_VIA_WAYPOINTS} via_waypoints are allowed."
+
+    for idx, item in enumerate(raw_val):
+        if not isinstance(item, dict):
+            return None, f"Invalid via_waypoints[{idx}]: must be an object with 'lat' and 'lon'."
+        raw_lat = item.get("lat")
+        raw_lon = item.get("lon")
+        if raw_lat is None or raw_lon is None or isinstance(raw_lat, bool) or isinstance(raw_lon, bool):
+            return None, f"Invalid via_waypoints[{idx}]: 'lat' and 'lon' must be finite numbers."
+        try:
+            f_lat = float(raw_lat)
+            f_lon = float(raw_lon)
+        except (TypeError, ValueError):
+            return None, f"Invalid via_waypoints[{idx}]: 'lat' and 'lon' must be finite numbers."
+        if not (math.isfinite(f_lat) and math.isfinite(f_lon)):
+            return None, f"Invalid via_waypoints[{idx}]: 'lat' and 'lon' must be finite numbers."
+        if not (-90.0 <= f_lat <= 90.0 and -180.0 <= f_lon <= 180.0):
+            return None, f"Invalid via_waypoints[{idx}]: lat must be in [-90, 90] and lon in [-180, 180]."
+        raw_icao = item.get("icao")
+        if raw_icao is not None and str(raw_icao).strip() != "":
+            if not isinstance(raw_icao, str) or not _IDENT_RE.match(raw_icao.strip().upper()):
+                return None, f"Invalid via_waypoints[{idx}]: 'icao' must be a 3-5 character alphanumeric code."
+        raw_label = item.get("label")
+        if raw_label is not None and isinstance(raw_label, (dict, list, bool)):
+            return None, f"Invalid via_waypoints[{idx}]: 'label' must be a string."
+
+    return normalize_via_waypoints(raw_val), None
+
+
 @aerofuel_bp.route("/api/route/plan", methods=["GET", "POST"])
 def api_route_plan():
     """Computes 100% local optimal cross-country fuel route between origin and destination."""
@@ -3343,6 +3389,24 @@ def api_route_plan():
                 }), 400
             parsed_overrides[ov_code] = round(ov_val, 2)
 
+    parsed_via_waypoints = []
+    if request.method == "POST" and "via_waypoints" in payload and payload["via_waypoints"] is not None:
+        parsed_via_waypoints, via_err = _parse_via_waypoints_param(payload["via_waypoints"], from_query=False)
+        if via_err:
+            return jsonify({
+                "status": "error",
+                "success": False,
+                "message": via_err,
+            }), 400
+    elif "via_waypoints" in request.args and request.args.get("via_waypoints") is not None:
+        parsed_via_waypoints, via_err = _parse_via_waypoints_param(request.args.get("via_waypoints"), from_query=True)
+        if via_err:
+            return jsonify({
+                "status": "error",
+                "success": False,
+                "message": via_err,
+            }), 400
+
     if not _is_admin_request():
         allowed, retry_after = _check_local_route_rate_limit(_get_client_ip())
         if not allowed:
@@ -3452,6 +3516,7 @@ def api_route_plan():
         price_overrides=parsed_overrides or None,
         require_customs_aoe=require_customs_aoe,
         has_canpass=has_canpass,
+        via_waypoints=parsed_via_waypoints or None,
     )
     if route_res.get("success"):
         resp = jsonify({"status": "ok", **route_res})

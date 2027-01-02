@@ -7294,3 +7294,380 @@ body.basemap-light .route-aoe-suggest-chip.is-auto {
   border-color: rgba(52, 211, 153, 0.78);
   color: #ecfdf5;
 }
+
+/* --- Phase F4.3 (v4.12.0): Interactive Via Waypoints & Rubber-Band Route Dragging --- */
+.route-waypoints-box {
+  margin-top: 8px;
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  background: rgba(15, 23, 42, 0.46);
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.route-waypoints-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.route-waypoints-title {
+  margin: 0;
+  font-size: 0.70rem;
+  letter-spacing: 0.02em;
+}
+
+.route-wpt-clear-btn {
+  padding: 1px 7px;
+  font-size: 0.66rem;
+}
+
+.route-wpt-chips {
+  display: none;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.route-wpt-chips.has-chips {
+  display: flex;
+}
+
+.route-wpt-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 3px 7px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 0.67rem;
+  font-weight: 700;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+
+.route-wpt-chip.is-airport {
+  background: rgba(14, 165, 233, 0.20);
+  border: 1px solid rgba(56, 189, 248, 0.52);
+  color: #bae6fd;
+}
+
+.route-wpt-chip.is-airport:hover {
+  background: rgba(14, 165, 233, 0.34);
+  border-color: rgba(125, 211, 252, 0.82);
+  color: #ffffff;
+}
+
+.route-wpt-chip.is-custom {
+  background: rgba(245, 158, 11, 0.20);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  color: #fde68a;
+}
+
+.route-wpt-chip.is-custom:hover {
+  background: rgba(245, 158, 11, 0.32);
+  border-color: rgba(253, 224, 71, 0.85);
+  color: #ffffff;
+}
+
+.route-wpt-chip-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.route-wpt-chip-rm {
+  appearance: none;
+  background: transparent;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  font-size: 0.85rem;
+  line-height: 1;
+  padding: 0 2px;
+  opacity: 0.82;
+  transition: opacity 0.12s ease, transform 0.1s ease;
+}
+
+.route-wpt-chip-rm:hover {
+  opacity: 1;
+  transform: scale(1.12);
+}
+
+.route-wpt-input-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.route-wpt-input-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.route-wpt-input {
+  width: 100%;
+  height: 30px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  background: rgba(2, 6, 23, 0.62);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: #f8fafc;
+  font-family: var(--font-sans);
+  font-size: 0.72rem;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.route-wpt-input::placeholder {
+  color: rgba(148, 163, 184, 0.72);
+}
+
+.route-wpt-input:focus {
+  border-color: rgba(56, 189, 248, 0.75);
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.18);
+}
+
+.route-wpt-input-wrap .origin-dropdown {
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+}
+
+.btn-route-wpt-add {
+  height: 30px;
+  padding: 0 9px;
+  font-size: 0.70rem;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.route-drag-hint {
+  margin: 0 0 8px;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  background: rgba(14, 165, 233, 0.11);
+  border: 1px dashed rgba(56, 189, 248, 0.34);
+  color: #bae6fd;
+  font-size: 0.69rem;
+  line-height: 1.35;
+}
+
+/* Interactive Midpoint Drag Handle (28x28 touch target, sleek inner pill) */
+.leaflet-div-icon.route-drag-handle {
+  background: transparent;
+  border: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+}
+
+.leaflet-div-icon.route-drag-handle:active {
+  cursor: grabbing;
+}
+
+.route-drag-handle-dot {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.92);
+  border: 2.5px solid #38bdf8;
+  box-shadow: 0 0 0 2px rgba(2, 6, 23, 0.55), 0 2px 8px rgba(14, 165, 233, 0.55);
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+}
+
+.route-drag-handle:hover .route-drag-handle-dot,
+.route-drag-handle:active .route-drag-handle-dot {
+  transform: scale(1.28);
+  background: #fbbf24;
+  border-color: #ffffff;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.38), 0 3px 12px rgba(245, 158, 11, 0.65);
+}
+
+/* Draggable Custom Waypoint Diamond Marker (◆) */
+.leaflet-div-icon.route-via-diamond {
+  background: transparent;
+  border: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+}
+
+.leaflet-div-icon.route-via-diamond:active {
+  cursor: grabbing;
+}
+
+.route-via-diamond-inner {
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.88);
+  border: 2px solid #fbbf24;
+  color: #fbbf24;
+  box-shadow: 0 0 0 2px rgba(2, 6, 23, 0.55), 0 3px 10px rgba(245, 158, 11, 0.55);
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.route-via-diamond.is-airport .route-via-diamond-inner {
+  border-color: #38bdf8;
+  color: #38bdf8;
+  box-shadow: 0 0 0 2px rgba(2, 6, 23, 0.55), 0 3px 10px rgba(56, 189, 248, 0.60);
+}
+
+.route-via-diamond:hover .route-via-diamond-inner,
+.route-via-diamond:active .route-via-diamond-inner {
+  transform: scale(1.18);
+  box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.34), 0 4px 14px rgba(245, 158, 11, 0.72);
+}
+
+.route-via-diamond-glyph {
+  font-size: 13px;
+  line-height: 1;
+  display: block;
+}
+
+/* Live Floating Drag Tooltip */
+.leaflet-tooltip.route-drag-tooltip {
+  background: rgba(15, 23, 42, 0.96);
+  border: 1px solid rgba(251, 191, 36, 0.78);
+  border-radius: 8px;
+  color: #fef3c7;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.3;
+  padding: 5px 9px;
+  white-space: nowrap;
+  box-shadow: 0 8px 22px rgba(2, 6, 23, 0.62);
+}
+
+.leaflet-tooltip.route-drag-tooltip::before {
+  border-top-color: rgba(251, 191, 36, 0.78);
+}
+
+/* Custom Via Waypoint Click Popup */
+.leaflet-popup.route-via-popup .leaflet-popup-content-wrapper {
+  background: rgba(15, 23, 42, 0.96);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  border-radius: 10px;
+  color: #f8fafc;
+  box-shadow: 0 10px 26px rgba(2, 6, 23, 0.62);
+}
+
+.leaflet-popup.route-via-popup .leaflet-popup-tip {
+  background: rgba(15, 23, 42, 0.96);
+}
+
+.route-via-popup-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 175px;
+}
+
+.route-via-popup-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.route-via-popup-coords {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: #94a3b8;
+}
+
+.route-via-popup-hint {
+  font-size: 0.66rem;
+  color: #7dd3fc;
+}
+
+.btn-via-popup-remove {
+  margin-top: 4px;
+  width: 100%;
+  justify-content: center;
+  height: 28px;
+  font-size: 0.71rem;
+  font-weight: 700;
+  background: rgba(239, 68, 68, 0.22);
+  border-color: rgba(248, 113, 113, 0.58);
+  color: #fecaca;
+}
+
+.btn-via-popup-remove:hover {
+  background: rgba(239, 68, 68, 0.36);
+  border-color: rgba(252, 165, 165, 0.85);
+  color: #ffffff;
+}
+
+/* Light Basemap Theme Overrides (Phase F4.3) */
+body.basemap-light .route-waypoints-box {
+  background: rgba(15, 23, 42, 0.68);
+  border-color: rgba(56, 189, 248, 0.38);
+}
+
+body.basemap-light .route-wpt-input {
+  background: rgba(15, 23, 42, 0.84);
+  border-color: rgba(148, 163, 184, 0.42);
+  color: #f8fafc;
+}
+
+body.basemap-light .route-wpt-chip.is-airport {
+  background: rgba(2, 132, 199, 0.34);
+  border-color: rgba(56, 189, 248, 0.72);
+  color: #e0f2fe;
+}
+
+body.basemap-light .route-wpt-chip.is-custom {
+  background: rgba(217, 119, 6, 0.36);
+  border-color: rgba(251, 191, 36, 0.76);
+  color: #fef3c7;
+}
+
+body.basemap-light .route-drag-hint {
+  background: rgba(14, 116, 144, 0.24);
+  border-color: rgba(56, 189, 248, 0.52);
+  color: #e0f2fe;
+}
+
+body.basemap-light .route-drag-handle-dot {
+  background: #ffffff;
+  border-color: #0284c7;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.82), 0 2px 8px rgba(2, 6, 23, 0.42);
+}
+
+body.basemap-light .route-drag-handle:hover .route-drag-handle-dot,
+body.basemap-light .route-drag-handle:active .route-drag-handle-dot {
+  background: #f59e0b;
+  border-color: #0f172a;
+}
+
+body.basemap-light .route-via-diamond-inner {
+  background: #ffffff;
+  border-color: #d97706;
+  color: #d97706;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.88), 0 3px 10px rgba(2, 6, 23, 0.38);
+}
+
+body.basemap-light .route-via-diamond.is-airport .route-via-diamond-inner {
+  border-color: #0284c7;
+  color: #0284c7;
+}
+
+body.basemap-light .leaflet-tooltip.route-drag-tooltip {
+  background: rgba(15, 23, 42, 0.96);
+  border-color: #f59e0b;
+  color: #fffbeb;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.36);
+}

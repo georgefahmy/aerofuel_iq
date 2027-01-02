@@ -83,6 +83,72 @@ _QUOTE_DM_RE = re.compile(r"^(\d{1,2})[-/\s]([A-Za-z]{3})(?:[-/\s](\d{2,4}))?$")
 _QUOTE_MD_RE = re.compile(r"^([A-Za-z]{3})[-/\s](\d{1,2})(?:,?\s*(\d{2,4}))?$")
 _ISO_DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})")
 _OVERRIDE_ICAO_RE = re.compile(r"^[A-Z0-9]{3,5}$")
+MAX_VIA_WAYPOINTS = 8
+_VIA_HTML_TAG_RE = re.compile(r"<[^>]*>")
+_VIA_CTRL_RE = re.compile(r"[\x00-\x1f\x7f<>]+")
+
+
+def normalize_via_waypoints(raw_waypoints: Any) -> List[Dict[str, Any]]:
+    """
+    Validate and normalize up to 8 custom via-waypoints for shaped corridor routing.
+    Each valid waypoint requires finite lat in [-90, 90] and lon in [-180, 180],
+    with optional sanitized label (<= 24 chars, default icao or WPT1/WPT2/...),
+    optional 3-5 char alphanumeric uppercase icao, and kind ('airport' or 'custom').
+    Invalid entries are skipped cleanly.
+    """
+    if raw_waypoints is None or isinstance(raw_waypoints, (str, bytes, dict)):
+        return []
+    if not isinstance(raw_waypoints, Sequence):
+        return []
+
+    out: List[Dict[str, Any]] = []
+    for item in raw_waypoints:
+        if len(out) >= MAX_VIA_WAYPOINTS:
+            break
+        if not isinstance(item, dict):
+            continue
+        raw_lat = item.get("lat")
+        raw_lon = item.get("lon")
+        if raw_lat is None or raw_lon is None or isinstance(raw_lat, bool) or isinstance(raw_lon, bool):
+            continue
+        try:
+            f_lat = float(raw_lat)
+            f_lon = float(raw_lon)
+        except (TypeError, ValueError):
+            continue
+        if not (math.isfinite(f_lat) and math.isfinite(f_lon)):
+            continue
+        if not (-90.0 <= f_lat <= 90.0 and -180.0 <= f_lon <= 180.0):
+            continue
+
+        clean_icao: Optional[str] = None
+        raw_icao = item.get("icao")
+        if isinstance(raw_icao, str) and raw_icao.strip():
+            cand_icao = raw_icao.strip().upper()
+            if _OVERRIDE_ICAO_RE.match(cand_icao):
+                clean_icao = cand_icao
+
+        clean_label = ""
+        raw_label = item.get("label")
+        if raw_label is not None and not isinstance(raw_label, (dict, list, bool)):
+            lbl = str(raw_label)
+            prev = None
+            while prev != lbl:
+                prev = lbl
+                lbl = _VIA_HTML_TAG_RE.sub("", lbl)
+            lbl = _VIA_CTRL_RE.sub(" ", lbl)
+            lbl = re.sub(r"\s+", " ", lbl).strip()
+            clean_label = lbl[:24]
+
+        final_label = clean_label or clean_icao or f"WPT{len(out) + 1}"
+        out.append({
+            "lat": round(f_lat, 5),
+            "lon": round(f_lon, 5),
+            "label": final_label,
+            "icao": clean_icao,
+            "kind": "airport" if clean_icao else "custom",
+        })
+    return out
 
 # Cached spatial + static runway index keyed by lightweight catalog fingerprint.
 # Fuel prices & freshness are always read live from each airport dict so in-place
@@ -209,7 +275,6 @@ def _catalog_route_fingerprint(catalog_airports: List[Dict[str, Any]]) -> Tuple[
         return (0, _get_core_catalog_generation())
     if n <= 500:
         return (
-            id(catalog_airports),
             n,
             _get_core_catalog_generation(),
             tuple(_airport_route_fingerprint(a) for a in catalog_airports),
@@ -1234,6 +1299,251 @@ def _build_corridor_geometry(
     }
 
 
+def _build_shaped_polyline(
+    origin_lat: float,
+    origin_lon: float,
+    dest_lat: float,
+    dest_lon: float,
+    via_waypoints: Sequence[Dict[str, Any]],
+) -> Tuple[
+    List[Tuple[float, float]],
+    List[Tuple[float, float, float]],
+    List[Tuple[Tuple[float, float, float], Tuple[float, float, float], Tuple[float, float, float], Tuple[float, float, float], float, float, float]],
+    List[float],
+    float,
+    List[float],
+    List[Tuple[float, float, float]],
+]:
+    """
+    Build the shaped reference polyline S = [origin, W1, ..., Wk, dest] with
+    per-segment great-circle frames and cumulative along-polyline distances.
+    """
+    pts: List[Tuple[float, float]] = (
+        [(origin_lat, origin_lon)]
+        + [(float(w["lat"]), float(w["lon"])) for w in via_waypoints]
+        + [(dest_lat, dest_lon)]
+    )
+    vecs = [_latlon_to_ecef(la, lo) for la, lo in pts]
+    segments: List[
+        Tuple[
+            Tuple[float, float, float],
+            Tuple[float, float, float],
+            Tuple[float, float, float],
+            Tuple[float, float, float],
+            float,
+            float,
+            float,
+        ]
+    ] = []
+    cum_nm: List[float] = [0.0]
+    running = 0.0
+    for i in range(len(vecs) - 1):
+        a_vec = vecs[i]
+        b_vec = vecs[i + 1]
+        seg_len = _vec_dist_nm(*a_vec, *b_vec)
+        n_seg, t_seg, _ = _build_great_circle_frame(a_vec, b_vec)
+        cum_start = running
+        running += seg_len
+        cum_nm.append(running)
+        segments.append((a_vec, b_vec, n_seg, t_seg, seg_len, cum_start, running))
+
+    via_progress_nm = [cum_nm[k + 1] for k in range(len(via_waypoints))]
+    via_vecs = [vecs[k + 1] for k in range(len(via_waypoints))]
+    return pts, vecs, segments, cum_nm, running, via_progress_nm, via_vecs
+
+
+def _project_onto_polyline(
+    p_vec: Tuple[float, float, float],
+    segments: Sequence[
+        Tuple[
+            Tuple[float, float, float],
+            Tuple[float, float, float],
+            Tuple[float, float, float],
+            Tuple[float, float, float],
+            float,
+            float,
+            float,
+        ]
+    ],
+) -> Tuple[float, float, float]:
+    """
+    Project a unit-sphere point onto the closest segment of a piecewise great-circle polyline.
+    Returns (progress_nm, signed_cross_nm, abs_dist_nm).
+    """
+    best_dist = float("inf")
+    best_prog = 0.0
+    best_signed = 0.0
+    best_is_interior = False
+    last_idx = len(segments) - 1
+
+    for seg_i, (a_vec, b_vec, n_seg, t_seg, seg_len, cum_start, cum_end) in enumerate(segments):
+        if seg_len < 1e-6:
+            d_a = _vec_dist_nm(*p_vec, *a_vec)
+            cand_dist = d_a
+            cand_prog = cum_start
+            cand_signed = d_a
+            is_interior = False
+        else:
+            along_s, cross_s = _project_onto_track(p_vec, a_vec, n_seg, t_seg)
+            if 0.0 <= along_s <= seg_len:
+                cand_dist = abs(cross_s)
+                cand_prog = cum_start + along_s
+                cand_signed = cross_s
+                is_interior = True
+            elif along_s < 0.0:
+                cand_dist = _vec_dist_nm(*p_vec, *a_vec)
+                cand_prog = along_s if seg_i == 0 else cum_start
+                cand_signed = cross_s if abs(cross_s) > 1e-6 else cand_dist
+                is_interior = False
+            else:
+                cand_dist = _vec_dist_nm(*p_vec, *b_vec)
+                cand_prog = (cum_start + along_s) if seg_i == last_idx else cum_end
+                cand_signed = cross_s if abs(cross_s) > 1e-6 else cand_dist
+                is_interior = False
+
+        if (cand_dist < best_dist - 1e-6) or (
+            abs(cand_dist - best_dist) <= 1e-6 and is_interior and not best_is_interior
+        ):
+            best_dist = cand_dist
+            best_prog = cand_prog
+            best_signed = cand_signed
+            best_is_interior = is_interior
+
+    return best_prog, best_signed, best_dist
+
+
+def _sample_point_along_polyline(
+    segments: Sequence[
+        Tuple[
+            Tuple[float, float, float],
+            Tuple[float, float, float],
+            Tuple[float, float, float],
+            Tuple[float, float, float],
+            float,
+            float,
+            float,
+        ]
+    ],
+    nm_pos: float,
+) -> Tuple[float, float]:
+    """Sample [lat, lon] at arc-length nm_pos along a piecewise great-circle polyline."""
+    if not segments:
+        return 0.0, 0.0
+    for a_vec, _b_vec, _n_seg, t_seg, seg_len, cum_start, cum_end in segments:
+        if nm_pos <= cum_end + 1e-6 and seg_len > 1e-6:
+            local_nm = max(0.0, min(seg_len, nm_pos - cum_start))
+            ang = local_nm / _EARTH_RADIUS_NM
+            ca, sa = math.cos(ang), math.sin(ang)
+            ax, ay, az = a_vec
+            tx, ty, tz = t_seg
+            return _ecef_to_latlon(ca * ax + sa * tx, ca * ay + sa * ty, ca * az + sa * tz)
+    b_last = segments[-1][1]
+    return _ecef_to_latlon(*b_last)
+
+
+def _build_shaped_corridor_geometry(
+    segments: Sequence[
+        Tuple[
+            Tuple[float, float, float],
+            Tuple[float, float, float],
+            Tuple[float, float, float],
+            Tuple[float, float, float],
+            float,
+            float,
+            float,
+        ]
+    ],
+    total_shaped_nm: float,
+    corridor_nm: float,
+    safe_leg_nm: float,
+    leg0_max_nm: float,
+) -> Dict[str, Any]:
+    """Generate centerline, closed ribbon_polygon, and fuel windows along a bent polyline S."""
+    w_rad = min(0.45, corridor_nm / _EARTH_RADIUS_NM)
+    cos_w = math.cos(w_rad)
+    sin_w = math.sin(w_rad)
+
+    centerline: List[List[float]] = []
+    left_edge: List[List[float]] = []
+    right_edge: List[List[float]] = []
+
+    for seg_i, (a_vec, _b_vec, n_seg, t_seg, seg_len, _c0, _c1) in enumerate(segments):
+        if seg_len < 1e-3:
+            continue
+        steps = max(4, min(20, int(seg_len / 40.0) + 2))
+        delta_rad = seg_len / _EARTH_RADIUS_NM
+        ax, ay, az = a_vec
+        nx, ny, nz = n_seg
+        tx, ty, tz = t_seg
+        start_k = 0 if not centerline else 1
+        for k in range(start_k, steps + 1):
+            alpha = (k / steps) * delta_rad
+            ca, sa = math.cos(alpha), math.sin(alpha)
+            cx = ca * ax + sa * tx
+            cy = ca * ay + sa * ty
+            cz = ca * az + sa * tz
+
+            lat_c, lon_c = _ecef_to_latlon(cx, cy, cz)
+            centerline.append([lat_c, lon_c])
+
+            lx = cos_w * cx + sin_w * nx
+            ly = cos_w * cy + sin_w * ny
+            lz = cos_w * cz + sin_w * nz
+            lat_l, lon_l = _ecef_to_latlon(lx, ly, lz)
+            left_edge.append([lat_l, lon_l])
+
+            rx = cos_w * cx - sin_w * nx
+            ry = cos_w * cy - sin_w * ny
+            rz = cos_w * cz - sin_w * nz
+            lat_r, lon_r = _ecef_to_latlon(rx, ry, rz)
+            right_edge.append([lat_r, lon_r])
+
+    ribbon_polygon = left_edge + list(reversed(right_edge))
+    if ribbon_polygon:
+        ribbon_polygon.append(ribbon_polygon[0])
+
+    fuel_windows: List[Dict[str, Any]] = []
+    if total_shaped_nm > 25.0 and safe_leg_nm > 0.0:
+        cur_max = min(total_shaped_nm, max(25.0, leg0_max_nm))
+        leg_idx = 0
+        while cur_max < total_shaped_nm and leg_idx < 8:
+            win_min = max(0.0, round(cur_max - 0.55 * safe_leg_nm, 1))
+            win_max = round(min(total_shaped_nm, cur_max), 1)
+            arc_pts = [
+                list(_sample_point_along_polyline(segments, win_min + (win_max - win_min) * (k / 8.0)))
+                for k in range(9)
+            ]
+            fuel_windows.append({
+                "leg_idx": leg_idx,
+                "min_nm": int(round(win_min)),
+                "max_nm": int(round(win_max)),
+                "arc_points": arc_pts,
+            })
+            cur_max += safe_leg_nm * 0.85
+            leg_idx += 1
+
+        if not fuel_windows:
+            win_min = round(total_shaped_nm * 0.25, 1)
+            win_max = round(total_shaped_nm * 0.85, 1)
+            arc_pts = [
+                list(_sample_point_along_polyline(segments, win_min + (win_max - win_min) * (k / 8.0)))
+                for k in range(9)
+            ]
+            fuel_windows.append({
+                "leg_idx": 0,
+                "min_nm": int(round(win_min)),
+                "max_nm": int(round(win_max)),
+                "arc_points": arc_pts,
+            })
+
+    return {
+        "centerline": centerline,
+        "ribbon_polygon": ribbon_polygon,
+        "corridor_nm": int(round(corridor_nm)),
+        "fuel_windows": fuel_windows,
+    }
+
+
 def _pareto_insert(
     frontier: List[Tuple[int, float, float, float, int, int, float, int, int]],
     b_new: int,
@@ -1665,6 +1975,7 @@ def compute_local_route(
     require_customs_aoe: bool = False,
     has_canpass: bool = False,
     customs_aoe_map: Optional[Dict[str, Dict[str, Any]]] = None,
+    via_waypoints: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """
     Compute optimal multi-stop fuel & tankering routes purely from local catalog & cached data.
@@ -1682,6 +1993,7 @@ def compute_local_route(
     eff_overrides = _normalize_price_overrides(price_overrides)
     eff_require_customs_aoe = bool(require_customs_aoe)
     eff_has_canpass = bool(has_canpass)
+    eff_via_waypoints = normalize_via_waypoints(via_waypoints)
     max_entries = _get_route_cache_max()
     ttl_seconds = _get_route_cache_ttl_seconds()
     cache_enabled = (max_entries > 0 and ttl_seconds > 0.0) and (not eff_overrides)
@@ -1690,6 +2002,10 @@ def compute_local_route(
     if cache_enabled:
         norm_pins = tuple(sorted(str(c).strip().upper() for c in (pin_stops or ()) if str(c).strip()))
         norm_avoids = tuple(sorted(str(c).strip().upper() for c in (avoid_stops or ()) if str(c).strip()))
+        norm_via_key = tuple(
+            (round(w["lat"], 4), round(w["lon"], 4), w.get("icao") or "")
+            for w in eff_via_waypoints
+        )
         cache_key = (
             _airport_route_fingerprint(origin_apt),
             _airport_route_fingerprint(dest_apt),
@@ -1731,6 +2047,7 @@ def compute_local_route(
             eff_require_customs_aoe,
             eff_has_canpass,
             _customs_aoe_fingerprint(customs_aoe_map),
+            norm_via_key,
         )
         hit_result: Optional[Dict[str, Any]] = None
         now_mono = time.monotonic()
@@ -1788,6 +2105,7 @@ def compute_local_route(
         require_customs_aoe=eff_require_customs_aoe,
         has_canpass=eff_has_canpass,
         customs_aoe_map=customs_aoe_map,
+        via_waypoints=eff_via_waypoints or None,
     )
 
     if cache_enabled and cache_key is not None:
@@ -1845,12 +2163,15 @@ def _compute_local_route_uncached(
     require_customs_aoe: bool = False,
     has_canpass: bool = False,
     customs_aoe_map: Optional[Dict[str, Dict[str, Any]]] = None,
+    via_waypoints: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Uncached implementation of compute_local_route()."""
     now_ts = time.time()
     eff_overrides = _normalize_price_overrides(price_overrides)
     eff_require_customs_aoe = bool(require_customs_aoe)
     eff_has_canpass = bool(has_canpass)
+    eff_via_waypoints = normalize_via_waypoints(via_waypoints)
+    has_via = bool(eff_via_waypoints)
     active_aoe_map = customs_aoe_map if customs_aoe_map is not None else load_customs_aoe_map()
     origin_icao = (origin_apt.get("icao") or "").upper().strip()
     dest_icao = (dest_apt.get("icao") or "").upper().strip()
@@ -1973,28 +2294,55 @@ def _compute_local_route_uncached(
         if str(c).strip() and str(c).strip().upper() not in (origin_icao, dest_icao) and str(c).strip().upper() not in pin_set
     }
 
-    # Build great-circle geometry
+    # Build great-circle geometry (and shaped reference polyline S when via_waypoints are active)
     o_vec = _latlon_to_ecef(o_lat_f, o_lon_f)
     d_vec = _latlon_to_ecef(d_lat_f, d_lon_f)
     direct_nm = _vec_dist_nm(*o_vec, *d_vec)
     n_vec, t_vec, _delta_rad = _build_great_circle_frame(o_vec, d_vec)
 
+    if has_via:
+        (
+            shaped_pts,
+            _shaped_vecs,
+            shaped_segs,
+            _shaped_cum_nm,
+            total_shaped_nm,
+            via_progress_nm,
+            via_vecs,
+        ) = _build_shaped_polyline(o_lat_f, o_lon_f, d_lat_f, d_lon_f, eff_via_waypoints)
+        ref_total_nm = total_shaped_nm if total_shaped_nm > 1e-3 else direct_nm
+    else:
+        shaped_pts = [(o_lat_f, o_lon_f), (d_lat_f, d_lon_f)]
+        shaped_segs = []
+        total_shaped_nm = direct_nm
+        via_progress_nm = []
+        via_vecs = []
+        ref_total_nm = direct_nm
+
     eff_corridor_nm = (
         max(15.0, min(float(corridor_nm), 250.0))
         if corridor_nm is not None
-        else max(35.0, min(direct_nm * 0.12, 110.0))
+        else max(35.0, min(ref_total_nm * 0.12, 110.0))
     )
 
     # Fast lat/lon bounding box pre-filter (generous padding to handle curvature + corridor)
     aoe_corridor_nm = max(eff_corridor_nm * 1.5, 120.0) if is_cross_border_od else eff_corridor_nm
-    pad_deg = (aoe_corridor_nm / 60.0) + max(2.5, (direct_nm / 60.0) * 0.16)
-    min_lat_bb = min(o_lat_f, d_lat_f) - pad_deg
-    max_lat_bb = max(o_lat_f, d_lat_f) + pad_deg
-    cos_mid = max(0.15, math.cos(math.radians(0.5 * (o_lat_f + d_lat_f))))
+    pad_deg = (aoe_corridor_nm / 60.0) + max(2.5, (ref_total_nm / 60.0) * 0.16)
+    all_ref_lats = [p[0] for p in shaped_pts]
+    all_ref_lons = [p[1] for p in shaped_pts]
+    min_lat_bb = min(all_ref_lats) - pad_deg
+    max_lat_bb = max(all_ref_lats) + pad_deg
+    if has_via:
+        cos_mid = max(0.15, min(math.cos(math.radians(la)) for la in all_ref_lats))
+    else:
+        cos_mid = max(0.15, math.cos(math.radians(0.5 * (o_lat_f + d_lat_f))))
     lon_pad = pad_deg / cos_mid
-    min_lon_bb = min(o_lon_f, d_lon_f) - lon_pad
-    max_lon_bb = max(o_lon_f, d_lon_f) + lon_pad
-    crosses_dateline = abs(o_lon_f - d_lon_f) > 180.0
+    min_lon_bb = min(all_ref_lons) - lon_pad
+    max_lon_bb = max(all_ref_lons) + lon_pad
+    crosses_dateline = any(
+        abs(shaped_pts[k][1] - shaped_pts[k + 1][1]) > 180.0
+        for k in range(len(shaped_pts) - 1)
+    )
 
     spatial_items = _get_spatial_index(catalog_airports)
 
@@ -2049,8 +2397,11 @@ def _compute_local_route_uncached(
         else:
             qual_rwy = max_paved_ft if paved_only else max_any_ft
 
-        along_nm, cross_nm = _project_onto_track((ax, ay, az), o_vec, n_vec, t_vec)
-        abs_cross = abs(cross_nm)
+        if has_via:
+            along_nm, cross_nm, abs_cross = _project_onto_polyline((ax, ay, az), shaped_segs)
+        else:
+            along_nm, cross_nm = _project_onto_track((ax, ay, az), o_vec, n_vec, t_vec)
+            abs_cross = abs(cross_nm)
 
         apt_country = _normalize_country(apt)
         is_entry_aoe_cand = False
@@ -2064,13 +2415,13 @@ def _compute_local_route_uncached(
                 allow_seaplane=allow_seaplane_aoe,
             )
             if qual_aoe and aoe_rec is not None:
-                if abs_cross <= aoe_corridor_nm and -30.0 <= along_nm <= direct_nm + 45.0:
+                if abs_cross <= aoe_corridor_nm and -30.0 <= along_nm <= ref_total_nm + 45.0:
                     is_entry_aoe_cand = True
                     aoe_cand_rec = aoe_rec
 
         in_normal_corridor = True
         if not is_pinned:
-            if abs_cross > eff_corridor_nm or along_nm < -15.0 or along_nm > direct_nm + 15.0:
+            if abs_cross > eff_corridor_nm or along_nm < -15.0 or along_nm > ref_total_nm + 15.0:
                 in_normal_corridor = False
             else:
                 # Avoid micro-hops right next to origin or destination
@@ -2147,12 +2498,12 @@ def _compute_local_route_uncached(
 
     # Along-track stratified pruning: NEVER truncate globally by price!
     bin_nm = max(35.0, min(75.0, safe_leg_nm / 4.0))
-    num_bins = max(1, int(math.ceil(max(1.0, direct_nm) / bin_nm)))
+    num_bins = max(1, int(math.ceil(max(1.0, ref_total_nm) / bin_nm)))
     per_bin_cap = max(4, min(10, 155 // num_bins))
 
     bins: Dict[int, List[Dict[str, Any]]] = {}
     for rec in priced_candidates:
-        b_idx = int(max(0.0, min(direct_nm, rec["along_nm"])) // bin_nm)
+        b_idx = int(max(0.0, min(ref_total_nm, rec["along_nm"])) // bin_nm)
         bins.setdefault(b_idx, []).append(rec)
 
     selected_candidates: List[Dict[str, Any]] = []
@@ -2245,7 +2596,7 @@ def _compute_local_route_uncached(
     def _inject_bridges_for_gaps() -> None:
         if not bridge_candidates:
             return
-        all_along = sorted([0.0, direct_nm] + [c["along_nm"] for c in selected_candidates])
+        all_along = sorted([0.0, ref_total_nm] + [c["along_nm"] for c in selected_candidates])
         gap_spans: List[Tuple[float, float]] = []
         for gi in range(len(all_along) - 1):
             if all_along[gi + 1] - all_along[gi] > safe_leg_nm * 0.88:
@@ -2300,7 +2651,7 @@ def _compute_local_route_uncached(
         "lat": d_lat_f,
         "lon": d_lon_f,
         "vec": d_vec,
-        "along_nm": direct_nm,
+        "along_nm": ref_total_nm,
         "cross_nm": 0.0,
         "abs_cross": 0.0,
         "longest_runway_ft": dest_rwy[0],
@@ -2363,11 +2714,11 @@ def _compute_local_route_uncached(
     bbox_suas: List[Dict[str, Any]] = []
     if raw_suas:
         sua_pad_deg = (eff_corridor_nm + 80.0) / 60.0
-        sua_min_lat = min(o_lat_f, d_lat_f) - sua_pad_deg
-        sua_max_lat = max(o_lat_f, d_lat_f) + sua_pad_deg
+        sua_min_lat = min(all_ref_lats) - sua_pad_deg
+        sua_max_lat = max(all_ref_lats) + sua_pad_deg
         sua_lon_pad = sua_pad_deg / cos_mid
-        sua_min_lon = min(o_lon_f, d_lon_f) - sua_lon_pad
-        sua_max_lon = max(o_lon_f, d_lon_f) + sua_lon_pad
+        sua_min_lon = min(all_ref_lons) - sua_lon_pad
+        sua_max_lon = max(all_ref_lons) + sua_lon_pad
         for s in raw_suas:
             if not isinstance(s, dict):
                 continue
@@ -2386,7 +2737,84 @@ def _compute_local_route_uncached(
         cruise_alt_ft=eff_cruise_alt_ft,
     )
 
-    leg_avoid_cache: Dict[Tuple[int, int], Dict[str, Any]] = {}
+    vecs = [nd["vec"] for nd in nodes]
+    alongs = [nd["along_nm"] for nd in nodes]
+
+    def _get_leg_via_waypoints(u_id: int, v_id: int) -> List[Tuple[int, Dict[str, Any]]]:
+        if not has_via:
+            return []
+        p_a = alongs[u_id]
+        p_b = alongs[v_id]
+        if p_b <= p_a + 1e-6:
+            return []
+        icao_a = nodes[u_id]["icao"]
+        icao_b = nodes[v_id]["icao"]
+        vec_a = vecs[u_id]
+        vec_b = vecs[v_id]
+        selected_vias: List[Tuple[int, Dict[str, Any]]] = []
+        for wi, w in enumerate(eff_via_waypoints):
+            p_w = via_progress_nm[wi]
+            if not (p_a <= p_w < p_b):
+                continue
+            w_icao = w.get("icao")
+            if w_icao and (w_icao == icao_a or w_icao == icao_b):
+                continue
+            wv = via_vecs[wi]
+            if _vec_dist_nm(*vec_a, *wv) <= 1.0 or _vec_dist_nm(*vec_b, *wv) <= 1.0:
+                continue
+            selected_vias.append((wi, w))
+        return selected_vias
+
+    def _compute_leg_shaped_nm(u_id: int, v_id: int) -> float:
+        leg_vias = _get_leg_via_waypoints(u_id, v_id)
+        if not leg_vias:
+            return _vec_dist_nm(*vecs[u_id], *vecs[v_id])
+        chain_vecs = [vecs[u_id]] + [via_vecs[wi] for wi, _ in leg_vias] + [vecs[v_id]]
+        total_seg = 0.0
+        for ci in range(len(chain_vecs) - 1):
+            total_seg += _vec_dist_nm(*chain_vecs[ci], *chain_vecs[ci + 1])
+        return total_seg
+
+    leg_avoid_cache: Dict[Tuple[int, int, bool], Dict[str, Any]] = {}
+
+    def _route_single_subsegment(
+        la1: float,
+        lo1: float,
+        la2: float,
+        lo2: float,
+        allow_lowest_pass: bool = True,
+    ) -> Dict[str, Any]:
+        if not corridor_suas and active_terrain_grid is None:
+            straight_nm = _haversine_nm(la1, lo1, la2, lo2)
+            return {
+                "rerouted": False,
+                "terrain_rerouted": False,
+                "airspace_rerouted": False,
+                "terrain_impassable": False,
+                "min_required_alt_ft": None,
+                "max_terrain_ft": None,
+                "direct_max_terrain_ft": None,
+                "path_coords": [[round(la1, 5), round(lo1, 5)], [round(la2, 5), round(lo2, 5)]],
+                "dogleg_waypoints": [],
+                "distance_nm": round(straight_nm, 2),
+                "detour_nm": 0.0,
+                "terrain_detour_nm": 0.0,
+                "airspace_detour_nm": 0.0,
+                "avoided_names": [],
+            }
+        return route_leg_around_terrain_and_suas(
+            la1,
+            lo1,
+            la2,
+            lo2,
+            terrain_grid=active_terrain_grid,
+            max_allowed_terrain_ft=max_allowed_terrain_ft,
+            suas=corridor_suas,
+            buffer_nm=2.0,
+            endpoint_exempt_nm=8.0,
+            terrain_buffer_ft=eff_terrain_buffer_ft,
+            allow_lowest_pass_fallback=allow_lowest_pass,
+        )
 
     def _get_exact_leg_avoidance(
         u_id: int, v_id: int, allow_lowest_pass: bool = True
@@ -2404,44 +2832,117 @@ def _compute_local_route_uncached(
         nv = nodes[v_id]
         lat_u, lon_u = nu["lat"], nu["lon"]
         lat_v, lon_v = nv["lat"], nv["lon"]
-        if not corridor_suas and active_terrain_grid is None:
-            straight_nm = _vec_dist_nm(*vecs[u_id], *vecs[v_id])
-            res = {
-                "rerouted": False,
-                "terrain_rerouted": False,
-                "airspace_rerouted": False,
-                "terrain_impassable": False,
-                "min_required_alt_ft": None,
-                "max_terrain_ft": None,
-                "direct_max_terrain_ft": None,
-                "path_coords": [[round(lat_u, 5), round(lon_u, 5)], [round(lat_v, 5), round(lon_v, 5)]],
-                "dogleg_waypoints": [],
-                "distance_nm": round(straight_nm, 2),
-                "detour_nm": 0.0,
-                "terrain_detour_nm": 0.0,
-                "airspace_detour_nm": 0.0,
-                "avoided_names": [],
-            }
-        else:
-            res = route_leg_around_terrain_and_suas(
-                lat_u,
-                lon_u,
-                lat_v,
-                lon_v,
-                terrain_grid=active_terrain_grid,
-                max_allowed_terrain_ft=max_allowed_terrain_ft,
-                suas=corridor_suas,
-                buffer_nm=2.0,
-                endpoint_exempt_nm=8.0,
-                terrain_buffer_ft=eff_terrain_buffer_ft,
-                allow_lowest_pass_fallback=allow_lowest_pass,
-            )
+        leg_vias = _get_leg_via_waypoints(u_id, v_id)
+
+        if not leg_vias:
+            res = dict(_route_single_subsegment(lat_u, lon_u, lat_v, lon_v, allow_lowest_pass=allow_lowest_pass))
+            res["has_via_waypoints"] = False
+            res["via_waypoints"] = []
+            res["turning_waypoints"] = [dict(wp) for wp in (res.get("dogleg_waypoints") or ())]
+            leg_avoid_cache[key] = res
+            return res
+
+        chain: List[Tuple[float, float, Optional[Tuple[int, Dict[str, Any]]]]] = (
+            [(lat_u, lon_u, None)]
+            + [(w["lat"], w["lon"], (wi, w)) for wi, w in leg_vias]
+            + [(lat_v, lon_v, None)]
+        )
+        stitched_coords: List[List[float]] = []
+        agg_doglegs: List[Dict[str, Any]] = []
+        agg_turnings: List[Dict[str, Any]] = []
+        agg_vias: List[Dict[str, Any]] = []
+        agg_avoided: List[str] = []
+        seen_avoided: Set[str] = set()
+        total_dist_nm = 0.0
+        total_detour_nm = 0.0
+        total_terrain_detour_nm = 0.0
+        total_airspace_detour_nm = 0.0
+        any_rerouted = False
+        any_terrain_rerouted = False
+        any_airspace_rerouted = False
+        any_impassable = False
+        max_terr_vals: List[int] = []
+        direct_terr_vals: List[int] = []
+        impass_reqs: List[int] = []
+
+        for ci in range(len(chain) - 1):
+            la1, lo1, _ = chain[ci]
+            la2, lo2, end_via = chain[ci + 1]
+            sub = _route_single_subsegment(la1, lo1, la2, lo2, allow_lowest_pass=allow_lowest_pass)
+            sub_coords = sub.get("path_coords") or [[round(la1, 5), round(lo1, 5)], [round(la2, 5), round(lo2, 5)]]
+            for pt in sub_coords:
+                if not stitched_coords:
+                    stitched_coords.append([round(float(pt[0]), 5), round(float(pt[1]), 5)])
+                else:
+                    prev_pt = stitched_coords[-1]
+                    if abs(prev_pt[0] - float(pt[0])) > 1e-5 or abs(prev_pt[1] - float(pt[1])) > 1e-5:
+                        stitched_coords.append([round(float(pt[0]), 5), round(float(pt[1]), 5)])
+
+            for wp in sub.get("dogleg_waypoints") or ():
+                wp_copy = dict(wp)
+                agg_doglegs.append(wp_copy)
+                agg_turnings.append(dict(wp_copy))
+
+            if end_via is not None:
+                wi, w = end_via
+                via_turn = {
+                    "lat": w["lat"],
+                    "lon": w["lon"],
+                    "label": w["label"],
+                    "icao": w.get("icao"),
+                    "kind": "custom_via",
+                    "via_index": wi,
+                }
+                agg_vias.append(dict(via_turn))
+                agg_turnings.append(via_turn)
+
+            sub_dist = float(sub.get("distance_nm") or _haversine_nm(la1, lo1, la2, lo2))
+            total_dist_nm += sub_dist
+            total_detour_nm += float(sub.get("detour_nm") or 0.0)
+            total_terrain_detour_nm += float(sub.get("terrain_detour_nm") or 0.0)
+            total_airspace_detour_nm += float(sub.get("airspace_detour_nm") or 0.0)
+            if sub.get("rerouted"):
+                any_rerouted = True
+            if sub.get("terrain_rerouted"):
+                any_terrain_rerouted = True
+            if sub.get("airspace_rerouted"):
+                any_airspace_rerouted = True
+            if sub.get("terrain_impassable"):
+                any_impassable = True
+                if sub.get("min_required_alt_ft") is not None:
+                    impass_reqs.append(int(sub["min_required_alt_ft"]))
+            if sub.get("max_terrain_ft") is not None:
+                max_terr_vals.append(int(sub["max_terrain_ft"]))
+            if sub.get("direct_max_terrain_ft") is not None:
+                direct_terr_vals.append(int(sub["direct_max_terrain_ft"]))
+            for nm in sub.get("avoided_names") or ():
+                if nm and nm not in seen_avoided:
+                    seen_avoided.add(nm)
+                    agg_avoided.append(nm)
+
+        res = {
+            "rerouted": any_rerouted,
+            "has_via_waypoints": True,
+            "terrain_rerouted": any_terrain_rerouted,
+            "airspace_rerouted": any_airspace_rerouted,
+            "terrain_impassable": any_impassable,
+            "min_required_alt_ft": max(impass_reqs) if impass_reqs else None,
+            "max_terrain_ft": max(max_terr_vals) if max_terr_vals else None,
+            "direct_max_terrain_ft": max(direct_terr_vals) if direct_terr_vals else None,
+            "path_coords": stitched_coords,
+            "dogleg_waypoints": agg_doglegs,
+            "turning_waypoints": agg_turnings,
+            "via_waypoints": agg_vias,
+            "distance_nm": round(total_dist_nm, 2),
+            "detour_nm": round(total_detour_nm, 2),
+            "terrain_detour_nm": round(total_terrain_detour_nm, 2),
+            "airspace_detour_nm": round(total_airspace_detour_nm, 2),
+            "avoided_names": agg_avoided,
+        }
         leg_avoid_cache[key] = res
         return res
 
     adj: List[List[Tuple[int, float, float]]] = [[] for _ in range(n_nodes)]
-    vecs = [nd["vec"] for nd in nodes]
-    alongs = [nd["along_nm"] for nd in nodes]
     node_countries = [_normalize_country(nd["apt"]) for nd in nodes]
     node_is_qualifying_aoe = [
         _is_apt_qualifying_aoe(
@@ -2455,7 +2956,8 @@ def _compute_local_route_uncached(
     ]
     burn_per_nm = eff_gph / gs_kts
 
-    direct_edge_nm = direct_nm
+    direct_edge_nm = _compute_leg_shaped_nm(0, dest_idx) if has_via else direct_nm
+    da_margin = 25.0 if has_via else 15.0
     for i in range(dest_idx):
         xi, yi, zi = vecs[i]
         ai = alongs[i]
@@ -2465,7 +2967,7 @@ def _compute_local_route_uncached(
         for j in range(i + 1, n_nodes):
             # Fast along-track filter before vector distance
             da = alongs[j] - ai
-            if da > effective_safe_leg_nm + 15.0:
+            if da > effective_safe_leg_nm + da_margin:
                 break
             country_j = node_countries[j]
             is_border_edge = (country_i != country_j)
@@ -2478,7 +2980,20 @@ def _compute_local_route_uncached(
                 and not (eff_require_customs_aoe and is_border_edge and node_is_qualifying_aoe[j])
             ):
                 continue
-            d_nm = _vec_dist_nm(xi, yi, zi, *vecs[j])
+            leg_vias = _get_leg_via_waypoints(i, j) if has_via else []
+            if leg_vias:
+                sub_pts = (
+                    [(lat_i, lon_i, (xi, yi, zi))]
+                    + [(w["lat"], w["lon"], via_vecs[wi]) for wi, w in leg_vias]
+                    + [(nodes[j]["lat"], nodes[j]["lon"], vecs[j])]
+                )
+                d_nm = sum(
+                    _vec_dist_nm(*sub_pts[k][2], *sub_pts[k + 1][2])
+                    for k in range(len(sub_pts) - 1)
+                )
+            else:
+                sub_pts = None
+                d_nm = _vec_dist_nm(xi, yi, zi, *vecs[j])
             if d_nm <= 0.5:
                 continue
             if max_leg_nm_endurance is not None and d_nm > max_leg_nm_endurance + 1e-6:
@@ -2490,31 +3005,37 @@ def _compute_local_route_uncached(
             lat_j, lon_j = nodes[j]["lat"], nodes[j]["lon"]
             est_detour = 0.0
             has_obstacle = False
-            if corridor_suas:
-                hits = find_intersecting_suas(lat_i, lon_i, lat_j, lon_j, corridor_suas)
-                if hits:
-                    has_obstacle = True
-                    est_detour += _estimate_sua_crossing_detour_nm(hits, cos_mid)
+            seg_pairs = (
+                [(sub_pts[k][0], sub_pts[k][1], sub_pts[k + 1][0], sub_pts[k + 1][1]) for k in range(len(sub_pts) - 1)]
+                if sub_pts is not None
+                else [(lat_i, lon_i, lat_j, lon_j)]
+            )
+            for s_la1, s_lo1, s_la2, s_lo2 in seg_pairs:
+                if corridor_suas:
+                    hits = find_intersecting_suas(s_la1, s_lo1, s_la2, s_lo2, corridor_suas)
+                    if hits:
+                        has_obstacle = True
+                        est_detour += _estimate_sua_crossing_detour_nm(hits, cos_mid)
 
-            if (
-                eff_avoid_terrain
-                and max_allowed_terrain_ft is not None
-                and active_terrain_grid is not None
-            ):
-                interior_fn = getattr(active_terrain_grid, "sample_leg_interior_max_ft", None)
-                if callable(interior_fn):
-                    interior_peak = interior_fn(
-                        lat_i, lon_i, lat_j, lon_j, endpoint_exempt_nm=8.0, step_nm=4.0
-                    )
-                else:
-                    interior_peak = active_terrain_grid.sample_leg_terrain(
-                        lat_i, lon_i, lat_j, lon_j, step_nm=4.0
-                    ).get("max_terrain_ft")
-                if interior_peak is not None and interior_peak > max_allowed_terrain_ft:
-                    has_obstacle = True
-                    est_detour += _estimate_terrain_crossing_detour_nm(
-                        interior_peak, max_allowed_terrain_ft
-                    )
+                if (
+                    eff_avoid_terrain
+                    and max_allowed_terrain_ft is not None
+                    and active_terrain_grid is not None
+                ):
+                    interior_fn = getattr(active_terrain_grid, "sample_leg_interior_max_ft", None)
+                    if callable(interior_fn):
+                        interior_peak = interior_fn(
+                            s_la1, s_lo1, s_la2, s_lo2, endpoint_exempt_nm=8.0, step_nm=4.0
+                        )
+                    else:
+                        interior_peak = active_terrain_grid.sample_leg_terrain(
+                            s_la1, s_lo1, s_la2, s_lo2, step_nm=4.0
+                        ).get("max_terrain_ft")
+                    if interior_peak is not None and interior_peak > max_allowed_terrain_ft:
+                        has_obstacle = True
+                        est_detour += _estimate_terrain_crossing_detour_nm(
+                            interior_peak, max_allowed_terrain_ft
+                        )
 
             if has_obstacle:
                 if i == 0 and j == dest_idx:
@@ -2602,13 +3123,13 @@ def _compute_local_route_uncached(
                 mode="cost", required_seq=[0, mid, dest_idx],
                 max_leg_nm=max_leg_nm_endurance,
             )
-            if cand_sol and cand_sol["total_nm"] <= direct_nm * 1.18 + 20.0:
+            if cand_sol and cand_sol["total_nm"] <= ref_total_nm * 1.18 + 20.0:
                 if best_stop_sol is None or cand_sol["total_fuel_cost"] < best_stop_sol["total_fuel_cost"]:
                     best_stop_sol = cand_sol
         _add_solution("fuel_stop", "Best Fuel Stop", best_stop_sol)
 
-    # 4. 2–3 Distinct Corridor Alternatives via single-stop exclusion (<= +15% detour NM)
-    max_alt_nm = max(direct_nm * 1.15 + 25.0, (sol_opt["total_nm"] * 1.15) if sol_opt else direct_nm * 1.2)
+    # 4. 2–3 Distinct Corridor Alternatives via single-stop exclusion (<= +15% detour NM relative to ref_total_nm)
+    max_alt_nm = max(ref_total_nm * 1.15 + 25.0, (sol_opt["total_nm"] * 1.15) if sol_opt else ref_total_nm * 1.2)
     base_mids = [m for m in (sol_opt["path"][1:-1] if sol_opt else []) if m not in pin_indices]
     alt_idx = 1
     excl_accum: Set[int] = set()
@@ -2700,7 +3221,11 @@ def _compute_local_route_uncached(
             v_id = path[li + 1]
             ls = _get_exact_leg_avoidance(u_id, v_id)
             leg_suas.append(ls)
-            exact_nm = float(ls["distance_nm"]) if ls["rerouted"] else _vec_dist_nm(*vecs[u_id], *vecs[v_id])
+            exact_nm = (
+                float(ls["distance_nm"])
+                if (ls["rerouted"] or ls.get("has_via_waypoints"))
+                else _vec_dist_nm(*vecs[u_id], *vecs[v_id])
+            )
             exact_burn = exact_nm * burn_per_nm + eff_taxi_climb
             exact_leg_nms.append(exact_nm)
             exact_leg_burns.append(exact_burn)
@@ -2793,13 +3318,13 @@ def _compute_local_route_uncached(
     # Honest reference baselines for savings
     fastest_cost = sol_fastest["total_fuel_cost"] if sol_fastest else solutions[0][2]["total_fuel_cost"]
     direct_cost = sol_direct["total_fuel_cost"] if sol_direct else None
-    origin_ref_cost = round((direct_nm * burn_per_nm + eff_taxi_climb) * pump_prices[0], 2)
+    origin_ref_cost = round((ref_total_nm * burn_per_nm + eff_taxi_climb) * pump_prices[0], 2)
 
     formatted_routes: List[Dict[str, Any]] = []
     for idx, (tag, label, sol) in enumerate(solutions):
         codes = [nodes[nid]["icao"] for nid in sol["path"]]
-        detour_nm = max(0.0, sol["total_nm"] - direct_nm)
-        detour_pct = round((detour_nm / direct_nm) * 100.0, 1) if direct_nm > 0.1 else 0.0
+        detour_nm = max(0.0, sol["total_nm"] - ref_total_nm)
+        detour_pct = round((detour_nm / ref_total_nm) * 100.0, 1) if ref_total_nm > 0.1 else 0.0
         sav_fastest = round(fastest_cost - sol["total_fuel_cost"], 2)
         sav_direct = round(direct_cost - sol["total_fuel_cost"], 2) if direct_cost is not None else None
         sav_origin = round(origin_ref_cost - sol["total_fuel_cost"], 2)
@@ -2848,7 +3373,14 @@ def _compute_local_route_uncached(
                     eff_max_leg_hours is not None and leg_hr_exact >= eff_max_leg_hours * 0.90
                 ),
                 "path_coords": path_coords,
+                "leg_geometry": path_coords,
                 "dogleg_waypoints": list(ls["dogleg_waypoints"]) if ls else [],
+                "turning_waypoints": (
+                    list(ls.get("turning_waypoints") or ls.get("dogleg_waypoints") or [])
+                    if ls
+                    else []
+                ),
+                "via_waypoints": list(ls.get("via_waypoints") or []) if ls else [],
                 "airspace_avoided": list(ls["avoided_names"]) if ls else [],
                 "airspace_detour_nm": round(float(ls.get("airspace_detour_nm") or 0.0), 1) if ls else 0.0,
                 "airspace_rerouted": bool(ls.get("airspace_rerouted")) if ls else False,
@@ -2865,7 +3397,7 @@ def _compute_local_route_uncached(
             eff_max_leg_hours is not None
             and max_leg_nm_endurance is not None
             and max_leg_nm_endurance < fuel_safe_leg_nm
-            and (sol["stops_count"] > 0 or direct_nm > max_leg_nm_endurance)
+            and (sol["stops_count"] > 0 or ref_total_nm > max_leg_nm_endurance)
         )
 
         route_countries = sorted({_normalize_country(nodes[nid]["apt"]) for nid in sol["path"]})
@@ -2922,8 +3454,12 @@ def _compute_local_route_uncached(
                             )
                             if not s_qual or s_aoe is None:
                                 continue
-                            s_along, s_cross = _project_onto_track((sx, sy, sz), o_vec, n_vec, t_vec)
-                            if abs(s_cross) <= aoe_corridor_nm and -30.0 <= s_along <= direct_nm + 45.0:
+                            if has_via:
+                                s_along, _s_cross, s_abs_cross = _project_onto_polyline((sx, sy, sz), shaped_segs)
+                            else:
+                                s_along, s_cross = _project_onto_track((sx, sy, sz), o_vec, n_vec, t_vec)
+                                s_abs_cross = abs(s_cross)
+                            if s_abs_cross <= aoe_corridor_nm and -30.0 <= s_along <= ref_total_nm + 45.0:
                                 s_finfo = _best_matching_fuel_details(
                                     s_apt, fuel_type=req_fuel, service_type=req_service, now_ts=now_ts
                                 )
@@ -2931,7 +3467,7 @@ def _compute_local_route_uncached(
                                     "apt": s_apt,
                                     "icao": s_icao,
                                     "vec": (sx, sy, sz),
-                                    "abs_cross": abs(s_cross),
+                                    "abs_cross": s_abs_cross,
                                     "fuel": s_finfo,
                                     "aoe_rec": s_aoe,
                                 })
@@ -3007,6 +3543,8 @@ def _compute_local_route_uncached(
             "terrain_detour_nm": round(float(sol.get("terrain_detour_nm") or 0.0), 1),
             "terrain_impassable": bool(sol.get("terrain_impassable", False)),
             "min_required_alt_ft": sol.get("min_required_alt_ft"),
+            "via_waypoints": [dict(w) for w in eff_via_waypoints],
+            "total_shaped_nm": round(ref_total_nm, 1),
             "legs": legs_out,
             "flight_time_min": sol["flight_time_min"],
             "stop_time_min": sol["stop_time_min"],
@@ -3084,6 +3622,8 @@ def _compute_local_route_uncached(
         leg_endurance_capped = False
         leg_path_coords: Optional[List[List[float]]] = None
         leg_dogleg_wps: List[Dict[str, Any]] = []
+        leg_turning_wps: List[Dict[str, Any]] = []
+        leg_via_wps: List[Dict[str, Any]] = []
         leg_airspace_avoided: List[str] = []
         leg_airspace_detour_nm: float = 0.0
         leg_airspace_rerouted = False
@@ -3104,7 +3644,7 @@ def _compute_local_route_uncached(
                 if chosen.get("leg_suas") and stop_i < len(chosen["leg_suas"])
                 else None
             )
-            if chosen_ls and chosen_ls.get("rerouted") and len(chosen_ls.get("path_coords") or ()) >= 2:
+            if chosen_ls and (chosen_ls.get("rerouted") or chosen_ls.get("has_via_waypoints")) and len(chosen_ls.get("path_coords") or ()) >= 2:
                 first_wp = chosen_ls["path_coords"][1]
                 deg = _initial_bearing_deg(nd["lat"], nd["lon"], first_wp[0], first_wp[1])
             else:
@@ -3122,6 +3662,8 @@ def _compute_local_route_uncached(
             if chosen_ls:
                 leg_path_coords = chosen_ls["path_coords"]
                 leg_dogleg_wps = list(chosen_ls["dogleg_waypoints"])
+                leg_turning_wps = list(chosen_ls.get("turning_waypoints") or chosen_ls["dogleg_waypoints"])
+                leg_via_wps = list(chosen_ls.get("via_waypoints") or [])
                 leg_airspace_avoided = list(chosen_ls["avoided_names"])
                 leg_airspace_detour_nm = round(float(chosen_ls.get("airspace_detour_nm") or 0.0), 1)
                 leg_airspace_rerouted = bool(chosen_ls.get("airspace_rerouted"))
@@ -3142,9 +3684,9 @@ def _compute_local_route_uncached(
         # Compute detour break-even gallons for intermediate stops
         detour_be_gal: Optional[float] = None
         if not is_first and not is_last:
-            prev_nd = nodes[chosen_path[stop_i - 1]]
-            next_nd = nodes[chosen_path[stop_i + 1]]
-            skip_nm = _vec_dist_nm(*prev_nd["vec"], *next_nd["vec"])
+            prev_nid = chosen_path[stop_i - 1]
+            next_nid = chosen_path[stop_i + 1]
+            skip_nm = _compute_leg_shaped_nm(prev_nid, next_nid) if has_via else _vec_dist_nm(*nodes[prev_nid]["vec"], *nodes[next_nid]["vec"])
             via_nm = chosen["leg_nms"][stop_i - 1] + chosen["leg_nms"][stop_i]
             det_nm = max(0.0, via_nm - skip_nm)
             extra_burn = det_nm * burn_per_nm + eff_taxi_climb
@@ -3197,7 +3739,10 @@ def _compute_local_route_uncached(
             "leg_burn_gal": leg_burn_gal,
             "detour_breakeven_gal": detour_be_gal,
             "path_coords": leg_path_coords,
+            "leg_geometry": leg_path_coords,
             "dogleg_waypoints": leg_dogleg_wps,
+            "turning_waypoints": leg_turning_wps,
+            "via_waypoints": leg_via_wps,
             "airspace_avoided": leg_airspace_avoided,
             "airspace_detour_nm": leg_airspace_detour_nm,
             "airspace_rerouted": leg_airspace_rerouted,
@@ -3239,14 +3784,14 @@ def _compute_local_route_uncached(
             swapped_seq = [0, nid, dest_idx]
             swap_slot_idx = 1
 
-        # Verify leg feasibility for swapped_seq using direct vector distances
+        # Verify leg feasibility for swapped_seq using shaped or direct vector distances
         feasible = True
         temp_adj_ok = True
         seq_dist = 0.0
         local_adj: List[List[Tuple[int, float, float]]] = [[] for _ in range(n_nodes)]
         for si in range(len(swapped_seq) - 1):
             u, v = swapped_seq[si], swapped_seq[si + 1]
-            d_uv = _vec_dist_nm(*vecs[u], *vecs[v])
+            d_uv = _compute_leg_shaped_nm(u, v) if has_via else _vec_dist_nm(*vecs[u], *vecs[v])
             if max_leg_nm_endurance is not None and d_uv > max_leg_nm_endurance + 1e-6:
                 feasible = False
                 break
@@ -3318,9 +3863,14 @@ def _compute_local_route_uncached(
         if max_leg_nm_endurance is not None
         else leg0_fuel_max_nm
     )
-    corridor_geometry = _build_corridor_geometry(
-        o_vec, n_vec, t_vec, direct_nm, eff_corridor_nm, effective_safe_leg_nm, leg0_max_nm,
-    )
+    if has_via:
+        corridor_geometry = _build_shaped_corridor_geometry(
+            shaped_segs, ref_total_nm, eff_corridor_nm, effective_safe_leg_nm, leg0_max_nm,
+        )
+    else:
+        corridor_geometry = _build_corridor_geometry(
+            o_vec, n_vec, t_vec, direct_nm, eff_corridor_nm, effective_safe_leg_nm, leg0_max_nm,
+        )
 
     max_leg_nm_endurance_out = (
         round(max_leg_nm_endurance, 1) if max_leg_nm_endurance is not None else None
@@ -3356,13 +3906,17 @@ def _compute_local_route_uncached(
             c_lat = 0.5 * (bb[0] + bb[2])
             c_lon = 0.5 * (bb[1] + bb[3])
             c_vec = _latlon_to_ecef(c_lat, c_lon)
-            c_along, c_cross = _project_onto_track(c_vec, o_vec, n_vec, t_vec)
+            if has_via:
+                c_along, _c_cross, c_abs_cross = _project_onto_polyline(c_vec, shaped_segs)
+            else:
+                c_along, c_cross = _project_onto_track(c_vec, o_vec, n_vec, t_vec)
+                c_abs_cross = abs(c_cross)
             if not is_avoided:
-                if abs(c_cross) > eff_corridor_nm + 80.0:
+                if c_abs_cross > eff_corridor_nm + 80.0:
                     continue
-                if c_along < -80.0 or c_along > direct_nm + 80.0:
+                if c_along < -80.0 or c_along > ref_total_nm + 80.0:
                     continue
-            dist_score = abs(c_cross) + max(0.0, -c_along) + max(0.0, c_along - direct_nm)
+            dist_score = c_abs_cross + max(0.0, -c_along) + max(0.0, c_along - ref_total_nm)
         else:
             dist_score = 9999.0
 
@@ -3410,7 +3964,10 @@ def _compute_local_route_uncached(
     }
 
     mission_out = {
-        "direct_nm": round(direct_nm, 1),
+        "direct_nm": round(ref_total_nm, 1),
+        "total_shaped_nm": round(ref_total_nm, 1),
+        "straight_direct_nm": round(direct_nm, 1),
+        "via_waypoints": [dict(w) for w in eff_via_waypoints],
         "safe_leg_nm": int(round(effective_safe_leg_nm)),
         "fuel_safe_leg_nm": int(round(fuel_safe_leg_nm)),
         "max_leg_hours": eff_max_leg_hours,
@@ -3468,6 +4025,8 @@ def _compute_local_route_uncached(
         "aircraft": aircraft_out,
         "mission": mission_out,
         "selected_route_idx": sel_idx,
+        "via_waypoints": [dict(w) for w in eff_via_waypoints],
+        "total_shaped_nm": round(ref_total_nm, 1),
         "routes": formatted_routes,
         "stops": stops_out,
         "corridor_geometry": corridor_geometry,

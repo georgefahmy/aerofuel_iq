@@ -654,6 +654,7 @@
     activeRoute: null,
     routePinStops: [],
     routeAvoidStops: [],
+    routeViaWaypoints: [],
     routeSelectedIdx: 0,
     routeUsableGalCustom: false,
     routeStartGalCustom: false,
@@ -1050,8 +1051,13 @@
   let originVectorLabel = null;
   let markersLayerGroup = null;
   let routeLayerGroup = null;
+  let routeDragPreviewLayerGroup = null;
+  let routeDragLayerGroup = null;
   let suaLayerGroup = null;
   let corridorLayerGroup = null;
+  let _preserveMapViewOnNextRouteRender = false;
+  const MAX_ROUTE_VIA_WAYPOINTS = 8;
+  const ROUTE_SNAP_AIRPORT_NM = 5.0;
   let airportCanvasEl = null;
   let airportCanvasCtx = null;
   let canvasOriginLatLng = null;
@@ -3403,6 +3409,8 @@
     corridorLayerGroup = L.layerGroup().addTo(map);
     suaLayerGroup = L.layerGroup().addTo(map);
     routeLayerGroup = L.layerGroup().addTo(map);
+    routeDragPreviewLayerGroup = L.layerGroup().addTo(map);
+    routeDragLayerGroup = L.layerGroup().addTo(map);
     markersLayerGroup = L.layerGroup().addTo(map);
 
     // Optional Range / Scan Ring Circle + Draggable Center & Resize Handle
@@ -3568,8 +3576,8 @@
     if (stateBordersLoaded || stateBordersLoading) return;
     stateBordersLoading = true;
     Promise.all([
-      fetch('/static/data/us-state-borders.json?v=4.11.0', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null),
-      fetch('/static/data/ca-province-borders.json?v=4.11.0', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null)
+      fetch('/static/data/us-state-borders.json?v=4.12.0', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null),
+      fetch('/static/data/ca-province-borders.json?v=4.12.0', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null)
     ])
       .then(([usGeo, caGeo]) => {
         stateBordersLoading = false;
@@ -6819,7 +6827,8 @@
       max_price_age_days: routeFresh ? 30 : null,
       selected: selectedIdx,
       pin_stops: STATE.routePinStops.slice(),
-      avoid_stops: STATE.routeAvoidStops.slice()
+      avoid_stops: STATE.routeAvoidStops.slice(),
+      via_waypoints: serializeViaWaypointsForApi()
     };
     if (maxLegHours !== null) {
       payload.max_leg_hours = maxLegHours;
@@ -6924,6 +6933,458 @@
     }
   }
 
+  function roundCoord4(val) {
+    return Math.round(Number(val) * 10000) / 10000;
+  }
+
+  function formatCoordLabel(lat, lon) {
+    const la = Number(lat) || 0;
+    const lo = Number(lon) || 0;
+    return `${Math.abs(la).toFixed(2)}°${la >= 0 ? 'N' : 'S'} ${Math.abs(lo).toFixed(2)}°${lo >= 0 ? 'E' : 'W'}`;
+  }
+
+  function formatCoordTooltip(lat, lon) {
+    const la = Number(lat) || 0;
+    const lo = Number(lon) || 0;
+    return `${Math.abs(la).toFixed(2)}°${la >= 0 ? 'N' : 'S'}, ${Math.abs(lo).toFixed(2)}°${lo >= 0 ? 'E' : 'W'}`;
+  }
+
+  function parseLatLonInput(raw) {
+    const txt = String(raw || '').trim();
+    if (!txt) return null;
+    // Match "39.81, -120.46", "39.81 -120.46", "39.81°N 120.46°W", "39.81N, 120.46W"
+    const m = txt.match(
+      /^([+-]?\d{1,2}(?:\.\d+)?)\s*°?\s*([NSns])?(?:\s*[,/\s]\s*)([+-]?\d{1,3}(?:\.\d+)?)\s*°?\s*([EWew])?$/
+    );
+    if (!m) return null;
+    let lat = parseFloat(m[1]);
+    let lon = parseFloat(m[3]);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+    const latHem = (m[2] || '').toUpperCase();
+    const lonHem = (m[4] || '').toUpperCase();
+    if (latHem === 'S') lat = -Math.abs(lat);
+    else if (latHem === 'N') lat = Math.abs(lat);
+    if (lonHem === 'W') lon = -Math.abs(lon);
+    else if (lonHem === 'E') lon = Math.abs(lon);
+    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+    return { lat: roundCoord4(lat), lon: roundCoord4(lon) };
+  }
+
+  function nextCustomViaLabel(existingList) {
+    const used = new Set(
+      (Array.isArray(existingList) ? existingList : [])
+        .map(w => String(w?.label || '').toUpperCase().trim())
+        .filter(Boolean)
+    );
+    for (let n = 1; n <= 99; n++) {
+      const candidate = `WPT${n}`;
+      if (!used.has(candidate)) return candidate;
+    }
+    return `WPT${Date.now() % 1000}`;
+  }
+
+  function distNmCoords(lat1, lon1, lat2, lon2) {
+    return haversineMiles(lat1, lon1, lat2, lon2) / NM_TO_MI;
+  }
+
+  function findNearestSnapAirport(lat, lon, maxNm = ROUTE_SNAP_AIRPORT_NM) {
+    const originIcao = String(STATE.originAirport?.icao || '').toUpperCase();
+    const originFaa = String(STATE.originAirport?.faa || '').toUpperCase();
+    const destIcao = String(STATE.destinationAirport?.icao || '').toUpperCase();
+    const destFaa = String(STATE.destinationAirport?.faa || '').toUpperCase();
+    const isEndpoint = (apt) => {
+      const ic = String(apt?.icao || '').toUpperCase();
+      const fa = String(apt?.faa || '').toUpperCase();
+      return Boolean(
+        (originIcao && (ic === originIcao || fa === originIcao)) ||
+        (originFaa && (ic === originFaa || fa === originFaa)) ||
+        (destIcao && (ic === destIcao || fa === destIcao)) ||
+        (destFaa && (ic === destFaa || fa === destFaa))
+      );
+    };
+
+    const candidates = STATE.spatialGrid.size > 0
+      ? querySpatialCandidates(lat, lon, maxNm * NM_TO_MI + 1.5)
+      : STATE.airports;
+    let best = null;
+    let bestNm = maxNm + 0.0001;
+    for (let i = 0; i < candidates.length; i++) {
+      const a = candidates[i];
+      if (!a || !Number.isFinite(Number(a.lat)) || !Number.isFinite(Number(a.lon))) continue;
+      if (isEndpoint(a)) continue;
+      const dNm = distNmCoords(lat, lon, Number(a.lat), Number(a.lon));
+      if (dNm <= bestNm) {
+        bestNm = dNm;
+        best = a;
+      }
+    }
+    if (!best) return null;
+    const ident = String(best.icao || best.faa || '').toUpperCase().trim();
+    if (!ident) return null;
+    return { apt: best, ident, distNm: bestNm };
+  }
+
+  function normalizeClientViaWaypoint(raw, existingList) {
+    if (!raw || !Number.isFinite(Number(raw.lat)) || !Number.isFinite(Number(raw.lon))) return null;
+    const lat = roundCoord4(raw.lat);
+    const lon = roundCoord4(raw.lon);
+    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+    const icao = raw.icao ? String(raw.icao).toUpperCase().trim().slice(0, 8) : '';
+    const kind = (raw.kind === 'airport' || icao) ? 'airport' : 'custom';
+    const fallbackLbl = kind === 'airport' ? icao : nextCustomViaLabel(existingList || STATE.routeViaWaypoints);
+    const label = String(raw.label || fallbackLbl).trim().slice(0, 24) || fallbackLbl;
+    const out = { lat, lon, label, kind };
+    if (icao) out.icao = icao;
+    return out;
+  }
+
+  function serializeViaWaypointsForApi() {
+    if (!Array.isArray(STATE.routeViaWaypoints) || STATE.routeViaWaypoints.length === 0) return [];
+    return STATE.routeViaWaypoints.slice(0, MAX_ROUTE_VIA_WAYPOINTS).map((w, idx) => {
+      const lat = roundCoord4(w.lat);
+      const lon = roundCoord4(w.lon);
+      const icao = w.icao ? String(w.icao).toUpperCase().trim() : '';
+      const kind = (w.kind === 'airport' && icao) ? 'airport' : 'custom';
+      const label = String(w.label || (icao || `WPT${idx + 1}`)).trim().slice(0, 24);
+      const item = { lat, lon, label, kind };
+      if (icao) item.icao = icao;
+      return item;
+    });
+  }
+
+  function renderRouteViaWaypointsUI() {
+    const chipsEl = document.getElementById('route-waypoints-chips');
+    const clearBtn = document.getElementById('btn-clear-route-waypoints');
+    const inputEl = document.getElementById('route-waypoint-input');
+    const list = Array.isArray(STATE.routeViaWaypoints) ? STATE.routeViaWaypoints : [];
+
+    if (clearBtn) {
+      clearBtn.style.display = list.length > 0 ? 'inline-flex' : 'none';
+    }
+    if (inputEl) {
+      inputEl.placeholder = list.length >= MAX_ROUTE_VIA_WAYPOINTS
+        ? `Max ${MAX_ROUTE_VIA_WAYPOINTS} via waypoints reached`
+        : 'Add airport or lat, lon (or drag route on map)...';
+    }
+    if (!chipsEl) return;
+    if (list.length === 0) {
+      chipsEl.innerHTML = '';
+      chipsEl.classList.remove('has-chips');
+      return;
+    }
+
+    chipsEl.classList.add('has-chips');
+    chipsEl.innerHTML = list.map((w, idx) => {
+      const isAirport = w.kind === 'airport' && w.icao;
+      const chipText = isAirport
+        ? `✈️ ${w.icao}`
+        : `◆ ${formatCoordLabel(w.lat, w.lon)}`;
+      const titleText = isAirport
+        ? `${w.icao} (${w.lat.toFixed(4)}, ${w.lon.toFixed(4)}) — click to focus`
+        : `${w.label || `WPT${idx + 1}`} (${w.lat.toFixed(4)}, ${w.lon.toFixed(4)}) — click to focus`;
+      return `<span class="route-wpt-chip ${isAirport ? 'is-airport' : 'is-custom'}" data-via-idx="${idx}" title="${escHtml(titleText)}">
+        <span class="route-wpt-chip-label">${escHtml(chipText)}</span>
+        <button type="button" class="route-wpt-chip-rm" data-via-rm="${idx}" aria-label="Remove ${escHtml(isAirport ? w.icao : (w.label || 'waypoint'))}">&times;</button>
+      </span>`;
+    }).join('');
+
+    chipsEl.querySelectorAll('.route-wpt-chip-rm').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const idx = parseInt(btn.getAttribute('data-via-rm'), 10);
+        if (Number.isFinite(idx)) {
+          removeRouteViaWaypoint(idx, { autoPlan: Boolean(STATE.activeRoute) });
+        }
+      });
+    });
+
+    chipsEl.querySelectorAll('.route-wpt-chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const idx = parseInt(chip.getAttribute('data-via-idx'), 10);
+        const w = STATE.routeViaWaypoints[idx];
+        if (w && map) {
+          map.flyTo([w.lat, w.lon], Math.max(map.getZoom(), 8), { duration: 0.55 });
+        }
+      });
+    });
+  }
+
+  function addRouteViaWaypoint(rawWpt, { insertIdx = null, autoPlan = true, preserveView = false, silent = false } = {}) {
+    if (STATE.routeViaWaypoints.length >= MAX_ROUTE_VIA_WAYPOINTS) {
+      showToast(`⚠️ Maximum ${MAX_ROUTE_VIA_WAYPOINTS} via waypoints allowed`);
+      return false;
+    }
+    const wpt = normalizeClientViaWaypoint(rawWpt, STATE.routeViaWaypoints);
+    if (!wpt) return false;
+
+    if (STATE.originAirport && distNmCoords(wpt.lat, wpt.lon, STATE.originAirport.lat, STATE.originAirport.lon) < 0.5) {
+      if (!silent) showToast('⚠️ Waypoint is too close to Origin airport');
+      return false;
+    }
+    if (STATE.destinationAirport && distNmCoords(wpt.lat, wpt.lon, STATE.destinationAirport.lat, STATE.destinationAirport.lon) < 0.5) {
+      if (!silent) showToast('⚠️ Waypoint is too close to Destination airport');
+      return false;
+    }
+
+    if (typeof insertIdx === 'number' && Number.isFinite(insertIdx) && insertIdx >= 0 && insertIdx <= STATE.routeViaWaypoints.length) {
+      STATE.routeViaWaypoints.splice(insertIdx, 0, wpt);
+    } else {
+      STATE.routeViaWaypoints.push(wpt);
+    }
+    renderRouteViaWaypointsUI();
+
+    if (autoPlan && STATE.originAirport && STATE.destinationAirport) {
+      if (preserveView) _preserveMapViewOnNextRouteRender = true;
+      planFuelRoute(0);
+    } else if (!silent) {
+      const disp = wpt.kind === 'airport' && wpt.icao ? wpt.icao : formatCoordLabel(wpt.lat, wpt.lon);
+      showToast(`📍 Added via waypoint: ${disp}`);
+    }
+    return true;
+  }
+
+  function updateRouteViaWaypoint(idx, rawWpt, { autoPlan = true, preserveView = true } = {}) {
+    if (idx < 0 || idx >= STATE.routeViaWaypoints.length) return false;
+    const others = STATE.routeViaWaypoints.filter((_, i) => i !== idx);
+    const wpt = normalizeClientViaWaypoint(rawWpt, others);
+    if (!wpt) return false;
+    STATE.routeViaWaypoints[idx] = wpt;
+    renderRouteViaWaypointsUI();
+    if (autoPlan && STATE.originAirport && STATE.destinationAirport) {
+      if (preserveView) _preserveMapViewOnNextRouteRender = true;
+      planFuelRoute(0);
+    }
+    return true;
+  }
+
+  function removeRouteViaWaypoint(idx, { autoPlan = true, preserveView = true } = {}) {
+    if (idx < 0 || idx >= STATE.routeViaWaypoints.length) return;
+    STATE.routeViaWaypoints.splice(idx, 1);
+    renderRouteViaWaypointsUI();
+    if (autoPlan && STATE.activeRoute && STATE.originAirport && STATE.destinationAirport) {
+      if (preserveView) _preserveMapViewOnNextRouteRender = true;
+      planFuelRoute(0);
+    }
+  }
+
+  function clearRouteViaWaypoints({ autoPlan = false } = {}) {
+    STATE.routeViaWaypoints = [];
+    renderRouteViaWaypointsUI();
+    if (autoPlan && STATE.activeRoute && STATE.originAirport && STATE.destinationAirport) {
+      _preserveMapViewOnNextRouteRender = true;
+      planFuelRoute(0);
+    }
+  }
+
+  function bindRouteWaypointInput() {
+    const input = document.getElementById('route-waypoint-input');
+    const dropdown = document.getElementById('route-waypoint-dropdown');
+    const btnAdd = document.getElementById('btn-add-route-waypoint');
+    const btnClear = document.getElementById('btn-clear-route-waypoints');
+    if (!input || !dropdown) return;
+
+    let debounceTimer = null;
+    let searchSeq = 0;
+
+    function addAirportAsVia(apt) {
+      if (!apt || !Number.isFinite(Number(apt.lat)) || !Number.isFinite(Number(apt.lon))) return;
+      const ident = String(apt.icao || apt.faa || '').toUpperCase().trim();
+      if (!ident) return;
+      input.value = '';
+      dropdown.style.display = 'none';
+      dropdown.innerHTML = '';
+      addRouteViaWaypoint(
+        { lat: Number(apt.lat), lon: Number(apt.lon), label: ident, icao: ident, kind: 'airport' },
+        { autoPlan: Boolean(STATE.activeRoute) }
+      );
+    }
+
+    function addCoordAsVia(parsed) {
+      if (!parsed) return;
+      input.value = '';
+      dropdown.style.display = 'none';
+      dropdown.innerHTML = '';
+      addRouteViaWaypoint(
+        { lat: parsed.lat, lon: parsed.lon, label: nextCustomViaLabel(STATE.routeViaWaypoints), kind: 'custom' },
+        { autoPlan: Boolean(STATE.activeRoute) }
+      );
+    }
+
+    function renderWaypointDropdown(results, parsedCoord) {
+      if (parsedCoord) {
+        dropdown.innerHTML = `
+          <div class="search-item is-custom-coord-item" data-via-coord="${parsedCoord.lat},${parsedCoord.lon}">
+            <span class="search-item-code">◆ WPT</span>
+            <span class="search-item-info">Add custom waypoint: ${escHtml(formatCoordLabel(parsedCoord.lat, parsedCoord.lon))}</span>
+            <span class="search-item-price">${parsedCoord.lat.toFixed(2)}, ${parsedCoord.lon.toFixed(2)}</span>
+          </div>
+        `;
+        dropdown.style.display = 'block';
+        dropdown.querySelector('[data-via-coord]')?.addEventListener('mousedown', (e) => {
+          e.preventDefault();
+          addCoordAsVia(parsedCoord);
+        });
+        return;
+      }
+      if (!results || results.length === 0) {
+        dropdown.style.display = 'none';
+        dropdown.innerHTML = '';
+        return;
+      }
+      dropdown.innerHTML = results.map((a) => {
+        const caBadgeHtml = a.country === 'CA' ? '<span class="ca-country-badge" title="Canada">🇨🇦</span>' : '';
+        const locStr = `${a.city || ''}${a.state ? (a.city ? ', ' : '') + a.state : ''}`;
+        return `
+          <div class="search-item" data-wpt-icao="${escHtml(a.icao)}">
+            <span class="search-item-code">${escHtml(a.faa || a.icao)}</span>
+            <span class="search-item-info">${escHtml(a.name || a.icao)}${locStr ? ` (${escHtml(locStr)})` : ''}${caBadgeHtml}</span>
+          </div>
+        `;
+      }).join('');
+      dropdown.style.display = 'block';
+
+      dropdown.querySelectorAll('[data-wpt-icao]').forEach((row) => {
+        row.addEventListener('mousedown', (e) => {
+          e.preventDefault();
+          searchSeq += 1;
+          if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; }
+          const code = row.getAttribute('data-wpt-icao');
+          const apt = lookupAirportByCode(code);
+          if (apt) addAirportAsVia(apt);
+        });
+      });
+    }
+
+    function findLocalAirportMatches(clean) {
+      const exact = [];
+      const prefix = [];
+      const sub = [];
+      for (let i = 0; i < STATE.airports.length; i++) {
+        const a = STATE.airports[i];
+        const icao = (a.icao || '').toUpperCase();
+        const faa = (a.faa || '').toUpperCase();
+        const name = (a.name || '').toUpperCase();
+        const city = (a.city || '').toUpperCase();
+        if (icao === clean || faa === clean) exact.push(a);
+        else if (icao.startsWith(clean) || faa.startsWith(clean)) prefix.push(a);
+        else if (name.includes(clean) || city.includes(clean)) sub.push(a);
+        if (exact.length + prefix.length + sub.length > 30) break;
+      }
+      return exact.concat(prefix, sub).slice(0, 8);
+    }
+
+    async function submitWaypointText() {
+      const raw = input.value.trim();
+      if (!raw) return;
+      if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; }
+      searchSeq += 1;
+
+      const parsedCoord = parseLatLonInput(raw);
+      if (parsedCoord) {
+        addCoordAsVia(parsedCoord);
+        return;
+      }
+
+      const directApt = resolveAirport(raw);
+      if (directApt) {
+        addAirportAsVia(directApt);
+        return;
+      }
+
+      const firstRow = dropdown.querySelector('[data-wpt-icao]');
+      if (firstRow) {
+        const apt = lookupAirportByCode(firstRow.getAttribute('data-wpt-icao'));
+        if (apt) {
+          addAirportAsVia(apt);
+          return;
+        }
+      }
+
+      const clean = raw.toUpperCase();
+      if (clean.length >= 2) {
+        try {
+          const res = await fetch(
+            `/api/airports/search?q=${encodeURIComponent(clean)}&include_private=1&limit=5`,
+            { credentials: 'same-origin' }
+          );
+          if (res.ok) {
+            const data = await res.json().catch(() => null);
+            const firstItem = Array.isArray(data?.results) ? data.results[0] : null;
+            if (firstItem) {
+              const apt = isPrivateAirport(firstItem) ? registerPrivateAirport(firstItem) : (STATE.airportsMap.get(String(firstItem.icao || '').toUpperCase()) || firstItem);
+              addAirportAsVia(apt);
+              return;
+            }
+          }
+        } catch (_err) {}
+      }
+
+      showToast('⚠️ Enter an airport code (e.g. KEVW) or lat, lon (e.g. 39.81, -120.46)');
+    }
+
+    input.addEventListener('input', () => {
+      const raw = input.value.trim();
+      if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; }
+      const reqSeq = ++searchSeq;
+      if (!raw) {
+        dropdown.style.display = 'none';
+        dropdown.innerHTML = '';
+        return;
+      }
+      const parsedCoord = parseLatLonInput(raw);
+      if (parsedCoord) {
+        renderWaypointDropdown([], parsedCoord);
+        return;
+      }
+      const clean = raw.toUpperCase();
+      const localMatches = findLocalAirportMatches(clean);
+      renderWaypointDropdown(localMatches, null);
+
+      if (clean.length >= 2) {
+        debounceTimer = setTimeout(async () => {
+          debounceTimer = null;
+          try {
+            const res = await fetch(
+              `/api/airports/search?q=${encodeURIComponent(clean)}&include_private=1&limit=8`,
+              { credentials: 'same-origin' }
+            );
+            if (!res.ok || reqSeq !== searchSeq) return;
+            if (document.activeElement !== input) return;
+            const data = await res.json().catch(() => null);
+            const serverResults = Array.isArray(data?.results) ? data.results : [];
+            const byIcao = new Map();
+            localMatches.forEach(a => { if (a?.icao) byIcao.set(String(a.icao).toUpperCase(), a); });
+            serverResults.forEach(item => {
+              if (!item?.icao) return;
+              const code = String(item.icao).toUpperCase();
+              const canon = isPrivateAirport(item) ? registerPrivateAirport(item) : (STATE.airportsMap.get(code) || item);
+              if (!byIcao.has(code)) byIcao.set(code, canon);
+            });
+            renderWaypointDropdown(Array.from(byIcao.values()).slice(0, 8), null);
+          } catch (_err) {}
+        }, 180);
+      }
+    });
+
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        submitWaypointText();
+      } else if (e.key === 'Escape') {
+        dropdown.style.display = 'none';
+        input.blur();
+      }
+    });
+
+    input.addEventListener('blur', () => {
+      setTimeout(() => { dropdown.style.display = 'none'; }, 160);
+    });
+
+    btnAdd?.addEventListener('click', () => submitWaypointText());
+    btnClear?.addEventListener('click', () => clearRouteViaWaypoints({ autoPlan: Boolean(STATE.activeRoute) }));
+    renderRouteViaWaypointsUI();
+  }
+
   function escXml(val) {
     return String(val ?? '')
       .replace(/&/g, '&amp;')
@@ -6948,18 +7409,61 @@
     return [];
   }
 
+  function getLegCombinedWaypoints(leg) {
+    const out = [];
+    const pushUnique = (wp) => {
+      if (!wp || !Number.isFinite(Number(wp.lat)) || !Number.isFinite(Number(wp.lon))) return;
+      const lat = Number(wp.lat);
+      const lon = Number(wp.lon);
+      const existingIdx = out.findIndex(
+        (e) => Math.abs(e.lat - lat) < 1e-4 && Math.abs(e.lon - lon) < 1e-4
+      );
+      if (existingIdx >= 0) {
+        if (wp.kind === 'custom_via' && out[existingIdx].kind !== 'custom_via') {
+          out[existingIdx] = Object.assign({}, out[existingIdx], wp, { lat, lon });
+        }
+        return;
+      }
+      out.push(Object.assign({}, wp, { lat, lon }));
+    };
+    if (Array.isArray(leg?.turning_waypoints)) {
+      leg.turning_waypoints.forEach(pushUnique);
+    }
+    if (Array.isArray(leg?.dogleg_waypoints)) {
+      leg.dogleg_waypoints.forEach(pushUnique);
+    }
+    return out;
+  }
+
   function countActiveRouteDoglegs(routeData) {
     let count = 0;
     getActiveRouteLegs(routeData).forEach((leg) => {
-      if (Array.isArray(leg?.dogleg_waypoints)) {
-        leg.dogleg_waypoints.forEach((wp) => {
-          if (wp && Number.isFinite(Number(wp.lat)) && Number.isFinite(Number(wp.lon))) {
-            count += 1;
-          }
-        });
-      }
+      getLegCombinedWaypoints(leg).forEach((wp) => {
+        if (wp.kind !== 'custom_via') {
+          count += 1;
+        }
+      });
     });
     return count;
+  }
+
+  function countActiveRouteCustomVia(routeData) {
+    if (!routeData) return 0;
+    let legCustomCount = 0;
+    getActiveRouteLegs(routeData).forEach((leg) => {
+      getLegCombinedWaypoints(leg).forEach((wp) => {
+        if (wp.kind === 'custom_via') legCustomCount += 1;
+      });
+    });
+    if (legCustomCount > 0) return legCustomCount;
+    const summary = getActiveRouteSummary(routeData);
+    if (Array.isArray(summary?.via_waypoints) && summary.via_waypoints.length > 0) {
+      return summary.via_waypoints.length;
+    }
+    if (Array.isArray(routeData.via_waypoints) && routeData.via_waypoints.length > 0) {
+      return routeData.via_waypoints.length;
+    }
+    return Array.isArray(STATE.routeViaWaypoints) ? STATE.routeViaWaypoints.length : 0;
   }
 
   function formatForeFlightCoordToken(lat, lon) {
@@ -7001,14 +7505,85 @@
     return chk ? Boolean(chk.checked) : true;
   }
 
+  function sanitizeGarminUserWptId(rawLabel, fallbackSeq) {
+    const clean = String(rawLabel || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+    if (clean.length >= 2) return clean;
+    return `WPT${String(fallbackSeq).padStart(2, '0')}`;
+  }
+
   function getActiveRouteExportWaypoints({ includeDoglegs = false } = {}) {
     const routeData = STATE.activeRoute;
     if (!routeData || !Array.isArray(routeData.stops) || routeData.stops.length === 0) {
       return [];
     }
     const activeLegs = getActiveRouteLegs(routeData);
+    const activeSummary = getActiveRouteSummary(routeData);
+    const rawRouteVia = Array.isArray(activeSummary?.via_waypoints) && activeSummary.via_waypoints.length > 0
+      ? activeSummary.via_waypoints
+      : (Array.isArray(routeData.via_waypoints) && routeData.via_waypoints.length > 0
+        ? routeData.via_waypoints
+        : STATE.routeViaWaypoints);
+
+    // Pre-build fallback per-leg custom_via list if legs didn't already carry custom_via items
+    let anyLegHasCustomVia = false;
+    activeLegs.forEach((leg) => {
+      if (getLegCombinedWaypoints(leg).some(wp => wp.kind === 'custom_via')) {
+        anyLegHasCustomVia = true;
+      }
+    });
+
+    const fallbackViaByLeg = new Map();
+    if (!anyLegHasCustomVia && Array.isArray(rawRouteVia) && rawRouteVia.length > 0 && routeData.stops.length >= 2) {
+      const stopCoords = routeData.stops.map((s) => {
+        const apt = resolveAirport(s.airport_code) || {};
+        const lat = Number.isFinite(Number(s.lat)) ? Number(s.lat) : Number(apt.lat);
+        const lon = Number.isFinite(Number(s.lon)) ? Number(s.lon) : Number(apt.lon);
+        return [Number.isFinite(lat) ? lat : 0, Number.isFinite(lon) ? lon : 0];
+      });
+      const stopCodes = new Set(routeData.stops.map(s => String(s.airport_code || '').toUpperCase().trim()));
+      const refCoords = [stopCoords[0]]
+        .concat(rawRouteVia.map(v => [Number(v.lat), Number(v.lon)]))
+        .concat([stopCoords[stopCoords.length - 1]]);
+      const refCum = [0];
+      for (let i = 1; i < refCoords.length; i++) {
+        refCum.push(refCum[i - 1] + distNmCoords(refCoords[i - 1][0], refCoords[i - 1][1], refCoords[i][0], refCoords[i][1]));
+      }
+      const stopProgs = stopCoords.map((c, idx) => {
+        if (idx === 0) return 0;
+        if (idx === stopCoords.length - 1) return refCum[refCum.length - 1];
+        return projectPointOntoPolyline(c[0], c[1], refCoords).alongNm;
+      });
+      rawRouteVia.forEach((v, vIdx) => {
+        if (!v || !Number.isFinite(Number(v.lat)) || !Number.isFinite(Number(v.lon))) return;
+        const vIcao = v.icao ? String(v.icao).toUpperCase().trim() : '';
+        if (vIcao && stopCodes.has(vIcao)) return;
+        const tooCloseToStop = stopCoords.some(sc => distNmCoords(Number(v.lat), Number(v.lon), sc[0], sc[1]) < 1.0);
+        if (tooCloseToStop) return;
+        const vp = refCum[vIdx + 1];
+        let legIdx = 0;
+        for (let i = 0; i < stopProgs.length - 1; i++) {
+          if (vp >= stopProgs[i] && vp <= stopProgs[i + 1]) {
+            legIdx = i;
+            break;
+          }
+          if (vp > stopProgs[i]) legIdx = i;
+        }
+        if (!fallbackViaByLeg.has(legIdx)) fallbackViaByLeg.set(legIdx, []);
+        fallbackViaByLeg.get(legIdx).push({
+          lat: Number(v.lat),
+          lon: Number(v.lon),
+          label: v.label || vIcao || `VIA${vIdx + 1}`,
+          icao: vIcao || null,
+          kind: 'custom_via',
+          via_index: vIdx
+        });
+      });
+    }
+
     const out = [];
     let wptSeq = 1;
+    let viaSeq = 1;
+    const usedUserIds = new Set();
 
     routeData.stops.forEach((s, idx) => {
       const code = String(s.airport_code || '').toUpperCase().trim();
@@ -7016,8 +7591,12 @@
       const apt = resolveAirport(code) || {};
       const lat = Number.isFinite(Number(s.lat)) ? Number(s.lat) : Number(apt.lat);
       const lon = Number.isFinite(Number(s.lon)) ? Number(s.lon) : Number(apt.lon);
+      const country = String(s.country || apt.country || 'US').toUpperCase().trim();
       out.push({
         isDogleg: false,
+        isCustomVia: false,
+        isAirport: true,
+        country: country === 'CA' ? 'CA' : 'US',
         code,
         name: String(s.airport_name || apt.name || code).trim(),
         lat: Number.isFinite(lat) ? lat : 0,
@@ -7030,16 +7609,66 @@
         legTime: s.flight_time_label || (s.leg_time_min ? formatMinutesShort(s.leg_time_min) : '')
       });
 
-      if (includeDoglegs && idx < routeData.stops.length - 1) {
+      if (idx < routeData.stops.length - 1) {
         const leg = activeLegs[idx];
-        const doglegs = Array.isArray(leg?.dogleg_waypoints) ? leg.dogleg_waypoints : [];
-        doglegs.forEach((wp) => {
-          if (!wp || !Number.isFinite(Number(wp.lat)) || !Number.isFinite(Number(wp.lon))) return;
-          const wptId = `WPT${String(wptSeq).padStart(2, '0')}`;
-          wptSeq += 1;
-          const reason = String(wp.reason || 'Route turning waypoint').trim();
+        const legWpts = getLegCombinedWaypoints(leg);
+        const fallbackVias = fallbackViaByLeg.get(idx) || [];
+        const combinedForLeg = legWpts.length > 0 ? legWpts : fallbackVias;
+
+        combinedForLeg.forEach((wp) => {
+          const isCustomVia = wp.kind === 'custom_via';
+          if (!isCustomVia && !includeDoglegs) return;
+          const wpIcao = wp.icao ? String(wp.icao).toUpperCase().trim() : '';
+          if (isCustomVia && wpIcao) {
+            const viaApt = resolveAirport(wpIcao) || {};
+            const viaCountry = String(viaApt.country || (wpIcao.startsWith('C') ? 'CA' : 'US')).toUpperCase().trim();
+            out.push({
+              isDogleg: false,
+              isCustomVia: true,
+              isAirport: true,
+              country: viaCountry === 'CA' ? 'CA' : 'US',
+              code: wpIcao,
+              label: wpIcao,
+              reason: 'Custom via waypoint',
+              name: String(viaApt.name || wpIcao).trim(),
+              lat: Number(wp.lat),
+              lon: Number(wp.lon),
+              buyGal: 0,
+              priceNum: null,
+              arrGal: 0,
+              depGal: 0,
+              legNm: 0,
+              legTime: ''
+            });
+            return;
+          }
+
+          let wptId;
+          if (isCustomVia) {
+            wptId = sanitizeGarminUserWptId(wp.label || `VIA${viaSeq}`, viaSeq);
+            while (usedUserIds.has(wptId)) {
+              viaSeq += 1;
+              wptId = `VIA${String(viaSeq).padStart(2, '0')}`;
+            }
+            usedUserIds.add(wptId);
+            viaSeq += 1;
+          } else {
+            wptId = `WPT${String(wptSeq).padStart(2, '0')}`;
+            while (usedUserIds.has(wptId)) {
+              wptSeq += 1;
+              wptId = `WPT${String(wptSeq).padStart(2, '0')}`;
+            }
+            usedUserIds.add(wptId);
+            wptSeq += 1;
+          }
+          const reason = isCustomVia
+            ? (String(wp.reason || '').trim() || `Custom via waypoint (${formatCoordLabel(wp.lat, wp.lon)})`)
+            : String(wp.reason || 'Route turning waypoint').trim();
           out.push({
-            isDogleg: true,
+            isDogleg: !isCustomVia,
+            isCustomVia,
+            isAirport: false,
+            country: '',
             code: wptId,
             label: String(wp.label || wptId).trim(),
             reason,
@@ -7062,11 +7691,12 @@
 
   function buildRouteExportString(waypoints, includeDoglegs) {
     if (!waypoints.length) return '';
-    if (!includeDoglegs) {
+    const hasCustomVia = waypoints.some(w => w.isCustomVia);
+    if (!includeDoglegs && !hasCustomVia) {
       return STATE.activeRoute?.route_string || waypoints.map(w => w.code).join(' ');
     }
     return waypoints.map((w) => (
-      w.isDogleg ? formatForeFlightCoordToken(w.lat, w.lon) : w.code
+      w.isAirport ? w.code : formatForeFlightCoordToken(w.lat, w.lon)
     )).join(' ');
   }
 
@@ -7075,7 +7705,8 @@
     const seen = new Set();
     const uniqueWpts = [];
     waypoints.forEach((w) => {
-      const key = `${w.isDogleg ? 'U' : 'A'}:${w.code}`;
+      const isUserWpt = !w.isAirport;
+      const key = `${isUserWpt ? 'U' : 'A'}:${w.code}`;
       if (!seen.has(key)) {
         seen.add(key);
         uniqueWpts.push(w);
@@ -7083,7 +7714,7 @@
     });
 
     const wptXml = uniqueWpts.map((w) => {
-      if (w.isDogleg) {
+      if (!w.isAirport) {
         return [
           '    <waypoint>',
           `      <identifier>${escXml(w.code)}</identifier>`,
@@ -7091,18 +7722,21 @@
           '      <country-code></country-code>',
           `      <lat>${w.lat.toFixed(6)}</lat>`,
           `      <lon>${w.lon.toFixed(6)}</lon>`,
-          `      <comment>${escXml((w.reason || 'Route turning waypoint').slice(0, 60))}</comment>`,
+          `      <comment>${escXml((w.reason || 'Custom via waypoint').slice(0, 60))}</comment>`,
           '    </waypoint>'
         ].join('\n');
       }
-      const note = w.buyGal > 0.2
-        ? `${w.name} (Buy +${w.buyGal.toFixed(1)}g${w.priceNum !== null ? ' @ $' + w.priceNum.toFixed(2) : ''})`
-        : w.name;
+      const note = w.isCustomVia
+        ? `${w.name} (Custom via waypoint)`
+        : (w.buyGal > 0.2
+          ? `${w.name} (Buy +${w.buyGal.toFixed(1)}g${w.priceNum !== null ? ' @ $' + w.priceNum.toFixed(2) : ''})`
+          : w.name);
+      const cc = w.country === 'CA' ? 'CA' : 'US';
       return [
         '    <waypoint>',
         `      <identifier>${escXml(w.code)}</identifier>`,
         '      <type>AIRPORT</type>',
-        '      <country-code>US</country-code>',
+        `      <country-code>${cc}</country-code>`,
         `      <lat>${w.lat.toFixed(6)}</lat>`,
         `      <lon>${w.lon.toFixed(6)}</lon>`,
         `      <comment>${escXml(note.slice(0, 60))}</comment>`,
@@ -7111,7 +7745,7 @@
     }).join('\n');
 
     const routePtsXml = waypoints.map((w) => {
-      if (w.isDogleg) {
+      if (!w.isAirport) {
         return [
           '    <route-point>',
           `      <waypoint-identifier>${escXml(w.code)}</waypoint-identifier>`,
@@ -7120,11 +7754,12 @@
           '    </route-point>'
         ].join('\n');
       }
+      const cc = w.country === 'CA' ? 'CA' : 'US';
       return [
         '    <route-point>',
         `      <waypoint-identifier>${escXml(w.code)}</waypoint-identifier>`,
         '      <waypoint-type>AIRPORT</waypoint-type>',
-        '      <waypoint-country-code>US</waypoint-country-code>',
+        `      <waypoint-country-code>${cc}</waypoint-country-code>`,
         '    </route-point>'
       ].join('\n');
     }).join('\n');
@@ -7150,11 +7785,13 @@
   function buildUniversalGpxXml(waypoints, routeName) {
     const nowIso = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
     const wptsXml = waypoints.map((w) => {
-      const desc = w.isDogleg
-        ? (w.reason || 'Route turning waypoint')
-        : (w.buyGal > 0.2
-          ? `${w.name} — Buy +${w.buyGal.toFixed(1)} gal${w.priceNum !== null ? ' @ $' + w.priceNum.toFixed(2) + '/gal' : ''}`
-          : w.name);
+      const desc = !w.isAirport
+        ? (w.reason || 'Custom via waypoint')
+        : (w.isCustomVia
+          ? `${w.name} — Custom via waypoint`
+          : (w.buyGal > 0.2
+            ? `${w.name} — Buy +${w.buyGal.toFixed(1)} gal${w.priceNum !== null ? ' @ $' + w.priceNum.toFixed(2) + '/gal' : ''}`
+            : w.name));
       return [
         `  <wpt lat="${w.lat.toFixed(6)}" lon="${w.lon.toFixed(6)}">`,
         `    <name>${escXml(w.code)}</name>`,
@@ -7164,11 +7801,11 @@
     }).join('\n');
 
     const rtePtsXml = waypoints.map((w) => {
-      if (w.isDogleg) {
+      if (!w.isAirport || w.isCustomVia) {
         return [
           `    <rtept lat="${w.lat.toFixed(6)}" lon="${w.lon.toFixed(6)}">`,
           `      <name>${escXml(w.code)}</name>`,
-          `      <desc>${escXml(w.reason || 'Route turning waypoint')}</desc>`,
+          `      <desc>${escXml(w.reason || 'Custom via waypoint')}</desc>`,
           '    </rtept>'
         ].join('\n');
       }
@@ -7209,16 +7846,21 @@
       `Summary: ${distLbl} | ${timeLbl} | Est. Fuel ${costLbl}`,
       ''
     ];
-    const airportWpts = waypoints.filter(w => !w.isDogleg);
-    let airportIdx = 0;
+    const stopWpts = waypoints.filter(w => !w.isDogleg && !w.isCustomVia);
+    let stopIdx = 0;
     waypoints.forEach((w) => {
+      if (w.isCustomVia) {
+        const token = w.isAirport ? `${w.code} (${w.name})` : `${w.code}: ${formatForeFlightCoordToken(w.lat, w.lon)}`;
+        lines.push(`  VIA ${token} — Custom via waypoint`);
+        return;
+      }
       if (w.isDogleg) {
         const coordToken = formatForeFlightCoordToken(w.lat, w.lon);
         lines.push(`  TURN ${w.code}: ${coordToken} — ${w.reason}`);
         return;
       }
-      const prefix = airportIdx === 0 ? 'DEP' : (airportIdx === airportWpts.length - 1 ? 'ARR' : `STOP ${airportIdx}`);
-      airportIdx += 1;
+      const prefix = stopIdx === 0 ? 'DEP' : (stopIdx === stopWpts.length - 1 ? 'ARR' : `STOP ${stopIdx}`);
+      stopIdx += 1;
       const fuelNote = w.buyGal > 0.2
         ? ` — Buy +${w.buyGal.toFixed(1)}g${w.priceNum !== null ? ' @ $' + w.priceNum.toFixed(2) : ''}`
         : '';
@@ -7247,7 +7889,7 @@
       const spdToken = `${knotsToDisplaySpeed(ac.tas)}${getSpeedUnitLong()}`;
       const gphToken = `${Number(ac.gph).toFixed(1)}gph`;
       const ffTokens = wpts
-        .map(w => encodeURIComponent(w.isDogleg ? formatForeFlightCoordToken(w.lat, w.lon) : w.code))
+        .map(w => encodeURIComponent(w.isAirport ? w.code : formatForeFlightCoordToken(w.lat, w.lon)))
         .concat([
           encodeURIComponent(spdToken),
           encodeURIComponent(gphToken)
@@ -7258,7 +7900,7 @@
     const svBtn = document.getElementById('btn-export-skyvector');
     if (svBtn) {
       const svRoute = wpts
-        .map(w => (w.isDogleg ? formatSkyVectorCoordToken(w.lat, w.lon) : w.code))
+        .map(w => (w.isAirport ? w.code : formatSkyVectorCoordToken(w.lat, w.lon)))
         .join(' ');
       svBtn.setAttribute('href', `https://skyvector.com/?fpl=${encodeURIComponent(svRoute)}`);
     }
@@ -7308,9 +7950,9 @@
       const includeDoglegs = isExportDoglegsEnabled();
       const wpts = getActiveRouteExportWaypoints({ includeDoglegs });
       if (!wpts.length) return;
-      const airportWpts = wpts.filter(w => !w.isDogleg);
-      const orig = (airportWpts[0] || wpts[0]).code;
-      const dest = (airportWpts[airportWpts.length - 1] || wpts[wpts.length - 1]).code;
+      const stopWpts = wpts.filter(w => !w.isDogleg && !w.isCustomVia);
+      const orig = (stopWpts[0] || wpts[0]).code;
+      const dest = (stopWpts[stopWpts.length - 1] || wpts[wpts.length - 1]).code;
       const routeName = `${orig} ${dest}`;
       const xml = buildGarminFplXml(wpts, routeName);
       const safeFile = `avgas_${orig}_${dest}.fpl`.replace(/[^A-Za-z0-9._-]/g, '_');
@@ -7322,9 +7964,9 @@
       const includeDoglegs = isExportDoglegsEnabled();
       const wpts = getActiveRouteExportWaypoints({ includeDoglegs });
       if (!wpts.length) return;
-      const airportWpts = wpts.filter(w => !w.isDogleg);
-      const orig = (airportWpts[0] || wpts[0]).code;
-      const dest = (airportWpts[airportWpts.length - 1] || wpts[wpts.length - 1]).code;
+      const stopWpts = wpts.filter(w => !w.isDogleg && !w.isCustomVia);
+      const orig = (stopWpts[0] || wpts[0]).code;
+      const dest = (stopWpts[stopWpts.length - 1] || wpts[wpts.length - 1]).code;
       const routeName = `${orig} to ${dest}`;
       const xml = buildUniversalGpxXml(wpts, routeName);
       const safeFile = `avgas_${orig}_${dest}.gpx`.replace(/[^A-Za-z0-9._-]/g, '_');
@@ -7346,6 +7988,7 @@
 
     const ac = getActiveAirplane();
     const doglegCount = countActiveRouteDoglegs(routeData);
+    const customViaCount = countActiveRouteCustomVia(routeData);
     const doglegWrap = document.getElementById('route-export-dogleg-wrap');
     const doglegChk = document.getElementById('chk-export-include-doglegs');
     const doglegLbl = document.getElementById('route-export-dogleg-label');
@@ -7355,7 +7998,8 @@
         doglegWrap.style.display = 'block';
         doglegChk.checked = true;
         if (doglegLbl) {
-          doglegLbl.textContent = `Include route turning waypoints (${doglegCount})`;
+          const viaSuffix = customViaCount > 0 ? ` (${customViaCount} custom via always included)` : '';
+          doglegLbl.textContent = `Include terrain/airspace turning waypoints (${doglegCount})${viaSuffix}`;
         }
       } else {
         doglegWrap.style.display = 'none';
@@ -7365,9 +8009,13 @@
 
     const subEl = document.getElementById('route-export-subtitle');
     if (subEl) {
-      const stopsCount = Math.max(0, baseWpts.length - 2);
+      const stopWpts = baseWpts.filter(w => !w.isDogleg && !w.isCustomVia);
+      const stopsCount = Math.max(0, stopWpts.length - 2);
       const stopTxt = stopsCount === 0 ? 'Direct nonstop' : `${stopsCount} fuel stop${stopsCount === 1 ? '' : 's'}`;
-      subEl.textContent = `${baseWpts[0].code} → ${baseWpts[baseWpts.length - 1].code} • ${stopTxt} • ${ac.name}`;
+      const viaTxt = customViaCount > 0 ? ` • ${customViaCount} via` : '';
+      const origCode = (stopWpts[0] || baseWpts[0]).code;
+      const destCode = (stopWpts[stopWpts.length - 1] || baseWpts[baseWpts.length - 1]).code;
+      subEl.textContent = `${origCode} → ${destCode} • ${stopTxt}${viaTxt} • ${ac.name}`;
     }
 
     refreshRouteExportDialogState();
@@ -7378,12 +8026,16 @@
     STATE.activeRoute = null;
     STATE.routePinStops = [];
     STATE.routeAvoidStops = [];
+    STATE.routeViaWaypoints = [];
     STATE.corridorCandidateMap.clear();
     corridorLayerGroup?.clearLayers();
     suaLayerGroup?.clearLayers();
     routeLayerGroup?.clearLayers();
+    routeDragPreviewLayerGroup?.clearLayers();
+    routeDragLayerGroup?.clearLayers();
     setMobileRouteInputsCollapsed(false);
 
+    renderRouteViaWaypointsUI();
     renderRouteConstraintsBar();
     const hud = document.getElementById('route-itinerary-hud');
     if (hud) {
@@ -7434,11 +8086,447 @@
     });
   }
 
+  function projectPointOntoPolyline(lat, lon, coords) {
+    if (!Array.isArray(coords) || coords.length === 0) {
+      return { alongNm: 0, crossDistNm: Infinity, segIdx: 0, t: 0, projLat: lat, projLon: lon };
+    }
+    if (coords.length === 1) {
+      return {
+        alongNm: 0,
+        crossDistNm: distNmCoords(lat, lon, coords[0][0], coords[0][1]),
+        segIdx: 0,
+        t: 0,
+        projLat: coords[0][0],
+        projLon: coords[0][1]
+      };
+    }
+    let cumNm = 0;
+    let best = { alongNm: 0, crossDistNm: Infinity, segIdx: 0, t: 0, projLat: coords[0][0], projLon: coords[0][1] };
+    for (let i = 0; i < coords.length - 1; i++) {
+      const a = coords[i];
+      const b = coords[i + 1];
+      const segNm = distNmCoords(a[0], a[1], b[0], b[1]);
+      const avgLatRad = ((a[0] + b[0]) * 0.5) * Math.PI / 180;
+      const cosLat = Math.max(0.05, Math.cos(avgLatRad));
+      const ax = a[1] * cosLat;
+      const ay = a[0];
+      const bx = b[1] * cosLat;
+      const by = b[0];
+      const px = lon * cosLat;
+      const py = lat;
+      const dx = bx - ax;
+      const dy = by - ay;
+      const lenSq = dx * dx + dy * dy;
+      let t = lenSq > 1e-12 ? ((px - ax) * dx + (py - ay) * dy) / lenSq : 0;
+      t = Math.max(0, Math.min(1, t));
+      const projLat = a[0] + t * (b[0] - a[0]);
+      const projLon = a[1] + t * (b[1] - a[1]);
+      const crossDistNm = distNmCoords(lat, lon, projLat, projLon);
+      if (crossDistNm < best.crossDistNm) {
+        best = { alongNm: cumNm + t * segNm, crossDistNm, segIdx: i, t, projLat, projLon };
+      }
+      cumNm += segNm;
+    }
+    return best;
+  }
+
+  function findVisualMidpointAlongPath(latLngs, anchorA, anchorB) {
+    const fallback = [(anchorA.lat + anchorB.lat) * 0.5, (anchorA.lon + anchorB.lon) * 0.5];
+    if (!Array.isArray(latLngs) || latLngs.length < 2) return fallback;
+
+    let idxA = 0;
+    let bestA = Infinity;
+    for (let i = 0; i < latLngs.length; i++) {
+      const d = distNmCoords(anchorA.lat, anchorA.lon, latLngs[i][0], latLngs[i][1]);
+      if (d < bestA) { bestA = d; idxA = i; }
+    }
+    let idxB = latLngs.length - 1;
+    let bestB = Infinity;
+    for (let i = idxA; i < latLngs.length; i++) {
+      const d = distNmCoords(anchorB.lat, anchorB.lon, latLngs[i][0], latLngs[i][1]);
+      if (d < bestB) { bestB = d; idxB = i; }
+    }
+
+    const sub = [[anchorA.lat, anchorA.lon]];
+    for (let i = idxA + 1; i < idxB; i++) {
+      sub.push(latLngs[i]);
+    }
+    sub.push([anchorB.lat, anchorB.lon]);
+
+    const cum = [0];
+    for (let i = 1; i < sub.length; i++) {
+      cum.push(cum[i - 1] + distNmCoords(sub[i - 1][0], sub[i - 1][1], sub[i][0], sub[i][1]));
+    }
+    const total = cum[cum.length - 1];
+    if (total < 1e-4) return fallback;
+    const half = total * 0.5;
+    for (let i = 0; i < cum.length - 1; i++) {
+      if (half >= cum[i] && half <= cum[i + 1]) {
+        const span = cum[i + 1] - cum[i];
+        const frac = span > 1e-6 ? (half - cum[i]) / span : 0.5;
+        return [
+          sub[i][0] + frac * (sub[i + 1][0] - sub[i][0]),
+          sub[i][1] + frac * (sub[i + 1][1] - sub[i][1])
+        ];
+      }
+    }
+    return fallback;
+  }
+
+  function buildActiveRouteAnchors(stops, resolveStopCoord) {
+    if (!Array.isArray(stops) || stops.length < 2) return [];
+    const origCoord = resolveStopCoord(stops[0]);
+    const destCoord = resolveStopCoord(stops[stops.length - 1]);
+    if (!origCoord || !destCoord) return [];
+
+    const viaList = Array.isArray(STATE.routeViaWaypoints) ? STATE.routeViaWaypoints : [];
+    const refCoords = [origCoord]
+      .concat(viaList.map(v => [Number(v.lat), Number(v.lon)]))
+      .concat([destCoord]);
+    const refCum = [0];
+    for (let i = 1; i < refCoords.length; i++) {
+      refCum.push(refCum[i - 1] + distNmCoords(refCoords[i - 1][0], refCoords[i - 1][1], refCoords[i][0], refCoords[i][1]));
+    }
+    const totalRefNm = refCum[refCum.length - 1];
+
+    const anchors = [];
+    anchors.push({
+      lat: origCoord[0],
+      lon: origCoord[1],
+      type: 'stop',
+      stopIdx: 0,
+      icao: String(stops[0].airport_code || '').toUpperCase().trim(),
+      viaIdx: null,
+      progress: 0,
+      tieOrder: 0
+    });
+
+    const viaAnchors = viaList.map((v, vIdx) => ({
+      lat: Number(v.lat),
+      lon: Number(v.lon),
+      type: 'via',
+      stopIdx: null,
+      icao: v.icao ? String(v.icao).toUpperCase().trim() : '',
+      label: v.label || (v.icao || `WPT${vIdx + 1}`),
+      kind: v.kind || (v.icao ? 'airport' : 'custom'),
+      viaIdx: vIdx,
+      wpt: v,
+      progress: refCum[vIdx + 1],
+      tieOrder: 10 + vIdx
+    }));
+    viaAnchors.forEach(a => anchors.push(a));
+
+    for (let i = 1; i < stops.length - 1; i++) {
+      const sc = resolveStopCoord(stops[i]);
+      if (!sc) continue;
+      const stopCode = String(stops[i].airport_code || '').toUpperCase().trim();
+      const matchedVia = viaAnchors.find(
+        (va) => (va.icao && stopCode && va.icao === stopCode) || distNmCoords(va.lat, va.lon, sc[0], sc[1]) < 0.8
+      );
+      if (matchedVia) {
+        matchedVia.alsoStop = true;
+        matchedVia.stopIdx = i;
+        continue;
+      }
+      const proj = projectPointOntoPolyline(sc[0], sc[1], refCoords);
+      anchors.push({
+        lat: sc[0],
+        lon: sc[1],
+        type: 'stop',
+        stopIdx: i,
+        icao: stopCode,
+        viaIdx: null,
+        progress: proj.alongNm,
+        tieOrder: 100 + i
+      });
+    }
+
+    anchors.push({
+      lat: destCoord[0],
+      lon: destCoord[1],
+      type: 'stop',
+      stopIdx: stops.length - 1,
+      icao: String(stops[stops.length - 1].airport_code || '').toUpperCase().trim(),
+      viaIdx: null,
+      progress: totalRefNm + 1e-4,
+      tieOrder: 999
+    });
+
+    anchors.sort((a, b) => {
+      if (Math.abs(a.progress - b.progress) > 1e-3) return a.progress - b.progress;
+      return a.tieOrder - b.tieOrder;
+    });
+    return anchors;
+  }
+
+  function renderRouteInteractiveHandles(stops, latLngs, resolveStopCoord) {
+    if (!map || !routeDragLayerGroup || !routeDragPreviewLayerGroup) return;
+    routeDragPreviewLayerGroup.clearLayers();
+    routeDragLayerGroup.clearLayers();
+
+    const anchors = buildActiveRouteAnchors(stops, resolveStopCoord);
+    if (anchors.length < 2) return;
+
+    const createPreviewLines = (prevLL, curLL, nextLL) => {
+      routeDragPreviewLayerGroup.clearLayers();
+      const glowLine = L.polyline([prevLL, curLL, nextLL], {
+        color: '#f59e0b',
+        weight: 6.5,
+        opacity: 0.28,
+        interactive: false
+      }).addTo(routeDragPreviewLayerGroup);
+      const dashLine = L.polyline([prevLL, curLL, nextLL], {
+        color: '#fbbf24',
+        weight: 2.6,
+        opacity: 0.96,
+        dashArray: '7, 7',
+        interactive: false
+      }).addTo(routeDragPreviewLayerGroup);
+      return { glowLine, dashLine };
+    };
+
+    const formatLiveDragTooltip = (lat, lon, snap) => {
+      if (snap) {
+        return `✈️ Snap: <strong>${escHtml(snap.ident)}</strong> (${snap.distNm.toFixed(1)} NM)`;
+      }
+      return `📍 ${escHtml(formatCoordTooltip(lat, lon))}`;
+    };
+
+    // A. Midpoint Grab Handles on Every Segment (up to MAX_ROUTE_VIA_WAYPOINTS)
+    const canAddMore = STATE.routeViaWaypoints.length < MAX_ROUTE_VIA_WAYPOINTS;
+    if (canAddMore) {
+      let maxViaSeen = -1;
+      for (let r = 0; r < anchors.length - 1; r++) {
+        const a = anchors[r];
+        const b = anchors[r + 1];
+        if (typeof a.viaIdx === 'number' && a.viaIdx > maxViaSeen) {
+          maxViaSeen = a.viaIdx;
+        }
+        const insertIdx = maxViaSeen + 1;
+        const segDirectNm = distNmCoords(a.lat, a.lon, b.lat, b.lon);
+        if (segDirectNm < 3.0) continue;
+
+        const midCoord = findVisualMidpointAlongPath(latLngs, a, b);
+        const startMidLL = L.latLng(midCoord[0], midCoord[1]);
+        const prevLL = L.latLng(a.lat, a.lon);
+        const nextLL = L.latLng(b.lat, b.lon);
+
+        const handleIcon = L.divIcon({
+          className: 'route-drag-handle',
+          html: '<div class="route-drag-handle-dot" title="Drag to bend flight path"></div>',
+          iconSize: [28, 28],
+          iconAnchor: [14, 14]
+        });
+
+        const handleMarker = L.marker(startMidLL, {
+          icon: handleIcon,
+          draggable: true,
+          autoPan: true,
+          zIndexOffset: 860,
+          title: 'Drag to bend flight path'
+        }).addTo(routeDragLayerGroup);
+
+        let previewObj = null;
+        let lastSnap = null;
+
+        handleMarker.on('dragstart', () => {
+          isHandleDragging = true;
+          hideHoverTooltip();
+          lastSnap = null;
+          const ll = handleMarker.getLatLng();
+          previewObj = createPreviewLines(prevLL, ll, nextLL);
+          handleMarker.bindTooltip(
+            formatLiveDragTooltip(ll.lat, ll.lng, null),
+            { permanent: true, direction: 'top', offset: [0, -14], className: 'route-drag-tooltip' }
+          ).openTooltip();
+        });
+
+        handleMarker.on('drag', () => {
+          const ll = handleMarker.getLatLng();
+          lastSnap = findNearestSnapAirport(ll.lat, ll.lng, ROUTE_SNAP_AIRPORT_NM);
+          const vertexLL = lastSnap ? L.latLng(lastSnap.apt.lat, lastSnap.apt.lon) : ll;
+          if (previewObj) {
+            previewObj.glowLine.setLatLngs([prevLL, vertexLL, nextLL]);
+            previewObj.dashLine.setLatLngs([prevLL, vertexLL, nextLL]);
+          }
+          handleMarker.setTooltipContent(formatLiveDragTooltip(ll.lat, ll.lng, lastSnap));
+        });
+
+        handleMarker.on('dragend', () => {
+          const ll = handleMarker.getLatLng();
+          routeDragPreviewLayerGroup.clearLayers();
+          previewObj = null;
+          handleMarker.unbindTooltip();
+          isHandleDragging = false;
+          lastHandleDragEndAt = Date.now();
+
+          const movedNm = distNmCoords(startMidLL.lat, startMidLL.lng, ll.lat, ll.lng);
+          if (movedNm < 0.5) {
+            handleMarker.setLatLng(startMidLL);
+            showToast('💡 Drag a route handle across the map to bend the flight path');
+            return;
+          }
+
+          const snap = findNearestSnapAirport(ll.lat, ll.lng, ROUTE_SNAP_AIRPORT_NM);
+          const newWpt = snap
+            ? {
+                lat: roundCoord4(snap.apt.lat),
+                lon: roundCoord4(snap.apt.lon),
+                label: snap.ident,
+                icao: snap.ident,
+                kind: 'airport'
+              }
+            : {
+                lat: roundCoord4(ll.lat),
+                lon: roundCoord4(ll.lng),
+                label: nextCustomViaLabel(STATE.routeViaWaypoints),
+                kind: 'custom'
+              };
+          addRouteViaWaypoint(newWpt, { insertIdx, autoPlan: true, preserveView: true });
+        });
+      }
+    }
+
+    // B. Draggable Custom Waypoint Diamond Markers (◆)
+    for (let r = 0; r < anchors.length; r++) {
+      const anc = anchors[r];
+      if (typeof anc.viaIdx !== 'number') continue;
+      const viaIdx = anc.viaIdx;
+      const wp = STATE.routeViaWaypoints[viaIdx];
+      if (!wp) continue;
+
+      const prevAnc = anchors[Math.max(0, r - 1)];
+      const nextAnc = anchors[Math.min(anchors.length - 1, r + 1)];
+      const prevLL = L.latLng(prevAnc.lat, prevAnc.lon);
+      const nextLL = L.latLng(nextAnc.lat, nextAnc.lon);
+      const startLL = L.latLng(wp.lat, wp.lon);
+      const isAirport = wp.kind === 'airport' && Boolean(wp.icao);
+      const shortLbl = isAirport ? wp.icao : (wp.label || `WPT${viaIdx + 1}`);
+
+      const diamondIcon = L.divIcon({
+        className: `route-via-diamond${isAirport ? ' is-airport' : ''}`,
+        html: `<div class="route-via-diamond-inner" title="${escHtml(shortLbl)} — drag to move, click for options"><span class="route-via-diamond-glyph" aria-hidden="true">◆</span></div>`,
+        iconSize: [28, 28],
+        iconAnchor: [14, 14]
+      });
+
+      const diamondMarker = L.marker(startLL, {
+        icon: diamondIcon,
+        draggable: true,
+        autoPan: true,
+        zIndexOffset: 940,
+        title: `${shortLbl} — drag to reposition or click to remove`
+      }).addTo(routeDragLayerGroup);
+
+      const viaApt = isAirport ? lookupAirportByCode(wp.icao) : null;
+      const popupTitle = isAirport
+        ? `✈️ ${wp.icao}${viaApt?.name ? ` — ${viaApt.name}` : ''}`
+        : `◆ ${shortLbl}`;
+      const popupHtml = `
+        <div class="route-via-popup-card">
+          <div class="route-via-popup-title">${escHtml(popupTitle)}</div>
+          <div class="route-via-popup-coords">${escHtml(formatCoordLabel(wp.lat, wp.lon))} (${wp.lat.toFixed(4)}, ${wp.lon.toFixed(4)})</div>
+          <div class="route-via-popup-hint">Drag diamond on map to reposition</div>
+          <button type="button" class="btn-hud btn-via-popup-remove" data-via-popup-rm="${viaIdx}">✕ Remove Waypoint</button>
+        </div>
+      `;
+
+      diamondMarker.bindPopup(popupHtml, {
+        closeButton: true,
+        className: 'route-via-popup',
+        offset: [0, -10]
+      });
+
+      diamondMarker.on('popupopen', (evt) => {
+        const popupEl = evt.popup?.getElement?.();
+        const rmBtn = popupEl?.querySelector('[data-via-popup-rm]');
+        if (rmBtn) {
+          rmBtn.addEventListener('click', (clickEvt) => {
+            clickEvt.stopPropagation();
+            diamondMarker.closePopup();
+            removeRouteViaWaypoint(viaIdx, { autoPlan: true, preserveView: true });
+          }, { once: true });
+        }
+      });
+
+      let previewObj = null;
+      let lastSnap = null;
+      let suppressNextPopup = false;
+
+      diamondMarker.on('click', () => {
+        if (suppressNextPopup) {
+          suppressNextPopup = false;
+          diamondMarker.closePopup();
+        }
+      });
+
+      diamondMarker.on('dragstart', () => {
+        isHandleDragging = true;
+        suppressNextPopup = true;
+        hideHoverTooltip();
+        diamondMarker.closePopup();
+        lastSnap = null;
+        const ll = diamondMarker.getLatLng();
+        previewObj = createPreviewLines(prevLL, ll, nextLL);
+        diamondMarker.bindTooltip(
+          formatLiveDragTooltip(ll.lat, ll.lng, null),
+          { permanent: true, direction: 'top', offset: [0, -14], className: 'route-drag-tooltip' }
+        ).openTooltip();
+      });
+
+      diamondMarker.on('drag', () => {
+        const ll = diamondMarker.getLatLng();
+        lastSnap = findNearestSnapAirport(ll.lat, ll.lng, ROUTE_SNAP_AIRPORT_NM);
+        const vertexLL = lastSnap ? L.latLng(lastSnap.apt.lat, lastSnap.apt.lon) : ll;
+        if (previewObj) {
+          previewObj.glowLine.setLatLngs([prevLL, vertexLL, nextLL]);
+          previewObj.dashLine.setLatLngs([prevLL, vertexLL, nextLL]);
+        }
+        diamondMarker.setTooltipContent(formatLiveDragTooltip(ll.lat, ll.lng, lastSnap));
+      });
+
+      diamondMarker.on('dragend', () => {
+        const ll = diamondMarker.getLatLng();
+        routeDragPreviewLayerGroup.clearLayers();
+        previewObj = null;
+        diamondMarker.unbindTooltip();
+        isHandleDragging = false;
+        lastHandleDragEndAt = Date.now();
+        setTimeout(() => { suppressNextPopup = false; }, 180);
+
+        const movedNm = distNmCoords(startLL.lat, startLL.lng, ll.lat, ll.lng);
+        if (movedNm < 0.25) {
+          diamondMarker.setLatLng(startLL);
+          return;
+        }
+
+        const snap = findNearestSnapAirport(ll.lat, ll.lng, ROUTE_SNAP_AIRPORT_NM);
+        const updatedWpt = snap
+          ? {
+              lat: roundCoord4(snap.apt.lat),
+              lon: roundCoord4(snap.apt.lon),
+              label: snap.ident,
+              icao: snap.ident,
+              kind: 'airport'
+            }
+          : {
+              lat: roundCoord4(ll.lat),
+              lon: roundCoord4(ll.lng),
+              label: (!isAirport && wp.label) ? wp.label : nextCustomViaLabel(STATE.routeViaWaypoints.filter((_, i) => i !== viaIdx)),
+              kind: 'custom'
+            };
+        updateRouteViaWaypoint(viaIdx, updatedWpt, { autoPlan: true, preserveView: true });
+      });
+    }
+  }
+
   function renderRouteOnMap(routeData) {
     if (!map || !routeLayerGroup || !corridorLayerGroup) return;
     corridorLayerGroup.clearLayers();
     suaLayerGroup?.clearLayers();
     routeLayerGroup.clearLayers();
+    routeDragPreviewLayerGroup?.clearLayers();
+    routeDragLayerGroup?.clearLayers();
 
     const geom = routeData.corridor_geometry || {};
     // 1. Shaded Route Corridor Ribbon Polygon
@@ -7597,14 +8685,16 @@
       L.polyline(latLngs, { color: '#0284c7', weight: 3, opacity: 0.95, interactive: false }).addTo(routeLayerGroup);
       L.polyline(latLngs, { color: '#e0f2fe', weight: 1.5, opacity: 0.8, dashArray: '7, 10', interactive: false }).addTo(routeLayerGroup);
 
-      // 4. Dogleg Turning-Point Markers
+      // 4. Dogleg Turning-Point Markers (excluding custom_via which get interactive diamonds)
       let doglegIdx = 1;
       activeLegs.forEach((leg) => {
-        const doglegs = Array.isArray(leg?.dogleg_waypoints) ? leg.dogleg_waypoints : [];
+        const doglegs = getLegCombinedWaypoints(leg).filter(wp => wp.kind !== 'custom_via');
         doglegs.forEach((wp) => {
           if (!wp || !Number.isFinite(Number(wp.lat)) || !Number.isFinite(Number(wp.lon))) return;
           const lat = Number(wp.lat);
           const lon = Number(wp.lon);
+          const nearViaDiamond = STATE.routeViaWaypoints.some(v => distNmCoords(lat, lon, v.lat, v.lon) < 0.35);
+          if (nearViaDiamond) return;
           const label = String(wp.label || `WPT${String(doglegIdx).padStart(2, '0')}`);
           const reason = String(wp.reason || 'Route detour');
           doglegIdx += 1;
@@ -7622,18 +8712,26 @@
         });
       });
 
-      let padLeft = 48;
-      if (window.innerWidth > 860 && !STATE.railCollapsed) {
-        const railEl = document.getElementById('task-rail');
-        const railRight = railEl ? Math.round(railEl.getBoundingClientRect().right) : 370;
-        padLeft = Math.max(450, railRight + 82);
+      // 5. Interactive Midpoint Drag Handles & Custom Via-Waypoint Diamonds
+      renderRouteInteractiveHandles(stops, latLngs, resolveStopCoord);
+
+      const preserveView = _preserveMapViewOnNextRouteRender;
+      _preserveMapViewOnNextRouteRender = false;
+      const routeBounds = glow.getBounds();
+      if (!preserveView || !map.getBounds().contains(routeBounds)) {
+        let padLeft = 48;
+        if (window.innerWidth > 860 && !STATE.railCollapsed) {
+          const railEl = document.getElementById('task-rail');
+          const railRight = railEl ? Math.round(railEl.getBoundingClientRect().right) : 370;
+          padLeft = Math.max(450, railRight + 82);
+        }
+        const padRight = (window.innerWidth > 860 && document.body.classList.contains('inspector-open')) ? 420 : 72;
+        map.fitBounds(routeBounds, {
+          paddingTopLeft: [padLeft, 80],
+          paddingBottomRight: [padRight, 72],
+          maxZoom: 10
+        });
       }
-      const padRight = (window.innerWidth > 860 && document.body.classList.contains('inspector-open')) ? 420 : 72;
-      map.fitBounds(glow.getBounds(), {
-        paddingTopLeft: [padLeft, 80],
-        paddingBottomRight: [padRight, 72],
-        maxZoom: 10
-      });
     }
   }
 
@@ -7892,6 +8990,7 @@
           <div class="route-stat-v">${escHtml(totalTimeMin)}</div>
         </div>
       </div>
+      <div class="route-drag-hint">💡 Drag any route midpoint handle on the map to bend the flight path.</div>
       ${altTabsHtml}
       <div class="route-stops-list">${stopsHtml}</div>
       <div class="price-disclaimer-note route-airspace-disclaimer">
@@ -11689,6 +12788,7 @@
     document.getElementById('btn-clear-origin')?.addEventListener('click', () => clearOriginAirport());
     document.getElementById('btn-clear-route-origin')?.addEventListener('click', () => clearOriginAirport());
     document.getElementById('btn-clear-destination')?.addEventListener('click', clearDestinationAirport);
+    bindRouteWaypointInput();
 
     // If the user clears the Home Base text box manually via Backspace/Delete, immediately reset Origin & Inspector
     ['origin-airport-input', 'route-origin-input'].forEach(inputId => {
