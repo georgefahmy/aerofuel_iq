@@ -1,7 +1,7 @@
-/* AvGas Map Offline-Ready PWA Service Worker (v4.14.0) */
+/* AvGas Map Offline-Ready PWA Service Worker (v4.14.1) */
 'use strict';
 
-const CACHE_VERSION = '4.14.0';
+const CACHE_VERSION = '4.14.1';
 const SHELL_CACHE = `avgas-shell-v${CACHE_VERSION}`;
 const DATA_CACHE = `avgas-data-v${CACHE_VERSION}`;
 const EXPECTED_CACHES = [SHELL_CACHE, DATA_CACHE];
@@ -107,32 +107,28 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (isNetworkOnlyPath(url.pathname)) return;
 
-  // 1. Stale-while-revalidate for nationwide public airport fuel catalog (/api/airports)
+  // 1. Network-first with offline cache fallback for nationwide public airport fuel catalog (/api/airports)
   if (url.pathname === '/api/airports' && !url.search) {
     event.respondWith(
       caches.open(DATA_CACHE).then(async (cache) => {
         const cacheKey = new Request('/api/airports', { credentials: 'omit' });
-        const cached = await cache.match(cacheKey);
-        const networkPromise = fetch(req)
-          .then((netRes) => {
-            if (netRes && netRes.ok && netRes.status === 200) {
-              cache.put(cacheKey, netRes.clone()).catch(() => {});
-            }
+        try {
+          const netRes = await fetch(req);
+          if (netRes && netRes.ok && netRes.status === 200) {
+            cache.put(cacheKey, netRes.clone()).catch(() => {});
             return netRes;
-          })
-          .catch(() => {
-            if (cached) {
-              notifyClientsOfflineCached();
-            }
-            return null;
-          });
-
+          }
+          if (netRes && netRes.status === 304) {
+            return netRes;
+          }
+        } catch (_err) {
+          // Offline or transient network error -> fall back to cached catalog below
+        }
+        const cached = await cache.match(cacheKey);
         if (cached) {
-          event.waitUntil(networkPromise);
+          notifyClientsOfflineCached();
           return cached;
         }
-        const liveRes = await networkPromise;
-        if (liveRes) return liveRes;
         return new Response(
           JSON.stringify({ status: 'offline', airports: [] }),
           { status: 503, headers: { 'Content-Type': 'application/json; charset=utf-8' } }

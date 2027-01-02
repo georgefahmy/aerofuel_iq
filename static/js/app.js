@@ -3591,8 +3591,8 @@
     if (stateBordersLoaded || stateBordersLoading) return;
     stateBordersLoading = true;
     Promise.all([
-      fetch('/static/data/us-state-borders.json?v=4.14.0', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null),
-      fetch('/static/data/ca-province-borders.json?v=4.14.0', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null)
+      fetch('/static/data/us-state-borders.json?v=4.14.1', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null),
+      fetch('/static/data/ca-province-borders.json?v=4.14.1', { credentials: 'omit' }).then((res) => (res.ok ? res.json() : null)).catch(() => null)
     ])
       .then(([usGeo, caGeo]) => {
         stateBordersLoading = false;
@@ -5103,6 +5103,15 @@
     }
     document.body.classList.add('inspector-open');
 
+    // Snapshot fuel state before live detail fetch so fresher pilot reports/prices
+    // immediately update the map pill & nearby list even for public airports.
+    const prevBestPrice = canonical.best_price ?? null;
+    const prevFboCount = Array.isArray(canonical.fbos) ? canonical.fbos.length : 0;
+    const prevPilotCount = Number(canonical.pilot_report_count || 0);
+    const prevHasPilot = Boolean(canonical.has_pilot_reports);
+    const prevConfirmCount = Number(canonical.confirm_count || 0);
+    const prevNoFuel = Boolean(canonical.no_fuel_reported);
+
     // Start loading full local details (frequencies, runways, pending reports, FBO comments)
     // before the initial renderInspector call so _detailsPromise is active and renderInspector
     // skips a redundant /fbo-comments fetch while /api/airport/<ICAO> is already in flight.
@@ -5115,10 +5124,21 @@
     updateNearbyScopeAndList();
 
     detailsPromise.then((updated) => {
+      const fuelChanged =
+        (updated.best_price ?? null) !== prevBestPrice ||
+        (Array.isArray(updated.fbos) ? updated.fbos.length : 0) !== prevFboCount ||
+        Number(updated.pilot_report_count || 0) !== prevPilotCount ||
+        Boolean(updated.has_pilot_reports) !== prevHasPilot ||
+        Number(updated.confirm_count || 0) !== prevConfirmCount ||
+        Boolean(updated.no_fuel_reported) !== prevNoFuel;
       if (isPrivateAirport(updated)) {
         computePrivateAirportRender(updated);
         updateOriginInputsUI();
         updateVisiblePillMarkers();
+      } else if (fuelChanged) {
+        if (updated.icao) STATE.fetchedAirports.add(String(updated.icao).toUpperCase().trim());
+        if (updated.faa) STATE.fetchedAirports.add(String(updated.faa).toUpperCase().trim());
+        refreshAllViews();
       }
       if (STATE.selectedAirport && STATE.selectedAirport.icao === updated.icao) {
         renderInspector(updated, false);
@@ -12126,7 +12146,7 @@
             <div class="admin-hub-toolbar">
               <div class="admin-hub-toolbar-left">
                 <span class="admin-hub-title">🛡️ Admin Hub</span>
-                <span id="admin-hub-version-pill" class="admin-hub-version-pill" title="Live server version">v4.14.0</span>
+                <span id="admin-hub-version-pill" class="admin-hub-version-pill" title="Live server version">v4.14.1</span>
               </div>
               <div class="admin-hub-toolbar-actions">
                 <button type="button" class="btn-hud btn-hud-subtle" id="btn-admin-sync-ca" title="Sync Canadian fuel prices from live feed">🔄 Sync CA Fuel</button>

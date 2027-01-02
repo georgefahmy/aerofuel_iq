@@ -916,12 +916,12 @@ class TestPhaseH2FrontendSmoke:
             assert resp.status_code == 200
             html = resp.get_data(as_text=True)
 
-            assert "/manifest.webmanifest?v=4.14.0" in html
-            assert "/static/css/style.css?v=4.14.0" in html
-            assert "/static/js/duo_init.js?v=4.14.0" in html
-            assert "/static/js/app.js?v=4.14.0" in html
-            assert "/static/js/duo_layout.js?v=4.14.0" in html
-            assert "og-card.png?v=4.14.0" in html
+            assert "/manifest.webmanifest?v=4.14.1" in html
+            assert "/static/css/style.css?v=4.14.1" in html
+            assert "/static/js/duo_init.js?v=4.14.1" in html
+            assert "/static/js/app.js?v=4.14.1" in html
+            assert "/static/js/duo_layout.js?v=4.14.1" in html
+            assert "og-card.png?v=4.14.1" in html
 
             # Strict CSP: zero inline JS event handlers and zero inline <script> blocks
             inline_handlers = re.findall(
@@ -935,7 +935,8 @@ class TestPhaseH2FrontendSmoke:
 
             r_sw = client.get("/sw.js")
             assert r_sw.status_code == 200
-            assert "4.14.0" in r_sw.get_data(as_text=True)
+            assert "4.14.1" in r_sw.get_data(as_text=True)
+            assert "Network-first with offline cache fallback" in r_sw.get_data(as_text=True)
 
         app_js = open(os.path.join(PROJECT_ROOT, "static", "js", "app.js"), "r", encoding="utf-8").read()
         assert "report-fbo-quickpicks" in app_js
@@ -949,3 +950,60 @@ class TestPhaseH2FrontendSmoke:
         assert ".report-fbo-quickpicks" in style_css
         assert ".report-fbo-chip" in style_css
         assert ".faa-fuel-remarks-note" in style_css
+        assert "prevBestPrice" in app_js
+
+    def test_cross_worker_summary_freshness_detects_pilot_reports_and_peer_disk_write(
+        self, tmp_path, monkeypatch
+    ):
+        """v4.14.1: Pilot reports advance freshness ts and peer-worker disk summary writes reload cleanly."""
+        import time as _time
+        from aerofuel import core
+
+        env = _setup_isolated_h2_env(tmp_path, monkeypatch)
+        try:
+            # Build initial summary (KBDN has no best_price yet)
+            raw1, _gz1, etag1 = core.get_summary_catalog_bundle(
+                directory=env["data_dir"], force_reload=True, allow_stale=False
+            )
+            by_i1 = {a["icao"]: a for a in json.loads(raw1.decode("utf-8"))["airports"]}
+            assert by_i1["KBDN"].get("best_price") is None
+            ts_before = core._get_latest_fuel_cache_timestamp(env["data_dir"])
+
+            # Pilot report on KBDN advances _get_latest_fuel_cache_timestamp()
+            _time.sleep(0.02)
+            env["pilots"].submit_report(
+                icao="KBDN",
+                fuel_type="100LL",
+                service_type="Self-Serve",
+                price=6.55,
+                fbo_name="Skyservice Bend",
+                ip="198.51.100.88",
+                is_admin=True,
+            )
+            ts_after = core._get_latest_fuel_cache_timestamp(env["data_dir"])
+            assert ts_after > ts_before
+
+            # Simulate a peer Gunicorn worker writing a fresher airports_summary.json to disk
+            summary_file = os.path.join(env["data_dir"], "airports_summary.json")
+            peer_payload = json.loads(raw1.decode("utf-8"))
+            for a in peer_payload["airports"]:
+                if a["icao"] == "KBDN":
+                    a["best_price"] = 6.55
+                    a["has_pilot_reports"] = True
+            peer_bytes = json.dumps(peer_payload, separators=(",", ":")).encode("utf-8")
+            with open(summary_file, "wb") as fh:
+                fh.write(peer_bytes)
+            future_mtime = os.path.getmtime(summary_file) + 5.0
+            os.utime(summary_file, (future_mtime, future_mtime))
+
+            # Force cross-process poll window open -> worker immediately reloads peer file from disk
+            monkeypatch.setattr(core, "_summary_freshness_checked_at", 0.0)
+            raw2, _gz2, etag2 = core.get_summary_catalog_bundle(
+                directory=env["data_dir"], force_reload=False, allow_stale=True
+            )
+            assert etag2 != etag1
+            by_i2 = {a["icao"]: a for a in json.loads(raw2.decode("utf-8"))["airports"]}
+            assert by_i2["KBDN"]["best_price"] == 6.55
+            assert by_i2["KBDN"]["has_pilot_reports"] is True
+        finally:
+            env["restore"]()

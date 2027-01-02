@@ -291,7 +291,7 @@ def _resolve_ca_fuel_store(directory: str = DATA_DIR) -> Optional[CanadaFuelStor
 
 
 def _get_latest_fuel_cache_timestamp(directory: str = DATA_DIR) -> float:
-    """Return max last-update timestamp across airnav_cache and ca_fuel_cache."""
+    """Return max last-update timestamp across airnav_cache, ca_fuel_cache, pilot_reports, confirmations, and fbos."""
     latest = 0.0
     try:
         latest = max(latest, float(airnav.get_latest_cache_timestamp() or 0.0))
@@ -301,6 +301,26 @@ def _get_latest_fuel_cache_timestamp(directory: str = DATA_DIR) -> float:
         ca_store = _resolve_ca_fuel_store(directory)
         if ca_store is not None:
             latest = max(latest, float(ca_store.get_last_sync_ts() or 0.0))
+    except Exception:
+        pass
+    try:
+        target_db = DB_PATH if directory == DATA_DIR else get_default_db_path(directory)
+        if target_db and os.path.exists(target_db):
+            conn = connect_db(target_db)
+            try:
+                for sql in (
+                    "SELECT MAX(COALESCE(promoted_at, reported_at)) FROM pilot_reports",
+                    "SELECT MAX(confirmed_at) FROM price_confirmations",
+                    "SELECT MAX(updated_at) FROM fbos",
+                ):
+                    try:
+                        row = conn.execute(sql).fetchone()
+                        if row and row[0] is not None:
+                            latest = max(latest, float(row[0]))
+                    except Exception:
+                        pass
+            finally:
+                conn.close()
     except Exception:
         pass
     return latest
@@ -1962,8 +1982,9 @@ _summary_gzip_cache = None
 _summary_etag_cache = None
 _summary_cached_dir = None
 _summary_built_at_cache_ts = 0.0
+_summary_disk_mtime_cache = 0.0
 _summary_freshness_checked_at = 0.0
-_SUMMARY_CROSS_PROCESS_POLL_SECONDS = 30.0
+_SUMMARY_CROSS_PROCESS_POLL_SECONDS = 5.0
 
 
 def _compact_summary_fbos(fbos: Any) -> List[Dict[str, Any]]:
@@ -2012,10 +2033,11 @@ def _store_summary_bundle(
     directory: str,
     gzip_bytes: Optional[bytes] = None,
     cache_ts: Optional[float] = None,
+    disk_mtime: Optional[float] = None,
 ) -> Tuple[bytes, bytes, str]:
     """Compress (if not already compressed) and hash summary bytes once, caching in memory."""
     global _summary_bytes_cache, _summary_gzip_cache, _summary_etag_cache, _summary_cached_dir
-    global _summary_built_at_cache_ts, _summary_freshness_checked_at
+    global _summary_built_at_cache_ts, _summary_disk_mtime_cache, _summary_freshness_checked_at
     gz = gzip_bytes if gzip_bytes is not None else gzip.compress(raw_bytes, compresslevel=6)
     etag = f'"{hashlib.sha256(raw_bytes).hexdigest()[:16]}"'
     _summary_bytes_cache = raw_bytes
@@ -2029,6 +2051,8 @@ def _store_summary_bundle(
             _summary_built_at_cache_ts = _get_latest_fuel_cache_timestamp(directory)
         except Exception:
             _summary_built_at_cache_ts = 0.0
+    if disk_mtime is not None:
+        _summary_disk_mtime_cache = float(disk_mtime)
     _summary_freshness_checked_at = time.monotonic()
     return raw_bytes, gz, etag
 
@@ -2036,6 +2060,7 @@ def _store_summary_bundle(
 def _read_disk_summary_bundle(summary_file: str, directory: str) -> Optional[Tuple[bytes, bytes, str]]:
     """Load summary JSON (and matching pre-gzipped .gz sidecar if fresh) from disk into memory."""
     try:
+        file_mtime = os.path.getmtime(summary_file)
         with open(summary_file, "rb") as f:
             disk_bytes = f.read()
         if not disk_bytes:
@@ -2044,14 +2069,14 @@ def _read_disk_summary_bundle(summary_file: str, directory: str) -> Optional[Tup
         gz_file = summary_file + ".gz"
         if os.path.exists(gz_file):
             try:
-                if os.path.getmtime(gz_file) >= os.path.getmtime(summary_file) - 1.0:
+                if os.path.getmtime(gz_file) >= file_mtime - 1.0:
                     with open(gz_file, "rb") as gzf:
                         candidate_gz = gzf.read()
                     if candidate_gz.startswith(b"\x1f\x8b"):
                         gz_bytes = candidate_gz
             except OSError:
                 gz_bytes = None
-        return _store_summary_bundle(disk_bytes, directory, gzip_bytes=gz_bytes)
+        return _store_summary_bundle(disk_bytes, directory, gzip_bytes=gz_bytes, disk_mtime=file_mtime)
     except Exception:
         return None
 
@@ -2162,9 +2187,11 @@ def _build_and_persist_summary_bundle(
         # Persist atomically to airports_summary.json + .gz sidecar if directory is DATA_DIR
         if directory == DATA_DIR:
             try:
+                global _summary_disk_mtime_cache
                 summary_file = os.path.join(DATA_DIR, "airports_summary.json")
                 _write_file_atomic(summary_file, raw_out, ".airports_summary_")
                 _write_file_atomic(summary_file + ".gz", gzip_out, ".airports_summary_gz_")
+                _summary_disk_mtime_cache = os.path.getmtime(summary_file)
             except Exception:
                 pass
 
@@ -2412,11 +2439,26 @@ def get_summary_catalog_bundle(
         and _summary_cached_dir == directory
         and not force_reload
     ):
-        # Detect cross-process SQLite updates from the dedicated avgas-warmer worker
+        # Detect cross-process updates (peer Gunicorn workers writing airports_summary.json
+        # after pilot reports/edits/confirmations, or avgas-warmer updating SQLite)
         if directory == DATA_DIR and not _summary_dirty:
             now_mono = time.monotonic()
             if (now_mono - _summary_freshness_checked_at) >= _SUMMARY_CROSS_PROCESS_POLL_SECONDS:
                 _summary_freshness_checked_at = now_mono
+                try:
+                    peer_summary_file = os.path.join(directory, "airports_summary.json")
+                    if os.path.exists(peer_summary_file):
+                        disk_mtime = os.path.getmtime(peer_summary_file)
+                        if disk_mtime > (_summary_disk_mtime_cache + 0.01):
+                            disk_bundle = _read_disk_summary_bundle(peer_summary_file, directory)
+                            if disk_bundle is not None:
+                                global _catalog_cache, _cached_directory, _catalog_ident_index
+                                _catalog_cache = None
+                                _cached_directory = None
+                                _catalog_ident_index = {}
+                                return disk_bundle
+                except Exception:
+                    pass
                 try:
                     latest_db_ts = _get_latest_fuel_cache_timestamp(directory)
                     if latest_db_ts > _summary_built_at_cache_ts:
@@ -3047,7 +3089,7 @@ def apply_pilot_reports_to_catalog(icao: str, directory: str = DATA_DIR) -> Opti
         _catalog_ident_index = _rebuild_ident_index(target_list)
         _summary_dirty = True
         if not os.environ.get("PYTEST_CURRENT_TEST"):
-            schedule_summary_rebuild(directory=directory, force_catalog_reload=False)
+            schedule_summary_rebuild(directory=directory, force_catalog_reload=False, debounce_seconds=1.0)
     _catalog_generation += 1
     return updated_apt
 
@@ -3341,6 +3383,6 @@ def apply_confirmations_to_catalog(icao: str, directory: str = DATA_DIR) -> Opti
         _catalog_ident_index = _rebuild_ident_index(target_list)
         _summary_dirty = True
         if not os.environ.get("PYTEST_CURRENT_TEST"):
-            schedule_summary_rebuild(directory=directory, force_catalog_reload=False)
+            schedule_summary_rebuild(directory=directory, force_catalog_reload=False, debounce_seconds=1.0)
     _catalog_generation += 1
     return target_list[matched_idx]

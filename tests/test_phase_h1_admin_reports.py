@@ -707,8 +707,8 @@ class TestPhaseH1FrontendAndConsoleSmoke:
             html = resp.get_data(as_text=True)
 
             # Version badge
-            assert '<span class="version-pill">v4.14.0</span>' in html
-            assert "/admin/assets/admin_fbos.js?v=4.14.0" in html
+            assert '<span class="version-pill">v4.14.1</span>' in html
+            assert "/admin/assets/admin_fbos.js?v=4.14.1" in html
 
             # Top console tabs & panels
             assert 'data-tab="fbos"' in html
